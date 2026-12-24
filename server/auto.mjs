@@ -57,7 +57,8 @@ export async function auto(chat,o){
   let timer
   try{
     return await Promise.race([choose(chat,o,last),new Promise((_,fail)=>{timer=setTimeout(()=>fail(Error()),8000)})])
-  }catch{
-    return {model:last?.model??null,effort:last?.effort??null,pick:{reason:last?'没判断出来，沿用上一轮':'没判断出来，用默认模型'}}
+  }catch(e){
+    const why=/HTTP 451/.test(e?.message)?'Jev 在这个地区用不了':'没判断出来'
+    return {model:last?.model??null,effort:last?.effort??null,pick:{reason:why+(last?'，沿用上一轮':'，用默认模型')}}
   }finally{clearTimeout(timer)}
 }

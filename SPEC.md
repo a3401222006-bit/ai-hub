@@ -100,9 +100,9 @@ server/main.mjs（启动、打印网址，不自动开浏览器；`export async 
 
 ## 启动自检（server/health.mjs）
 `GET /api/health`（要 `x-ai-hub: 1`，和 options 一样）→ `{checkedAt, items:[{id:'claude'|'codex'|'antigravity'|'git'|'jev', name, state:'ok'|'warn'|'bad', version, message, fix}]}`；结果缓存 10 分钟，`?fresh=1` 重查；同时来的请求共用一次检查。
-- 三家：找得到命令行 → `--version` → 登录：`claude auth status`（JSON 的 loggedIn，不输出里面的邮箱等）、`codex login status`（退出码 0）、`agy usage`（退出码 0 且有输出）。每条命令 20 秒超时，三家并行。
+- 三家：找得到命令行 → `--version` → 登录：`claude auth status`（JSON 的 loggedIn，不输出里面的邮箱等）、`codex login status`（退出码 0）、`agy usage`（退出码 0 且有输出）。每条命令 20 秒超时，三家并行。（`agy usage` 实测要 10–25 秒，给 60 秒。）
 - 版本和上次记下的不同（meta 表 `cli_version:<id>`）→ warn，说明「从 x 变成 y，聊天不正常时先怀疑它」；24 小时内一直显示，之后算正常。没装、没登录 → bad，fix 写要用户在自己终端里跑的那一条命令。查询超时或出错 → warn「没查成」。
-- git 没有 → bad（存不了快照、不能撤回）；没有 TYPESAFE_API_KEY → warn（自动选档用不了）。
+- git 没有 → bad（存不了快照、不能撤回）；没有 TYPESAFE_API_KEY → warn（自动选档用不了）。有 key 时真问一次 Jev：它按地区限制（HTTP 451），连不上 → warn，写清原因。不想办法绕地区限制。
 
 ## 快照期限
 启动 1 分钟后和之后每 24 小时清一次（snapshotDays=0 不清）。结束时间早于期限的 runs：before_ref/after_ref 置空（记录留着，界面显示不能撤回）。然后逐个影子仓库处理：该文件夹没有任何留着的 ref，且仓库里没有期限内的动静 → 删整个 `<sha1>.git`；否则给留着的每个 ref 的 tree 建 `refs/keep/<ref>`，删掉多余的 refs/keep 和 `outside/*.json`（只删超过期限的），再 `git prune --expire=<期限天数>.days.ago`。

@@ -5,18 +5,30 @@ import {find,childEnv} from './cli.mjs'
 const providers={
   claude:['Claude Code','claude',['auth','status'],'claude auth login','npm install -g @anthropic-ai/claude-code'],
   codex:['Codex','codex',['login','status'],'codex login','npm install -g @openai/codex'],
-  antigravity:['Antigravity','agy',['usage'],'agy','winget install Google.Antigravity'],
+  antigravity:['Antigravity','agy',['usage'],'agy','winget install Google.AntigravityCLI'],
   git:['Git','git',null,'','winget install Git.Git']
 }
 const item=(id,state,message,fix='',version=null)=>({id,name:providers[id]?.[0]??'Jev',state,version,message,fix})
+async function jev(real){
+  const key=process.env.TYPESAFE_API_KEY,off='自动选档会沿用上一轮，或者用默认模型。'
+  if(!key)return item('jev','warn','没设置密钥。'+off,'请先设置环境变量 TYPESAFE_API_KEY。')
+  if(!real)return item('jev','ok','已设置密钥')
+  try{ // 光有密钥不算数：Jev 按地区限制，要真问一次（约 0.00002 美元）
+    const {status}=await fetch('https://api.typesafe.ai/v1/systemone',{method:'POST',signal:AbortSignal.timeout(8000),
+      headers:{Authorization:'Bearer '+key,'Content-Type':'application/json'},
+      body:JSON.stringify({state:{t:'hi'},model:'jev-latest',questions:{a:{type:'noul',instructions:'Is `t` a greeting?'}}})})
+    if(status===200)return item('jev','ok','能连上')
+    return item('jev','warn',(status===451?'Jev 在你现在的地区用不了。':[401,403].includes(status)?'密钥不对或过期了。':'Jev 返回了错误 '+status+'。')+off)
+  }catch{return item('jev','warn','连不上 Jev。'+off)}
+}
 async function check(db,cli,id){
   const [,bin,args,login,install]=providers[id]
   const cmd=Object.hasOwn(cli,id)?cli[id]:id==='git'?['git']:find(id)
   const missing=()=>item(id,'bad',id==='git'?'找不到 Git，没法存快照和撤回':'没找到 '+bin,install)
   if(!cmd?.length)return missing()
   let version=null
-  const run=async args=>{
-    const p=promisify(execFile)(cmd[0],[...cmd.slice(1),...args],{windowsHide:true,timeout:20000,env:await childEnv()})
+  const run=async (args,timeout=20000)=>{
+    const p=promisify(execFile)(cmd[0],[...cmd.slice(1),...args],{windowsHide:true,timeout,env:await childEnv()})
     p.child.stdin?.end()
     return p
   }
@@ -27,7 +39,7 @@ async function check(db,cli,id){
     if(!args)return item(id,'ok','能存快照和撤回','',version)
     let logged
     try{
-      const {stdout}=await run(args)
+      const {stdout}=await run(args,id==='antigravity'?60000:20000) // agy usage 实测要 10–25 秒
       logged=id==='claude'?JSON.parse(stdout).loggedIn:id==='codex'||!!stdout.trim()
     }catch(e){
       if(e.code!==1||e.killed)throw e
@@ -55,8 +67,7 @@ export function health(db,cli){
   const get=fresh=>{
     if(pending)return pending
     if(!fresh&&cached&&Date.now()-cached.checkedAt<600000)return cached
-    pending=Promise.all(Object.keys(providers).map(id=>check(db,cli,id))).then(items=>{
-      items.push(process.env.TYPESAFE_API_KEY?item('jev','ok','已设置密钥'):item('jev','warn','没设置密钥，自动选档用不了','请先设置环境变量 TYPESAFE_API_KEY。'))
+    pending=Promise.all([...Object.keys(providers).map(id=>check(db,cli,id)),jev(!Object.keys(cli).length)]).then(items=>{ // 测试里不联网
       return cached={checkedAt:Date.now(),items}
     }).finally(()=>{pending=null})
     return pending

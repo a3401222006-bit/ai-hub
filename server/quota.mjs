@@ -28,7 +28,7 @@ async function codex(cmd){
   }finally{clearTimeout(timer);p.kill()}
 }
 async function antigravity(cmd){
-  const {stdout}=await promisify(execFile)(cmd[0],[...cmd.slice(1),'usage'],{windowsHide:true,timeout:30000,env:await childEnv()})
+  const {stdout}=await promisify(execFile)(cmd[0],[...cmd.slice(1),'usage'],{windowsHide:true,timeout:60000,env:await childEnv()})
   return stdout.split('\n').map(l=>l.trim().split('\t')).filter(x=>x[0]==='Gemini Models'&&/^[\d.]+%$/.test(x[2])).map(([,name,left,at])=>['gemini/'+(/^Five/.test(name)?'300m':'10080m'),100-parseFloat(left),Date.parse(at)||null])
 }
 export const readers={claude,codex,antigravity}
