@@ -1,6 +1,8 @@
 import { markdown } from '/md.js';
+import { drawQuota } from '/quota.js';
 const $ = id => document.getElementById(id);
-const NAME = { claude: 'Claude', codex: 'GPT', antigravity: 'Gemini', user: '你', peer: '别的会话', system: '系统' };
+const NAME = { claude: 'Claude', codex: 'GPT', antigravity: 'Gemini', jev: 'Jev', user: '你', peer: '别的会话', system: '系统' };
+const JEV = { pass: 'Jev 放行', check: 'Jev 要人看', fail: 'Jev 判没交出结果', none: 'Jev 没跑' };
 const FROM = { app: '', ask_gpt: '派活', ask_gemini: '派活', scheduled: '定时', subagent: '子 agent', hub: '总管' };
 const PROVIDERS = ['claude', 'codex', 'antigravity'];
 const FORCEABLE = new Set(['no_snapshot', 'recently_active', 'desktop_session', 'changed_since']);
@@ -13,7 +15,8 @@ const S = {
   threads: [], cur: null, thread: null, items: [], older: false, newer: false,
   filter: '', q: '', busy: false, token: 0,
   newChat: false, newProvider: '', newCwd: '',
-  options: null, optErr: '', run: null, running: new Set(), drafts: new Map(), sending: false
+  options: null, optErr: '', run: null, running: new Set(), drafts: new Map(), sending: false,
+  flowView: '', flowId: null, flow: null, flows: null, flowExpanded: new Set(), fromFlow: null
 };
 const el = (tag, cls, text) => { const n = document.createElement(tag); if (cls) n.className = cls; if (text != null) n.textContent = text; return n };
 const liveEl = el('div'), runFootEl = el('div'); liveEl.id = 'live'; runFootEl.id = 'run-foot';
@@ -82,7 +85,7 @@ function renderFilters() {
     const b = el('button', '', n); b.type = 'button'; b.setAttribute('aria-pressed', String(S.filter === k)); b.onclick = () => { S.filter = k; renderFilters(); renderList() }; f.append(b);
   }
 }
-async function loadThreads() { S.threads = (await api('/api/threads?all=' + ($('all').checked ? 1 : 0))).threads; renderList() }
+async function loadThreads() { S.threads = (await api('/api/threads?mine=1&all=' + ($('all').checked ? 1 : 0))).threads; renderList() }
 
 /* ---- 选项与新会话 ---- */
 let optReq = null;
@@ -143,8 +146,9 @@ function renderNewChat() {
 }
 function openNewChat() {
   saveDraft();
+  leaveFlows();
   ++S.token;
-  Object.assign(S, { cur: null, thread: null, items: [], older: false, newer: false, run: null, newChat: true });
+  Object.assign(S, { cur: null, thread: null, items: [], older: false, newer: false, run: null, newChat: true, fromFlow: null });
   document.body.classList.add('reading');
   $('stage').hidden = true; $('newbox').hidden = false; $('latest').hidden = true;
   renderList(); renderHead(); renderNewChat();
@@ -268,10 +272,11 @@ function renderHead() {
   $('head').hidden = !t && !S.newChat;
   if (S.newChat) {
     $('title').textContent = '新会话'; $('title').title = '新会话'; document.title = '新会话 · AI 总管';
-    $('meta').textContent = ''; $('pin').hidden = $('rename').hidden = $('archive').hidden = true;
+    $('meta').textContent = ''; $('back-flow').hidden = $('open-flow').hidden = $('pin').hidden = $('rename').hidden = $('archive').hidden = true;
     return;
   }
   if (!t) return;
+  $('back-flow').hidden = !S.fromFlow; $('open-flow').hidden = !!S.fromFlow;
   $('pin').hidden = $('rename').hidden = $('archive').hidden = false;
   $('title').textContent = t.title || '未命名'; $('title').title = t.title || ''; document.title = (t.title || '未命名') + ' · AI 总管';
   $('meta').textContent = [NAME[t.provider], FROM[t.origin], t.project].filter(Boolean).join(' · ');
@@ -289,10 +294,11 @@ async function loadRun(id, token) {
     renderComposer(); renderLive(); renderRunFoot();
   } catch { }
 }
-async function open(id, ord) {
+async function open(id, ord, fromFlow = null) {
   saveDraft();
+  leaveFlows();
   const token = ++S.token;
-  Object.assign(S, { cur: id, newChat: false, run: null, items: [], thread: S.threads.find(t => t.id === id) || null });
+  Object.assign(S, { cur: id, newChat: false, run: null, items: [], fromFlow: fromFlow || null, thread: S.threads.find(t => t.id === id) || null });
   document.body.classList.add('reading');
   $('newbox').hidden = true; $('stage').hidden = false; $('latest').hidden = true;
   liveEl.replaceChildren(); runFootEl.replaceChildren();
@@ -461,6 +467,183 @@ async function undoRun(runId, btn) {
   }
 }
 
+/* ---- AI 之间 ---- */
+let flowTimer = null;
+const cancelFlowRefresh = () => { clearTimeout(flowTimer); flowTimer = null };
+function scheduleFlowRefresh() {
+  if (!S.flowId) return;
+  clearTimeout(flowTimer);
+  flowTimer = setTimeout(() => { flowTimer = null; if (S.flowId) refreshFlow() }, 1000);
+}
+function leaveFlows() {
+  cancelFlowRefresh();
+  Object.assign(S, { flowView: '', flowId: null, flow: null });
+  $('flows').hidden = true;
+  $('flows-btn').removeAttribute('aria-current');
+}
+function enterFlows(view, id) {
+  saveDraft(); cancelFlowRefresh();
+  Object.assign(S, { cur: null, thread: null, items: [], older: false, newer: false, run: null, newChat: false, fromFlow: null, flowView: view, flowId: id || null, flow: null });
+  document.body.classList.add('reading');
+  $('head').hidden = $('newbox').hidden = $('stage').hidden = $('foot').hidden = $('latest').hidden = true;
+  $('flows').hidden = false;
+  $('flows-btn').setAttribute('aria-current', 'true');
+  renderList();
+}
+function whoTag(id) {
+  const s = el('span', 'who-tag');
+  s.append(el('span', 'dot' + (id ? ' p-' + id : '')), NAME[id] || id || '');
+  return s;
+}
+function flowRoute(from, to) {
+  const box = el('span', 'flow-route'), list = [...new Set((to || []).filter(Boolean))];
+  if (from) box.append(whoTag(from));
+  if (from && list.length) box.append(' → ');
+  list.forEach((x, i) => { if (i) box.append('、'); box.append(whoTag(x)) });
+  return box;
+}
+function renderFlows(msg) {
+  const box = $('flows'), head = el('div', 'flow-head'), back = el('button', 'mob-back', '会话');
+  back.type = 'button'; back.onclick = () => document.body.classList.remove('reading');
+  head.append(back, el('h1', '', 'AI 之间'));
+  const nodes = [head, el('p', 'flow-sub-tx', '你的 AI 互相派活、复核的记录')];
+  if (msg) nodes.push(el('p', 'empty', msg));
+  else if (!S.flows?.length) nodes.push(el('p', 'empty', '还没有 AI 之间的往来。'));
+  else {
+    const list = el('div', 'flow-list');
+    for (const f of S.flows) {
+      const b = el('button', 'flow-row'); b.type = 'button';
+      const meta = el('div', 'flow-meta'), stat = el('span', 'flow-stat', [f.count != null && `${f.count} 次`, time(f.updatedAt)].filter(Boolean).join(' · '));
+      meta.append(flowRoute(f.provider, f.to), stat);
+      b.append(el('div', 'flow-title', f.title || '未命名'), meta);
+      b.onclick = () => openFlow(f.threadId);
+      list.append(b);
+    }
+    nodes.push(list);
+  }
+  box.replaceChildren(...nodes);
+}
+async function openFlows() {
+  const token = ++S.token;
+  enterFlows('list', null);
+  document.title = 'AI 之间 · AI 总管';
+  renderFlows(S.flows ? '' : '正在读取…');
+  $('flows').scrollTop = 0; $('flows').focus({ preventScroll: true });
+  try {
+    const r = await api('/api/flows');
+    if (token !== S.token || S.flowView !== 'list') return;
+    S.flows = r.flows || [];
+    renderFlows();
+  } catch { if (token === S.token && S.flowView === 'list') renderFlows('没读到记录，再试一次。') }
+}
+function checkClamps() {
+  const box = $('flows'); if (!box.clientWidth) return;
+  for (const q of box.querySelectorAll('.f-qa')) {
+    const b = q.querySelector('.body'), btn = q.querySelector('.f-more');
+    if (b.classList.contains('f-clamp')) btn.hidden = !(b.scrollHeight > b.clientHeight + 2);
+  }
+}
+function qaBlock(key, tag, who, text) {
+  const wrap = el('div', 'f-qa' + (who ? ' p-' + who : '')), body = el('div', 'body'), open = S.flowExpanded.has(key);
+  if (!open) body.classList.add('f-clamp');
+  body.append(markdown(stripReq(text)));
+  const btn = el('button', 'f-more', open ? '收起' : '展开');
+  btn.type = 'button'; btn.hidden = !open; btn.setAttribute('aria-expanded', String(open));
+  btn.onclick = () => {
+    const was = S.flowExpanded.has(key);
+    if (was) S.flowExpanded.delete(key); else S.flowExpanded.add(key);
+    body.classList.toggle('f-clamp', was);
+    btn.textContent = was ? '展开' : '收起';
+    btn.setAttribute('aria-expanded', String(!was));
+  };
+  wrap.append(el('span', 'f-tag', tag), body, btn);
+  return wrap;
+}
+function stepNode(s, path) {
+  const li = el('div', 'flow-step'), keyBase = s.id || path;
+  const dot = el('span', 'f-dot' + (s.to ? ' p-' + s.to : '') + (s.status === 'running' ? ' running' : ''));
+  const card = el('div', 'flow-card'), hd = el('div', 'f-head'), dir = el('b', 'f-dir');
+  dir.append(el('span', s.from ? 'p-' + s.from : '', NAME[s.from] || s.from || ''), ' → ', el('span', s.to ? 'p-' + s.to : '', NAME[s.to] || s.to || ''));
+  hd.append(dir);
+  if (s.label) hd.append(el('span', 'f-label', s.label));
+  if (s.status === 'running') hd.append(el('span', 'f-st f-run', '进行中'));
+  else if (s.status === 'error') hd.append(el('span', 'f-st bad', '出错'));
+  if (s.createdAt) hd.append(el('span', 'f-time', time(s.createdAt)));
+  card.append(hd);
+  if ((s.ask || '').trim()) card.append(qaBlock(keyBase + ':a', '问', s.from, s.ask));
+  if ((s.answer || '').trim()) card.append(qaBlock(keyBase + ':r', '答', s.to, s.answer));
+  if (s.jev) {
+    const v = s.jev.verdict || 'none', j = el('div', 'flow-jev v-' + v);
+    j.append(el('span', 'f-jev-dot'), el('b', 'f-jev-v', JEV[v] || 'Jev'));
+    if (s.jev.text) j.append(' ', el('span', 'f-jev-tx', s.jev.text));
+    card.append(j);
+  }
+  if (s.childThreadId) {
+    const b = el('button', 'f-open', '看完整对话'); b.type = 'button';
+    b.onclick = () => open(s.childThreadId, null, S.flowId);
+    card.append(b);
+  }
+  li.append(dot, card);
+  if (s.steps?.length) {
+    const sub = el('div', 'flow-sub');
+    s.steps.forEach((c, i) => sub.append(stepNode(c, path + '.' + i)));
+    li.append(sub);
+  }
+  return li;
+}
+function renderFlow(msg) {
+  const box = $('flows'), id = S.flowId, f = S.flow, top = el('div', 'flow-top'), back = el('button', '', '返回');
+  back.type = 'button'; back.onclick = openFlows; top.append(back);
+  if (id && id !== 'unlinked') {
+    const ob = el('button', '', '打开原对话'); ob.type = 'button';
+    ob.onclick = () => open(id, null, S.flow?.steps?.length ? id : null);
+    top.append(ob);
+  }
+  const nodes = [top];
+  if (msg) nodes.push(el('p', 'empty', msg));
+  else if (!f?.steps?.length) nodes.push(el('p', 'empty', '这个会话没有派过活。'));
+  else {
+    document.title = (f.title || 'AI 之间') + ' · AI 总管';
+    const tree = el('div', 'flow-tree'), root = el('div', 'flow-root'), tx = el('div', 'f-root-tx');
+    root.append(el('span', 'f-dot f-origin' + (f.provider ? ' p-' + f.provider : '')));
+    if (f.provider && id !== 'unlinked') tx.append('你 → ', el('b', 'p-' + f.provider, NAME[f.provider] || f.provider), '：', f.title || '未命名');
+    else tx.append(f.title || '未命名');
+    root.append(tx); tree.append(root);
+    f.steps.forEach((s, i) => tree.append(stepNode(s, String(i))));
+    nodes.push(tree);
+  }
+  box.replaceChildren(...nodes);
+  checkClamps();
+}
+async function openFlow(id) {
+  const token = ++S.token;
+  if (S.flowId !== id) S.flowExpanded.clear();
+  enterFlows('detail', id);
+  document.title = 'AI 之间 · AI 总管';
+  renderFlow('正在读取…');
+  $('flows').scrollTop = 0; $('flows').focus({ preventScroll: true });
+  try {
+    const r = await api('/api/flows/' + encodeURIComponent(id));
+    if (token !== S.token || S.flowId !== id) return;
+    S.flow = r; renderFlow();
+  } catch (e) {
+    if (token === S.token && S.flowId === id) renderFlow(e.status === 404 ? '这个会话没有派过活。' : '没读到这个流程，再点一次试试。');
+  }
+}
+async function refreshFlow() {
+  const id = S.flowId, token = S.token;
+  if (!id || S.flowView !== 'detail') return;
+  try {
+    const r = await api('/api/flows/' + encodeURIComponent(id));
+    if (token !== S.token || S.flowId !== id) return;
+    const y = $('flows').scrollTop;
+    S.flow = r; renderFlow();
+    $('flows').scrollTop = y;
+  } catch (e) {
+    if (e.status === 404 && token === S.token && S.flowId === id) { S.flow = null; renderFlow('这个会话没有派过活。') }
+  }
+}
+
 /* ---- 状态和额度 ---- */
 async function renderStatus() {
   try {
@@ -469,19 +652,20 @@ async function renderStatus() {
     if (s.scanning) line('正在读取会话', `${s.filesDone} / ${s.filesTotal}`);
     const errors = s.sources.reduce((n, x) => n + (x.errors || 0), 0), unknown = s.sources.reduce((n, x) => n + (x.unknown || 0), 0);
     if (errors) line('读取出错', errors + ' 处', true); if (unknown) line('不认识的记录', unknown + ' 条', true);
-    for (const x of q.quotas) if (!x.resetsAt || x.resetsAt > Date.now()) line(`${NAME[x.provider] || x.provider} ${x.pool.endsWith('300m') ? '5 小时' : x.pool.endsWith('10080m') ? '每周' : x.pool} 已用`, `${Math.round(x.usedPct)}%`, x.usedPct >= 80);
-    if (!f.children.length) line('已是最新', '');
-  } catch { $('status').textContent = '后台没有响应，确认它还开着。' }
+    drawQuota($('quota'), q.quotas);
+    f.hidden = !f.children.length; // 平时不占地方
+  } catch { $('status').hidden = false; $('status').textContent = '后台没有响应，确认它还开着。' }
 }
 
 /* ---- 事件 ---- */
-const later = (fn, ms) => { let t; return (...a) => { clearTimeout(t); t = setTimeout(() => fn(...a).catch?.(() => { }), ms) } };
+const later = (fn, ms) => { let t; return (...a) => { clearTimeout(t); t = setTimeout(() => fn(...a)?.catch?.(() => { }), ms) } };
 const lazyThreads = later(loadThreads, 800), lazyRefresh = later(refresh, 250), lazyStatus = later(renderStatus, 500);
 function connect() {
   const es = new EventSource('/api/events');
-  es.addEventListener('thread.updated', e => { lazyThreads(); lazyStatus(); if (JSON.parse(e.data).threadId === S.cur) lazyRefresh() });
+  es.addEventListener('thread.updated', e => { lazyThreads(); lazyStatus(); if (JSON.parse(e.data).threadId === S.cur) lazyRefresh(); if (S.flowId) scheduleFlowRefresh() });
   es.addEventListener('progress', () => { lazyStatus(); lazyThreads() });
-  es.addEventListener('resync', () => { lazyThreads(); lazyStatus(); lazyRefresh(); if (S.cur) loadRun(S.cur, S.token) });
+  es.addEventListener('resync', () => { lazyThreads(); lazyStatus(); lazyRefresh(); if (S.cur) loadRun(S.cur, S.token); if (S.flowId) scheduleFlowRefresh() });
+  es.addEventListener('quota', lazyStatus);
   es.addEventListener('live', e => {
     const { threadId, active } = JSON.parse(e.data);
     setRunning(threadId, !!active);
@@ -503,6 +687,10 @@ function connect() {
 async function patch(body) { try { S.thread = await api('/api/threads/' + S.cur, body).then(r => r.thread ?? r); renderHead(); await loadThreads() } catch { alert('没保存成功，再试一次。') } }
 
 $('newchat').onclick = openNewChat;
+$('flows-btn').onclick = openFlows;
+$('back-flow').onclick = () => S.fromFlow && openFlow(S.fromFlow);
+$('open-flow').onclick = () => S.cur && openFlow(S.cur);
+window.addEventListener('resize', later(checkClamps, 150));
 $('compose').onsubmit = send;
 $('stop').onclick = stopRun;
 $('input').oninput = () => { autoGrow(); saveDraft(); setErr('') };
@@ -520,7 +708,7 @@ $('pin').onclick = () => patch({ pinned: !S.thread.pinned });
 $('archive').onclick = () => patch({ archived: !S.thread.archived });
 $('rename').onclick = () => { const t = prompt('新名字（只改总管里的显示，不改原会话）', S.thread.title || ''); if (t?.trim()) patch({ title: t.trim() }) };
 $('back').onclick = () => document.body.classList.remove('reading');
-$('latest').onclick = () => open(S.cur);
+$('latest').onclick = () => open(S.cur, null, S.fromFlow);
 $('all').onchange = () => loadThreads();
 $('q').oninput = later(async () => {
   const q = $('q').value.trim(); S.q = q; if (q.length < 2) { S.results = null; return renderList() }

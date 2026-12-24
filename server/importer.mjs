@@ -9,7 +9,7 @@ import codex from './adapters/codex.mjs'
 import antigravity from './adapters/antigravity.mjs'
 
 const adapters={claude,codex,antigravity}
-const VERSION=2 // 转换规则改了就加 1，旧数据会自动重导
+const VERSIONS={claude:2,codex:3,antigravity:2} // 转换规则改了就加 1，那一家的旧数据会自动重导
 const machine=hostname()
 const cut=value=>{
   const s=value==null?null:typeof value==='string'?value:JSON.stringify(value)
@@ -35,7 +35,7 @@ export function* chunks(fd,start,size){
   }
 }
 function ingest(db,{file,provider,origin,size},fd){
-  const P=sql=>db.prepare(sql)
+  const P=sql=>db.prepare(sql),VERSION=VERSIONS[provider]
   const head=Buffer.alloc(Math.min(4096,size))
   fs.readSync(fd,head,0,head.length,0)
   const lf=head.indexOf(10)
@@ -100,8 +100,8 @@ function ingest(db,{file,provider,origin,size},fd){
         S.line++
         offset=next
       }
-      P("UPDATE natives SET path=?,state='active',head_hash=?,read_offset=?,cursor_state=?,cwd=coalesce(?,cwd),origin=?,adapter_version=? WHERE id=?")
-        .run(file,hash,offset,JSON.stringify(S),S.cwd??null,S.origin??origin,VERSION,n.id)
+      P("UPDATE natives SET path=?,state='active',head_hash=?,read_offset=?,cursor_state=?,cwd=coalesce(?,cwd),origin=?,parent_native_id=coalesce(?,parent_native_id),adapter_version=? WHERE id=?")
+        .run(file,hash,offset,JSON.stringify(S),S.cwd??null,S.origin??origin,S.parent??null,VERSION,n.id)
       P('UPDATE threads SET title=CASE WHEN title_by_user THEN title ELSE ? END, project=?,updated_at=? WHERE id=?')
         .run(S.custom||S.ai||S.first||'未命名',(S.cwd??n.cwd)?path.win32.basename(S.cwd??n.cwd):null,S.latest??null,n.thread_id)
     })

@@ -25,6 +25,10 @@ export function open(home){
       CREATE INDEX runs_thread ON runs(thread_id,started_at);
       PRAGMA user_version=2;`)
   })
+  if(db.prepare('PRAGMA user_version').get().user_version<3)tx(db,()=>db.exec(`
+    CREATE INDEX IF NOT EXISTS items_tool ON items(tool_name) WHERE kind='tool';
+    CREATE INDEX IF NOT EXISTS items_agy ON items(created_at) WHERE tool_name IN ('Bash','PowerShell') AND instr(tool_input,'agy')>0;
+    PRAGMA user_version=3;`))
   return db
 }
 export function tx(db,fn){

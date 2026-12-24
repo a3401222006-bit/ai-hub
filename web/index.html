@@ -6,21 +6,26 @@
 <title>AI 总管</title>
 <link rel="icon" href="/icon.svg" type="image/svg+xml">
 <link rel="stylesheet" href="/style.css">
+<link rel="stylesheet" href="/quota.css">
 </head>
 <body>
 <aside id="side" aria-label="会话">
   <header><strong>AI 总管</strong><button id="newchat" type="button">新会话</button><button id="theme" type="button" aria-label="切换深浅主题">浅色</button></header>
+  <button id="flows-btn" type="button">AI 之间</button>
   <label class="search"><span class="vh">搜索会话</span><input id="q" type="search" placeholder="搜索会话和内容" autocomplete="off"></label>
   <div class="filters" id="filters" role="group" aria-label="按 AI 筛选"></div>
-  <label class="check"><input id="all" type="checkbox"> 显示派活、子 agent、定时和已归档</label>
+  <label class="check"><input id="all" type="checkbox"> 显示定时和已归档</label>
   <nav id="list" aria-label="会话列表"></nav>
   <footer id="status" role="status"></footer>
 </aside>
 <main id="main">
+  <div id="quota"></div>
   <header id="head" hidden>
     <button id="back" type="button">会话</button>
     <h1 id="title"></h1>
     <span id="meta"></span>
+    <button id="back-flow" type="button" hidden>回到流程图</button>
+    <button id="open-flow" type="button" hidden>派活</button>
     <button id="pin" type="button">置顶</button>
     <button id="rename" type="button">改名</button>
     <button id="archive" type="button">归档</button>
@@ -39,6 +44,7 @@
       </div>
     </div>
   </section>
+  <section id="flows" hidden tabindex="0" aria-label="AI 之间"></section>
   <div id="stage">
     <div id="msgs" tabindex="0" aria-label="会话内容"><p class="empty">选一个会话开始看。</p></div>
     <button id="latest" type="button" hidden>有新内容，跳到最新</button>

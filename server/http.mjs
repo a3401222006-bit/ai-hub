@@ -3,6 +3,7 @@ import path from 'node:path'
 import {fileURLToPath} from 'node:url'
 import {mask} from './mask.mjs'
 import {tx,event} from './db.mjs'
+import {flows} from './flows.mjs'
 
 const web=fileURLToPath(new URL('../web/',import.meta.url))
 const types={'.html':'text/html','.js':'text/javascript','.mjs':'text/javascript','.css':'text/css','.svg':'image/svg+xml','.png':'image/png','.ico':'image/x-icon'}
@@ -50,7 +51,7 @@ function full(i){
 }
 export function api(db,chat){
   const P=sql=>db.prepare(sql)
-  const clients=new Map()
+  const clients=new Map(),flow=flows(db)
   let progress={scanning:true,filesTotal:0,filesDone:0}
   const pruned=()=>Number(P("SELECT value FROM meta WHERE key='events_pruned_to'").get().value)
   const seq=()=>P('SELECT max(seq) s FROM events').get().s??pruned()
@@ -72,7 +73,7 @@ export function api(db,chat){
     const msg='event: '+type+'\ndata: '+JSON.stringify(data,(_,v)=>mask(v))+'\n\n'
     for(const res of clients.keys())res.write(msg)
   }
-  chat?.listen(emit)
+  chat?.listen(emit,()=>clients.size>0)
   const timer=setInterval(()=>{for(const res of clients.keys())res.write(': keepalive\n\n')},20000)
   async function handle(req,res){
     const send=(status,obj={})=>{
@@ -156,8 +157,10 @@ export function api(db,chat){
       return send(200,{version:1,seq:seq(),...progress,sources})
     }
     if(route==='threads'&&!id){
-      const filter=q.get('all')==='1'?'':" AND origin='app' AND archived=0"
-      return send(200,{threads:P(threadSQL+' WHERE messageCount>0'+filter+' ORDER BY updatedAt DESC').all().map(boolThread)})
+      const mine=q.get('mine')==='1',all=q.get('all')==='1'
+      const filter=all?(mine?" AND origin IN ('app','scheduled')":''):" AND origin='app' AND archived=0"
+      const hide=mine?flow.dispatched():new Set()
+      return send(200,{threads:P(threadSQL+' WHERE messageCount>0'+filter+' ORDER BY updatedAt DESC').all().filter(t=>!hide.has(t.id)).map(boolThread)})
     }
     if(route==='threads'&&action==='items'){
       const t=P(threadSQL+' WHERE t.id=?').get(id)
@@ -198,6 +201,11 @@ export function api(db,chat){
         delete r.text
       }
       return send(200,{results})
+    }
+    if(route==='flows'&&!action){
+      if(!id)return send(200,{flows:flow.list()})
+      const f=flow.one(id)
+      return f?send(200,f):send(404)
     }
     if(route==='options'&&chat)return send(200,await chat.options())
     if(route==='threads'&&action==='run'&&chat){

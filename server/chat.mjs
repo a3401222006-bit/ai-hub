@@ -6,6 +6,7 @@ import {execFile} from 'node:child_process'
 import {promisify} from 'node:util'
 import {uid,tx,event} from './db.mjs'
 import {find,childEnv} from './cli.mjs'
+import {readers} from './quota.mjs'
 import {Snapshots,HubError,folderKey} from './snapshot.mjs'
 import * as claude from './runners/claude.mjs'
 import * as codex from './runners/codex.mjs'
@@ -28,7 +29,24 @@ export class Chat{
     this.snaps=new Snapshots(path.join(home,'snapshots'),sourceHome)
     db.prepare("UPDATE runs SET status='error',error='总管中途退出了，这一轮没跑完',ended_at=? WHERE status='running'").run(Date.now())
   }
-  listen(f){this.emit=f}
+  listen(f,watched){
+    this.emit=f
+    if(Object.keys(this.cli).length)return // 测试里不查真额度
+    // 有人开着界面才查，每 5 分钟一次
+    const tick=()=>{if(watched()&&Date.now()-(this.quotaAt??0)>300000)this.quotas()}
+    this.quotaTimer=setInterval(tick,5000)
+  }
+  async quotas(ids=Object.keys(readers)){
+    if(ids.length>1)this.quotaAt=Date.now()
+    await Promise.all(ids.map(async id=>{
+      try{
+        const rows=await readers[id](this.cmd(id)),now=Date.now()
+        if(this.closing)return
+        for(const [pool,used,resets] of rows)this.db.prepare('INSERT INTO quotas VALUES(?,?,?,?,?,?,?)').run(uid(),id,pool,used,resets,now,'live:'+pool+':'+now)
+        this.emit('quota',{provider:id})
+      }catch(e){console.error('额度没查到',id,e.message)}
+    }))
+  }
   cmd(id){
     const c=this.cli[id]??find(id)
     if(!c)throw new HubError(409,'no_cli',HOW[id])
@@ -172,6 +190,7 @@ export class Chat{
     clearTimeout(run.timer);run.timer=null
     this.emit('live',{threadId:run.threadId,active:null})
     this.emit('run',{threadId:run.threadId})
+    if(this.quotaTimer)this.quotas([o.provider])
     const next=run.queue.shift()
     if(!next||this.closing)return
     // 出错就不接着跑排队的话，免得一连串失败；打断后要接着跑
@@ -250,6 +269,7 @@ export class Chat{
   }
   async close(){
     this.closing=true
+    clearInterval(this.quotaTimer)
     const all=[...this.active.values()]
     for(const r of all)r.handle?r.handle.kill():r.cancel=true
     await Promise.allSettled(all.map(r=>r.finished))

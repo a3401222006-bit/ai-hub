@@ -1,0 +1,169 @@
+// 「AI 之间」：从会话记录里现算谁派给了谁。规则见 SPEC.md。
+const GPT='mcp__gpt__ask_gpt',GEM='mcp__gemini__ask_gemini',JEV='mcp__jev__ask_jev'
+const TOOLS=[GPT,GEM,JEV,'Agent','Task']
+const KIND={review:'复核',code:'写代码',coding:'写代码',plan:'出方案',debug:'查错',factual:'查事实',knowledge:'查事实',mechanical:'杂活',language:'文字',reasoning:'推理',security:'安全',copy:'文案'}
+const AGY=/\bagy(\.exe)?["']?\s+(-p|--print|--prompt|--mode|--model|--conversation|-r)\b/
+const UUID='[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}'
+const strip=s=>(s??'').replace(/^<USER_REQUEST>\s*|\s*<\/USER_REQUEST>[\s\S]*$/g,'').replace(/^\/plan\s+/,'').trim()
+const flat=s=>strip(s).replace(/\s+/g,'')
+const cut=s=>s==null||s===''?null:s.length>3000?s.slice(0,3000)+'…':s
+// 入参超过 4000 字时库里只有开头，不是完整 JSON，要能从半截里取字段
+function field(json,key){
+  try{return JSON.parse(json)[key]}catch{}
+  const m=(json??'').match(new RegExp('"'+key+'"\\s*:\\s*"((?:[^"\\\\]|\\\\.)*)'))
+  if(!m)return
+  try{return JSON.parse('"'+m[1].replace(/\\u[0-9a-f]{0,3}$/i,'')+'"')}catch{return m[1]}
+}
+function plain(out){
+  try{const v=JSON.parse(out);if(Array.isArray(v))return v.map(b=>b.text??'').join('\n')}catch{}
+  const m=(out??'').match(/^\[\{"type":"text","text":"((?:[^"\\]|\\.)*)/)
+  if(m)try{return JSON.parse('"'+m[1].replace(/\\u[0-9a-f]{0,3}$/i,'')+'"')}catch{}
+  return out??''
+}
+function gate(text){
+  const m=text.match(/^\[jev: ([^\]\n]*)\]/m)
+  if(!m)return null
+  const verdict=/^pass/i.test(m[1])?'pass':/^check/i.test(m[1])?'check':/^fail/i.test(m[1])?'fail':'none'
+  return {verdict,text:m[1].replace(/^(pass|check|fail)\s*\|?\s*/i,'')}
+}
+export function flows(db){
+  const P=s=>db.prepare(s)
+  let cache,key
+  const old=new Map() // 早就结束的会话查一次就够
+  function scripted(k){
+    if(old.has(k.native_id))return old.get(k.native_id)
+    const text=strip(k.first).split(/["\\\n]/)[0].slice(0,40).trim()
+    const c=text.length<8?null:P(`SELECT id,thread_id,native_key,tool_name name,tool_status status,tool_input input,tool_output output,created_at at FROM items
+      WHERE kind='tool' AND tool_name IN ('Bash','PowerShell','Write') AND created_at BETWEEN ? AND ? AND instr(tool_input,?)>0 ORDER BY created_at DESC LIMIT 1`).get(k.started-600000,k.started+5000,text)??null
+    if(Date.now()-k.started>900000)old.set(k.native_id,c)
+    return c
+  }
+  function build(){
+    const natives=P(`SELECT v.thread_id,v.provider,v.origin,v.native_id,v.parent_native_id,t.title,t.updated_at,
+      (SELECT min(created_at) FROM items WHERE thread_id=v.thread_id) started,
+      CASE WHEN v.origin='app' AND v.provider!='antigravity' THEN NULL ELSE
+        (SELECT substr(text,1,4000) FROM items WHERE thread_id=v.thread_id AND author='user' AND kind='message' ORDER BY ord LIMIT 1) END first,
+      EXISTS(SELECT 1 FROM runs WHERE thread_id=v.thread_id) mine
+      FROM natives v JOIN threads t ON t.id=v.thread_id`).all()
+    const byThread=new Map(natives.map(n=>[n.thread_id,n]))
+    const byNative=new Map(natives.map(n=>[n.provider+'/'+(n.provider==='codex'?n.native_id.slice(-36):n.native_id),n]))
+    const kids=natives.filter(n=>!n.mine&&(['ask_gpt','ask_gemini','subagent'].includes(n.origin)||n.origin==='app'&&n.provider==='antigravity'))
+    for(const k of kids)k.text=flat(k.first)
+    const cols='id,thread_id,native_key,tool_name name,tool_status status,tool_input input,tool_output output,created_at at'
+    let calls=[...P(`SELECT ${cols} FROM items WHERE kind='tool' AND tool_name IN (${TOOLS.map(()=>'?')})`).all(...TOOLS),
+      ...P(`SELECT ${cols} FROM items INDEXED BY items_agy WHERE tool_name IN ('Bash','PowerShell') AND instr(tool_input,'agy')>0`).all().filter(c=>AGY.test(c.input))]
+    // 从旧会话分出来的新会话会抄一份历史，同一次调用只算在最早停下的那个会话里
+    const once=new Map()
+    for(const c of calls){
+      const old=once.get(c.native_key)
+      if(!old||byThread.get(c.thread_id).updated_at<byThread.get(old.thread_id).updated_at)once.set(c.native_key,c)
+    }
+    calls=[...once.values()].sort((a,b)=>a.at-b.at)
+    const taken=new Map(),steps=new Map() // 子会话 → 调用；会话 → 派出去的活
+    const add=(thread,step)=>{if(!steps.has(thread))steps.set(thread,[]);steps.get(thread).push(step)}
+    const loose=[]
+    for(const c of calls){
+      const from=byThread.get(c.thread_id),out=plain(c.output)
+      let kid
+      if(c.name===JEV){add(c.thread_id,{call:c,out});continue}
+      if(c.name===GPT||c.name===GEM){
+        const id=out.match(new RegExp('session: ('+UUID+')'))?.[1]
+        kid=id&&byNative.get((c.name===GPT?'codex/':'antigravity/')+id)
+      }else if(c.name==='Agent'||c.name==='Task'){
+        const id=out.match(/agentId: (\w+)/)?.[1]
+        kid=id&&byNative.get('claude/'+from.native_id.split('/')[0]+'/agent-'+id)
+      }else{loose.push({c,agy:true});continue}
+      if(kid&&!kid.mine){taken.set(kid,c);add(c.thread_id,{call:c,out,kid})}
+      else loose.push({c,out})
+    }
+    // 没有编号的，用派活原文对
+    for(const {c,out,agy} of loose)if(!agy){
+      const want=c.name===GPT?'ask_gpt':c.name===GEM?'ask_gemini':'subagent'
+      const text=flat(field(c.input,want==='subagent'?'prompt':'task')).slice(0,120)
+      const kid=text.length>8&&kids.find(k=>k.origin===want&&!taken.has(k)&&k.started>c.at-60000&&k.started<c.at+600000&&k.text.includes(text))
+      if(kid)taken.set(kid,c)
+      add(c.thread_id,{call:c,out,kid:kid||null})
+    }
+    // 命令行派的 agy：开始前最近的一次调用
+    for(const k of kids)if(!taken.has(k)&&k.provider==='antigravity'&&k.started!=null){
+      const hit=loose.filter(x=>x.agy&&k.started-x.c.at>-5000&&k.started-x.c.at<90000).at(-1)
+      if(hit){taken.set(k,hit.c);add(hit.c.thread_id,{call:{...hit.c,id:hit.c.id+':'+k.native_id},out:'',kid:k})}
+    }
+    // 用脚本派的 agy：那句话原样出现在 10 分钟内执行的命令或写的脚本里
+    for(const k of kids)if(!taken.has(k)&&k.provider==='antigravity'&&k.started!=null){
+      const c=scripted(k)
+      if(c&&byThread.has(c.thread_id)){taken.set(k,c);add(c.thread_id,{call:{...c,id:c.id+':'+k.native_id},out:'',kid:k})}
+    }
+    // 剩下的：原厂记了上级就挂过去，否则算没对上
+    const unlinked=[]
+    for(const k of kids)if(!taken.has(k)&&k.origin!=='app'){
+      const parent=k.parent_native_id&&byNative.get(k.provider+'/'+k.parent_native_id)
+      const step={call:{id:'k:'+k.thread_id,name:'',at:k.started,status:'done',input:''},out:'',kid:k}
+      if(parent&&parent!==k)add(parent.thread_id,step);else unlinked.push(step)
+      taken.set(k,step.call)
+    }
+    for(const l of steps.values())l.sort((a,b)=>a.call.at-b.call.at)
+    return {byThread,steps,unlinked,dispatched:new Set([...taken.keys()].map(k=>k.thread_id))}
+  }
+  const get=()=>{
+    const now=P('SELECT max(seq) s FROM events').get().s
+    if(!cache||now!==key){cache=build();key=now}
+    return cache
+  }
+  const target=s=>s.kid?.provider??(s.call.name===JEV?'jev':s.call.name===GPT?'codex':s.call.name===GEM?'antigravity':'claude')
+  function shape(g,from,s,seen){
+    const {call:c,out,kid}=s,to=target(s)
+    const step={id:c.id,from,to,label:'',createdAt:c.at,ask:null,answer:null,jev:null,childThreadId:kid?.thread_id??null,status:c.status==='error'?'error':'done',steps:[]}
+    if(to==='jev'){
+      let q={}
+      try{q=JSON.parse(c.input)}catch{}
+      step.label='判断'
+      step.ask=cut(Object.values(q.questions??{}).map(x=>'- '+x.instructions).join('\n')||c.input)
+      try{step.answer=Object.entries(JSON.parse(out.split('\n[log:')[0]).answers).map(([k,v])=>`${k}：${v.noul??v.choice??v.score??JSON.stringify(v)}`).join('\n')}catch{step.answer=cut(out)}
+      return step
+    }
+    const tag=[],kind=field(c.input,c.name===GEM?'role':c.name===GPT?'kind':'subagent_type')
+    if(c.name===GPT||c.name===GEM){
+      if(KIND[kind])tag.push(KIND[kind])
+      const m=out.match(/model: ([\w.-]+)(?: \| effort: (\w+))?/)
+      if(m)tag.push(m[2]?m[1]+'/'+m[2]:m[1])
+    }else if(kid?.origin==='subagent'||c.name==='Agent'||c.name==='Task'){tag.push('子 agent');if(typeof kind==='string')tag.push(kind)}
+    else if(c.name)tag.push('命令行派活')
+    step.label=tag.join(' · ')
+    step.jev=gate(out)
+    const task=field(c.input,c.name===GPT||c.name===GEM?'task':'prompt')
+    step.ask=cut(task||strip(kid?.first))
+    const last=kid&&P("SELECT text,created_at FROM items WHERE thread_id=? AND kind='message' AND author=? ORDER BY ord DESC LIMIT 1").get(kid.thread_id,kid.provider)
+    const later=/was moved to the background|^Async agent launched/.test(out)
+    step.answer=cut(last?.text??(later?null:out.replace(/^(\[[^\n]*\]\n)+/,'').trim()))
+    if(kid){
+      const turn=kid.provider==='codex'&&P('SELECT status FROM turns t JOIN natives v ON v.id=t.native_ref WHERE v.thread_id=? ORDER BY t.started_at DESC LIMIT 1').get(kid.thread_id)?.status
+      const quiet=Date.now()-kid.updated_at
+      if(turn==='interrupted')step.status='error'
+      else if(turn?turn!=='done'&&quiet<600000:quiet<(last?60000:600000))step.status='running'
+      if(!seen.has(kid.thread_id)&&seen.size<200){
+        seen.add(kid.thread_id)
+        step.steps=(g.steps.get(kid.thread_id)??[]).map(x=>shape(g,kid.provider,x,seen))
+      }
+    }else if(c.status==='running'&&Date.now()-c.at<3600000)step.status='running'
+    return step
+  }
+  const LOST='没对上发起会话的派活'
+  return {
+    dispatched:()=>get().dispatched,
+    list(){
+      const g=get(),out=[]
+      const row=(threadId,title,provider,l)=>({threadId,title,provider,updatedAt:Math.max(...l.map(s=>s.kid?.updated_at??s.call.at)),count:l.length,to:[...new Set(l.map(target))]})
+      for(const [id,l] of g.steps)if(!g.dispatched.has(id)){const t=g.byThread.get(id);out.push(row(id,t.title||'未命名',t.provider,l))}
+      out.sort((a,b)=>b.updatedAt-a.updatedAt)
+      if(g.unlinked.length)out.push(row('unlinked',LOST,'claude',g.unlinked))
+      return out
+    },
+    one(id){
+      const g=get()
+      if(id==='unlinked')return {threadId:id,title:LOST,provider:'claude',steps:g.unlinked.slice().sort((a,b)=>b.call.at-a.call.at).slice(0,200).map(s=>shape(g,'claude',s,new Set()))}
+      const t=g.byThread.get(id)
+      return t?{threadId:id,title:t.title||'未命名',provider:t.provider,steps:(g.steps.get(id)??[]).map(s=>shape(g,t.provider,s,new Set([id])))}:null
+    }
+  }
+}
