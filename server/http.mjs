@@ -48,7 +48,7 @@ function full(i){
     return {text:i.text,toolInput:str(input),toolOutput:str(output)}
   }finally{fs.closeSync(fd)}
 }
-export function api(db){
+export function api(db,chat){
   const P=sql=>db.prepare(sql)
   const clients=new Map()
   let progress={scanning:true,filesTotal:0,filesDone:0}
@@ -68,6 +68,11 @@ export function api(db){
       clients.set(res,cursor)
     }
   }
+  const emit=(type,data)=>{
+    const msg='event: '+type+'\ndata: '+JSON.stringify(data,(_,v)=>mask(v))+'\n\n'
+    for(const res of clients.keys())res.write(msg)
+  }
+  chat?.listen(emit)
   const timer=setInterval(()=>{for(const res of clients.keys())res.write(': keepalive\n\n')},20000)
   async function handle(req,res){
     const send=(status,obj={})=>{
@@ -96,15 +101,24 @@ export function api(db){
     }
     if(extra!==undefined)return send(404)
     if(!get){
-      if(req.method!=='PATCH'||route!=='threads'||!id||action)return send(405)
+      const post=req.method==='POST'&&chat&&(route==='chats'&&!id?'create':route==='threads'&&['send','stop'].includes(action)?action:route==='runs'&&action==='undo'?'undo':null)
+      if(!post&&(req.method!=='PATCH'||route!=='threads'||!id||action))return send(405)
       const chunks=[]
       let size=0
       for await(const chunk of req){
         size+=chunk.length
-        if(size>65536)return send(413)
+        if(size>(post?1048576:65536))return send(413)
         chunks.push(chunk)
       }
       const body=JSON.parse(Buffer.concat(chunks).toString())
+      if(post){
+        if(!body||typeof body!=='object')return send(400)
+        try{return send(...await (post==='create'?chat.create(body):chat[post](id,body)))}
+        catch(e){
+          if(!e.code||!e.status)console.error(e)
+          return send(e.status??500,{error:e.status?e.code:'failed',message:e.message,files:e.files})
+        }
+      }
       if(!body||!Object.keys(body).length)return send(400)
       const sets=[],values=[]
       for(const [key,value] of Object.entries(body)){
@@ -184,6 +198,11 @@ export function api(db){
         delete r.text
       }
       return send(200,{results})
+    }
+    if(route==='options'&&chat)return send(200,await chat.options())
+    if(route==='threads'&&action==='run'&&chat){
+      const r=chat.view(id)
+      return r?send(200,r):send(404)
     }
     if(route==='quotas')return send(200,{quotas:P('SELECT provider,pool,used_pct usedPct,resets_at resetsAt,max(taken_at) takenAt FROM quotas GROUP BY provider,pool').all()})
     send(404)

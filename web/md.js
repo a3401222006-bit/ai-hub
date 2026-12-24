@@ -2,12 +2,13 @@
 const el = (tag, text) => { const n = document.createElement(tag); if (text != null) n.textContent = text; return n };
 
 function inline(parent, s) {
-  const re = /`([^`\n]+)`|\*\*([^*\n]+)\*\*|\[([^\]\n]+)\]\((https?:\/\/[^\s)]+)\)|(https?:\/\/[^\s<>)\]，。；、）]+)/g;
+  const re = /`([^`\n]+)`|\*\*([^*\n]+)\*\*|\[([^\]\n]+)\]\((https?:\/\/[^\s)]+|file:\/\/[^)\n]+)\)|(https?:\/\/[^\s<>)\]，。；、）]+)/g;
   let last = 0, m;
   while ((m = re.exec(s))) {
     if (m.index > last) parent.append(s.slice(last, m.index));
     if (m[1] != null) parent.append(el('code', m[1]));
     else if (m[2] != null) { const b = el('strong'); inline(b, m[2]); parent.append(b) }
+    else if (m[4]?.startsWith('file:')) { const c = el('code', m[3]); c.title = m[4].replace(/^file:\/+/, ''); parent.append(c) } // 网页打不开本地文件，只显示名字
     else { const a = el('a', m[3] ?? m[5]); a.href = m[4] ?? m[5]; a.target = '_blank'; a.rel = 'noopener noreferrer'; parent.append(a) }
     last = re.lastIndex;
   }

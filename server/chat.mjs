@@ -1,0 +1,256 @@
+// 发话、排队、插话、停止、撤回。每轮启动一次原厂命令行，跑完就退。
+import fs from 'node:fs'
+import path from 'node:path'
+import {hostname} from 'node:os'
+import {execFile} from 'node:child_process'
+import {promisify} from 'node:util'
+import {uid,tx,event} from './db.mjs'
+import {find,childEnv} from './cli.mjs'
+import {Snapshots,HubError,folderKey} from './snapshot.mjs'
+import * as claude from './runners/claude.mjs'
+import * as codex from './runners/codex.mjs'
+import * as antigravity from './runners/antigravity.mjs'
+
+const runners={claude,codex,antigravity}
+const NAME={claude:'Claude',codex:'GPT',antigravity:'Gemini'}
+const HOW={claude:'没找到 Claude 命令行',codex:'没找到 codex 命令行',antigravity:'没找到 agy 命令行'}
+const bad=m=>new HubError(400,'bad_request',m)
+const encode=dir=>dir.replace(/[^a-zA-Z0-9]/g,'-') // Claude 给项目文件夹起名的办法
+
+function check(b,needText=true){
+  if(needText&&(typeof b.text!=='string'||!b.text.trim()))throw bad('没有内容')
+  if(b.model!=null&&!/^\w[\w.:[\]-]{0,79}$/.test(b.model))throw bad('模型名不对')
+  if(b.effort!=null&&!/^[a-z]{1,10}$/.test(b.effort))throw bad('强度不对')
+}
+export class Chat{
+  constructor(db,{home,sourceHome,cli={}}){
+    Object.assign(this,{db,sourceHome,cli,active:new Map(),folders:new Set(),emit:()=>{}})
+    this.snaps=new Snapshots(path.join(home,'snapshots'),sourceHome)
+    db.prepare("UPDATE runs SET status='error',error='总管中途退出了，这一轮没跑完',ended_at=? WHERE status='running'").run(Date.now())
+  }
+  listen(f){this.emit=f}
+  cmd(id){
+    const c=this.cli[id]??find(id)
+    if(!c)throw new HubError(409,'no_cli',HOW[id])
+    return c
+  }
+  native(id){return this.db.prepare(`SELECT v.*,t.updated_at FROM natives v JOIN threads t ON t.id=v.thread_id WHERE v.thread_id=? AND v.state!='missing'`).get(id)}
+  lock(cwd){
+    const key=folderKey(cwd)
+    for(const k of this.folders)if(k===key||k.startsWith(key+path.sep)||key.startsWith(k+path.sep))
+      throw new HubError(409,'folder_busy','这个文件夹里还有别的会话在跑，等它结束或先停掉它。')
+    this.folders.add(key)
+    return ()=>this.folders.delete(key)
+  }
+  dir(cwd){
+    if(typeof cwd!=='string'||!path.isAbsolute(cwd))throw bad('文件夹要写完整路径')
+    try{if(fs.statSync(cwd).isDirectory())return path.resolve(cwd)}catch{}
+    throw bad('这个文件夹不存在：'+cwd)
+  }
+  async cwdOf(n){
+    let cwd=n.cwd
+    if(n.provider==='claude'&&n.path&&cwd){ // 会话中途可能换过文件夹，接旧会话要回到最初那个
+      const want=path.basename(path.dirname(n.path))
+      let d=cwd
+      while(encode(d)!==want&&path.dirname(d)!==d)d=path.dirname(d)
+      if(encode(d)!==want)throw new HubError(409,'no_folder','找不到这个会话原来的文件夹，接不上。')
+      cwd=d
+    }
+    if(!cwd&&n.provider==='antigravity'){
+      cwd=await antigravity.folderOf(this.cmd(n.provider),n.native_id,this.desktop(n))
+      if(cwd)this.db.prepare('UPDATE natives SET cwd=? WHERE id=?').run(cwd,n.id)
+    }
+    if(!cwd)throw new HubError(409,'no_folder','不知道这个会话属于哪个文件夹，接不上。')
+    return this.dir(cwd)
+  }
+  desktop(n){return n.provider==='antigravity'&&/[\\/]\.gemini[\\/]antigravity[\\/]/.test(n.path??'')}
+
+  async create(b){
+    check(b)
+    if(!Object.hasOwn(runners,b.provider))throw bad('没有这个 AI')
+    const cwd=this.dir(b.cwd),cmd=this.cmd(b.provider),threadId=uid(),now=Date.now()
+    const r=await this.start({threadId,provider:b.provider,cwd,cmd,...this.pick(b),fresh:nativeId=>{
+      tx(this.db,()=>{
+        this.db.prepare('INSERT INTO threads(id,title,project,machine,created_at,updated_at) VALUES(?,?,?,?,?,?)')
+          .run(threadId,Array.from(b.text.replace(/\s+/g,' ').trim()).slice(0,40).join(''),path.basename(cwd),hostname(),now,now)
+        this.db.prepare("INSERT INTO natives(id,thread_id,provider,origin,native_id,machine,cwd,adapter_version,state) VALUES(?,?,?,'app',?,?,?,0,'detached')")
+          .run(uid(),threadId,b.provider,nativeId,hostname(),cwd)
+        event(this.db,threadId)
+      })
+    }})
+    return [202,{threadId,runId:r.id}]
+  }
+  pick(b){return {text:b.text,model:b.model||null,effort:b.effort||null,force:b.force===true}}
+
+  async send(id,b){
+    check(b)
+    const run=this.active.get(id),mode=b.mode??'steer'
+    if(!['steer','queue','interrupt'].includes(mode))throw bad('不认识的发送方式')
+    if(run){
+      if(run.status==='stopping'&&mode==='steer'||run.status==='starting')return this.enqueue(run,b)
+      if(mode==='interrupt'){this.enqueue(run,b,true);this.halt(run);return [202,{runId:run.id,queued:true}]}
+      if(mode==='steer'&&await run.handle.steer(b.text)){
+        run.live.push({kind:'user',text:b.text})
+        run.block=null
+        this.push(run)
+        return [202,{runId:run.id,steered:true}]
+      }
+      if(this.active.get(id)===run)return this.enqueue(run,b)
+    }
+    const n=this.native(id)
+    if(!n)throw new HubError(404,'not_found','没有这个会话，或原文件已经不在了。')
+    const why=this.reason(n)
+    if(why)throw new HubError(409,'read_only',why)
+    const cmd=this.cmd(n.provider)
+    if(b.force!==true){
+      const last=this.db.prepare('SELECT max(ended_at) e FROM runs WHERE thread_id=?').get(id).e??0
+      if(n.updated_at>Date.now()-120000&&n.updated_at>last+5000)
+        throw new HubError(409,'recently_active','这个会话两分钟内在别处还有动静。两边同时聊会把记录弄乱，确定别处已经停了再继续。')
+      if(this.desktop(n))throw new HubError(409,'desktop_session','这是 Antigravity 桌面版的会话。先关掉桌面版再继续，免得两边同时写。')
+    }
+    const cwd=await this.cwdOf(n)
+    const r=await this.start({threadId:id,provider:n.provider,cwd,cmd,nativeId:n.native_id,desktop:this.desktop(n),...this.pick(b)})
+    return [202,{runId:r.id}]
+  }
+  enqueue(run,b,first){
+    run.queue[first?'unshift':'push'](this.pick(b))
+    this.push(run)
+    return [202,{runId:run.id,queued:true}]
+  }
+  reason(n){return ['app','scheduled'].includes(n.origin)?null:'这是派活或子 agent 的会话，只能看。'}
+
+  // 返回时：快照已存好、命令行已启动、会话编号已知
+  async start(o){
+    if(this.closing)throw new HubError(503,'closing','总管正在关闭')
+    if(this.active.has(o.threadId))throw new HubError(409,'thread_busy','这个会话刚刚已经开始跑了，稍等再发。')
+    const unlock=this.lock(o.cwd),P=s=>this.db.prepare(s)
+    const run={id:uid(),threadId:o.threadId,o,startedAt:Date.now(),status:'starting',live:[{kind:'user',text:o.text}],queue:[],block:null}
+    this.active.set(o.threadId,run)
+    let saved=false
+    const save=()=>{
+      P('INSERT INTO runs(id,thread_id,cwd,status,model,effort,before_ref,started_at) VALUES(?,?,?,?,?,?,?,?)').run(run.id,o.threadId,o.cwd,'running',o.model,o.effort,run.before??null,run.startedAt)
+      saved=true
+    }
+    const live={
+      begin:()=>{run.block=null},
+      text:(t,key)=>{
+        if(!run.block||key!==run.key){run.block={kind:'text',text:''};run.key=key;run.live.push(run.block)}
+        run.block.text+=t
+        this.push(run)
+      },
+      tool:(name,text)=>{run.block=null;run.live.push({kind:'tool',text:text?name+'：'+text:name});this.push(run)}
+    }
+    try{
+      this.emit('run',{threadId:o.threadId});this.push(run)
+      try{run.before=await this.snaps.take(o.cwd)}catch(e){if(!o.force||e.code!=='no_snapshot')throw e}
+      if(run.cancel)throw new HubError(409,'stopped','已停止')
+      if(!o.fresh)save()
+      run.handle=await runners[o.provider].run({...o,live,onNative:id=>{o.fresh(id);save()}})
+    }catch(e){
+      if(saved)P("UPDATE runs SET status=?,error=?,ended_at=? WHERE id=?").run(run.cancel?'interrupted':'error',e.message,Date.now(),run.id)
+      this.active.delete(o.threadId);unlock()
+      this.emit('live',{threadId:o.threadId,active:null});this.emit('run',{threadId:o.threadId})
+      throw e.status?e:new HubError(502,'start_failed',NAME[o.provider]+' 没启动成功：'+e.message)
+    }
+    run.status='running'
+    if(run.cancel||this.closing)this.halt(run)
+    this.push(run)
+    run.finished=this.finish(run,unlock)
+    return run
+  }
+  async finish(run,unlock){
+    const {o}=run
+    let r
+    try{r=await run.handle.done}catch(e){r={status:'error',error:e.message}}
+    let after=null,files=[],note=r.error??null
+    if(run.before)try{after=await this.snaps.take(o.cwd);files=await this.snaps.diff(o.cwd,run.before,after)}
+      catch(e){after=null;note=[note,'改动后的快照没存成，这一轮不能撤回：'+e.message].filter(Boolean).join('\n')}
+    this.db.prepare('UPDATE runs SET status=?,error=?,after_ref=?,changed_files=?,ended_at=? WHERE id=?').run(r.status,note,after,JSON.stringify(files),Date.now(),run.id)
+    unlock()
+    this.active.delete(run.threadId)
+    clearTimeout(run.timer);run.timer=null
+    this.emit('live',{threadId:run.threadId,active:null})
+    this.emit('run',{threadId:run.threadId})
+    const next=run.queue.shift()
+    if(!next||this.closing)return
+    // 出错就不接着跑排队的话，免得一连串失败；打断后要接着跑
+    if(r.status==='error')return this.db.prepare('UPDATE runs SET error=? WHERE id=?').run([note,'排队的话没有发出：'+[next,...run.queue].map(x=>x.text).join(' / ')].filter(Boolean).join('\n'),run.id)
+    const n=this.native(run.threadId)
+    this.start({...o,fresh:null,nativeId:n.native_id,desktop:this.desktop(n),...next}).then(x=>{x.queue.push(...run.queue);this.push(x)},e=>{
+      this.db.prepare('UPDATE runs SET error=? WHERE id=?').run('排队的话没有发出：'+next.text+'\n'+e.message,run.id)
+      this.emit('run',{threadId:run.threadId})
+    })
+  }
+  halt(run){
+    run.status='stopping'
+    if(run.handle)run.handle.stop();else run.cancel=true
+    this.push(run)
+  }
+  async stop(id){
+    const run=this.active.get(id)
+    if(run){run.queue=[];this.halt(run)}
+    return [200,{}]
+  }
+  shape(run){return {runId:run.id,startedAt:run.startedAt,status:run.status,model:run.o.model,effort:run.o.effort,live:run.live,queued:run.queue.map(q=>q.text)}}
+  push(run){ // 合并 120ms 内的小片段
+    run.timer??=setTimeout(()=>{
+      run.timer=null
+      if(this.active.get(run.threadId)===run)this.emit('live',{threadId:run.threadId,active:this.shape(run)})
+    },120)
+  }
+  view(id){
+    const n=this.native(id),run=this.active.get(id)
+    if(!n&&!run&&!this.db.prepare('SELECT 1 FROM threads WHERE id=?').get(id))return null
+    const reason=n?this.reason(n):run?null:'原会话文件已经不在了，只能看。'
+    const runs=this.db.prepare('SELECT * FROM runs WHERE thread_id=? ORDER BY started_at DESC LIMIT 20').all(id).map(r=>{
+      const changedFiles=JSON.parse(r.changed_files)
+      return {id:r.id,status:r.status,model:r.model,effort:r.effort,error:r.error,startedAt:r.started_at,endedAt:r.ended_at,changedFiles,undone:!!r.undone_at,
+        canUndo:!!(r.after_ref&&!r.undone_at&&changedFiles.length)}
+    }).filter(r=>r.status!=='running')
+    return {canSend:!reason,reason,active:run?this.shape(run):null,runs}
+  }
+  async undo(id,b){
+    const r=this.db.prepare('SELECT * FROM runs WHERE id=?').get(id)
+    if(!r)throw new HubError(404,'not_found','没有这一轮')
+    if(!r.after_ref||r.undone_at)throw new HubError(409,'cannot_undo','这一轮不能撤回')
+    const cwd=this.dir(r.cwd),unlock=this.lock(cwd)
+    try{
+      const restored=await this.snaps.undo(cwd,r.before_ref,r.after_ref,b.force===true)
+      this.db.prepare('UPDATE runs SET undone_at=? WHERE id=?').run(Date.now(),id)
+      this.emit('run',{threadId:r.thread_id})
+      return [200,{restored}]
+    }finally{unlock()}
+  }
+  async options(){
+    const folders=[],seen=new Set()
+    for(const {cwd} of this.db.prepare(`SELECT v.cwd,max(t.updated_at) u FROM natives v JOIN threads t ON t.id=v.thread_id
+      WHERE v.origin='app' AND v.cwd IS NOT NULL GROUP BY v.cwd ORDER BY u DESC`).all()){
+      try{
+        const key=folderKey(cwd)
+        if(!seen.has(key)){seen.add(key);folders.push({name:path.basename(cwd),cwd})}
+      }catch{}
+    }
+    if(!this.models||Date.now()-this.modelsAt>3600000){
+      this.modelsAt=Date.now()
+      this.models=Promise.all(Object.keys(runners).map(async id=>{
+        try{return {id,ok:true,message:'',models:await this.list(id)}}
+        catch(e){return {id,ok:e.code!=='no_cli',message:e.code==='no_cli'?e.message:'没读到模型列表，只能用默认模型',models:[]}}
+      }))
+      this.models.then(l=>{if(l.some(p=>p.message))this.models=null}) // 没读全就下次再试
+    }
+    return {providers:await this.models,folders}
+  }
+  async list(id){
+    const cmd=this.cmd(id)
+    if(id==='claude')return ['opus','sonnet','haiku','fable'].map(m=>({id:m,name:m[0].toUpperCase()+m.slice(1),efforts:m==='haiku'?[]:['low','medium','high','xhigh','max']}))
+    if(id==='codex')return codex.models(cmd)
+    const {stdout}=await promisify(execFile)(cmd[0],[...cmd.slice(1),'models'],{windowsHide:true,timeout:20000,env:await childEnv()})
+    return stdout.split('\n').map(l=>l.trim().split('\t')).filter(x=>x.length===2).map(([id,name])=>({id,name,efforts:[]}))
+  }
+  async close(){
+    this.closing=true
+    const all=[...this.active.values()]
+    for(const r of all)r.handle?r.handle.kill():r.cancel=true
+    await Promise.allSettled(all.map(r=>r.finished))
+  }
+}

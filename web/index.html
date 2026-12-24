@@ -4,11 +4,12 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>AI 总管</title>
+<link rel="icon" href="/icon.svg" type="image/svg+xml">
 <link rel="stylesheet" href="/style.css">
 </head>
 <body>
 <aside id="side" aria-label="会话">
-  <header><strong>AI 总管</strong><button id="theme" type="button">浅色</button></header>
+  <header><strong>AI 总管</strong><button id="newchat" type="button">新会话</button><button id="theme" type="button" aria-label="切换深浅主题">浅色</button></header>
   <label class="search"><span class="vh">搜索会话</span><input id="q" type="search" placeholder="搜索会话和内容" autocomplete="off"></label>
   <div class="filters" id="filters" role="group" aria-label="按 AI 筛选"></div>
   <label class="check"><input id="all" type="checkbox"> 显示派活、子 agent、定时和已归档</label>
@@ -24,8 +25,42 @@
     <button id="rename" type="button">改名</button>
     <button id="archive" type="button">归档</button>
   </header>
-  <div id="msgs" tabindex="0" aria-label="会话内容"><p class="empty">选一个会话开始看。</p></div>
-  <button id="latest" type="button" hidden>有新内容，跳到最新</button>
+  <section id="newbox" hidden aria-label="新会话">
+    <div class="new-inner">
+      <div class="field">
+        <span class="lbl">选 AI</span>
+        <div id="providers" class="providers" role="group" aria-label="选择 AI"></div>
+        <div id="p-notes" class="p-notes"></div>
+      </div>
+      <div class="field">
+        <label class="lbl" for="cwd">文件夹</label>
+        <input id="cwd" type="text" list="folders" placeholder="选择或输入绝对路径" autocomplete="off">
+        <datalist id="folders"></datalist>
+      </div>
+    </div>
+  </section>
+  <div id="stage">
+    <div id="msgs" tabindex="0" aria-label="会话内容"><p class="empty">选一个会话开始看。</p></div>
+    <button id="latest" type="button" hidden>有新内容，跳到最新</button>
+  </div>
+  <div id="foot" hidden>
+    <div id="err" class="alert" role="alert" hidden></div>
+    <div id="queued" class="queued" hidden></div>
+    <p id="nosend" class="nosend" hidden></p>
+    <form id="compose">
+      <label class="vh" for="input">输入消息</label>
+      <textarea id="input" rows="1" placeholder="发消息…（Enter 发送，Shift+Enter 换行）"></textarea>
+      <div class="bar">
+        <select id="model" aria-label="选择模型"><option value="">默认模型</option></select>
+        <select id="effort" aria-label="选择强度" hidden><option value="">默认强度</option></select>
+        <div class="acts">
+          <button id="stop" type="button" hidden>停止</button>
+          <select id="mode" aria-label="运行中发送方式" hidden></select>
+          <button id="send" type="submit">发送</button>
+        </div>
+      </div>
+    </form>
+  </div>
 </main>
 <script type="module" src="/app.js"></script>
 </body>

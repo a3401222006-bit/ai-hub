@@ -15,6 +15,16 @@ export function open(home){
   db.exec('PRAGMA busy_timeout=5000; PRAGMA journal_mode=WAL; PRAGMA foreign_keys=ON')
   if(!db.prepare('PRAGMA user_version').get().user_version)
     db.exec('BEGIN;'+fs.readFileSync(new URL('./schema.sql',import.meta.url),'utf8')+'COMMIT;')
+  if(db.prepare('PRAGMA user_version').get().user_version<2)tx(db,()=>{ // 导入线程可能同时打开，进了事务再看一次
+    if(db.prepare('PRAGMA user_version').get().user_version<2)db.exec(`
+      CREATE TABLE runs (           -- 从总管发出的一轮；和 turns 分开，因为 turns 会随重导删掉重建
+        id TEXT PRIMARY KEY, thread_id TEXT NOT NULL REFERENCES threads(id), cwd TEXT NOT NULL,
+        status TEXT NOT NULL CHECK (status IN ('running','done','interrupted','error')),
+        model TEXT, effort TEXT, error TEXT, before_ref TEXT, after_ref TEXT,
+        changed_files TEXT NOT NULL DEFAULT '[]', undone_at INTEGER, started_at INTEGER NOT NULL, ended_at INTEGER);
+      CREATE INDEX runs_thread ON runs(thread_id,started_at);
+      PRAGMA user_version=2;`)
+  })
   return db
 }
 export function tx(db,fn){
