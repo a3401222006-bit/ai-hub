@@ -4,13 +4,23 @@ import {fileURLToPath} from 'node:url'
 import {mask} from './mask.mjs'
 import {tx,event} from './db.mjs'
 import {flows} from './flows.mjs'
+import {exportThread,readItems} from './export.mjs'
 
 const web=fileURLToPath(new URL('../web/',import.meta.url))
 const types={'.html':'text/html','.js':'text/javascript','.mjs':'text/javascript','.css':'text/css','.svg':'image/svg+xml','.png':'image/png','.ico':'image/x-icon'}
 const threadSQL=`SELECT t.id,title,project,provider,origin,updated_at updatedAt,
   (SELECT count(*) FROM items WHERE thread_id=t.id AND kind='message') messageCount,
-  pinned,archived FROM threads t JOIN natives v ON v.thread_id=t.id`
-const boolThread=t=>({...t,pinned:!!t.pinned,archived:!!t.archived})
+  pinned,archived,t.tags FROM threads t JOIN natives v ON v.thread_id=t.id`
+function tags(value){
+  if(!Array.isArray(value)||value.some(s=>typeof s!=='string'))return null
+  const list=[...new Set(value.map(s=>s.trim()).filter(Boolean))]
+  return list.length<=8&&list.every(s=>[...s].length<=20)?list:null
+}
+function boolThread(t){
+  let list
+  try{list=tags(JSON.parse(t.tags))}catch{}
+  return {...t,tags:list??[],pinned:!!t.pinned,archived:!!t.archived}
+}
 function line(fd,pos){
   const parts=[]
   while(true){
@@ -138,6 +148,11 @@ export function api(db,chat){
         if(key==='title'&&typeof value==='string'&&value.trim()){
           sets.push('title=?','title_by_user=1')
           values.push(value.trim())
+        }else if(key==='tags'){
+          const list=tags(value)
+          if(!list)return send(400)
+          sets.push('tags=?')
+          values.push(JSON.stringify(list))
         }else if(['pinned','archived'].includes(key)&&typeof value==='boolean'){
           sets.push(key+'=?')
           values.push(+value)
@@ -174,9 +189,18 @@ export function api(db,chat){
       const hide=mine?flow.dispatched():new Set()
       return send(200,{threads:P(threadSQL+' WHERE messageCount>0'+filter+' ORDER BY updatedAt DESC').all().filter(t=>!hide.has(t.id)).map(boolThread)})
     }
-    if(route==='threads'&&action==='items'){
+    if(route==='threads'&&['items','export'].includes(action)){
+      const format=q.get('format')
+      if(action==='export'){
+        if(req.headers['x-ai-hub']!=='1')return send(403)
+        if(!['md','json'].includes(format))return send(400)
+      }
       const t=P(threadSQL+' WHERE t.id=?').get(id)
       if(!t)return send(404)
+      t.context=P(`SELECT context_used used,context_limit "limit" FROM turns
+        WHERE native_ref IN (SELECT id FROM natives WHERE thread_id=?) AND context_used IS NOT NULL
+        ORDER BY started_at DESC,rowid DESC LIMIT 1`).get(id)??null
+      if(action==='export')return exportThread(db,res,boolThread(t),format)
       const num=(key,d)=>q.has(key)?Number(q.get(key)):d
       const limit=Math.min(300,num('limit',100))
       if(!Number.isInteger(limit)||limit<1)return send(400)
@@ -185,10 +209,7 @@ export function api(db,chat){
       if(q.has('after'))start=num('after',0)+1
       if(q.has('around'))start=Math.max(1,Math.min(max-limit+1,num('around',1)-Math.floor(limit/2)))
       if(!Number.isSafeInteger(start))return send(400)
-      const items=P(`SELECT id,ord,kind,author,text,tool_name toolName,tool_status toolStatus,
-        tool_input toolInput,tool_output toolOutput,truncated,created_at createdAt
-        FROM items WHERE thread_id=? AND ord>=? AND ord<? ORDER BY ord`).all(id,start,start+limit)
-      for(const item of items)item.truncated=!!item.truncated
+      const items=readItems(db,id,start,start+limit)
       return send(200,{thread:boolThread(t),items,hasOlder:start>1&&max>0,hasNewer:start+limit<=max})
     }
     if(route==='items'&&action==='full'){
@@ -232,6 +253,7 @@ export function api(db,chat){
   }
   return {
     handle(req,res){handle(req,res).catch(e=>{
+      if(res.headersSent)return res.destroy()
       if(e instanceof SyntaxError||e instanceof URIError){res.writeHead(400);res.end('{}')}
       else{console.error(e.code);res.writeHead(500);res.end('{}')}
     })},

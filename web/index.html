@@ -17,6 +17,7 @@
   <button id="flows-btn" type="button">AI 之间</button>
   <label class="search"><span class="vh">搜索会话</span><input id="q" type="search" placeholder="搜索会话和内容" autocomplete="off"></label>
   <div class="filters" id="filters" role="group" aria-label="按 AI 筛选"></div>
+  <div class="filters" id="tag-filter" role="group" aria-label="按标签筛选" hidden></div>
   <label class="check"><input id="all" type="checkbox"> 显示定时和已归档</label>
   <nav id="list" aria-label="会话列表"></nav>
   <button id="health-link" hidden></button>
@@ -28,12 +29,29 @@
     <button id="back" type="button">会话</button>
     <h1 id="title"></h1>
     <span id="meta"></span>
+    <span id="context" tabindex="0" hidden></span>
+    <button id="tags" aria-haspopup="dialog">标签</button>
+    <button id="export" aria-haspopup="dialog">导出</button>
     <button id="back-flow" type="button" hidden>回到流程图</button>
     <button id="open-flow" type="button" hidden>派活</button>
     <button id="pin" type="button">置顶</button>
     <button id="rename" type="button">改名</button>
     <button id="archive" type="button">归档</button>
   </header>
+  <dialog id="editor" aria-labelledby="edit-title">
+    <strong id="edit-title">标签</strong>
+    <div id="chips"></div>
+    <input id="tag-input" aria-label="新标签" placeholder="回车加标签" autocomplete="off">
+    <button id="add-tag">添加</button>
+    <button id="save-tags">保存</button>
+    <button id="cancel-tags">取消</button>
+  </dialog>
+  <dialog id="download" aria-label="导出会话">
+    <button id="md">导出 Markdown</button>
+    <button id="json">导出 JSON</button>
+    <button id="close-download">关闭</button>
+    <div role="status" id="download-status"></div>
+  </dialog>
   <section id="newbox" hidden aria-label="新会话">
     <div class="new-inner">
       <div class="field">

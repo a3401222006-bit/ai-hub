@@ -1,0 +1,40 @@
+import {setImmediate} from 'node:timers/promises'
+import {pipeline} from 'node:stream/promises'
+import {mask} from './mask.mjs'
+
+export function readItems(db,id,start,end){
+  const items=db.prepare(`SELECT id,ord,kind,author,text,tool_name toolName,tool_status toolStatus,
+    tool_input toolInput,tool_output toolOutput,truncated,created_at createdAt
+    FROM items WHERE thread_id=? AND ord>=? AND ord<? ORDER BY ord LIMIT 300`).all(id,start,end)
+  for(const item of items)item.truncated=!!item.truncated
+  return items
+}
+
+const names={claude:'Claude',codex:'GPT',antigravity:'Gemini',user:'你',peer:'其他会话'}
+const date=ms=>ms==null?'':new Date(ms).toLocaleString('zh-CN')
+const json=value=>JSON.stringify(value,(_,v)=>mask(v))
+function markdown(i){
+  if(i.kind==='message')return `## ${names[i.author]??mask(i.author)} · ${date(i.createdAt)}\n\n${mask(i.text)??''}\n\n`
+  if(i.kind!=='tool')return ''
+  return '运行命令：'+mask([i.toolName,i.toolInput].filter(Boolean).join(' ')).replace(/[\r\n]+/g,' ')+'\n\n'
+}
+
+export async function exportThread(db,res,t,format){
+  const max=db.prepare('SELECT max(ord) m FROM items WHERE thread_id=?').get(t.id).m??0
+  const md=format==='md'
+  res.writeHead(200,{'Content-Type':(md?'text/markdown':'application/json')+'; charset=utf-8','Cache-Control':'no-store'})
+  async function* chunks(){
+    yield md?`# ${mask(t.title)}\n\nAI：${names[t.provider]??mask(t.provider)}  \n项目：${mask(t.project)||'无'}  \n导出时间：${date(Date.now())}\n\n`:
+      `{"thread":${json(t)},"items":[`
+    let start=1
+    while(start<=max&&!res.destroyed){
+      const rows=readItems(db,t.id,start,max+1)
+      if(!rows.length)break
+      yield md?rows.map(markdown).join(''):(start===1?'':',')+rows.map(json).join(',')
+      start=rows.at(-1).ord+1
+      await setImmediate()
+    }
+    if(!md)yield ']}'
+  }
+  await pipeline(chunks(),res)
+}

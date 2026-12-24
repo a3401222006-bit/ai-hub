@@ -1,6 +1,7 @@
 import { settings, initSettings } from '/settings.js';
 import { markdown } from '/md.js';
 import { drawQuota } from '/quota.js';
+import { filename } from '/filename.js';
 const $ = id => document.getElementById(id);
 const NAME = { claude: 'Claude', codex: 'GPT', antigravity: 'Gemini', jev: 'Jev', user: '你', peer: '别的会话', system: '系统' };
 const JEV = { pass: 'Jev 放行', check: 'Jev 要人看', fail: 'Jev 判没交出结果', none: 'Jev 没跑' };
@@ -55,6 +56,7 @@ function row(t, sub, onclick) {
   dot.setAttribute('aria-label', '正在运行'); dot.title = '正在运行';
   name.append(el('span', 'dot p-' + t.provider), el('span', 't-name', t.title || '未命名'), dot);
   b.append(name);
+  if (t.tags?.length) b.append(el('span', 'tags', t.tags.map(tag => '#' + tag).join(' ')));
   const s = el('small'); s.append(...sub); b.append(s); b.onclick = onclick; return b;
 }
 function setRunning(id, on) {
@@ -65,12 +67,13 @@ function setRunning(id, on) {
 function renderList() {
   const list = $('list'), top = list.scrollTop; list.replaceChildren();
   if (S.results) {
-    const rs = S.results.filter(r => !S.filter || r.provider === S.filter);
+    const byId = new Map(S.threads.map(t => [t.id, t.tags]));
+    const rs = S.results.map(r => ({ ...r, tags: byId.get(r.threadId) })).filter(matches);
     list.append(el('h2', '', rs.length ? `找到 ${rs.length}${S.results.length >= 50 ? '+' : ''} 条` : '没有找到'));
-    for (const r of rs) list.append(row({ id: r.threadId, title: r.title, provider: r.provider }, [`${NAME[r.author] || r.author}：`, r.snippet], () => open(r.threadId, r.ord)));
+    for (const r of rs) list.append(row({ ...r, id: r.threadId }, [`${NAME[r.author] || r.author}：`, r.snippet], () => open(r.threadId, r.ord)));
     return;
   }
-  const groups = new Map(), shown = S.threads.filter(t => !S.filter || t.provider === S.filter);
+  const groups = new Map(), shown = S.threads.filter(matches);
   for (const t of shown) { const k = t.pinned ? '置顶' : t.project || '没有项目'; if (!groups.has(k)) groups.set(k, []); groups.get(k).push(t) }
   const keys = [...groups.keys()].sort((a, b) => (b === '置顶') - (a === '置顶'));
   for (const k of keys) {
@@ -86,7 +89,36 @@ function renderFilters() {
     const b = el('button', '', n); b.type = 'button'; b.setAttribute('aria-pressed', String(S.filter === k)); b.onclick = () => { S.filter = k; renderFilters(); renderList() }; f.append(b);
   }
 }
-async function loadThreads() { S.threads = (await api('/api/threads?mine=1&all=' + ($('all').checked ? 1 : 0))).threads; renderList() }
+function matches(t) {
+  return (!S.filter || t.provider === S.filter) && (!S.tag || t.tags?.includes(S.tag));
+}
+let listVersion = 0;
+async function loadThreads() {
+  const version = ++listVersion;
+  const { threads } = await api('/api/threads?mine=1&all=' + ($('all').checked ? 1 : 0));
+  if (version !== listVersion) return;
+  S.threads = threads;
+  const counts = new Map();
+  for (const t of threads) for (const tag of t.tags) counts.set(tag, (counts.get(tag) || 0) + 1);
+  const top = [...counts.keys()].sort((a, b) => counts.get(b) - counts.get(a)).slice(0, 12);
+  if (!top.includes(S.tag)) S.tag = '';
+  const group = $('tag-filter');
+  group.hidden = !top.length;
+  const focused = group.contains(document.activeElement) && document.activeElement.textContent;
+  group.replaceChildren();
+  for (const tag of top) {
+    const b = el('button', '', tag);
+    b.setAttribute('aria-pressed', String(tag === S.tag));
+    b.onclick = () => {
+      S.tag = S.tag === tag ? '' : tag;
+      for (const button of group.children) button.setAttribute('aria-pressed', String(button.textContent === S.tag));
+      renderList();
+    };
+    group.append(b);
+    if (focused === tag) b.focus();
+  }
+  renderList();
+}
 
 /* ---- 选项与新会话 ---- */
 let optReq = null;
@@ -244,17 +276,25 @@ function renderRunFoot() {
   runFootEl.replaceChildren();
   if (S.newChat || S.newer || S.run?.active || !S.run?.runs?.length) return;
   const r = S.run.runs[0], files = r.changedFiles || [];
-  if (!('model' in r) && !r.pick && !files.length && !r.canUndo && !r.undone && r.status !== 'error' && r.status !== 'interrupted') return;
+  if (S.run.runs.length === 1 && !('model' in r) && !r.pick && !files.length && !r.canUndo && !r.undone && r.status !== 'error' && r.status !== 'interrupted') return;
   const card = el('div', 'run-card');
   if ('model' in r || r.pick) card.append(modelNote(r));
-  const earlier = S.run.runs.slice(1).filter(run => 'model' in run || run.pick);
+  const earlier = S.run.runs.slice(1);
   if (earlier.length) {
     const history = el('details', 'run-history');
-    history.append(el('summary', '', '前几轮用的模型'));
+    history.append(el('summary', '', '前几轮'));
     for (const run of earlier) {
       const line = modelNote(run);
       line.prepend(time(run.startedAt) + ' · ');
       if (run.error) line.append(el('span', 'bad', ' · ' + run.error));
+      line.append(` · 改了 ${run.changedFiles.length} 个文件 `);
+      if (run.undone) line.append('已撤回');
+      else if (run.canUndo) {
+        const btn = el('button', 'undo-btn', '撤回');
+        btn.setAttribute('aria-label', '撤回 ' + time(run.startedAt) + ' 的改动');
+        btn.onclick = () => undoRun(run.id, btn);
+        line.append(btn);
+      }
       history.append(line);
     }
     card.append(history);
@@ -291,6 +331,8 @@ function renderRunFoot() {
 }
 function renderHead() {
   const t = S.thread;
+  $('tags').hidden = $('export').hidden = !t;
+  drawContext(t?.context);
   $('head').hidden = !t && !S.newChat;
   if (S.newChat) {
     $('title').textContent = '新会话'; $('title').title = '新会话'; document.title = '新会话 · AI 总管';
@@ -317,6 +359,8 @@ async function loadRun(id, token) {
   } catch { }
 }
 async function open(id, ord, fromFlow = null) {
+  $('editor').close();
+  $('download').close();
   saveDraft();
   leaveFlows();
   const token = ++S.token;
@@ -340,6 +384,7 @@ async function more(dir) {
     const r = await api(`/api/threads/${S.cur}/items?limit=100&${dir === 'older' ? 'before=' + S.items[0].ord : 'after=' + S.items.at(-1).ord}`); if (token !== S.token) return;
     const h = m.scrollHeight, y = m.scrollTop;
     if (dir === 'older') { S.items = [...r.items, ...S.items]; S.older = r.hasOlder } else { S.items.push(...r.items); S.newer = r.hasNewer }
+    S.thread = r.thread; renderHead();
     renderItems(); renderLive(); renderRunFoot(); m.scrollTop = dir === 'older' ? y + m.scrollHeight - h : y;
   } finally { S.busy = false }
 }
@@ -482,15 +527,15 @@ async function stopRun() {
   }
 }
 async function undoRun(runId, btn) {
-  const id = S.cur, token = S.token;
+  const id = S.cur, token = S.token, label = btn.textContent;
   setErr(''); btn.disabled = true; btn.textContent = '正在撤回…';
   try {
     const res = await withForce(force => api(`/api/runs/${runId}/undo`, force ? { force: true } : {}, 'POST'));
-    if (res == null) { btn.disabled = false; btn.textContent = '撤回这一轮'; return }
+    if (res == null) { btn.disabled = false; btn.textContent = label; return }
     if (token === S.token && S.cur === id) await loadRun(id, token);
     if (res.kept?.length && token === S.token) setErr(`已撤回。这 ${res.kept.length} 个文件没有删，因为它们是被忽略的文件，或者之前就在：${res.kept.slice(0, 5).join('、')}${res.kept.length > 5 ? ' 等' : ''}`);
   } catch (e) {
-    btn.disabled = false; btn.textContent = '撤回这一轮';
+    btn.disabled = false; btn.textContent = label;
     if (token === S.token) setErr(e.message || '撤回失败。');
   }
 }
@@ -715,7 +760,126 @@ function connect() {
   });
   es.onerror = () => lazyStatus();
 }
-async function patch(body) { try { S.thread = await api('/api/threads/' + S.cur, body).then(r => r.thread ?? r); renderHead(); await loadThreads() } catch { alert('没保存成功，再试一次。') } }
+async function patch(body) {
+  const token = S.token, id = S.cur;
+  try {
+    const updated = await api('/api/threads/' + id, body);
+    if (token === S.token && id === S.cur) {
+      S.thread = { ...S.thread, ...updated };
+      renderHead();
+    }
+    await loadThreads();
+    return token === S.token;
+  } catch { if (token === S.token) alert('没保存成功，再试一次。') }
+}
+
+function drawContext(ctx) {
+  const box = $('context');
+  box.hidden = !ctx;
+  box.replaceChildren();
+  if (!ctx) return;
+  const { used, limit } = ctx;
+  const exact = used.toLocaleString() + (limit ? ' / ' + limit.toLocaleString() : '') + ' 个词元';
+  box.title = exact;
+  box.setAttribute('aria-label', '上下文 ' + exact);
+  box.style.color = '';
+  if (!limit) {
+    box.textContent = '上下文 ' + (used >= 10000 ? (used / 10000).toFixed(1) + ' 万' : used.toLocaleString());
+    return;
+  }
+  const pct = used / limit * 100;
+  box.textContent = '上下文 ' + Math.round(pct) + '%';
+  box.style.color = pct >= 90 ? 'var(--err)' : pct >= 70 ? 'var(--jev)' : '';
+  const track = el('i'), fill = el('b');
+  fill.style.width = Math.min(100, pct) + '%';
+  track.append(fill);
+  box.append(track);
+}
+
+$('tags').onclick = () => {
+  const draft = [...S.thread.tags], input = $('tag-input'), dialog = $('editor');
+  const save = $('save-tags');
+  save.disabled = false;
+  function draw() {
+    $('chips').replaceChildren();
+    for (const tag of draft) {
+      const b = el('button', '', tag + ' ×');
+      b.setAttribute('aria-label', '删除标签 ' + tag);
+      b.onclick = () => { draft.splice(draft.indexOf(tag), 1); draw(); input.focus() };
+      $('chips').append(b);
+    }
+  }
+  function add() {
+    const tag = input.value.trim();
+    input.focus();
+    if (tag && !draft.includes(tag)) {
+      if (draft.length >= 8 || [...tag].length > 20) {
+        input.setCustomValidity('最多 8 个标签，每个最多 20 字。');
+        input.reportValidity();
+        return false;
+      }
+      draft.push(tag);
+      draw();
+    }
+    input.value = '';
+    return true;
+  }
+  input.value = '';
+  input.setCustomValidity('');
+  input.oninput = () => input.setCustomValidity('');
+  input.onkeydown = e => {
+    if (e.key !== 'Enter' || e.isComposing || e.keyCode === 229) return;
+    e.preventDefault();
+    add();
+  };
+  $('add-tag').onclick = add;
+  $('cancel-tags').onclick = () => dialog.close();
+  save.onclick = async function submit() {
+    if (!add()) return;
+    save.disabled = true;
+    const saved = await patch({ tags: draft });
+    if (save.onclick !== submit) return;
+    save.disabled = false;
+    if (saved) dialog.close();
+  };
+  draw();
+  dialog.showModal();
+  input.focus();
+};
+
+$('export').onclick = () => {
+  const { id, title } = S.thread, token = S.token, dialog = $('download');
+  const controller = new AbortController();
+  dialog.onclose = () => { if (!dialog.open) controller.abort() };
+  $('close-download').onclick = () => dialog.close();
+  $('download-status').textContent = '';
+  for (const format of ['md', 'json']) {
+    $(format).disabled = false;
+    $(format).onclick = async function download() {
+      $('md').disabled = $('json').disabled = true;
+      $('download-status').textContent = '正在导出…';
+      try {
+        const response = await fetch(`/api/threads/${id}/export?format=${format}`, {
+          headers: { 'x-ai-hub': '1' }, signal: controller.signal
+        });
+        if (!response.ok) throw Error();
+        const blob = await response.blob();
+        if (controller.signal.aborted || token !== S.token || !dialog.open || $(format).onclick !== download) return;
+        const link = el('a');
+        link.href = URL.createObjectURL(blob);
+        link.download = filename(title || '会话', format);
+        link.click();
+        setTimeout(() => URL.revokeObjectURL(link.href), 30000);
+        dialog.close();
+      } catch {
+        if (controller.signal.aborted || token !== S.token || $(format).onclick !== download) return;
+        $('download-status').textContent = '导出失败，再试一次。';
+        $('md').disabled = $('json').disabled = false;
+      }
+    };
+  }
+  dialog.showModal();
+};
 
 $('newchat').onclick = openNewChat;
 $('flows-btn').onclick = openFlows;
