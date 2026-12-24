@@ -104,7 +104,8 @@ export function api(db,chat){
     if(extra!==undefined)return send(404)
     if(!get){
       const post=req.method==='POST'&&chat&&(route==='chats'&&!id?'create':route==='threads'&&['send','stop'].includes(action)?action:route==='runs'&&action==='undo'?'undo':null)
-      if(!post&&(req.method!=='PATCH'||route!=='threads'||!id||action))return send(405)
+      const settings=route==='settings'&&!id&&chat
+      if(!post&&(req.method!=='PATCH'||!settings&&(route!=='threads'||!id||action)))return send(405)
       const chunks=[]
       let size=0
       for await(const chunk of req){
@@ -112,7 +113,17 @@ export function api(db,chat){
         if(size>(post?1048576:65536))return send(413)
         chunks.push(chunk)
       }
-      const body=JSON.parse(Buffer.concat(chunks).toString())
+      let body
+      try{body=JSON.parse(Buffer.concat(chunks).toString())}catch(e){
+        if(settings)return send(400,{error:'bad_request',message:'设置内容的格式不对。'})
+        throw e
+      }
+      if(settings){
+        const result=chat.settings.patch(body)
+        if(!result)return send(400,{error:'bad_request',message:'设置项或选的值不对，请再检查一下。'})
+        emit('settings',{})
+        return send(200,result)
+      }
       if(post){
         if(!body||typeof body!=='object')return send(400)
         try{return send(...await (post==='create'?chat.create(body):chat[post](id,body)))}
@@ -208,7 +219,9 @@ export function api(db,chat){
       const f=flow.one(id)
       return f?send(200,f):send(404)
     }
-    if(route==='options'&&req.headers['x-ai-hub']!=='1')return send(403) // 会启动命令行，别的网页带不了这个头
+    if(route==='settings'&&!id&&chat)return send(200,chat.settings.view())
+    if(['options','health'].includes(route)&&req.headers['x-ai-hub']!=='1')return send(403) // 会启动命令行，别的网页带不了这个头
+    if(route==='health'&&chat)return send(200,await chat.health(q.get('fresh')==='1'))
     if(route==='options'&&chat)return send(200,await chat.options())
     if(route==='threads'&&action==='run'&&chat){
       const r=chat.view(id)

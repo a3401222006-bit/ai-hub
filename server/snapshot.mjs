@@ -33,12 +33,27 @@ function onDisk(root){
   }
   return f=>{const i=f.lastIndexOf('/'),d=i<0?'':f.slice(0,i);return dir(d)&&!!names(d).get(f.slice(i+1))?.isFile()}
 }
+export const repoName=key=>createHash('sha1').update(key).digest('hex')+'.git'
+const attributes='* -text !eol -filter -ident !working-tree-encoding\n'
+const refName=/^[0-9a-f]{40}-[0-9a-f]{8}$/
+function inspect(dir,cutoff,files){
+  let recent=false
+  for(const name of fs.readdirSync(dir)){
+    const file=path.join(dir,name),s=fs.lstatSync(file)
+    if(s.isSymbolicLink()||!s.isDirectory()&&(!s.isFile()||s.nlink!==1)||name.endsWith('.lock'))throw Error('仓库里有链接或正在写的文件')
+    if(s.mtimeMs>=cutoff)recent=true
+    if(s.isDirectory()){
+      if(inspect(file,cutoff,files))recent=true
+    }else files.set(file,s.mtimeMs)
+  }
+  return recent
+}
+
 export class Snapshots{
   constructor(root,home=os.homedir()){this.root=root;this.home=home}
-  git(cwd,args,input='',index){
-    const dir=path.join(this.root,createHash('sha1').update(folderKey(cwd)).digest('hex')+'.git')
+  git(cwd,args,input='',index,dir=path.join(this.root,repoName(folderKey(cwd)))){
     const env={...process.env}
-    for(const k of Object.keys(env))if(/^GIT_/i.test(k))delete env[k]
+    for(const k of Object.keys(env))if(/^(GIT_|TYPESAFE_API_KEY$)/i.test(k))delete env[k]
     Object.assign(env,{GIT_DIR:dir,GIT_WORK_TREE:cwd,GIT_LITERAL_PATHSPECS:'1',GIT_TERMINAL_PROMPT:'0',...index&&{GIT_INDEX_FILE:index}})
     return new Promise((resolve,reject)=>{
       const p=spawn('git',['-c','core.autocrlf=false','-c','core.longpaths=true','-c','core.fsmonitor=false','-c','gc.auto=0','-c','core.precomposeunicode=false','-c','core.hooksPath='+path.join(dir,'none'),...args],{cwd,env,windowsHide:true})
@@ -54,15 +69,88 @@ export class Snapshots{
       p.stdin.end(input)
     }).catch(e=>{throw e.git?noSnapshot(e.message.trim().split('\n').at(-1)):e})
   }
+  async clean(db,days,lock){
+    if(!Number.isInteger(days)||days<1||days>365)return
+    const cutoff=Date.now()-days*86400000,groups=new Map()
+    for(const row of db.prepare('SELECT id,cwd,ended_at,before_ref,after_ref FROM runs WHERE before_ref IS NOT NULL OR after_ref IS NOT NULL').all()){
+      let key
+      try{key=folderKey(row.cwd)}catch(e){
+        if(e.code!=='ENOENT')throw e
+        key=fold(path.resolve(row.cwd))
+      }
+      const name=repoName(key)
+      if(!groups.has(name))groups.set(name,{key,rows:[]})
+      groups.get(name).rows.push(row)
+    }
+    const root=stat(this.root)
+    if(root&&!root.isDirectory())return
+    const names=new Set(groups.keys())
+    for(const name of root?fs.readdirSync(this.root):[])if(/^[0-9a-f]{40}\.git$/.test(name))names.add(name)
+    const expire=db.prepare('UPDATE runs SET before_ref=NULL,after_ref=NULL WHERE id=? AND ended_at<?')
+    for(const name of names){
+      const {key,rows=[]}=groups.get(name)??{}
+      const unlock=lock(key,name)
+      if(!unlock)continue
+      try{
+        const keep=new Set()
+        for(const row of rows){
+          if(row.ended_at!=null&&row.ended_at<cutoff)expire.run(row.id,cutoff)
+          else for(const ref of [row.before_ref,row.after_ref])if(ref)keep.add(ref)
+        }
+        const dir=path.join(this.root,name)
+        if(!stat(this.root)?.isDirectory()||!stat(dir)?.isDirectory())continue
+        await this.prune(dir,keep,cutoff,days)
+      }catch(e){console.error('快照清理没完成',name,e.message)}
+      finally{unlock()}
+    }
+  }
+  async prune(dir,keep,cutoff,days){
+    const files=new Map()
+    const recent=inspect(dir,cutoff,files)||fs.lstatSync(dir).mtimeMs>=cutoff
+    if(!files.has(path.join(dir,'HEAD'))||!stat(path.join(dir,'objects'))?.isDirectory()||
+      !stat(path.join(dir,'refs'))?.isDirectory()||files.has(path.join(dir,'commondir'))||
+      files.has(path.join(dir,'objects','info','alternates')))return
+    // 名字对得上还不够，只认 init 写过的影子仓库，普通 Git 仓库也跳过。
+    const attrs=path.join(dir,'info','attributes')
+    if(!files.has(attrs)||fs.readFileSync(attrs,'utf8')!==attributes)return
+    const git=(args,input)=>this.git(dir,args,input,null,dir)
+    const stale=[]
+    for(const [file,time] of files){
+      if(path.dirname(file)!==path.join(dir,'outside')||!file.endsWith('.json'))continue
+      const ref=path.basename(file,'.json')
+      if(!refName.test(ref))return
+      if(time>=cutoff)keep.add(ref)
+      else if(!keep.has(ref))stale.push(file)
+    }
+    if(!keep.size&&!recent){
+      fs.rmSync(dir,{recursive:true})
+      return
+    }
+    const updates=[]
+    for(const ref of keep){
+      if(!refName.test(ref))return
+      updates.push('update refs/keep/'+ref+' '+treeOf(ref))
+    }
+    const refs=await git(['for-each-ref','--format=%(refname)','refs/keep/'])
+    for(const name of refs.trim().split('\n').filter(Boolean)){
+      const ref=name.slice('refs/keep/'.length)
+      if(!refName.test(ref))return
+      if(!keep.has(ref)&&files.get(path.join(dir,name))<cutoff)updates.push('delete '+name)
+    }
+    if(updates.length)await git(['update-ref','--stdin'],updates.join('\n')+'\n')
+    // prune 也读当前索引，不用 read-tree 换掉下轮扫描要用的索引
+    await git(['prune','--expire='+days+'.days.ago'])
+    for(const file of stale)fs.unlinkSync(file)
+  }
   async init(cwd){
-    const dir=path.join(this.root,createHash('sha1').update(folderKey(cwd)).digest('hex')+'.git')
+    const dir=path.join(this.root,repoName(folderKey(cwd)))
     if(!fs.existsSync(path.join(dir,'HEAD'))){
       fs.mkdirSync(dir,{recursive:true})
       await this.git(cwd,['init','-q'])
     }
     fs.mkdirSync(path.join(dir,'info'),{recursive:true})
     // 原样保存字节：不做换行转换，也不跑 LFS 之类的过滤器
-    fs.writeFileSync(path.join(dir,'info','attributes'),'* -text !eol -filter -ident !working-tree-encoding\n')
+    fs.writeFileSync(path.join(dir,'info','attributes'),attributes)
     fs.writeFileSync(path.join(dir,'info','exclude'),'node_modules/\n.venv/\n__pycache__/\n')
     return dir
   }
@@ -92,7 +180,7 @@ export class Snapshots{
     const ref=(await this.git(cwd,['write-tree'])).trim()+'-'+randomUUID().slice(0,8) // 同样的内容每次也各有编号，清单不混
     // 记下当时就在、但没进快照的东西（被忽略的、内嵌仓库、链接里的）：撤回时不许删
     const outside=[...hidden,...fresh.filter(f=>f.endsWith('/')||!now.has(f))]
-    if(outside.length)this.outside(dir,ref,outside)
+    this.outside(dir,ref,outside) // 撤回前的快照没有 runs 记录，空清单也留下时间戳
     return {ref,outside:[...outside,...[...want].filter(f=>!now.has(f))]}
   }
   outside(dir,ref,list){

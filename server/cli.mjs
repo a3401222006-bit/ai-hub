@@ -36,7 +36,7 @@ const listening=port=>new Promise(done=>{
 })
 export async function childEnv(){
   const env={}
-  for(const [k,v] of Object.entries(process.env))if(!/^(CLAUDE|ANTHROPIC|CODEX|MCP_|GIT_)/i.test(k)&&!/^(NODE_OPTIONS|ELECTRON_RUN_AS_NODE)$/i.test(k))env[k]=v
+  for(const [k,v] of Object.entries(process.env))if(!/^(CLAUDE|ANTHROPIC|CODEX|MCP_|GIT_)/i.test(k)&&!/^(TYPESAFE_API_KEY|NODE_OPTIONS|ELECTRON_RUN_AS_NODE)$/i.test(k))env[k]=v
   if(!Object.keys(env).some(k=>/^(https?|all)_proxy$/i.test(k))&&await listening(7897)){
     const no=Object.keys(env).find(k=>/^no_proxy$/i.test(k))??'NO_PROXY'
     Object.assign(env,{HTTP_PROXY:'http://127.0.0.1:7897',HTTPS_PROXY:'http://127.0.0.1:7897',[no]:[env[no],'127.0.0.1,localhost'].filter(Boolean).join(',')})
