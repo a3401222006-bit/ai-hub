@@ -31,6 +31,7 @@ test('AI 之间：按编号、原文、时间和上级编号对上，主页只�
     back(41, 'c2', 'MCP tool "gpt/ask_gpt" was moved to the background as task k1'),
     call(60, 'c3', 'Agent', { subagent_type: 'runner', prompt: '去找文件' }),
     back(61, 'c3', 'Async agent launched successfully.\nagentId: abc123 (internal)'),
+    call(95, 'c0', 'Write', { file_path: 'task.txt', content: '写页面，要有流程图' }),
     call(100, 'c4', 'Bash', { command: 'cd x; agy -p "$(cat task.txt)" --mode accept-edits' }),
     call(200, 'c5', 'Bash', { command: 'agy usage' }), // 只是查额度，不算派活
     call(210, 'c6', 'mcp__jev__ask_jev', { state: 'x', questions: { ok: { type: 'noul', instructions: 'Is it ok?' } } }),
@@ -44,7 +45,7 @@ test('AI 之间：按编号、原文、时间和上级编号对上，主页只�
   gpt(GPT2, 42, long, '长任务完成')
   gpt(GPT3, 5000, '来路不明的活', '好')
   writeLines(codexPath(H, `rollout-2026-12-01T10-00-00-${KID}.jsonl`), codex(KID, 20, '子任务', '子任务好了', { source: { subagent: { other: 'x' } }, parent_thread_id: GPT1 }))
-  writeLines(antigravityPath(H, AGY), agy(104, '写页面', '页面写好了'))
+  writeLines(antigravityPath(H, AGY), agy(104, '写页面，要有流程图', '页面写好了'))
   writeLines(antigravityPath(H, AGY.replace(/1$/, '3')), agy(400, '请只回复两个字：收到', '收到'))
   writeLines(antigravityPath(H, OWN), agy(3000, '我自己问的', '你好'))
   const app = await startApp(env)
@@ -63,7 +64,7 @@ test('AI 之间：按编号、原文、时间和上级编号对上，主页只�
     assert.equal(b.answer, '长任务完成')
     assert.ok(b.ask.startsWith('超长任务'))
     assert.deepEqual([c.label, c.ask, c.answer], ['子 agent · runner', '去找文件', '找到了'])
-    assert.deepEqual([d.to, d.label, d.ask, d.answer], ['antigravity', '命令行派活', '写页面', '页面写好了'])
+    assert.deepEqual([d.to, d.label, d.ask, d.answer], ['antigravity', '命令行派活', '写页面，要有流程图', '页面写好了'])
     assert.deepEqual([e.to, e.ask, e.answer], ['jev', '- Is it ok?', 'ok：0.9'])
     assert.equal((await app.req({ path: '/api/flows/nope' })).status, 404)
     assert.equal((await get('/api/flows/unlinked')).steps[0].answer, '好')

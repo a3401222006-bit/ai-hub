@@ -84,18 +84,11 @@ export function flows(db){
       if(kid)taken.set(kid,c)
       add(c.thread_id,{call:c,out,kid:kid||null})
     }
-    // 命令行派的 agy：开始前最近的一次调用
-    // 命令里写着原话的直接算；原话来自文件或变量的，只有唯一一个候选才算，拿不准就留在主页
-    const near=new Map()
-    for(const k of kids)if(!taken.has(k)&&k.provider==='antigravity'&&k.started!=null){
-      const text=k.text.slice(0,60),l=loose.filter(x=>x.agy&&k.started-x.c.at>-5000&&k.started-x.c.at<90000)
-      const said=l.findLast(x=>text&&(x.flat??=flat((field(x.c.input,'command')??x.c.input))).includes(text)),hit=said??l.at(-1)
-      if(!hit)continue
-      if(!near.has(hit))near.set(hit,{said:[],guess:[]})
-      near.get(hit)[said?'said':'guess'].push(k)
+    // 命令行派的 agy：命令里要写着原话。光时间接近不算，免得藏起用户自己的会话
+    for(const k of kids)if(!taken.has(k)&&k.provider==='antigravity'&&k.started!=null&&k.text){
+      const hit=loose.findLast(x=>x.agy&&k.started-x.c.at>-5000&&k.started-x.c.at<90000&&(x.flat??=flat(field(x.c.input,'command')??x.c.input)).includes(k.text.slice(0,60)))
+      if(hit){taken.set(k,hit.c);add(hit.c.thread_id,{call:{...hit.c,id:hit.c.id+':'+k.native_id},out:'',kid:k})}
     }
-    for(const [{c},{said,guess}] of near)
-      for(const k of [...said,...!said.length&&guess.length===1&&/[$`<|]|@\(/.test(c.input)?guess:[]]){taken.set(k,c);add(c.thread_id,{call:{...c,id:c.id+':'+k.native_id},out:'',kid:k})}
     // 用脚本派的 agy：那句话原样出现在 10 分钟内执行的命令或写的脚本里
     for(const k of kids)if(!taken.has(k)&&k.provider==='antigravity'&&k.started!=null){
       const c=scripted(k)

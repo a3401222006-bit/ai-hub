@@ -41,8 +41,9 @@ export async function run({cmd,cwd,nativeId,desktop,text,model,onNative,onProc,l
   }
 }
 // 会话文件里不记文件夹，只能问它自己
-export async function folderOf(cmd,id,desktop){
+export async function folderOf(cmd,id,desktop,onProc){
   const p=await launch(cmd,args(desktop))
+  onProc(p)
   const c=rpc(p,{onRequest:()=>({error:{code:-32601,message:'not supported'}}),onNotify(){}})
   const timer=setTimeout(()=>p.kill(),30000)
   try{

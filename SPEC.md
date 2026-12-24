@@ -62,7 +62,7 @@ server/main.mjs（启动、打印网址，不自动开浏览器；`export async 
 
 # 「AI 之间」（2026-12-24 用户提出）
 主页左栏只留用户自己的对话；AI 派给 AI 的活（含子 agent、命令行派的 agy）只在「AI 之间」页面看。
-- 对照关系现算，不落库（server/flows.mjs）：①返回里的会话编号 / agentId；②对方第一条发言含派活原文；③命令行派的 agy 用时间对（派出后 90 秒内开始）；④原厂记录里的上级编号；⑤用脚本派的 agy：那句话原样出现在 10 分钟内 Claude 执行的命令或写的脚本里。从总管里发起的会话永远算用户的。
+- 对照关系现算，不落库（server/flows.mjs）：①返回里的会话编号 / agentId；②对方第一条发言含派活原文；③命令行派的 agy：派出后 90 秒内开始，且命令里写着那句话；④原厂记录里的上级编号；⑤用脚本派的 agy：那句话原样出现在 10 分钟内 Claude 执行的命令或写的脚本里。只有时间接近、没有原话的不算，留在主页（2026-12-24 复核后定）。从总管里发起的会话永远算用户的。
 - `GET /api/threads?mine=1&all=0|1`：mine=1 去掉所有派活；all=1 只再加上定时和已归档。
 - `GET /api/flows` → `{flows:[{threadId,title,provider,updatedAt,count,to:[provider|'jev']}]}`，按最近排序；threadId='unlinked' 表示没对上发起会话的（title 已写好说明）。
 - `GET /api/flows/:threadId` → `{threadId,title,provider,steps:[step]}`，step = `{id,from,to,label,createdAt,ask,answer,jev,childThreadId,status:'done'|'running'|'error',steps:[step]}`。from/to 是 claude/codex/antigravity/jev；label 如「复核 · gpt-6.2-sol/medium」「子 agent · runner」，可能为空；jev 如 `{verdict:'pass'|'check'|'fail'|'none',text}` 或 null；steps 是对方又派出去的活（可嵌套）；ask/answer 可能为 null，已截到 3000 字。

@@ -22,7 +22,7 @@ const el = (tag, cls, text) => { const n = document.createElement(tag); if (cls)
 const liveEl = el('div'), runFootEl = el('div'); liveEl.id = 'live'; runFootEl.id = 'run-foot';
 
 async function api(path, body, method = body !== undefined ? 'PATCH' : 'GET') {
-  const opts = method === 'GET' ? undefined : { method, headers: { 'x-ai-hub': '1', ...(body !== undefined ? { 'content-type': 'application/json' } : {}) }, ...(body !== undefined ? { body: JSON.stringify(body) } : {}) };
+  const opts = method === 'GET' ? { headers: { 'x-ai-hub': '1' } } : { method, headers: { 'x-ai-hub': '1', ...(body !== undefined ? { 'content-type': 'application/json' } : {}) }, ...(body !== undefined ? { body: JSON.stringify(body) } : {}) };
   const r = await fetch(path, opts);
   const data = await r.json().catch(() => ({}));
   if (!r.ok) throw Object.assign(new Error(data.message || 'HTTP ' + r.status), { status: r.status, error: data.error, files: data.files });

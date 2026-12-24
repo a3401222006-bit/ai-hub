@@ -27,7 +27,7 @@ const START_MS=120000 // 命令行这么久还没准备好就算启动失败
 const inside=(a,b)=>a===b||b.startsWith(a.endsWith(path.sep)?a:a+path.sep)
 export class Chat{
   constructor(db,{home,sourceHome,cli={}}){
-    Object.assign(this,{db,sourceHome,cli,active:new Map(),starts:new Set(),folders:new Set(),emit:()=>{}})
+    Object.assign(this,{db,sourceHome,cli,active:new Map(),starts:new Set(),asking:new Set(),folders:new Set(),emit:()=>{}})
     this.snaps=new Snapshots(path.join(home,'snapshots'),sourceHome)
     db.prepare("UPDATE runs SET status='error',error='总管中途退出了，这一轮没跑完',ended_at=? WHERE status='running'").run(Date.now())
   }
@@ -77,7 +77,12 @@ export class Chat{
       cwd=d
     }
     if(!cwd&&n.provider==='antigravity'){
-      cwd=await antigravity.folderOf(this.cmd(n.provider),n.native_id,this.desktop(n))
+      cwd=await antigravity.folderOf(this.cmd(n.provider),n.native_id,this.desktop(n),p=>{
+        this.asking.add(p)
+        p.exited.then(()=>this.asking.delete(p))
+        if(this.closing)p.kill()
+      })
+      if(this.closing)throw new HubError(503,'closing','总管正在关闭')
       if(cwd)this.db.prepare('UPDATE natives SET cwd=? WHERE id=?').run(cwd,n.id)
     }
     if(!cwd)throw new HubError(409,'no_folder','不知道这个会话属于哪个文件夹，接不上。')
@@ -289,7 +294,8 @@ export class Chat{
     this.closing=true
     clearInterval(this.quotaTimer)
     for(const r of this.active.values())if(r.handle)r.handle.kill();else{r.cancel=true;r.proc?.kill()}
-    await Promise.allSettled([...this.starts]) // 还在启动的也等它退干净
+    for(const p of this.asking)p.kill()
+    await Promise.allSettled([...this.starts,...[...this.asking].map(p=>p.exited)]) // 还在启动的也等它退干净
     const all=[...this.active.values()]
     for(const r of all)r.handle.kill()
     await Promise.allSettled(all.map(r=>r.finished))

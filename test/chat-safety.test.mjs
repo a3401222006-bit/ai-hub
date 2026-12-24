@@ -91,7 +91,21 @@ test('别的网站打不开查询接口；命令行派活不会带走用户自�
   try {
     const titles = (await app.req({ path: '/api/threads?mine=1' })).json().threads.map(t => t.title).sort()
     assert.deepEqual(titles, ['主会话', '周末去哪里玩呀', '文件里的任务内容', '晚饭吃什么好呢'].sort())
+    assert.equal((await app.req({ path: '/api/options' })).status, 403)
     for (const p of ['/api/options', '/api/threads']) assert.equal((await app.req({ path: p, headers: { 'sec-fetch-site': 'cross-site' } })).status, 403)
     assert.equal((await app.req({ path: '/api/threads', headers: { 'sec-fetch-site': 'same-origin' } })).status, 200)
   } finally { await app.close(); env.cleanup() }
+})
+
+test('查旧会话的文件夹时卡住，关总管也会结束那个进程', async () => {
+  const env = makeEnv('ai-hub-ask-'), log = path.join(env.root, 'log')
+  const c = Object.create(Chat.prototype)
+  Object.assign(c, { db: { prepare: () => ({ run() { throw Error('库已关') }, get: () => ({}) }) }, asking: new Set(), starts: new Set(), active: new Map(), cli: { antigravity: [process.execPath, '-e', 'setInterval(()=>{},1000)'] }, native: () => ({ provider: 'antigravity', origin: 'app' }) })
+  try {
+    const sent = c.send('t', { text: 'hi', force: true }).catch(e => e)
+    await waitUntil(async () => c.asking.size, { label: '启动' })
+    const [p] = c.asking; let gone = false; p.exited.then(() => { gone = true })
+    await c.close()
+    assert.equal(gone, true); assert.ok(await sent instanceof Error)
+  } finally { env.cleanup() }
 })

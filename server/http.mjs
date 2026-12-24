@@ -208,6 +208,7 @@ export function api(db,chat){
       const f=flow.one(id)
       return f?send(200,f):send(404)
     }
+    if(route==='options'&&req.headers['x-ai-hub']!=='1')return send(403) // 会启动命令行，别的网页带不了这个头
     if(route==='options'&&chat)return send(200,await chat.options())
     if(route==='threads'&&action==='run'&&chat){
       const r=chat.view(id)

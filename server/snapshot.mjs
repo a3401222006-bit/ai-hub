@@ -17,6 +17,7 @@ export function folderKey(dir){
 }
 const stat=f=>{try{return fs.lstatSync(f)}catch(e){if(e.code==='ENOENT'||e.code==='ENOTDIR')return null;throw e}}
 const zlist=s=>s.split('\0').filter(Boolean)
+const treeOf=ref=>ref.split('-')[0]
 const fold=s=>process.platform==='win32'?s.toLowerCase():s
 // 只认磁盘上真实存在、大小写一致、中间不经过链接或目录联接的普通文件
 function onDisk(root){
@@ -65,7 +66,7 @@ export class Snapshots{
     fs.writeFileSync(path.join(dir,'info','exclude'),'node_modules/\n.venv/\n__pycache__/\n')
     return dir
   }
-  async take(cwd){return (await this.scan(cwd)).tree}
+  async take(cwd){return (await this.scan(cwd)).ref}
   async scan(cwd){
     const key=folderKey(cwd)
     if(key===folderKey(this.home)||path.dirname(key)===key)throw noSnapshot('这是家目录或整个盘，范围太大')
@@ -88,29 +89,30 @@ export class Snapshots{
     const gone=known.filter(f=>!want.has(f))
     if(gone.length)await this.git(cwd,['update-index','--force-remove','-z','--stdin'],gone.join('\0')+'\0')
     if(want.size)await this.git(cwd,['update-index','--add','--remove','-z','--stdin'],[...want].join('\0')+'\0')
-    const tree=(await this.git(cwd,['write-tree'])).trim()
+    const ref=(await this.git(cwd,['write-tree'])).trim()+'-'+randomUUID().slice(0,8) // 同样的内容每次也各有编号，清单不混
     // 记下当时就在、但没进快照的东西（被忽略的、内嵌仓库、链接里的）：撤回时不许删
     const outside=[...hidden,...fresh.filter(f=>f.endsWith('/')||!now.has(f))]
-    this.outside(dir,tree,[...new Set([...this.outside(dir,tree),...outside])])
-    return {tree,ignored:new Set([...want].filter(f=>!now.has(f)))}
+    if(outside.length)this.outside(dir,ref,outside)
+    return {ref,outside:[...outside,...[...want].filter(f=>!now.has(f))]}
   }
-  outside(dir,tree,list){
-    const f=path.join(dir,'outside',tree+'.json')
+  outside(dir,ref,list){
+    const f=path.join(dir,'outside',ref+'.json')
     if(!list)try{return JSON.parse(fs.readFileSync(f,'utf8'))}catch{return []}
     fs.mkdirSync(path.dirname(f),{recursive:true})
     fs.writeFileSync(f,JSON.stringify(list))
   }
   async diff(cwd,a,b){
-    const parts=(await this.git(cwd,['diff-tree','-r','-z','--no-renames','--name-status',a,b])).split('\0'),list=[]
+    const parts=(await this.git(cwd,['diff-tree','-r','-z','--no-renames','--name-status',treeOf(a),treeOf(b)])).split('\0'),list=[]
     for(let i=0;i+1<parts.length;i+=2)list.push({status:parts[i]==='T'?'M':parts[i],path:parts[i+1]})
     return list
   }
   async undo(cwd,before,after,force){
-    const {tree:now,ignored}=await this.scan(cwd) // 撤回前的状态也留底
+    const {ref:now,outside}=await this.scan(cwd) // 撤回前的状态也留底
     const dir=await this.init(cwd),at=f=>path.join(cwd,f)
     const all=await this.diff(cwd,before,after)
-    const old=this.outside(dir,before).map(fold),oldFiles=new Set(old),oldDirs=old.filter(f=>f.endsWith('/'))
-    const keep=f=>ignored.has(f)||oldFiles.has(fold(f))||oldDirs.some(d=>fold(f).startsWith(d))
+    // 改动前就在的、现在被忽略的，都不删
+    const safe=[...this.outside(dir,before),...outside].map(fold),files=new Set(safe),dirs=safe.filter(f=>f.endsWith('/'))
+    const keep=f=>files.has(fold(f))||dirs.some(d=>fold(f).startsWith(d))
     const kept=all.filter(f=>f.status==='A'&&keep(f.path)).map(f=>f.path),skip=new Set(kept)
     const changes=all.filter(f=>!skip.has(f.path))
     const added=new Set(changes.filter(f=>f.status==='A').map(f=>fold(f.path)))
@@ -118,15 +120,23 @@ export class Snapshots{
     const clash=changes.filter(f=>later.has(f.path)||f.status==='D'&&!added.has(fold(f.path))&&stat(at(f.path))?.isFile()).map(f=>f.path)
     if(clash.length&&!force)throw new HubError(409,'changed_since','这些文件在那一轮之后又被改过，撤回会把后来的改动也盖掉。',clash)
     const fail=(why,files)=>new HubError(409,'undo_failed','没撤回，文件都保持原样：'+why,files)
-    for(const {path:f} of changes)for(let d=path.posix.dirname(f);d!=='.';d=path.posix.dirname(d))
-      if(stat(at(d))?.isSymbolicLink())throw fail(`「${d}」现在是指向别处的链接，撤回会改到这个文件夹外面。`,[f])
-    // 先把要删、要盖的文件挪进暂存文件夹，全部成功才真正删掉；中途失败就挪回去
-    const hold=at('.ai-hub-undo-'+randomUUID().slice(0,8)),moved=[],removed=[],back=changes.filter(f=>f.status!=='A').map(f=>f.path)
+    const linked=f=>{for(let d=path.posix.dirname(f);d!=='.';d=path.posix.dirname(d))if(stat(at(d))?.isSymbolicLink())return d}
+    for(const {path:f} of changes)if(linked(f))throw fail(`「${linked(f)}」现在是指向别处的链接，撤回会改到这个文件夹外面。`,[f])
+    // 先在暂存文件夹里写好要还原的，再把要删、要盖的挪进来，最后把还原的挪出去；中途失败就倒着挪回去
+    const hold=at('.ai-hub-undo-'+randomUUID().slice(0,8)),moved=[],removed=[],placed=[],made=[],back=changes.filter(f=>f.status!=='A').map(f=>f.path)
     const index=path.join(dir,'undo-index')
-    let writing=false,file
+    let file
     try{
       fs.mkdirSync(hold)
+      if(back.length){
+        fs.rmSync(index,{force:true})
+        await this.git(cwd,['read-tree',treeOf(before)],'',index)
+        await this.git(cwd,['checkout-index','-z','--stdin','--prefix='+path.basename(hold)+'/new/'],back.join('\0')+'\0',index)
+        for(const f of back)if(!stat(path.join(hold,'new',f))){file=f;throw new Error('旧内容没取出来')}
+      }
+      // 从这里到结束都不等别的事，中间不会被总管自己的其他操作插进来
       for({path:file} of changes){
+        if(linked(file))throw new Error('所在的文件夹刚被换成了指向别处的链接')
         const s=stat(at(file))
         if(!s||s.isDirectory())continue
         const to=path.join(hold,String(moved.length))
@@ -136,22 +146,23 @@ export class Snapshots{
       file=null
       for(const {path:f} of changes.filter(f=>f.status==='A'))
         for(let d=path.dirname(at(f));d.length>cwd.length;d=path.dirname(d))try{fs.rmdirSync(d);removed.push(d)}catch{break} // 只删空文件夹
-      for(const f of back)if(stat(at(f))){file=f;throw new Error('原来的位置被别的东西占着')}
-      if(back.length){
-        fs.rmSync(index,{force:true})
-        await this.git(cwd,['read-tree',before],'',index)
-        writing=true
-        await this.git(cwd,['checkout-index','-z','--stdin'],back.join('\0')+'\0',index)
-        for(const f of back)if(!stat(at(f))){file=f;throw new Error('没写回去')}
+      for(file of back){
+        if(linked(file))throw new Error('所在的文件夹刚被换成了指向别处的链接')
+        for(const d of file.split('/').slice(0,-1).map((_,i,l)=>l.slice(0,i+1).join('/')))if(!stat(at(d))){fs.mkdirSync(at(d));made.push(at(d))}
+        if(stat(at(file)))throw new Error('原来的位置被别的东西占着')
+        const from=path.join(hold,'new',file)
+        fs.renameSync(from,at(file))
+        placed.push([at(file),from])
       }
     }catch(e){
       const why=(file?`「${file}」`:'')+(['EPERM','EBUSY','EACCES'].includes(e.code)?'正被别的程序占着，关掉再试。':e.message)
-      try{
-        if(writing)for(const f of back)fs.rmSync(at(f),{force:true})
-        for(const d of removed.reverse())fs.mkdirSync(d,{recursive:true})
-        for(const [from,to] of moved.reverse()){fs.mkdirSync(path.dirname(from),{recursive:true});fs.renameSync(to,from)}
-        fs.rmSync(hold,{recursive:true,force:true})
-      }catch(x){throw new HubError(500,'undo_failed',`撤回到一半出错，也没能全部放回去（${x.message}）。没放回的文件都还在：${hold}`)}
+      const stuck=[],step=fn=>{try{fn()}catch(x){stuck.push(x.message)}} // 一个放不回去不耽误别的
+      for(const [to,from] of placed.reverse())step(()=>fs.renameSync(to,from))
+      for(const d of made.reverse())step(()=>fs.rmdirSync(d))
+      for(const d of removed.reverse())step(()=>{if(!stat(d))fs.mkdirSync(d)})
+      for(const [from,to] of moved.reverse())step(()=>{if(stat(from))throw new Error(from+' 被占着');fs.renameSync(to,from)})
+      if(stuck.length)throw new HubError(500,'undo_failed',`撤回到一半出错，也没能全部放回去（${stuck[0]}）。没放回的文件都还在：${hold}`)
+      try{fs.rmSync(hold,{recursive:true,force:true})}catch{}
       throw fail(why,file?[file]:undefined)
     }finally{fs.rmSync(index,{force:true})}
     try{fs.rmSync(hold,{recursive:true,force:true,maxRetries:3})}catch{}
