@@ -8,10 +8,12 @@ const claude=[
   ...['medium','high','xhigh'].map(effort=>({model:'opus',effort}))
 ]
 // 要发到外面去，比界面上的遮盖更严：认证头、「密码=…」这类写法、长串随机字符也遮掉
-const scrub=s=>mask(s).replace(/\b(Basic|Bearer|Digest|Token)\s+[\w.+/~=-]{8,}/gi,'$1 [已遮住]')
-  .replace(/((?:pass(?:word|wd)?|pwd|secret|token|api[_-]?key|密码|口令|密钥)["']?\s*(?:[=:：]|是|为)\s*)("[^"\n]*"|'[^'\n]*'|[^\s,;，；。]+)/gi,'$1[已遮住]')
+const scrub=s=>mask(s.slice(0,20000)) // 先截短，免得超长的粘贴把后台卡住
+  .replace(/((?:proxy-)?authorization["']?\s*[:=]).*/gi,'$1 [已遮住]')
+  .replace(/\b(Basic|Bearer|Digest)\s+\S+/gi,'$1 [已遮住]')
+  .replace(/((?:pass(?:word|wd)?|pwd|secret|token|api[_-]?key|密码|口令|密钥)["']?\s*(?:[=:：]|是|为)\s*)("[^"\n]*"|'[^'\n]*'|[^\s，；。]+)/gi,'$1[已遮住]')
   .replace(/(:\/\/[^\s/:@]+:)[^\s/@]+@/g,'$1[已遮住]@')
-  .replace(/(?<![\w])(?=[\w+/=-]*\d)(?=[\w+/=-]*[A-Za-z])[\w+=-]{32,}/g,'[已遮住]')
+  .replace(/[\w+/=-]{32,}/g,x=>/\d/.test(x)&&/[a-z]/i.test(x)?'[已遮住]':x)
 const router=()=>import(pathToFileURL(process.env.MODEL_TRIAGE_ROUTER||path.join(os.homedir(),'.agents/skills/model-triage/scripts/router.mjs')))
 const key=()=>process.env.TYPESAFE_API_KEY
 

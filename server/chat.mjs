@@ -166,7 +166,10 @@ export class Chat{
     return [202,{runId:r.id}]
   }
   enqueue(run,b,first){
-    run.queue[first?'unshift':'push'](this.pick(b))
+    if(first){ // 连着打断两次，只做最后那句
+      if(run.queue[0]?.jump)(run.dropped??=[]).push(run.queue.shift().text)
+      run.queue.unshift({...this.pick(b),jump:true})
+    }else run.queue.push(this.pick(b))
     this.push(run)
     return [202,{runId:run.id,queued:true}]
   }
@@ -231,7 +234,7 @@ export class Chat{
     const {o}=run
     let r
     try{r=await run.handle.done}catch(e){r={status:'error',error:e.message}}
-    let after=null,files=[],note=r.error??null
+    let after=null,files=[],note=[r.error,run.dropped&&'被后来的打断取代，没有发出：'+run.dropped.join(' / ')].filter(Boolean).join('\n')||null
     if(run.before)try{after=await this.snaps.take(o.cwd);files=await this.snaps.diff(o.cwd,run.before,after)}
       catch(e){after=null;note=[note,'改动后的快照没存成，这一轮不能撤回：'+e.message].filter(Boolean).join('\n')}
     this.db.prepare('UPDATE runs SET status=?,error=?,after_ref=?,changed_files=?,ended_at=? WHERE id=?').run(r.status,note,after,JSON.stringify(files),Date.now(),run.id)
@@ -264,7 +267,7 @@ export class Chat{
     if(run){run.queue.length=0;this.halt(run)}
     return [200,{}]
   }
-  shape(run){return {runId:run.id,startedAt:run.startedAt,status:run.status,model:run.o.model,effort:run.o.effort,pick:run.o.pick,live:run.live,queued:run.queue.map(q=>q.text)}}
+  shape(run){return {runId:run.id,startedAt:run.startedAt,status:run.status,model:run.o.model,effort:run.o.effort,pick:run.o.pick,auto:!!run.o.auto,live:run.live,queued:run.queue.map(q=>q.text)}}
   push(run){ // 合并 120ms 内的小片段
     run.timer??=setTimeout(()=>{
       run.timer=null

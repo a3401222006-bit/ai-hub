@@ -254,12 +254,16 @@ function renderRunFoot() {
     for (const run of earlier) {
       const line = modelNote(run);
       line.prepend(time(run.startedAt) + ' · ');
+      if (run.error) line.append(el('span', 'bad', ' · ' + run.error));
       history.append(line);
     }
     card.append(history);
   }
   if (r.status === 'error') card.append(el('p', 'bad', r.error || '这一轮出错了。'));
-  else if (r.status === 'interrupted') card.append(el('p', 'run-note', '已停止'));
+  else { // 停止或正常结束的，也可能有没发出去的话要告诉用户
+    if (r.status === 'interrupted') card.append(el('p', 'run-note', '已停止'));
+    if (r.error) card.append(el('p', 'bad', r.error));
+  }
   if (files.length || r.canUndo || r.undone) {
     const rrow = el('div', 'run-row');
     if (files.length) {
@@ -308,7 +312,7 @@ async function loadRun(id, token) {
     if (token !== S.token || S.cur !== id || S.newChat) return;
     S.run = r;
     const last = r.active || r.runs[0]; // 上一轮是手动选的就接着用，不悄悄换
-    if (last && !last.pick && !S.drafts.get(id)?.picked) { S.drafts.set(id, { text: $('input').value, picked: true, model: last.model || '', effort: last.effort || '' }); renderModels(last.model || '', last.effort || '') }
+    if (last && !last.pick && !last.auto && !S.drafts.get(id)?.picked) { S.drafts.set(id, { text: $('input').value, picked: true, model: last.model || '', effort: last.effort || '' }); renderModels(last.model || '', last.effort || '') }
     renderComposer(); renderLive(); renderRunFoot();
   } catch { }
 }

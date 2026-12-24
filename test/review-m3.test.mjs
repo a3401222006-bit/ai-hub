@@ -74,3 +74,27 @@ test('查登录时断网不说成没登录；它自己说没登录才算', async
   assert.deepEqual(await get({ claude: cli('a', '{"loggedIn":false}', 1), codex: cli('b', 'Not logged in', 1), antigravity: cli('c', 'dial tcp: timeout', 1) }), ['bad', 'bad', 'warn'])
   assert.deepEqual(await get({ claude: cli('d', 'network error', 1), codex: cli('e', 'network error', 1), antigravity: cli('f', 'Please sign in', 1) }), ['warn', 'warn', 'bad'])
 })
+test('第二轮复核：短认证头、带分号的密码、带斜杠的长串也遮掉；超长符号不卡', async t => {
+  const seen = [], { go } = chatWith(t, seen)
+  await go('看日志 Authorization: Basic YTpi\n用 Bearer abc123\npassword=foo;bar42 ' + 'a1/b2/'.repeat(8) + ' 结尾')
+  for (const s of ['YTpi', 'abc123', 'bar42', 'a1/b2']) assert.ok(!seen[0].includes(s), s)
+  assert.match(seen[0], /结尾$/)
+  const at = Date.now(); await go('+'.repeat(1e6)); await go('password'.repeat(1e5)); assert.ok(Date.now() - at < 1000)
+})
+test('连着打断两次只做最后那句，被取代的那句会写明没发出', async t => {
+  const env = makeEnv(), cwd = path.join(env.root, 'w'); fs.mkdirSync(cwd)
+  let release; const gate = new Promise(r => release = r); let calls = 0
+  const app = await start({ ...env, port: 0, cli: { claude: [process.execPath, path.join(import.meta.dirname, 'fake-cli.mjs'), 'claude'] }, classify: async () => { if (++calls === 2) await gate; return f } })
+  t.after(async () => { await app.close(); env.cleanup() })
+  const req = async (p, body) => (await fetch(app.url + '/api/' + p, { method: body ? 'POST' : 'GET', headers: { 'x-ai-hub': '1' }, body: body && JSON.stringify(body) })).json()
+  const { threadId: id } = await req('chats', { provider: 'claude', cwd, auto: true, text: long }), run = () => req(`threads/${id}/run`)
+  await waitUntil(async () => !(await run()).active)
+  const first = req(`threads/${id}/send`, { auto: true, text: 'SLOW ' + long })
+  const act = await waitUntil(async () => { const a = (await run()).active; return a?.status === 'starting' && a })
+  assert.equal(act.auto, true)
+  for (const [mode, text] of [['queue', '排队的Q'], ['interrupt', '打断的B'], ['interrupt', '打断的C']]) await req(`threads/${id}/send`, { mode, text })
+  assert.deepEqual((await run()).active.queued, ['打断的C', '排队的Q'])
+  release(); await first
+  await waitUntil(async () => { const v = await run(); return !v.active && v.runs.length === 4 })
+  assert.match((await run()).runs[2].error, /没有发出：打断的B/)
+})
