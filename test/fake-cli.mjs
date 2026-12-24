@@ -21,6 +21,10 @@ function log(entry) {
   fs.appendFileSync(logFile, JSON.stringify({ provider, ...entry }) + '\n')
 }
 
+if (process.argv.includes('mcp') && process.argv.includes('list')) {
+  process.stdout.write('[{"name":"node_repl","enabled":true}]')
+  process.exit(0)
+}
 function send(obj) {
   process.stdout.write(JSON.stringify(obj) + '\n')
 }

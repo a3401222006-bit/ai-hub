@@ -145,8 +145,10 @@ export class Chat{
     if(this.active.get(id)?.o.readOnly)throw new HubError(409,'read_only','复核会话只能看。')
     const mode=b.mode??'steer'
     if(!['steer','queue','interrupt'].includes(mode))throw bad('不认识的发送方式')
-    const pending=this.reviews?.user(id)
-    if(pending)await pending
+    const w=this.reviews?.user(id)
+    return w?this.reviews.after(id,w,()=>this.deliver(id,b,mode)):this.deliver(id,b,mode)
+  }
+  async deliver(id,b,mode){
     const run=this.active.get(id)
     if(run){
       run.skipReview=true
@@ -175,6 +177,7 @@ export class Chat{
     }
     const cwd=await this.cwdOf(n)
     const r=await this.start({threadId:id,provider:n.provider,cwd,cmd,nativeId:n.native_id,desktop:this.desktop(n),...this.pick(b)})
+    this.reviews?.took(id)
     return [202,{runId:r.id}]
   }
   enqueue(run,b,first){
@@ -250,7 +253,7 @@ export class Chat{
     if(run.before)try{after=await this.snaps.take(o.cwd);files=await this.snaps.diff(o.cwd,run.before,after)}
       catch(e){after=null;note=[note,'改动后的快照没存成，这一轮不能撤回：'+e.message].filter(Boolean).join('\n')}
     this.db.prepare('UPDATE runs SET status=?,error=?,after_ref=?,changed_files=?,ended_at=?,text=?,answer=? WHERE id=?').run(run.stopped?'interrupted':r.status,mask(note),after,JSON.stringify(files),Date.now(),mask(o.text),lastAnswer(run.live),run.id)
-    if(o.readOnly)await this.reviews.restore(run,after,files)
+    if(o.readOnly)this.reviews.changed(run,after,files)
     unlock()
     this.active.delete(run.threadId)
     this.reviews?.finished(run,r,files)
@@ -305,6 +308,8 @@ export class Chat{
     const r=this.db.prepare('SELECT * FROM runs WHERE id=?').get(id)
     if(!r)throw new HubError(404,'not_found','没有这一轮')
     if(!r.after_ref||r.undone_at)throw new HubError(409,'cannot_undo','这一轮不能撤回')
+    const job=this.reviews?.jobs.get(r.thread_id)
+    if(job){this.reviews.stop(r.thread_id);await job.done}
     const cwd=this.dir(r.cwd),unlock=this.lock(cwd)
     try{
       const r2=await this.snaps.undo(cwd,r.before_ref,r.after_ref,b.force===true)

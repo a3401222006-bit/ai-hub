@@ -79,6 +79,7 @@ export class Reviews{
     const t=run?.thread_id,n=t&&this.chat.native(t)
     if(!n||this.chat.reason(n)||run.status!=='done'||this.last(t).id!==id||this.chat.active.has(t)||this.jobs.has(t)||this.waiting.has(t)||this.chat.closing)
       throw conflict('只能复核空闲会话里最后做完的一轮。')
+    if(run.undone_at)throw conflict('这一轮已经撤回了，不用复核。')
     const reviewId=uid()
     this.sql("INSERT INTO reviews(id,thread_id,run_id,status,updated_at) VALUES(?,?,?,'reviewing',?)").run(reviewId,t,id,Date.now())
     this.schedule(this.latest(t),run,false)
@@ -101,7 +102,7 @@ export class Reviews{
     await run.finished
     if(j.cancel)return
     const result=this.sql('SELECT * FROM runs WHERE id=?').get(run.id)
-    if(run.restoreError){r.opinion=result.answer;this.update(j,'needs_you',run.restoreError);return}
+    if(run.changed&&result.status==='done'){r.opinion=result.answer;this.update(j,'needs_you');return}
     if(result.status!=='done'){
       this.update(j,result.status==='interrupted'?'stopped':'error',result.error)
       return
@@ -164,19 +165,14 @@ export class Reviews{
       this.update(j,'reviewing')
     }
   }
-  async restore(run,after,files){
-    const j=run.o.job,cwd=run.o.cwd
-    if(!after){run.restoreError='没存好快照，请检查文件。';return}
-    if(!files.length)return
-    j.row.touched=1
-    try{
-      const {kept}=await this.chat.snaps.undo(cwd,run.before,after,false)
-      if(kept.length)throw Object.assign(Error(),{files:kept})
-      this.sql('UPDATE runs SET undone_at=? WHERE id=?').run(Date.now(),run.id)
-      this.update(j,j.row.status,'复核时改了文件，已还原。')
-    }catch(e){
-      run.restoreError='没能自动还原，请检查：'+(e.files?.length?e.files:files.map(f=>f.path)).join('、')
-    }
+  // 只读已经由命令行自己拦住，这时文件变了多半是用户在别处改的，所以只提醒，不自动还原
+  changed(run,after,files){
+    const j=run.o.job
+    if(after&&!files.length)return
+    if(after)j.row.touched=1
+    run.changed=after?'复核期间这些文件变了，没动它们：'+files.map(f=>f.path).slice(0,10).join('、')+(files.length>10?' 等':'')+'。不是你改的话，可以到复核会话里撤回那一轮。'
+      :'复核后的快照没存成，没法确认文件有没有变。'
+    this.update(j,j.row.status,run.changed)
   }
   resolve(id,{action}){
     const r=this.sql('SELECT * FROM reviews WHERE id=?').get(id)
@@ -188,13 +184,14 @@ export class Reviews{
       this.seen(r.thread_id)
     }else{
       if(!r.opinion)throw conflict('没有可以发回的意见。')
+      if(this.last(r.thread_id).undone_at)throw conflict('这一轮已经撤回了。想接着改，就直接打字告诉它。')
       this.schedule(r,this.last(r.thread_id),true)
     }
     return [200,{}]
   }
   stop(id){
     const job=this.jobs.get(id)??this.chat.active.get(id)?.o.job
-    this.waiting.delete(id)
+    this.drop(id)
     if(job&&!job.cancel){
       job.cancel=true
       job.controller.abort()
@@ -204,20 +201,33 @@ export class Reviews{
     }
     return [200,{}]
   }
+  // 用户说话：复核在跑就先停掉，等它退干净再按顺序发；返回 null 表示不用等
   user(id){
+    if(this.waiting.has(id))return this.waiting.get(id)
     const j=this.jobs.get(id)
-    if(!j){
-      const r=this.latest(id)
-      if(r?.status==='needs_you')this.update({row:r},'stopped','你已接手。')
-      return
-    }
+    if(!j)return null
     this.stop(id)
-    const ticket={}
-    this.waiting.set(id,ticket)
-    return j.done.then(()=>{
-      if(this.waiting.get(id)!==ticket)throw conflict('已停止。')
-      this.waiting.delete(id)
+    const w={tail:j.done}
+    this.waiting.set(id,w)
+    return w
+  }
+  after(id,w,send){
+    const p=w.tail.catch(()=>{}).then(()=>{
+      if(w.stopped)throw conflict('已停止，这句没有发出。')
+      return send()
     })
+    w.tail=p
+    p.catch(()=>{}).then(()=>{if(w.tail===p&&this.waiting.get(id)===w)this.waiting.delete(id)})
+    return p
+  }
+  drop(id){
+    const w=this.waiting.get(id)
+    if(w)w.stopped=true
+    this.waiting.delete(id)
+  }
+  took(id){ // 话真的发出去了，才算用户接手
+    const r=this.latest(id)
+    if(r?.status==='needs_you')this.update({row:r},'stopped','你已接手。')
   }
   running(){
     const ids=new Set(this.jobs.keys())
@@ -226,12 +236,12 @@ export class Reviews{
   }
   stopAll(){
     const ids=this.running()
-    this.waiting.clear()
+    for(const id of [...this.waiting.keys()])this.drop(id)
     for(const id of ids)this.chat.stop(id)
     return [200,{stopped:ids.length}]
   }
   shutdown(){
-    this.waiting.clear()
+    for(const id of [...this.waiting.keys()])this.drop(id)
     for(const j of this.jobs.values()){j.cancel=true;j.controller.abort()}
   }
   idle(){return Promise.allSettled([...this.jobs.values()].map(j=>j.done))}

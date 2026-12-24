@@ -118,7 +118,7 @@ test('无结论、多结论、就这样、收件箱和看过',async t=>{
   assert.ok(!(await api('threads?mine=1&all=1')).threads.some(i=>i.id===native.thread_id))
   assert.ok(!(await api('search?mine=1&q=review-only-probe')).results.length)
 })
-test('自动只在打开且有改动时跑，复核者改动被撤回，Claude 只读',async t=>{
+test('自动只在打开且有改动时跑，复核期间的改动只提醒不还原，Claude 只读',async t=>{
   const {api,create,wait,events,cwd}=await setup(t,[{text:pass,touch:true}])
   const a=await create('WRITE','codex')
   assert.equal((await wait(a.threadId)).review,null)
@@ -127,9 +127,10 @@ test('自动只在打开且有改动时跑，复核者改动被撤回，Claude �
   assert.equal((await wait(b.threadId)).review,null)
   fs.writeFileSync(path.join(cwd,'a.txt'),'new')
   const c=await create('WRITE','codex')
-  const v=await wait(c.threadId,end('passed'))
+  const v=await wait(c.threadId,end('needs_you'))
   assert.equal(v.review.touched,true,JSON.stringify(v.review))
-  assert.match(fs.readFileSync(path.join(cwd,'a.txt'),'utf8'),/codex/)
+  assert.match(v.review.note,/a\.txt/);assert.equal(v.review.opinion,pass)
+  assert.match(fs.readFileSync(path.join(cwd,'a.txt'),'utf8'),/review/)
   const args=events().find(x=>x.provider==='claude'&&x.event==='start').args
   assert.ok(args.includes('Read,Grep,Glob')&&!args.includes('bypassPermissions'))
 })
@@ -169,6 +170,42 @@ test('复核时发话、刚结束就停、全部停止多轮且清队',async t=>
   assert.equal((await view(id)).review.status,'stopped')
   assert.equal((await view(other.threadId)).runs.length,1)
   assert.ok(!(await api('inbox')).items.some(x=>x.threadId===other.threadId))
+})
+test('复核期间用户自己改的文件不动；连发两句都发出去；停止后等着的那句不发',async t=>{
+  const {api,create,review,wait,events,log,cwd,view}=await setup(t,[pass])
+  const c=await create(),id=c.threadId,at=f=>path.join(cwd,f)
+  writeFile(log+'.hold','yes')
+  const start=async run=>{
+    const n=events().filter(x=>x.text?.startsWith('只读复核，')).length
+    await api('runs/'+run+'/review',{})
+    await waitUntil(()=>events().filter(x=>x.text?.startsWith('只读复核，')).length>n)
+  }
+  await wait(id);await start(c.runId)
+  fs.writeFileSync(at('a.txt'),'USER EDIT');fs.writeFileSync(at('mine.txt'),'mine')
+  await Promise.all(['one','two'].map(text=>api('threads/'+id+'/send',{text,mode:'queue'})))
+  const v=await wait(id,r=>!r.active&&r.runs.length===3)
+  assert.equal(v.review.status,'stopped');assert.match(v.review.note,/mine\.txt/)
+  assert.equal(fs.readFileSync(at('a.txt'),'utf8'),'USER EDIT');assert.equal(fs.readFileSync(at('mine.txt'),'utf8'),'mine')
+  assert.deepEqual(events().filter(x=>x.event==='prompt'&&/^(one|two)$/.test(x.text)).map(x=>x.text),['one','two'])
+  await start(v.runs[0].id)
+  const late=api('threads/'+id+'/send',{text:'late'}).then(()=>'sent',e=>e.message)
+  await waitUntil(async()=>(await view(id)).review.status==='stopped')
+  await api('threads/'+id+'/stop',{})
+  assert.match(await late,/已停止|sent/)
+  await waitUntil(async()=>!(await api('inbox')).running.length)
+  assert.equal((await view(id)).active,null)
+})
+test('等你定时：话没发出去就不算接手；撤回后不能再按意见改',async t=>{
+  const {api,create,review,wait,view,db}=await setup(t,['看不出结论'])
+  const c=await create('WRITE'),id=c.threadId
+  await review(c)
+  const {review:v}=await wait(id,end('needs_you'))
+  db.prepare('UPDATE natives SET cwd=? WHERE thread_id=?').run('Z:\\没有这个文件夹',id)
+  await assert.rejects(api('threads/'+id+'/send',{text:'hi'}))
+  assert.equal((await view(id)).review.status,'needs_you')
+  await api('runs/'+c.runId+'/undo',{})
+  await assert.rejects(api('reviews/'+v.id+'/resolve',{action:'fix'}),/撤回/)
+  await assert.rejects(api('runs/'+c.runId+'/review',{}),/撤回/)
 })
 test('复核在启动的任何时刻被停，都不留进程、不占文件夹',async t=>{
   const {api,create,wait,log,db}=await setup(t)

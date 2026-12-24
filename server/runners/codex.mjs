@@ -1,11 +1,23 @@
 import path from 'node:path'
-import {launch,rpc} from '../cli.mjs'
+import {execFile} from 'node:child_process'
+import {promisify} from 'node:util'
+import {launch,rpc,childEnv} from '../cli.mjs'
 import {HubError} from '../snapshot.mjs'
 
 const input=text=>[{type:'text',text}]
 const hello={clientInfo:{name:'ai-hub',title:'AI Hub',version:'0.2.0'}}
+// 外部工具（MCP）不受只读沙箱限制，复核时全关掉；列不出来就不启动
+export async function readOnlyArgs(cmd,cwd){
+  const off=['--disable','plugins']
+  const {stdout}=await promisify(execFile)(cmd[0],[...cmd.slice(1),...off,'mcp','list','--json'],{cwd,windowsHide:true,timeout:20000,env:await childEnv()})
+  for(const {name} of JSON.parse(stdout)){
+    if(!/^[\w-]+$/.test(name))throw new Error('关不掉外部工具「'+name+'」，没有启动复核')
+    off.push('-c','mcp_servers.'+name+'.enabled=false')
+  }
+  return process.platform==='win32'?['--enable','prefer_mxc',...off]:off
+}
 export async function run({cmd,cwd,readOnly,nativeId,text,model,effort,onNative,onProc,live}){
-  const p=await launch(cmd,['app-server',...readOnly&&process.platform==='win32'?['--enable','prefer_mxc']:[]],cwd)
+  const p=await launch(cmd,['app-server',...readOnly?await readOnlyArgs(cmd,cwd):[]],cwd)
   onProc(p)
   let turn,thread,stopped=false,finish
   const finished=new Promise(r=>finish=r)
