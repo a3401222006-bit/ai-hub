@@ -147,6 +147,7 @@ export class Chat{
       if(!o.fresh)save()
       run.handle=await runners[o.provider].run({...o,live,onNative:id=>{o.fresh(id);save()}})
     }catch(e){
+      if(run.queue.length)e.message+='\n排队的话没有发出：'+run.queue.map(q=>q.text).join(' / ')
       if(saved)P("UPDATE runs SET status=?,error=?,ended_at=? WHERE id=?").run(run.cancel?'interrupted':'error',e.message,Date.now(),run.id)
       this.active.delete(o.threadId);unlock()
       this.emit('live',{threadId:o.threadId,active:null});this.emit('run',{threadId:o.threadId})

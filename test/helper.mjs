@@ -195,8 +195,8 @@ export function openSse(port, { headers = {}, timeoutMs = 10_000 } = {}) {
   })
 }
 
-export async function startApp(env, { timeoutMs = 10_000 } = {}) {
-  const srv = await start({ port: 0, home: env.home, sourceHome: env.sourceHome })
+export async function startApp(env, { timeoutMs = 10_000, cli } = {}) {
+  const srv = await start({ port: 0, home: env.home, sourceHome: env.sourceHome, cli })
   const port = Number(new URL(srv.url).port)
   try {
     const state = await waitUntil(async () => {
