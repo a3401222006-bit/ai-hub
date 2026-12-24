@@ -1,0 +1,203 @@
+import fs from 'node:fs'
+import path from 'node:path'
+import {fileURLToPath} from 'node:url'
+import {mask} from './mask.mjs'
+import {tx,event} from './db.mjs'
+
+const web=fileURLToPath(new URL('../web/',import.meta.url))
+const types={'.html':'text/html','.js':'text/javascript','.mjs':'text/javascript','.css':'text/css','.svg':'image/svg+xml','.png':'image/png','.ico':'image/x-icon'}
+const threadSQL=`SELECT t.id,title,project,provider,origin,updated_at updatedAt,
+  (SELECT count(*) FROM items WHERE thread_id=t.id AND kind='message') messageCount,
+  pinned,archived FROM threads t JOIN natives v ON v.thread_id=t.id`
+const boolThread=t=>({...t,pinned:!!t.pinned,archived:!!t.archived})
+function line(fd,pos){
+  const parts=[]
+  while(true){
+    const buf=Buffer.allocUnsafe(65536)
+    const len=fs.readSync(fd,buf,0,buf.length,pos)
+    if(!len)throw Error()
+    const end=buf.subarray(0,len).indexOf(10)
+    if(end>=0)return JSON.parse(Buffer.concat([...parts,buf.subarray(0,end)]).toString())
+    parts.push(buf.subarray(0,len))
+    pos+=len
+  }
+}
+function full(i){
+  const fd=fs.openSync(i.path,'r')
+  try{
+    let input=i.toolInput,output=i.toolOutput
+    if(i.kind==='tool'){
+      const o=line(fd,i.raw_offset)
+      if(i.provider==='claude'){
+        input=o.message.content.find(b=>b.id===i.native_key)?.input
+        if(i.output_offset!=null)output=line(fd,i.output_offset).message.content.find(b=>b.tool_use_id===i.native_key)?.content
+      }else if(i.provider==='codex'){
+        const x=o.payload.item
+        input=x.command??x.changes??x.arguments??x.tool??x.path
+        output=x.aggregated_output??x.stdout??x.result??x.output
+      }else{
+        const call=o.tool_calls[Number(i.native_key.split(':c')[1])]
+        input=call.args??call.arguments
+        if(i.output_offset!=null){
+          const r=line(fd,i.output_offset)
+          output=r.content??r.error
+        }
+      }
+    }
+    const str=x=>x==null?null:typeof x==='string'?x:JSON.stringify(x)
+    return {text:i.text,toolInput:str(input),toolOutput:str(output)}
+  }finally{fs.closeSync(fd)}
+}
+export function api(db){
+  const P=sql=>db.prepare(sql)
+  const clients=new Map()
+  let progress={scanning:true,filesTotal:0,filesDone:0}
+  const pruned=()=>Number(P("SELECT value FROM meta WHERE key='events_pruned_to'").get().value)
+  const seq=()=>P('SELECT max(seq) s FROM events').get().s??pruned()
+  function flush(){
+    for(const [res,last] of clients){
+      let cursor=last
+      if(cursor<pruned()){
+        res.write('event: resync\ndata: {}\n\n')
+        cursor=seq()
+      }
+      for(const e of P('SELECT * FROM events WHERE seq>? ORDER BY seq').all(cursor)){
+        res.write('id: '+e.seq+'\nevent: '+e.type+'\ndata: '+JSON.stringify({threadId:e.thread_id})+'\n\n')
+        cursor=e.seq
+      }
+      clients.set(res,cursor)
+    }
+  }
+  const timer=setInterval(()=>{for(const res of clients.keys())res.write(': keepalive\n\n')},20000)
+  async function handle(req,res){
+    const send=(status,obj={})=>{
+      res.writeHead(status,{'Content-Type':'application/json; charset=utf-8'})
+      res.end(JSON.stringify(obj,(_,v)=>mask(v)))
+    }
+    const host=req.headers.host,port=req.socket.localPort
+    if(!['127.0.0.1:'+port,'localhost:'+port].includes(host))return send(403)
+    const get=req.method==='GET'
+    if(!get&&(req.headers['x-ai-hub']!=='1'||('origin' in req.headers&&req.headers.origin!=='http://'+host)))return send(403)
+    const {pathname,searchParams:q}=new URL(req.url,'http://'+host)
+    const [,prefix,route,id,action,extra]=pathname.split('/')
+    if(prefix!=='api'){
+      if(!get)return send(405)
+      const name=decodeURIComponent(pathname.slice(1))||'index.html'
+      if(!/^[\w./-]+$/.test(name)||name.includes('..')||name.startsWith('/'))return send(404)
+      try{
+        const file=fs.realpathSync(path.join(web,name))
+        if(!file.startsWith(fs.realpathSync(web)+path.sep))return send(404)
+        const data=fs.readFileSync(file)
+        res.writeHead(200,{'Content-Type':types[path.extname(file)]||'application/octet-stream',
+          'Content-Security-Policy':"default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; frame-ancestors 'none'",
+          'X-Content-Type-Options':'nosniff'})
+        return res.end(data)
+      }catch{return send(404)}
+    }
+    if(extra!==undefined)return send(404)
+    if(!get){
+      if(req.method!=='PATCH'||route!=='threads'||!id||action)return send(405)
+      const chunks=[]
+      let size=0
+      for await(const chunk of req){
+        size+=chunk.length
+        if(size>65536)return send(413)
+        chunks.push(chunk)
+      }
+      const body=JSON.parse(Buffer.concat(chunks).toString())
+      if(!body||!Object.keys(body).length)return send(400)
+      const sets=[],values=[]
+      for(const [key,value] of Object.entries(body)){
+        if(key==='title'&&typeof value==='string'&&value.trim()){
+          sets.push('title=?','title_by_user=1')
+          values.push(value.trim())
+        }else if(['pinned','archived'].includes(key)&&typeof value==='boolean'){
+          sets.push(key+'=?')
+          values.push(+value)
+        }else return send(400)
+      }
+      let thread
+      tx(db,()=>{
+        if(P('UPDATE threads SET '+sets.join(',')+' WHERE id=?').run(...values,id).changes){
+          event(db,id)
+          thread=P(threadSQL+' WHERE t.id=?').get(id)
+        }
+      })
+      flush()
+      return thread?send(200,boolThread(thread)):send(404)
+    }
+    if(route==='events'){
+      res.writeHead(200,{'Content-Type':'text/event-stream','Cache-Control':'no-cache'})
+      res.flushHeaders()
+      clients.set(res,Number(req.headers['last-event-id']??seq())||0)
+      res.on('close',()=>clients.delete(res))
+      return flush()
+    }
+    if(route==='state'){
+      const sources=P(`SELECT provider,origin,count(*) files,
+        sum(EXISTS(SELECT 1 FROM items WHERE native_ref=v.id AND kind='message')) threads,
+        sum(coalesce(json_extract(cursor_state,'$.errors'),0)) errors,
+        sum(coalesce(json_extract(cursor_state,'$.unknown'),0)) unknown
+        FROM natives v WHERE state='active' GROUP BY provider,origin`).all()
+      return send(200,{version:1,seq:seq(),...progress,sources})
+    }
+    if(route==='threads'&&!id){
+      const filter=q.get('all')==='1'?'':" AND origin='app' AND archived=0"
+      return send(200,{threads:P(threadSQL+' WHERE messageCount>0'+filter+' ORDER BY updatedAt DESC').all().map(boolThread)})
+    }
+    if(route==='threads'&&action==='items'){
+      const t=P(threadSQL+' WHERE t.id=?').get(id)
+      if(!t)return send(404)
+      const num=(key,d)=>q.has(key)?Number(q.get(key)):d
+      const limit=Math.min(300,num('limit',100))
+      if(!Number.isInteger(limit)||limit<1)return send(400)
+      const max=P('SELECT max(ord) m FROM items WHERE thread_id=?').get(id).m??0
+      let start=Math.max(1,num('before',max+1)-limit)
+      if(q.has('after'))start=num('after',0)+1
+      if(q.has('around'))start=Math.max(1,Math.min(max-limit+1,num('around',1)-Math.floor(limit/2)))
+      if(!Number.isSafeInteger(start))return send(400)
+      const items=P(`SELECT id,ord,kind,author,text,tool_name toolName,tool_status toolStatus,
+        tool_input toolInput,tool_output toolOutput,truncated,created_at createdAt
+        FROM items WHERE thread_id=? AND ord>=? AND ord<? ORDER BY ord`).all(id,start,start+limit)
+      for(const item of items)item.truncated=!!item.truncated
+      return send(200,{thread:boolThread(t),items,hasOlder:start>1&&max>0,hasNewer:start+limit<=max})
+    }
+    if(route==='items'&&action==='full'){
+      const i=P(`SELECT i.*,v.provider,v.path,tool_input toolInput,tool_output toolOutput
+        FROM items i JOIN natives v ON v.id=i.native_ref WHERE i.id=?`).get(id)
+      if(!i)return send(404)
+      try{return send(200,full(i))}catch{return send(410)}
+    }
+    if(route==='search'){
+      const term=q.get('q')
+      if(!term)return send(200,{results:[]})
+      const long=Array.from(term).length>=3
+      const where=long?'i.n IN (SELECT rowid FROM items_fts WHERE items_fts MATCH ?)':"i.text LIKE ? ESCAPE '\\'"
+      const param=long?'"'+term.replaceAll('"','""')+'"':'%'+term.replace(/[%_\\]/g,'\\$&')+'%'
+      const results=P(`SELECT i.id itemId,i.thread_id threadId,i.ord,t.title,v.provider,v.origin,i.author,i.text,i.created_at createdAt
+        FROM items i JOIN threads t ON t.id=i.thread_id JOIN natives v ON v.id=i.native_ref
+        WHERE i.kind='message' AND ${where} ORDER BY i.created_at DESC LIMIT 50`).all(param)
+      for(const r of results){
+        const safe=mask(r.text)
+        const pos=Math.max(0,safe.toLowerCase().indexOf(term.toLowerCase())-60)
+        r.snippet=safe.slice(pos,pos+200)
+        delete r.text
+      }
+      return send(200,{results})
+    }
+    if(route==='quotas')return send(200,{quotas:P('SELECT provider,pool,used_pct usedPct,resets_at resetsAt,max(taken_at) takenAt FROM quotas GROUP BY provider,pool').all()})
+    send(404)
+  }
+  return {
+    handle(req,res){handle(req,res).catch(e=>{
+      if(e instanceof SyntaxError||e instanceof URIError){res.writeHead(400);res.end('{}')}
+      else{console.error(e.code);res.writeHead(500);res.end('{}')}
+    })},
+    update(p){
+      progress=p
+      for(const res of clients.keys())res.write('event: progress\ndata: '+JSON.stringify(p)+'\n\n')
+      flush()
+    },
+    stop(){clearInterval(timer);for(const res of clients.keys())res.end()}
+  }
+}

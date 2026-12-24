@@ -1,0 +1,22 @@
+const str=x=>x==null?null:typeof x==='string'?x:JSON.stringify(x);
+const ms=t=>t==null?null:typeof t==='number'?t:Date.parse(t)||null;
+const txt=c=>typeof c==='string'?c:Array.isArray(c)?c.map(x=>x.text??'').join(''):'';
+
+export default function claude(o,off,{S,add,res,turn,ign,unk,ctx,end,turnGet,n,quota,nid,uid}){const t=ms(o.timestamp);
+    if(o.cwd) S.cwd=o.cwd
+    if(o.type==='custom-title') S.custom=o.customTitle
+    if(o.type==='ai-title') S.ai=o.aiTitle
+    if(o.type==='user'){if(o.promptId)turn(o.promptId,t);const c=typeof o.message.content==='string'?[{type:'text',text:o.message.content}]:o.message.content;
+      c.forEach((b,i)=>{const k=o.uuid+':'+i;
+        if(b.type==='tool_result')res(b.tool_use_id,b.content,b.is_error?'error':'done',off);
+        else if(b.type==='text')add(k,o.isMeta?'notice':'message',o.isMeta?'system':'user',b.text,off,t);
+        else if(b.type==='image'||b.type==='document')add(k,'message','user','['+b.type+']',off,t);else unk('user/'+b.type,off)})}
+    else if(o.type==='assistant'){const u=o.message.usage;if(u&&S.turn)ctx.run((u.input_tokens||0)+(u.cache_read_input_tokens||0)+(u.cache_creation_input_tokens||0),null,S.turn);
+      o.message.content.forEach((b,i)=>{const k=o.uuid+':'+i;
+        if(b.type==='text')add(k,'message','claude',b.text,off,t);
+        else if(/thinking/.test(b.type))b.thinking?add(k,'thinking','claude',b.thinking,off,t):ign('空思考');
+        else if(/tool_use$/.test(b.type))add(b.id,'tool','claude',null,off,t,{name:b.name,input:b.input});else unk('assistant/'+b.type,off)})}
+    else if(o.type==='attachment'&&o.attachment?.type==='queued_command'){ // AI 干活时插进来的话
+      const a=o.attachment,w=a.origin?.kind,me=w==='human'||(!w&&!a.isMeta);
+      add(o.uuid+':q',me||w==='peer'?'message':'notice',me?'user':w==='peer'?'peer':'system',txt(a.prompt),off,t)}
+    else ign(o.type)}

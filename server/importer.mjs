@@ -1,0 +1,173 @@
+import fs from 'node:fs'
+import path from 'node:path'
+import {hostname} from 'node:os'
+import {createHash} from 'node:crypto'
+import {parentPort,workerData} from 'node:worker_threads'
+import {open,uid,tx,event} from './db.mjs'
+import claude from './adapters/claude.mjs'
+import codex from './adapters/codex.mjs'
+import antigravity from './adapters/antigravity.mjs'
+
+const adapters={claude,codex,antigravity}
+const machine=hostname()
+const cut=value=>{
+  const s=value==null?null:typeof value==='string'?value:JSON.stringify(value)
+  return s?.length>4000?[s.slice(0,4000),1]:[s,0]
+}
+export function* chunks(fd,start,size){
+  let parts=[]
+  while(start<size){
+    const buf=Buffer.allocUnsafe(Math.min(size-start,4*1024*1024))
+    const len=fs.readSync(fd,buf,0,buf.length,start)
+    if(!len)break
+    const rows=[]
+    let i=0
+    for(let j=buf.indexOf(10);j>=0&&j<len;j=buf.indexOf(10,i)){
+      const tail=buf.subarray(i,j)
+      rows.push([parts.length?Buffer.concat([...parts,tail]):tail,start+j+1])
+      parts=[]
+      i=j+1
+    }
+    if(i<len)parts.push(buf.subarray(i,len))
+    start+=len
+    if(rows.length)yield rows
+  }
+}
+function ingest(db,{file,provider,origin,size},fd){
+  const P=sql=>db.prepare(sql)
+  const head=Buffer.alloc(Math.min(4096,size))
+  fs.readSync(fd,head,0,head.length,0)
+  const lf=head.indexOf(10)
+  const hash=createHash('sha256').update(lf<0?head:head.subarray(0,lf)).digest('hex')
+  let nid=path.basename(file,'.jsonl'),parent=null
+  if(provider==='antigravity')nid=path.basename(path.dirname(path.dirname(path.dirname(file))))
+  if(provider==='claude'&&file.includes(path.sep+'subagents'+path.sep)){
+    parent=path.basename(path.dirname(path.dirname(file)))
+    nid=parent+'/'+nid
+    origin='subagent'
+  }
+  let n=P('SELECT * FROM natives WHERE provider=? AND native_id=? AND machine=?').get(provider,nid,machine)
+  if(n?.read_offset===size&&n.head_hash===hash&&n.state==='active'&&n.path===file)return false
+  const fresh=!n
+  if(fresh)n={id:uid(),thread_id:uid(),read_offset:0,cursor_state:'{}'}
+  const reset=!fresh&&(size<n.read_offset||hash!==n.head_hash)
+  if(reset){n.read_offset=0;n.cursor_state='{}'}
+  let S=JSON.parse(n.cursor_state),ord=reset?0:P('SELECT coalesce(max(ord),0) m FROM items WHERE thread_id=?').get(n.thread_id).m;
+  const has=P('SELECT 1 FROM items WHERE native_ref=? AND native_key=?'),
+    ins=P('INSERT INTO items(id,thread_id,native_ref,native_key,turn_id,kind,author,text,tool_name,tool_status,tool_input,truncated,raw_offset,created_at,ord) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)'),
+    upd=P('UPDATE items SET tool_output=?,tool_status=?,output_offset=?,truncated=max(truncated,?) WHERE native_ref=? AND native_key=?'),
+    turnIn=P("INSERT INTO turns(id,native_ref,native_key,status,started_at) VALUES(?,?,?,'unknown',?) ON CONFLICT DO NOTHING"),turnGet=P('SELECT id FROM turns WHERE native_ref=? AND native_key=?'),
+    ctx=P('UPDATE turns SET context_used=?,context_limit=coalesce(?,context_limit) WHERE id=?'),end=P('UPDATE turns SET status=?,ended_at=? WHERE id=?'),
+    quota=P('INSERT INTO quotas VALUES(?,?,?,?,?,?,?) ON CONFLICT DO NOTHING');
+  const turn=(k,t)=>{turnIn.run(uid(),n.id,k,t);S.turn=turnGet.get(n.id,k).id};
+  const add=(key,kind,author,text,off,at,tool={})=>{if(has.get(n.id,key))return;const[ti,a]=cut(tool.input);
+    ins.run(uid(),n.thread_id,n.id,key,S.turn??null,kind,author,text??null,tool.name??null,tool.name?'running':null,ti,a,off,at,++ord);if(kind==='message'&&author==='user'&&!S.first){
+      const title=String(text??'').replace(/^\s*<USER_REQUEST>|<\/USER_REQUEST>\s*$/g,'').trim()
+      if(title&&!title.startsWith('<'))S.first=Array.from(title.slice(0,100)).slice(0,40).join('')
+    }
+    if(at!=null)S.latest=Math.max(S.latest??at,at)};
+  const res=(key,o,s,off)=>{const[v,a]=cut(o);if(!upd.run(v,s,off,a,n.id,key).changes)S.errors++};
+  const ign=()=>{},unk=(k,off)=>{S.unknown++;add('@'+off,'unknown','system',k,off,null)};
+  
+
+  S.errors??=0
+  S.unknown??=0
+  S.line??=0
+  const api={S,add,res,turn,ign,unk,ctx,end,turnGet,n,quota,nid,uid}
+  let first=true,offset=n.read_offset
+  function save(rows){
+    tx(db,()=>{
+      if(first){
+        if(fresh){
+          P('INSERT INTO threads(id,machine) VALUES(?,?)').run(n.thread_id,machine)
+          P('INSERT INTO natives(id,thread_id,provider,origin,native_id,machine,parent_native_id,path,adapter_version) VALUES(?,?,?,?,?,?,?,?,1)').run(n.id,n.thread_id,provider,origin,nid,machine,parent,file)
+        }
+        if(reset){
+          P('DELETE FROM items WHERE native_ref=?').run(n.id)
+          P('DELETE FROM turns WHERE native_ref=?').run(n.id)
+        }
+        event(db,n.thread_id)
+        first=false
+      }
+      for(const [line,next] of rows){
+        try{if(line.length)adapters[provider](JSON.parse(line.toString()),offset,api)}
+        catch(e){if(e.code==='ERR_SQLITE_ERROR')throw e;S.errors++}
+        S.line++
+        offset=next
+      }
+      P("UPDATE natives SET path=?,state='active',head_hash=?,read_offset=?,cursor_state=?,cwd=?,origin=? WHERE id=?")
+        .run(file,hash,offset,JSON.stringify(S),S.cwd??null,S.origin??origin,n.id)
+      P('UPDATE threads SET title=CASE WHEN title_by_user THEN title ELSE ? END, project=?,updated_at=? WHERE id=?')
+        .run(S.custom||S.ai||S.first||'未命名',S.cwd?path.win32.basename(S.cwd):null,S.latest??null,n.thread_id)
+    })
+  }
+  for(const rows of chunks(fd,offset,size))save(rows)
+  if(first&&(fresh||reset||n.state==='missing'||file!==n.path))save([])
+  return !first
+}
+
+export function scan(db,root,progress=()=>{},quiet=false){
+  const files=[],seen=new Set()
+  function walk(dir,provider,origin,depth=0){
+    let entries
+    try{entries=fs.readdirSync(dir,{withFileTypes:true})}catch{return}
+    for(const entry of entries){
+      const file=path.join(dir,entry.name)
+      if(entry.isDirectory()){
+        if(provider!=='antigravity'||!depth||entry.name===['','.system_generated','logs'][depth])
+          walk(file,provider,origin,depth+1)
+      }else if(entry.isFile()&&(provider==='antigravity'?depth===3&&entry.name==='transcript_full.jsonl':file.endsWith('.jsonl'))){
+        seen.add(file)
+        try{files.push({file,provider,origin,...fs.statSync(file)})}catch{}
+      }
+    }
+  }
+  for(const [dir,p,o] of roots)walk(path.join(root,dir),p,o)
+  let filesDone=0,changed=false
+  const report=scanning=>progress({scanning,filesDone,filesTotal:files.length})
+  for(const f of files.sort((a,b)=>b.mtimeMs-a.mtimeMs)){
+    try{
+      const fd=fs.openSync(f.file,'r')
+      try{if(ingest(db,f,fd)){changed=true;report(true)}}finally{fs.closeSync(fd)}
+    }catch(e){console.error('导入失败',e.code)}
+    filesDone++
+  }
+  tx(db,()=>{
+    for(const n of db.prepare("SELECT * FROM natives WHERE state='active'").all()){
+      if(!seen.has(n.path)&&!fs.existsSync(n.path)){
+        db.prepare("UPDATE natives SET state='missing' WHERE id=?").run(n.id)
+        event(db,n.thread_id)
+        changed=true
+      }
+    }
+    const cutoff=Date.now()-7*86400000
+    db.prepare("UPDATE meta SET value=coalesce((SELECT max(seq) FROM events WHERE at<?),value) WHERE key='events_pruned_to'").run(cutoff)
+    db.prepare('DELETE FROM events WHERE at<?').run(cutoff)
+  })
+  if(changed||!quiet)report(false) // 没变化就不打扰界面
+}
+const roots=[['.claude/projects','claude','app'],['.codex/sessions','codex','app'],
+  ['.claude/codex-gpt/sessions','codex','ask_gpt'],...['antigravity','antigravity-cli'].map(x=>['.gemini/'+x+'/brain','antigravity','app'])]
+if(parentPort&&workerData?.sourceHome){
+  const db=open(workerData.home)
+  const watches=new Map()
+  let timer,started=false
+  function run(){
+    for(const [dir] of roots){
+      const file=path.join(workerData.sourceHome,dir)
+      if(watches.has(file))continue
+      try{
+        const watch=fs.watch(file,{recursive:true},()=>{
+          clearTimeout(timer)
+          timer=setTimeout(run,300)
+        })
+        watch.on('error',()=>{watch.close();watches.delete(file)})
+        watches.set(file,watch)
+      }catch{}
+    }
+    scan(db,workerData.sourceHome,p=>parentPort.postMessage(p),started)
+    started=true
+  }
+  run()
+  setInterval(run,30000)
+}

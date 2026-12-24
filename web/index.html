@@ -1,0 +1,32 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>AI 总管</title>
+<link rel="stylesheet" href="/style.css">
+</head>
+<body>
+<aside id="side" aria-label="会话">
+  <header><strong>AI 总管</strong><button id="theme" type="button">浅色</button></header>
+  <label class="search"><span class="vh">搜索会话</span><input id="q" type="search" placeholder="搜索会话和内容" autocomplete="off"></label>
+  <div class="filters" id="filters" role="group" aria-label="按 AI 筛选"></div>
+  <label class="check"><input id="all" type="checkbox"> 显示派活、子 agent 和已归档</label>
+  <nav id="list" aria-label="会话列表"></nav>
+  <footer id="status" role="status"></footer>
+</aside>
+<main id="main">
+  <header id="head" hidden>
+    <button id="back" type="button">会话</button>
+    <h1 id="title"></h1>
+    <span id="meta"></span>
+    <button id="pin" type="button">置顶</button>
+    <button id="rename" type="button">改名</button>
+    <button id="archive" type="button">归档</button>
+  </header>
+  <div id="msgs" tabindex="0" aria-label="会话内容"><p class="empty">选一个会话开始看。</p></div>
+  <button id="latest" type="button" hidden>有新内容，跳到最新</button>
+</main>
+<script type="module" src="/app.js"></script>
+</body>
+</html>
