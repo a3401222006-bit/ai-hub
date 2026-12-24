@@ -1,7 +1,10 @@
 import { markdown } from '/md.js';
 const $ = id => document.getElementById(id);
 const NAME = { claude: 'Claude', codex: 'GPT', antigravity: 'Gemini', user: '你', peer: '别的会话', system: '系统' };
-const FROM = { app: '', ask_gpt: '派活', subagent: '子 agent', hub: '总管' };
+const FROM = { app: '', ask_gpt: '派活', ask_gemini: '派活', scheduled: '定时', subagent: '子 agent', hub: '总管' };
+// 工具名换成人话；没列到的保留原名
+const TOOL = { Bash: '运行命令', PowerShell: '运行命令', CommandExecution: '运行命令', run_command: '运行命令', Read: '读文件', view_file: '读文件', Edit: '改文件', Write: '写文件', FileChange: '改文件', write_to_file: '写文件', replace_file_content: '改文件', Grep: '搜索', Glob: '找文件', grep_search: '搜索', list_dir: '看目录', WebSearch: '搜网页', WebFetch: '读网页', ImageView: '看图片', Agent: '派子 agent', ToolSearch: '找工具', SendUserFile: '发文件' };
+const tool = n => TOOL[n] || (n || '工具').replace(/^mcp__(.+?)__/, (_, s) => (/^[0-9a-f-]{36}$/.test(s) ? '' : s.replace(/^plugin_/, '') + '：'));
 const S = { threads: [], cur: null, thread: null, items: [], older: false, newer: false, filter: '', q: '', busy: false, token: 0 };
 const el = (tag, cls, text) => { const n = document.createElement(tag); if (cls) n.className = cls; if (text != null) n.textContent = text; return n };
 
@@ -50,7 +53,7 @@ async function loadThreads() { S.threads = (await api('/api/threads?all=' + ($('
 
 /* ---- 对话 ---- */
 function toolNode(i) {
-  const d = el('details'), bad = /error|fail/i.test(i.toolStatus || ''), s = el('summary', bad ? 'bad' : '', (i.kind === 'thinking' ? '思考' : i.toolName || '工具') + (bad ? '（出错）' : ''));
+  const d = el('details'), bad = /error|fail/i.test(i.toolStatus || ''), s = el('summary', bad ? 'bad' : '', (i.kind === 'thinking' ? '思考' : tool(i.toolName)) + (bad ? '（出错）' : ''));
   d.append(s);
   d.ontoggle = () => {
     if (!d.open || d.dataset.done) return; d.dataset.done = 1;
@@ -69,7 +72,7 @@ function renderItems() {
   for (const i of S.items) {
     if (i.kind === 'tool' || i.kind === 'thinking') {
       if (!group) { group = el('details', 'act'); group.append(el('summary')); group.names = []; group.dataset.ord = i.ord; box.append(group) }
-      group.names.push(i.kind === 'thinking' ? '思考' : i.toolName || '工具'); group.append(toolNode(i));
+      group.names.push(i.kind === 'thinking' ? '思考' : tool(i.toolName)); group.append(toolNode(i));
       const c = new Map(); for (const n of group.names) c.set(n, (c.get(n) || 0) + 1);
       group.firstChild.textContent = [...c].map(([n, k]) => k > 1 ? `${n} ×${k}` : n).join('、'); continue;
     }

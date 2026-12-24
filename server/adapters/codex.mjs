@@ -1,7 +1,7 @@
 const str=x=>x==null?null:typeof x==='string'?x:JSON.stringify(x);
 const ms=t=>t==null?null:typeof t==='number'?t:Date.parse(t)||null;
 const txt=c=>typeof c==='string'?c:Array.isArray(c)?c.map(x=>x.text??'').join(''):'';
-const TOOLS=new Set(['CommandExecution','FileChange','McpToolCall','Extension','ImageView','SubAgentActivity','CollabAgentToolCall','FunctionCallOutput','WebSearch']);
+const TOOLS=new Set(['CommandExecution','FileChange','McpToolCall','Extension','ImageView','SubAgentActivity','CollabAgentToolCall','DynamicToolCall','FunctionCallOutput','WebSearch']);
 
 export default function codex(o,off,{S,add,res,turn,ign,unk,ctx,end,turnGet,n,quota,nid,uid}){const p=o.payload||{},t=ms(o.timestamp);if(o.type==='session_meta'){if(S.meta)return;S.meta=1; // 子 agent 文件里第二条是父会话的，只认第一条
       S.cwd=p.cwd; S.skip=p.subagent_history_start_ordinal??0; if(p.source==='subagent'||p.source?.subagent) S.origin='subagent'; return}

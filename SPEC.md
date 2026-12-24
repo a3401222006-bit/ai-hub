@@ -12,7 +12,7 @@
 ## 导入（在 worker 线程，不卡界面）
 - 解析规则照 `reference/validate.mjs`（已用真实会话验证过，不要改变它的归类和去重），拆成 `server/adapters/{claude,codex,antigravity}.mjs`。
 - 来源目录：`.claude/projects/**/*.jsonl`；`.codex/sessions/**/*.jsonl`；`.claude/codex-gpt/sessions/**/*.jsonl`（origin=ask_gpt）；`.gemini/antigravity/brain/*/.system_generated/logs/transcript_full.jsonl` 与 `antigravity-cli` 同结构。
-- origin：app / ask_gpt / subagent。Claude 的 `subagents/` 目录、Codex 的 session_meta.source 为 subagent 时都算 subagent。
+- origin：app / ask_gpt / ask_gemini / subagent / scheduled（首条发言以 `<scheduled-task` 开头）。Claude 的 `subagents/` 目录、Codex 的 session_meta.source 为 subagent 时都算 subagent。
 - 最近修改的文件先导入。文件可达 125 MB：按块读（≤ 4 MB），不能整个读进内存；按字节找换行；半行留到下次；每块一个事务，同时写 read_offset 和 cursor_state。
 - 启动扫描一次，之后 fs.watch（递归）去抖 300ms + 每 30 秒兜底扫描，只读新增部分。
 - head_hash = 前 min(4096, 首行长度) 字节的 sha256。文件变小或 head_hash 变了：删掉该 native 的 items/turns 重导，thread 保留（用户改的标题、置顶不丢）。文件没了：state='missing'，内容保留。

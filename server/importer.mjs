@@ -9,6 +9,7 @@ import codex from './adapters/codex.mjs'
 import antigravity from './adapters/antigravity.mjs'
 
 const adapters={claude,codex,antigravity}
+const VERSION=2 // 转换规则改了就加 1，旧数据会自动重导
 const machine=hostname()
 const cut=value=>{
   const s=value==null?null:typeof value==='string'?value:JSON.stringify(value)
@@ -47,10 +48,10 @@ function ingest(db,{file,provider,origin,size},fd){
     origin='subagent'
   }
   let n=P('SELECT * FROM natives WHERE provider=? AND native_id=? AND machine=?').get(provider,nid,machine)
-  if(n?.read_offset===size&&n.head_hash===hash&&n.state==='active'&&n.path===file)return false
+  if(n?.read_offset===size&&n.head_hash===hash&&n.state==='active'&&n.path===file&&n.adapter_version===VERSION)return false
   const fresh=!n
   if(fresh)n={id:uid(),thread_id:uid(),read_offset:0,cursor_state:'{}'}
-  const reset=!fresh&&(size<n.read_offset||hash!==n.head_hash)
+  const reset=!fresh&&(size<n.read_offset||hash!==n.head_hash||n.adapter_version!==VERSION)
   if(reset){n.read_offset=0;n.cursor_state='{}'}
   let S=JSON.parse(n.cursor_state),ord=reset?0:P('SELECT coalesce(max(ord),0) m FROM items WHERE thread_id=?').get(n.thread_id).m;
   const has=P('SELECT 1 FROM items WHERE native_ref=? AND native_key=?'),
@@ -62,7 +63,11 @@ function ingest(db,{file,provider,origin,size},fd){
   const turn=(k,t)=>{turnIn.run(uid(),n.id,k,t);S.turn=turnGet.get(n.id,k).id};
   const add=(key,kind,author,text,off,at,tool={})=>{if(has.get(n.id,key))return;const[ti,a]=cut(tool.input);
     ins.run(uid(),n.thread_id,n.id,key,S.turn??null,kind,author,text??null,tool.name??null,tool.name?'running':null,ti,a,off,at,++ord);if(kind==='message'&&author==='user'&&!S.first){
-      const title=String(text??'').replace(/^\s*<USER_REQUEST>|<\/USER_REQUEST>\s*$/g,'').trim()
+      const raw=String(text??'').trim()
+      // 定时任务和派给 Gemini 的活，默认都不进主列表
+      if(origin==='app'&&raw.startsWith('<scheduled-task'))S.origin='scheduled'
+      if(provider==='antigravity'&&/^<USER_REQUEST>\s*(?:\/plan\s+)?This is a read-only consultation/.test(raw))S.origin='ask_gemini'
+      const title=raw.replace(/^<USER_REQUEST>\s*([\s\S]*?)(?:<\/USER_REQUEST>[\s\S]*)?$/,'$1').replace(/^\/plan\s+/,'').replace(/\s+/g,' ').trim()
       if(title&&!title.startsWith('<'))S.first=Array.from(title.slice(0,100)).slice(0,40).join('')
     }
     if(at!=null)S.latest=Math.max(S.latest??at,at)};
@@ -80,7 +85,7 @@ function ingest(db,{file,provider,origin,size},fd){
       if(first){
         if(fresh){
           P('INSERT INTO threads(id,machine) VALUES(?,?)').run(n.thread_id,machine)
-          P('INSERT INTO natives(id,thread_id,provider,origin,native_id,machine,parent_native_id,path,adapter_version) VALUES(?,?,?,?,?,?,?,?,1)').run(n.id,n.thread_id,provider,origin,nid,machine,parent,file)
+          P('INSERT INTO natives(id,thread_id,provider,origin,native_id,machine,parent_native_id,path,adapter_version) VALUES(?,?,?,?,?,?,?,?,?)').run(n.id,n.thread_id,provider,origin,nid,machine,parent,file,VERSION)
         }
         if(reset){
           P('DELETE FROM items WHERE native_ref=?').run(n.id)
@@ -95,8 +100,8 @@ function ingest(db,{file,provider,origin,size},fd){
         S.line++
         offset=next
       }
-      P("UPDATE natives SET path=?,state='active',head_hash=?,read_offset=?,cursor_state=?,cwd=?,origin=? WHERE id=?")
-        .run(file,hash,offset,JSON.stringify(S),S.cwd??null,S.origin??origin,n.id)
+      P("UPDATE natives SET path=?,state='active',head_hash=?,read_offset=?,cursor_state=?,cwd=?,origin=?,adapter_version=? WHERE id=?")
+        .run(file,hash,offset,JSON.stringify(S),S.cwd??null,S.origin??origin,VERSION,n.id)
       P('UPDATE threads SET title=CASE WHEN title_by_user THEN title ELSE ? END, project=?,updated_at=? WHERE id=?')
         .run(S.custom||S.ai||S.first||'未命名',S.cwd?path.win32.basename(S.cwd):null,S.latest??null,n.thread_id)
     })
