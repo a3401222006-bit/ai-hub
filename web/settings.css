@@ -1,0 +1,35 @@
+html[data-font-size=small]{font-size:14px}
+html[data-font-size=normal]{font-size:15px}
+html[data-font-size=large]{font-size:17px}
+html[data-font-size=xlarge]{font-size:19px}
+[data-density=compact] .msg{margin-bottom:10px}
+[data-density=compact] .row{padding-block:3px}
+[data-density=compact] .body p{margin-block:.3em}
+[data-density=compact] .flow-card{gap:4px;padding-block:6px}
+[data-density=compact] details.act{margin-bottom:4px}
+#settings{flex:1;overflow:auto;padding:20px max(16px,calc((100% - 780px)/2)) 48px}
+#settings section{padding-block:16px;border-bottom:1px solid var(--bd)}
+#settings h2{font-size:1.08rem;margin:0 0 10px}
+#settings .alert{position:sticky;top:0;z-index:1}
+.setting{display:flex;gap:10px;align-items:center;justify-content:space-between;padding:6px 0}
+.setting input{background:var(--card);border:1px solid var(--bd);border-radius:var(--radius);width:6em;padding:4px 8px}
+.styles{--selected:var(--focus);display:grid;grid-template-columns:repeat(auto-fit,minmax(max(116px,18%),1fr));gap:10px;margin-bottom:12px}
+.styles label{cursor:pointer;font-size:.9rem}
+.styles input{accent-color:var(--focus);vertical-align:middle;margin:0 6px 0 0}
+.mini{display:flex;flex-direction:column;gap:5px;padding:8px 10px 10px 31%;margin-bottom:5px;background:linear-gradient(90deg,var(--side) 24%,var(--bd) 24% 25%,var(--bg) 25%);color:var(--tx);border:1px solid var(--bd);border-radius:var(--radius)}
+.styles input:checked+.mini{outline:2px solid var(--selected);outline-offset:1px}
+.mini b{background:var(--card);border-radius:var(--radius);padding-inline:6px}
+.mini i{height:4px;width:75%;background:var(--claude);border-radius:var(--radius)}
+.mini i+i{width:95%;background:var(--codex)}
+.mini i:last-child{width:60%;background:var(--antigravity)}
+#health-link{margin:8px 14px;color:var(--err);border-color:var(--err-bd)}
+#settings-btn[aria-current]{color:var(--bg);background:var(--tx)}
+.health-row{padding:10px 0;overflow-wrap:anywhere}
+.health-row div,.run-note{color:var(--mu)}
+.run-note{font-size:.9rem;overflow-wrap:anywhere}
+#input::placeholder,#q::placeholder{color:var(--mu);opacity:1}
+
+#settings-btn[aria-current]:hover{background:var(--tx)}
+#settings .health-row code{white-space:pre-wrap;overflow-wrap:anywhere}
+.run-history summary{cursor:pointer}
+.run-history .run-note{margin-top:6px}
