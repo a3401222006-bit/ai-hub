@@ -308,7 +308,7 @@ async function loadRun(id, token) {
     if (token !== S.token || S.cur !== id || S.newChat) return;
     S.run = r;
     const last = r.active || r.runs[0]; // 上一轮是手动选的就接着用，不悄悄换
-    if (last?.model && !last.pick && !S.drafts.get(id)?.picked) { S.drafts.set(id, { text: $('input').value, picked: true, model: last.model, effort: last.effort || '' }); renderModels(last.model, last.effort || '') }
+    if (last && !last.pick && !S.drafts.get(id)?.picked) { S.drafts.set(id, { text: $('input').value, picked: true, model: last.model || '', effort: last.effort || '' }); renderModels(last.model || '', last.effort || '') }
     renderComposer(); renderLive(); renderRunFoot();
   } catch { }
 }
@@ -438,9 +438,10 @@ async function send(e) {
     if (!S.newProvider) return setErr('当前没有可用的 AI。');
     const cwd = $('cwd').value.trim();
     if (!cwd) { setErr('请先选择或填写文件夹路径。'); $('cwd').focus(); return }
+    const provider = S.newProvider; // 等确认时可能又点了别家
     S.sending = true; $('send').disabled = true;
     try {
-      const res = await withForce(force => api('/api/chats', { provider: S.newProvider, cwd, text, ...choice, ...(force && { force: true }) }, 'POST'));
+      const res = await withForce(force => api('/api/chats', { provider, cwd, text, ...choice, ...(force && { force: true }) }, 'POST'));
       if (res == null) return;
       const d = S.drafts.get('__new__'); if (d?.text === text) d.text = '';
       if (S.newChat && $('input').value === text) { $('input').value = ''; autoGrow() }

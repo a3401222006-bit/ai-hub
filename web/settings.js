@@ -7,7 +7,8 @@ const root = document.documentElement.dataset;
 export const settings = {
   style: Object.hasOwn(styles, root.style) ? root.style : 'claude-dark',
   fontSize: root.fontSize || 'normal', density: root.density || 'comfy',
-  sendKey: 'enter', busyMode: 'steer', autoPick: true, lowQuota: 70, snapshotDays: 30
+  sendKey: 'enter', busyMode: 'steer', autoPick: false, // 没读到设置前不自动选：自动选会把话发给 Jev
+  lowQuota: 70, snapshotDays: 30
 };
 
 export function initSettings(api, $, el, changed, show) {
@@ -65,7 +66,7 @@ export function initSettings(api, $, el, changed, show) {
   field(chat, 'sendKey', '发送键', { enter: 'Enter', 'ctrl-enter': 'Ctrl / ⌘ + Enter' });
   field(chat, 'busyMode', '忙时发送', { steer: '插话', queue: '排队', interrupt: '打断' });
   field(chat, 'autoPick', '默认自动选模型和强度', { true: '开', false: '关' });
-  chat.append(el('p', 'note', '自动选择时，会把这句话和会话标题发给 Jev。'));
+  chat.append(el('p', 'note', '自动选择时，会把这句话发给 Jev 判断难度，里面的密码和密钥会先遮掉。'));
   const limits = section('额度和快照');
   field(limits, 'lowQuota', '用到多少提醒（50–95%）');
   field(limits, 'snapshotDays', '快照保留天数（0 表示一直留）');
@@ -92,7 +93,7 @@ export function initSettings(api, $, el, changed, show) {
       if (version !== revision || pending.length || !data.settings) return;
       saved = data.settings;
       apply();
-    } catch { /* 旧后台沿用本地外观和默认设置 */ }
+    } catch { error.hidden = false; error.textContent = '没读到设置，先按默认的来。' }
   }
   async function save(key, value) {
     ++revision;
@@ -142,6 +143,7 @@ export function initSettings(api, $, el, changed, show) {
   retry.onclick = () => check(true);
   function open(target) {
     show();
+    if (!pending.length) error.hidden = true;
     page.hidden = false;
     $('settings-btn').setAttribute('aria-current', 'true');
     document.title = '设置 · AI 总管';

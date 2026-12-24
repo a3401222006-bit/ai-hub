@@ -42,8 +42,11 @@ async function check(db,cli,id){
       const {stdout}=await run(args,id==='antigravity'?60000:20000) // agy usage 实测要 10–25 秒
       logged=id==='claude'?JSON.parse(stdout).loggedIn:id==='codex'||!!stdout.trim()
     }catch(e){
-      if(e.code!==1||e.killed)throw e
-      logged=false
+      // 退出码 1 也可能是断网之类，只有它自己说没登录才算
+      if(e.killed)throw e
+      if(id==='claude')logged=JSON.parse(e.stdout).loggedIn
+      else if(/not (?:logged|signed) in|please (?:log|sign) in|unauthenticated/i.test(e.stdout+' '+e.stderr))logged=false
+      else throw e
     }
     if(typeof logged!=='boolean')throw Error()
     if(!logged)return item(id,'bad','还没登录，在终端里运行下面的命令登录。',login,version)
@@ -59,7 +62,7 @@ async function check(db,cli,id){
       return item(id,'warn','从 '+record.previous+' 变成 '+version+'，聊天不正常时先怀疑它','',version)
     return item(id,'ok','已登录','',version)
   }catch(e){
-    return e.code==='ENOENT'?missing():item(id,'warn','没查成，请稍后再试。','',version??null)
+    return e.code==='ENOENT'?missing():item(id,'warn','没查成，请稍后再试。一直这样的话，在终端里运行一次看看。',login??'',version??null)
   }
 }
 export function health(db,cli){

@@ -139,6 +139,7 @@ export class Chat{
     const run=this.active.get(id),mode=b.mode??'steer'
     if(!['steer','queue','interrupt'].includes(mode))throw bad('不认识的发送方式')
     if(run){
+      if(run.status==='starting'&&mode==='interrupt'){run.replaced=true;return this.enqueue(run,b,true)} // 还没启动好，一启动就打断
       if(run.status==='stopping'&&mode==='steer'||run.status==='starting')return this.enqueue(run,b)
       if(mode==='interrupt'){this.enqueue(run,b,true);this.halt(run);return [202,{runId:run.id,queued:true}]}
       if(mode==='steer'&&await run.handle.steer(b.text)){
@@ -221,7 +222,7 @@ export class Chat{
       throw e.status?e:new HubError(502,'start_failed',NAME[o.provider]+' 没启动成功：'+e.message)
     }finally{clearTimeout(timer)}
     run.status='running'
-    if(run.cancel||this.closing)this.halt(run)
+    if(run.cancel||run.replaced||this.closing)this.halt(run)
     this.push(run)
     run.finished=this.finish(run,unlock)
     return run

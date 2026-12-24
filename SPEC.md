@@ -89,11 +89,11 @@ server/main.mjs（启动、打印网址，不自动开浏览器；`export async 
 
 ## 自动选模型和强度（server/auto.mjs）
 - `POST /api/chats` 和 `send` 可带 `auto:true`（带了就忽略 model/effort）。在 launch() 里、存快照之前判断，排队的话轮到它时才判断。插话不判断。
-- 分类用 model-triage（`~/.agents/skills/model-triage/scripts/router.mjs`，`MODEL_TRIAGE_ROUTER` 可改路径，动态 import）的 `classifyWithJev`，再用它的 `triage()`；超时 8 秒。发出去的只有用户这句话（先过 mask()，最多 6000 字）和会话标题，不带文件和历史。key 只从环境变量 TYPESAFE_API_KEY 取。
+- 分类用 model-triage（`~/.agents/skills/model-triage/scripts/router.mjs`，`MODEL_TRIAGE_ROUTER` 可改路径，动态 import）的 `classifyWithJev`，再用它的 `triage()`；超时 8 秒。发出去的只有用户这句话（密码、密钥、认证头、长随机串先遮掉，比界面上的 mask() 更严，最多 6000 字），不带标题、文件和历史。key 只从环境变量 TYPESAFE_API_KEY 取。
 - Codex：triage() 的 model/effort。Gemini：geminiTier()（返回 null 时用 gemini-4-neon-high）。Claude 用本项目自己的表，分五档：haiku（无强度）→ sonnet/medium → opus/medium → opus/high → opus/xhigh；难度 <1、<2、<2.8、<3.5、其余；安全等级 ≥1.6 保底 opus/high；kindConfidence 或 difficultyConfidence <0.5 用 opus/medium（保底照样生效）。不用 fable。
 - 选出的模型不在 `list(id)` 的结果里时，不传 model/effort，用默认。
 - 同一会话里只升不降（换模型会让上文缓存失效，更费额度）：拿同一会话里最近一轮 runs 的 model/effort 在本家档位表里的位置比较，比它低就沿用它；不在表里就按新判断。不到 12 个字的话（「继续」「好」）如果上一轮在表里，就直接沿用，不去问 Jev。
-- 额度：这一家 5 小时用量（quotas 表最新一条，已过重置时间算 0）≥ lowQuota 且安全等级 <1.6 时，最终结果降一档（已是最低就不动）；这条优先于「只升不降」。
+- 额度：这一家 5 小时用量（quotas 表最新一条，已过重置时间算 0）≥ lowQuota 且安全等级 <1.6 时，最终结果降一档（已是最低就不动）；这条优先于「只升不降」；短句沿用时也降，但上一轮已经降过就不再降。
 - 判断失败（没 key、超时、没装 model-triage）：有上一轮就沿用，没有就用默认模型，不能因此发不出话。
 - 结果写进 runs.pick（新列，数据库升到 user_version 4）：JSON `{reason:'大白话中文一句，如「难度 2.1，普通写代码」「额度已用 82%，降一档」'}`；手动选的为 null。`/run` 的 runs[] 和 active 都带 `model`、`effort`、`pick`。
 - 测试用注入：`start({cli, classify})`，classify(text)→分类结果。

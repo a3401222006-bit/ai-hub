@@ -99,12 +99,12 @@ export class Snapshots{
         }
         const dir=path.join(this.root,name)
         if(!stat(this.root)?.isDirectory()||!stat(dir)?.isDirectory())continue
-        await this.prune(dir,keep,cutoff,days)
+        await this.prune(dir,keep,cutoff,days,!!key)
       }catch(e){console.error('快照清理没完成',name,e.message)}
       finally{unlock()}
     }
   }
-  async prune(dir,keep,cutoff,days){
+  async prune(dir,keep,cutoff,days,owned=true){
     const files=new Map()
     const recent=inspect(dir,cutoff,files)||fs.lstatSync(dir).mtimeMs>=cutoff
     if(!files.has(path.join(dir,'HEAD'))||!stat(path.join(dir,'objects'))?.isDirectory()||
@@ -126,6 +126,7 @@ export class Snapshots{
       fs.rmSync(dir,{recursive:true})
       return
     }
+    if(!owned)return // 对不上哪个项目（比如路径后来指到了别处），里面可能还有没到期的，等整个闲置到期再删
     const updates=[]
     for(const ref of keep){
       if(!refName.test(ref))return
