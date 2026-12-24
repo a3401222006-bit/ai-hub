@@ -836,8 +836,9 @@ $('tags').onclick = () => {
   $('cancel-tags').onclick = () => dialog.close();
   save.onclick = async function submit() {
     if (!add()) return;
-    save.disabled = true;
+    save.disabled = dialog.inert = true;
     const saved = await patch({ tags: draft });
+    dialog.inert = false;
     if (save.onclick !== submit) return;
     save.disabled = false;
     if (saved) dialog.close();

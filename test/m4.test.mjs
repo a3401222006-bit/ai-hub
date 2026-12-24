@@ -1,3 +1,6 @@
+import fs from 'node:fs'
+import path from 'node:path'
+import {Snapshots} from '../server/snapshot.mjs'
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import {open} from '../server/db.mjs'
@@ -103,4 +106,29 @@ test('文件名清理保留名、非法字符、末尾句点和长度',()=>{
   assert.equal(filename('lpt1','json'),'会话.json')
   assert.equal(filename('a<>:/?*b. ','md'),'ab.md')
   assert.equal(filename('字'.repeat(80),'json').length,60)
+})
+
+test('密钥正好被 4000 字截断时，剩下半截也遮掉',async t=>{
+  const input='x'.repeat(3985)+' sk-'+'z'.repeat(40)
+  const {app,path,get}=await setup(t,[user(1),{type:'assistant',uuid:'a1',timestamp:1002,message:{content:[{type:'tool_use',id:'t1',name:'Bash',input}]}}])
+  const out=[JSON.stringify(await get('/items'))]
+  for(const f of ['md','json'])out.push((await app.req({path:path+'/export?format='+f,headers})).text)
+  for(const s of out){assert.ok(s.includes('xxx'));assert.ok(!s.includes('sk-z'))}
+})
+test('撤回扫描之后、动手之前文件又被保存，就不盖掉',async t=>{
+  const env=makeEnv('hub-race-'),cwd=path.join(env.root,'w'),f=path.join(cwd,'a.txt')
+  t.after(()=>env.cleanup())
+  fs.mkdirSync(cwd);const snaps=new Snapshots(path.join(env.home,'snapshots'),env.sourceHome)
+  fs.writeFileSync(f,'旧');const before=await snaps.take(cwd)
+  fs.writeFileSync(f,'新');const after=await snaps.take(cwd)
+  const git=snaps.git;let hit=0
+  snaps.git=async function(c,a,...r){const x=await git.call(this,c,a,...r);if(a[0]==='checkout-index'){hit++;fs.writeFileSync(f,'刚保存的')}return x}
+  for(const force of [false,true]){
+    fs.writeFileSync(f,'新')
+    await assert.rejects(snaps.undo(cwd,before,after,force),/刚刚又被改过/)
+    assert.equal(fs.readFileSync(f,'utf8'),'刚保存的')
+  }
+  assert.equal(hit,2);assert.deepEqual(fs.readdirSync(cwd),['a.txt'])
+  snaps.git=git;fs.writeFileSync(f,'新');await snaps.undo(cwd,before,after,false)
+  assert.equal(fs.readFileSync(f,'utf8'),'旧')
 })

@@ -211,6 +211,7 @@ export class Snapshots{
     const fail=(why,files)=>new HubError(409,'undo_failed','没撤回，文件都保持原样：'+why,files)
     const linked=f=>{for(let d=path.posix.dirname(f);d!=='.';d=path.posix.dirname(d))if(stat(at(d))?.isSymbolicLink())return d}
     for(const {path:f} of changes)if(linked(f))throw fail(`「${linked(f)}」现在是指向别处的链接，撤回会改到这个文件夹外面。`,[f])
+    const scanned=new Map((await this.git(cwd,['ls-tree','-r','-z',treeOf(now)])).split('\0').filter(Boolean).map(l=>[fold(l.slice(l.indexOf('\t')+1)),l.split(/[ \t]/)[2]]))
     // 先在暂存文件夹里写好要还原的，再把要删、要盖的挪进来，最后把还原的挪出去；中途失败就倒着挪回去
     const hold=at('.ai-hub-undo-'+randomUUID().slice(0,8)),moved=[],removed=[],placed=[],made=[],back=changes.filter(f=>f.status!=='A').map(f=>f.path)
     const index=path.join(dir,'undo-index')
@@ -228,6 +229,11 @@ export class Snapshots{
         if(linked(file))throw new Error('所在的文件夹刚被换成了指向别处的链接')
         const s=stat(at(file))
         if(!s||s.isDirectory())continue
+        const id=scanned.get(fold(file))
+        if(s.isFile()&&(id||!force)){ // 扫描之后、动手之前又被存过一次，就别盖掉
+          const data=fs.readFileSync(at(file))
+          if(createHash('sha1').update(`blob ${data.length}\0`).update(data).digest('hex')!==id)throw new Error('刚刚又被改过，再试一次。')
+        }
         const to=path.join(hold,String(moved.length))
         fs.renameSync(at(file),to)
         moved.push([at(file),to])

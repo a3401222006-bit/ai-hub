@@ -1,12 +1,18 @@
 import {setImmediate} from 'node:timers/promises'
 import {pipeline} from 'node:stream/promises'
+import {DatabaseSync} from 'node:sqlite'
 import {mask} from './mask.mjs'
 
 export function readItems(db,id,start,end){
   const items=db.prepare(`SELECT id,ord,kind,author,text,tool_name toolName,tool_status toolStatus,
     tool_input toolInput,tool_output toolOutput,truncated,created_at createdAt
     FROM items WHERE thread_id=? AND ord>=? AND ord<? ORDER BY ord LIMIT 300`).all(id,start,end)
-  for(const item of items)item.truncated=!!item.truncated
+  for(const item of items){
+  item.truncated=!!item.truncated
+  // 入库时截到 4000 字，密钥可能正好被切断，剩下半截 mask() 认不出来
+  if(item.truncated)for(const k of ['toolInput','toolOutput'])if(item[k]?.length===4000)
+   item[k]=item[k].replace(/(?:\bBearer\s+|(?<![\w-])(?:sk-|gh[pousr]_|github_pat_|AKIA|AIza|xox[a-z]-|eyJ))[^\s"'\\]*$/,'[已遮住]')
+ }
   return items
 }
 
@@ -19,7 +25,10 @@ function markdown(i){
   return '运行命令：'+mask([i.toolName,i.toolInput].filter(Boolean).join(' ')).replace(/[\r\n]+/g,' ')+'\n\n'
 }
 
-export async function exportThread(db,res,t,format){
+export async function exportThread(main,res,t,format){
+  const db=new DatabaseSync(main.location(),{readOnly:true}) // 单独一个只读连接，导出途中会话被重新导入也不会串
+  try{
+  db.exec('BEGIN')
   const max=db.prepare('SELECT max(ord) m FROM items WHERE thread_id=?').get(t.id).m??0
   const md=format==='md'
   res.writeHead(200,{'Content-Type':(md?'text/markdown':'application/json')+'; charset=utf-8','Cache-Control':'no-store'})
@@ -37,4 +46,5 @@ export async function exportThread(db,res,t,format){
     if(!md)yield ']}'
   }
   await pipeline(chunks(),res)
+  }finally{db.close()}
 }
