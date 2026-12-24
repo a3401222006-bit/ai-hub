@@ -84,7 +84,7 @@ test('改/增/删后 undo 逐字节还原（含 CRLF、二进制、中文名、-
     ].sort((a, b) => (a.path < b.path ? -1 : a.path > b.path ? 1 : 0))
     assert.deepStrictEqual(diff, expectedDiff)
 
-    const restored = await snaps.undo(workDir, before, after, false)
+    const { restored } = await snaps.undo(workDir, before, after, false)
     assert.equal(restored, expectedDiff.length)
 
     for (const [name, buf] of Object.entries(origFiles)) {
@@ -154,7 +154,7 @@ test('.gitignore 忽略的文件不在快照中，撤回时也不被动', async 
     const diff = await snaps.diff(workDir, before, after)
     assert.deepStrictEqual(diff, [{ status: 'M', path: 'keep.txt' }])
 
-    const restored = await snaps.undo(workDir, before, after, false)
+    const { restored } = await snaps.undo(workDir, before, after, false)
     assert.equal(restored, 1)
     assert.equal(fs.readFileSync(path.join(workDir, 'keep.txt'), 'utf8'), 'v1\n')
     assert.equal(fs.readFileSync(path.join(workDir, 'app.log'), 'utf8'), 'log-v2\n')
@@ -187,7 +187,7 @@ test('内嵌 git 仓库不进快照且撤回时不被动', async () => {
     const diff = await snaps.diff(workDir, before, after)
     assert.deepStrictEqual(diff, [{ status: 'M', path: 'root.txt' }])
 
-    const restored = await snaps.undo(workDir, before, after, false)
+    const { restored } = await snaps.undo(workDir, before, after, false)
     assert.equal(restored, 1)
     assert.equal(fs.readFileSync(path.join(workDir, 'root.txt'), 'utf8'), 'root-v1\n')
     assert.equal(fs.readFileSync(path.join(subrepo, 'inner.txt'), 'utf8'), 'inner-v2\n')
@@ -235,7 +235,7 @@ test('后来又改过的文件不带 force 抛 changed_since 且一个文件都�
     assert.equal(fs.readFileSync(path.join(workDir, 'other.txt'), 'utf8'), 'other-later\n')
 
     // 带 force 才还原这一轮改动，且保留无关文件 other.txt
-    const restored = await snaps.undo(workDir, before, after, true)
+    const { restored } = await snaps.undo(workDir, before, after, true)
     assert.equal(restored, 4)
     assert.equal(fs.readFileSync(path.join(workDir, 'a.txt'), 'utf8'), 'a-orig\n')
     assert.equal(fs.readFileSync(path.join(workDir, 'b.txt'), 'utf8'), 'b-orig\n')

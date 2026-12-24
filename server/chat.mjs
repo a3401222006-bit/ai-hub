@@ -23,9 +23,11 @@ function check(b,needText=true){
   if(b.model!=null&&!/^\w[\w.:[\]-]{0,79}$/.test(b.model))throw bad('模型名不对')
   if(b.effort!=null&&!/^[a-z]{1,10}$/.test(b.effort))throw bad('强度不对')
 }
+const START_MS=120000 // 命令行这么久还没准备好就算启动失败
+const inside=(a,b)=>a===b||b.startsWith(a.endsWith(path.sep)?a:a+path.sep)
 export class Chat{
   constructor(db,{home,sourceHome,cli={}}){
-    Object.assign(this,{db,sourceHome,cli,active:new Map(),folders:new Set(),emit:()=>{}})
+    Object.assign(this,{db,sourceHome,cli,active:new Map(),starts:new Set(),folders:new Set(),emit:()=>{}})
     this.snaps=new Snapshots(path.join(home,'snapshots'),sourceHome)
     db.prepare("UPDATE runs SET status='error',error='总管中途退出了，这一轮没跑完',ended_at=? WHERE status='running'").run(Date.now())
   }
@@ -55,7 +57,7 @@ export class Chat{
   native(id){return this.db.prepare(`SELECT v.*,t.updated_at FROM natives v JOIN threads t ON t.id=v.thread_id WHERE v.thread_id=? AND v.state!='missing'`).get(id)}
   lock(cwd){
     const key=folderKey(cwd)
-    for(const k of this.folders)if(k===key||k.startsWith(key+path.sep)||key.startsWith(k+path.sep))
+    for(const k of this.folders)if(inside(k,key)||inside(key,k))
       throw new HubError(409,'folder_busy','这个文件夹里还有别的会话在跑，等它结束或先停掉它。')
     this.folders.add(key)
     return ()=>this.folders.delete(key)
@@ -138,13 +140,24 @@ export class Chat{
   reason(n){return ['app','scheduled'].includes(n.origin)?null:'这是派活或子 agent 的会话，只能看。'}
 
   // 返回时：快照已存好、命令行已启动、会话编号已知
-  async start(o){
+  start(o,queue=[]){
+    const p=this.launch(o,queue)
+    this.starts.add(p)
+    p.catch(()=>{}).then(()=>this.starts.delete(p))
+    return p
+  }
+  async launch(o,queue){
     if(this.closing)throw new HubError(503,'closing','总管正在关闭')
     if(this.active.has(o.threadId))throw new HubError(409,'thread_busy','这个会话刚刚已经开始跑了，稍等再发。')
     const unlock=this.lock(o.cwd),P=s=>this.db.prepare(s)
-    const run={id:uid(),threadId:o.threadId,o,startedAt:Date.now(),status:'starting',live:[{kind:'user',text:o.text}],queue:[],block:null}
+    const run={id:uid(),threadId:o.threadId,o,startedAt:Date.now(),status:'starting',live:[{kind:'user',text:o.text}],queue,block:null}
     this.active.set(o.threadId,run)
-    let saved=false
+    let saved=false,timer,slow=false
+    const onProc=p=>{
+      run.proc=p
+      if(run.cancel)p.kill()
+      timer=setTimeout(()=>{slow=true;p.kill()},START_MS)
+    }
     const save=()=>{
       P('INSERT INTO runs(id,thread_id,cwd,status,model,effort,before_ref,started_at) VALUES(?,?,?,?,?,?,?,?)').run(run.id,o.threadId,o.cwd,'running',o.model,o.effort,run.before??null,run.startedAt)
       saved=true
@@ -163,14 +176,16 @@ export class Chat{
       try{run.before=await this.snaps.take(o.cwd)}catch(e){if(!o.force||e.code!=='no_snapshot')throw e}
       if(run.cancel)throw new HubError(409,'stopped','已停止')
       if(!o.fresh)save()
-      run.handle=await runners[o.provider].run({...o,live,onNative:id=>{o.fresh(id);save()}})
-    }catch(e){
-      if(run.queue.length)e.message+='\n排队的话没有发出：'+run.queue.map(q=>q.text).join(' / ')
+      run.handle=await runners[o.provider].run({...o,live,onProc,onNative:id=>{o.fresh(id);save()}})
+    }catch(err){
+      const e=run.cancel?new HubError(409,'stopped','已停止'):slow?new Error('等了两分钟还没准备好'):err
+      if(run.proc){run.proc.kill();await Promise.race([run.proc.exited,new Promise(r=>setTimeout(r,5000).unref())])} // 退干净了再放开文件夹
+      if(run.queue.length&&!o.chained)e.message+='\n排队的话没有发出：'+run.queue.map(q=>q.text).join(' / ')
       if(saved)P("UPDATE runs SET status=?,error=?,ended_at=? WHERE id=?").run(run.cancel?'interrupted':'error',e.message,Date.now(),run.id)
       this.active.delete(o.threadId);unlock()
       this.emit('live',{threadId:o.threadId,active:null});this.emit('run',{threadId:o.threadId})
       throw e.status?e:new HubError(502,'start_failed',NAME[o.provider]+' 没启动成功：'+e.message)
-    }
+    }finally{clearTimeout(timer)}
     run.status='running'
     if(run.cancel||this.closing)this.halt(run)
     this.push(run)
@@ -191,24 +206,27 @@ export class Chat{
     this.emit('live',{threadId:run.threadId,active:null})
     this.emit('run',{threadId:run.threadId})
     if(this.quotaTimer)this.quotas([o.provider])
-    const next=run.queue.shift()
-    if(!next||this.closing)return
-    // 出错就不接着跑排队的话，免得一连串失败；打断后要接着跑
-    if(r.status==='error')return this.db.prepare('UPDATE runs SET error=? WHERE id=?').run([note,'排队的话没有发出：'+[next,...run.queue].map(x=>x.text).join(' / ')].filter(Boolean).join('\n'),run.id)
-    const n=this.native(run.threadId)
-    this.start({...o,fresh:null,nativeId:n.native_id,desktop:this.desktop(n),...next}).then(x=>{x.queue.push(...run.queue);this.push(x)},e=>{
-      this.db.prepare('UPDATE runs SET error=? WHERE id=?').run('排队的话没有发出：'+next.text+'\n'+e.message,run.id)
+    const next=run.queue.shift(),rest=run.queue
+    if(!next)return
+    const lost=why=>{
+      this.db.prepare('UPDATE runs SET error=? WHERE id=?').run([note,'排队的话没有发出：'+[next,...rest].map(x=>x.text).join(' / '),why].filter(Boolean).join('\n'),run.id)
       this.emit('run',{threadId:run.threadId})
-    })
+    }
+    // 出错就不接着跑排队的话，免得一连串失败；打断后要接着跑
+    if(this.closing||r.status==='error')return lost()
+    const n=this.native(run.threadId)
+    if(!n)return lost('会话文件不在了')
+    this.start({...o,fresh:null,chained:true,nativeId:n.native_id,desktop:this.desktop(n),...next},rest).catch(e=>lost(e.message))
   }
   halt(run){
     run.status='stopping'
-    if(run.handle)run.handle.stop();else run.cancel=true
+    if(run.handle)run.handle.stop()
+    else{run.cancel=true;run.proc?.kill()}
     this.push(run)
   }
   async stop(id){
     const run=this.active.get(id)
-    if(run){run.queue=[];this.halt(run)}
+    if(run){run.queue.length=0;this.halt(run)}
     return [200,{}]
   }
   shape(run){return {runId:run.id,startedAt:run.startedAt,status:run.status,model:run.o.model,effort:run.o.effort,live:run.live,queued:run.queue.map(q=>q.text)}}
@@ -235,10 +253,10 @@ export class Chat{
     if(!r.after_ref||r.undone_at)throw new HubError(409,'cannot_undo','这一轮不能撤回')
     const cwd=this.dir(r.cwd),unlock=this.lock(cwd)
     try{
-      const restored=await this.snaps.undo(cwd,r.before_ref,r.after_ref,b.force===true)
+      const r2=await this.snaps.undo(cwd,r.before_ref,r.after_ref,b.force===true)
       this.db.prepare('UPDATE runs SET undone_at=? WHERE id=?').run(Date.now(),id)
       this.emit('run',{threadId:r.thread_id})
-      return [200,{restored}]
+      return [200,r2]
     }finally{unlock()}
   }
   async options(){
@@ -270,8 +288,10 @@ export class Chat{
   async close(){
     this.closing=true
     clearInterval(this.quotaTimer)
+    for(const r of this.active.values())if(r.handle)r.handle.kill();else{r.cancel=true;r.proc?.kill()}
+    await Promise.allSettled([...this.starts]) // 还在启动的也等它退干净
     const all=[...this.active.values()]
-    for(const r of all)r.handle?r.handle.kill():r.cancel=true
+    for(const r of all)r.handle.kill()
     await Promise.allSettled(all.map(r=>r.finished))
   }
 }

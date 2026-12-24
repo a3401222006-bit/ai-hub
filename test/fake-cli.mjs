@@ -37,7 +37,7 @@ function waitPathOf(text) {
 if (import.meta.main) {
   process.stdout.on('error', () => {})
   if (provider) {
-    log({ event: 'start', cwd: process.cwd(), args: restArgs })
+    log({ event: 'start', pid: process.pid, cwd: process.cwd(), args: restArgs })
   }
   if (provider === 'claude') {
     runClaude()
@@ -181,6 +181,7 @@ function runCodex() {
     }
     const { id, method, params = {} } = msg
     if (method === 'initialize') {
+      if (process.env.FAKE_HANG && fs.existsSync(process.env.FAKE_HANG)) return
       return reply(id, { userAgent: 'fake-codex' })
     }
     if (method === 'initialized') return

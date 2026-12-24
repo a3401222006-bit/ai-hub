@@ -52,7 +52,7 @@ server/main.mjs（启动、打印网址，不自动开浏览器；`export async 
 - `POST /api/threads/:id/send` `{text,model?,effort?,mode?,force?}` → 202 `{runId, queued?:bool, steered?:bool}`。空闲时直接开始。正在跑时 mode：`steer`（插话，默认）/ `queue`（排队）/ `interrupt`（打断并改做这句）。Antigravity 不支持插话，steer 会变成排队（queued:true）。
 - `POST /api/threads/:id/stop` → 200 `{}`，同时清空排队。
 - `GET /api/threads/:id/run` → `{canSend, reason, active:null|{runId,startedAt,status:'starting'|'running'|'stopping',live:[{kind:'user'|'text'|'tool',text}],queued:[string]}, runs:[{id,model,effort,status:'done'|'interrupted'|'error',error,startedAt,endedAt,changedFiles:[{status:'A'|'M'|'D',path}],canUndo,undone}]}`，runs 最新在前，≤ 20 条。
-- `POST /api/runs/:id/undo` `{force?}` → 200 `{restored:数量}`
+- `POST /api/runs/:id/undo` `{force?}` → 200 `{restored:数量, kept:[路径]}`（kept：这一轮新增、但现在被忽略或之前就在磁盘上的，不删）；撤不了时 409 `undo_failed`，文件保持原样
 - SSE 新增：`event: live`，data = `{threadId,active}`（active 同上，约每 120ms 最多一次，无 id）；`event: run`，data = `{threadId}`，表示一轮开始或结束，要重取 `/run`。
 - 另有 409 `open_elsewhere`：会话正被 Codex 桌面版占着，不能强行继续。
 - 会产生 409 且可带 force 重试的代码：`no_snapshot`、`recently_active`（这个会话两分钟内在别处有动静）、`desktop_session`（Antigravity 桌面版的会话，要先关桌面版）、`changed_since`。

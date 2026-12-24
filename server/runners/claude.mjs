@@ -3,11 +3,12 @@ import {launch} from '../cli.mjs'
 
 const user=text=>({type:'user',message:{role:'user',content:[{type:'text',text}]}})
 const brief=i=>String(i?.command??i?.file_path??i?.pattern??i?.description??i?.query??'').split('\n')[0].slice(0,160)
-export async function run({cmd,cwd,nativeId,text,model,effort,onNative,live}){
+export async function run({cmd,cwd,nativeId,text,model,effort,onNative,onProc,live}){
   const id=nativeId??randomUUID()
   if(!nativeId)onNative(id)
   const p=await launch(cmd,['-p','--input-format','stream-json','--output-format','stream-json','--include-partial-messages','--verbose',
     '--permission-mode','bypassPermissions',nativeId?'--resume':'--session-id',id,...model?['--model',model]:[],...effort?['--effort',effort]:[]],cwd)
+  onProc(p)
   let result,stopped=false,ending=false
   p.onMessage(m=>{
     if(m.parent_tool_use_id)return // 子 agent 的细节不进主对话

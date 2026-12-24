@@ -2,8 +2,9 @@ import {launch,rpc} from '../cli.mjs'
 
 const init={protocolVersion:1,clientCapabilities:{}}
 const args=desktop=>['acp','--dangerously-skip-permissions',...desktop?['--app-data-dir','antigravity']:[]]
-export async function run({cmd,cwd,nativeId,desktop,text,model,onNative,live}){
+export async function run({cmd,cwd,nativeId,desktop,text,model,onNative,onProc,live}){
   const p=await launch(cmd,args(desktop),cwd)
+  onProc(p)
   let ready=false,stopped=false
   const c=rpc(p,{
     onRequest(m){ // 全程免确认：选「允许」
@@ -43,6 +44,7 @@ export async function run({cmd,cwd,nativeId,desktop,text,model,onNative,live}){
 export async function folderOf(cmd,id,desktop){
   const p=await launch(cmd,args(desktop))
   const c=rpc(p,{onRequest:()=>({error:{code:-32601,message:'not supported'}}),onNotify(){}})
+  const timer=setTimeout(()=>p.kill(),30000)
   try{
     await c.call('initialize',init)
     let cursor
@@ -53,5 +55,5 @@ export async function folderOf(cmd,id,desktop){
       cursor=r.nextCursor
     }while(cursor)
     return null
-  }finally{p.kill()}
+  }finally{clearTimeout(timer);p.kill()}
 }

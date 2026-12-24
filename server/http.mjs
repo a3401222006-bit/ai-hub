@@ -100,6 +100,7 @@ export function api(db,chat){
         return res.end(data)
       }catch{return send(404)}
     }
+    if(['cross-site','same-site'].includes(req.headers['sec-fetch-site']))return send(403) // 别的网页连查询也不给，免得被拿来反复启动命令行
     if(extra!==undefined)return send(404)
     if(!get){
       const post=req.method==='POST'&&chat&&(route==='chats'&&!id?'create':route==='threads'&&['send','stop'].includes(action)?action:route==='runs'&&action==='undo'?'undo':null)

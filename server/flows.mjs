@@ -32,7 +32,7 @@ export function flows(db){
   const old=new Map() // 早就结束的会话查一次就够
   function scripted(k){
     if(old.has(k.native_id))return old.get(k.native_id)
-    const text=strip(k.first).split(/["\\\n]/)[0].slice(0,40).trim()
+    const text=strip(k.first).split(/["\\\n]/)[0].slice(0,80).trim()
     const c=text.length<8?null:P(`SELECT id,thread_id,native_key,tool_name name,tool_status status,tool_input input,tool_output output,created_at at FROM items
       WHERE kind='tool' AND tool_name IN ('Bash','PowerShell','Write') AND created_at BETWEEN ? AND ? AND instr(tool_input,?)>0 ORDER BY created_at DESC LIMIT 1`).get(k.started-600000,k.started+5000,text)??null
     if(Date.now()-k.started>900000)old.set(k.native_id,c)
@@ -85,10 +85,17 @@ export function flows(db){
       add(c.thread_id,{call:c,out,kid:kid||null})
     }
     // 命令行派的 agy：开始前最近的一次调用
+    // 命令里写着原话的直接算；原话来自文件或变量的，只有唯一一个候选才算，拿不准就留在主页
+    const near=new Map()
     for(const k of kids)if(!taken.has(k)&&k.provider==='antigravity'&&k.started!=null){
-      const hit=loose.filter(x=>x.agy&&k.started-x.c.at>-5000&&k.started-x.c.at<90000).at(-1)
-      if(hit){taken.set(k,hit.c);add(hit.c.thread_id,{call:{...hit.c,id:hit.c.id+':'+k.native_id},out:'',kid:k})}
+      const text=k.text.slice(0,60),l=loose.filter(x=>x.agy&&k.started-x.c.at>-5000&&k.started-x.c.at<90000)
+      const said=l.findLast(x=>text&&(x.flat??=flat((field(x.c.input,'command')??x.c.input))).includes(text)),hit=said??l.at(-1)
+      if(!hit)continue
+      if(!near.has(hit))near.set(hit,{said:[],guess:[]})
+      near.get(hit)[said?'said':'guess'].push(k)
     }
+    for(const [{c},{said,guess}] of near)
+      for(const k of [...said,...!said.length&&guess.length===1&&/[$`<|]|@\(/.test(c.input)?guess:[]]){taken.set(k,c);add(c.thread_id,{call:{...c,id:c.id+':'+k.native_id},out:'',kid:k})}
     // 用脚本派的 agy：那句话原样出现在 10 分钟内执行的命令或写的脚本里
     for(const k of kids)if(!taken.has(k)&&k.provider==='antigravity'&&k.started!=null){
       const c=scripted(k)

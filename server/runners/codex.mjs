@@ -4,8 +4,9 @@ import {HubError} from '../snapshot.mjs'
 
 const input=text=>[{type:'text',text}]
 const hello={clientInfo:{name:'ai-hub',title:'AI Hub',version:'0.2.0'}}
-export async function run({cmd,cwd,nativeId,text,model,effort,onNative,live}){
+export async function run({cmd,cwd,nativeId,text,model,effort,onNative,onProc,live}){
   const p=await launch(cmd,['app-server'],cwd)
+  onProc(p)
   let turn,thread,stopped=false,finish
   const finished=new Promise(r=>finish=r)
   const c=rpc(p,{
@@ -53,9 +54,10 @@ export async function run({cmd,cwd,nativeId,text,model,effort,onNative,live}){
 export async function models(cmd){
   const p=await launch(cmd,['app-server'])
   const c=rpc(p,{onRequest:()=>({error:{code:-32601,message:'not supported'}}),onNotify(){}})
+  const timer=setTimeout(()=>p.kill(),30000)
   try{
     await c.call('initialize',hello)
     c.notify('initialized')
     return (await c.call('model/list')).data.filter(m=>!m.hidden).map(m=>({id:m.model,name:m.displayName,efforts:m.supportedReasoningEfforts.map(e=>e.reasoningEffort)}))
-  }finally{p.kill()}
+  }finally{clearTimeout(timer);p.kill()}
 }

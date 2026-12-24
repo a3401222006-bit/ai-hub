@@ -1,0 +1,97 @@
+// 来自 2026-12-24 GPT 复核：卡住的命令行、排队的话、文件夹锁、代理、跨站调用、派活误判。
+import fs from 'node:fs'
+import path from 'node:path'
+import net from 'node:net'
+import { fileURLToPath } from 'node:url'
+import { syncBuiltinESMExports } from 'node:module'
+import { EventEmitter } from 'node:events'
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import { Chat } from '../server/chat.mjs'
+import { childEnv } from '../server/cli.mjs'
+import { makeEnv, writeFile, writeLines, claudePath, antigravityPath, startApp, openSse, waitUntil } from './helper.mjs'
+
+const fake = fileURLToPath(new URL('./fake-cli.mjs', import.meta.url))
+const post = (app, p, body = {}) => app.req({ method: 'POST', path: p, headers: { 'x-ai-hub': '1' }, body })
+const alive = pid => { try { process.kill(pid, 0); return true } catch { return false } }
+
+async function hung(fn) {
+  const env = makeEnv('ai-hub-hang-'), flag = writeFile(path.join(env.root, 'hang'), '1'), log = path.join(env.root, 'log'), dir = path.join(env.root, 'w')
+  fs.mkdirSync(dir); process.env.FAKE_HANG = flag
+  const app = await startApp(env, { cli: { codex: [process.execPath, fake, 'codex', '--log', log] } })
+  let open = true
+  const close = async () => { if (open) { open = false; await app.close() } }
+  try {
+    const sse = await openSse(app.port)
+    const first = post(app, '/api/chats', { provider: 'codex', cwd: dir, text: 'hi' }).then(r => r, () => null)
+    const ev = await sse.nextEvent(e => e.event === 'run' || e.type === 'run')
+    const pid = await waitUntil(async () => fs.existsSync(log) && Number(fs.readFileSync(log, 'utf8').match(/"pid":(\d+)/)?.[1]), { label: 'pid' })
+    assert.ok(alive(pid))
+    sse.close()
+    await fn({ app, dir, flag, first, pid, close, id: (typeof ev.data === 'string' ? JSON.parse(ev.data) : ev.data).threadId })
+  } finally { delete process.env.FAKE_HANG; await close(); env.cleanup() }
+}
+test('命令行启动后不应答时能停掉，文件夹随后可用', () => hung(async ({ app, dir, flag, first, pid, id }) => {
+  await post(app, `/api/threads/${id}/stop`)
+  assert.equal((await first).json().error, 'stopped')
+  assert.equal(alive(pid), false)
+  fs.rmSync(flag)
+  assert.equal((await post(app, '/api/chats', { provider: 'codex', cwd: dir, text: 'hi' })).status, 202)
+}))
+test('命令行启动后不应答时关总管，不留进程', () => hung(async ({ pid, close }) => {
+  await close()
+  assert.equal(alive(pid), false)
+}))
+
+test('排队的第一句没启动成功，后面几句也记下来', async () => {
+  const saved = [], c = Object.create(Chat.prototype)
+  Object.assign(c, { db: { prepare: () => ({ run: (...a) => saved.push(a) }) }, starts: new Set(), active: new Map(), emit() {}, native: () => ({ native_id: 'n' }), desktop: () => false, launch: async () => { throw Error('坏了') } })
+  await c.finish({ o: {}, id: 'A', handle: { done: Promise.resolve({ status: 'done' }) }, queue: [{ text: 'B' }, { text: 'C' }] }, () => {})
+  await new Promise(r => setTimeout(r, 20))
+  assert.match(saved.at(-1)[0], /B \/ C\n坏了/)
+})
+
+test('整个盘和它下面的文件夹不能同时开跑', () => {
+  const c = Object.create(Chat.prototype); c.folders = new Set()
+  const sub = fs.realpathSync.native(import.meta.dirname), root = path.parse(sub).root
+  c.lock(sub); assert.throws(() => c.lock(root), { code: 'folder_busy' })
+  c.folders.clear(); c.lock(root); assert.throws(() => c.lock(sub), { code: 'folder_busy' })
+})
+
+test('已有 ALL_PROXY 时不再加代理；自动加代理时保留原来的例外', async () => {
+  const keep = { ...process.env }, real = net.connect
+  net.connect = () => { const s = new EventEmitter(); s.destroy = () => {}; s.setTimeout = () => s; queueMicrotask(() => s.emit('connect')); return s }
+  syncBuiltinESMExports()
+  try {
+    for (const k of Object.keys(process.env)) if (/_proxy$/i.test(k)) delete process.env[k]
+    process.env.NO_PROXY = 'intranet'
+    let e = await childEnv()
+    assert.deepEqual([e.HTTPS_PROXY, e.NO_PROXY], ['http://127.0.0.1:7897', 'intranet,127.0.0.1,localhost'])
+    process.env.ALL_PROXY = 'socks5://localhost:8888'
+    e = await childEnv()
+    assert.deepEqual([e.HTTPS_PROXY, e.NO_PROXY], [undefined, 'intranet'])
+  } finally {
+    net.connect = real; syncBuiltinESMExports()
+    for (const k of Object.keys(process.env)) if (/_proxy$/i.test(k)) delete process.env[k]
+    for (const [k, v] of Object.entries(keep)) if (/_proxy$/i.test(k)) process.env[k] = v
+  }
+})
+
+test('别的网站打不开查询接口；命令行派活不会带走用户自己的 Gemini 会话', async () => {
+  const env = makeEnv('ai-hub-mis-'), T = Date.now() - 3600000, iso = s => new Date(T + s * 1000).toISOString()
+  const sh = (s, id, command) => ({ type: 'assistant', uuid: 'a' + id, timestamp: iso(s), message: { content: [{ type: 'tool_use', id, name: 'Bash', input: { command } }] } })
+  const agy = (n, s, ask) => writeLines(antigravityPath(env.sourceHome, `aaaaaaaa-0000-4000-8000-00000000000${n}`), [
+    { step_index: 0, type: 'USER_INPUT', source: 'USER', created_at: iso(s), content: `<USER_REQUEST>\n${ask}\n</USER_REQUEST>` },
+    { step_index: 1, type: 'PLANNER_RESPONSE', source: 'MODEL', created_at: iso(s + 3), content: 'ok' }])
+  writeLines(claudePath(env.sourceHome, 'C--w-proj', 'main.jsonl'), [
+    { type: 'user', uuid: 'u0', promptId: 'p0', timestamp: iso(0), cwd: 'C:\\w\\proj', message: { content: '主会话' } },
+    sh(10, 'c1', 'agy -p "帮我检查这个页面"'), sh(1000, 'c2', 'agy -p "$(cat t.txt)"')])
+  agy(1, 12, '帮我检查这个页面'); agy(2, 40, '晚饭吃什么好呢'); agy(3, 1003, '文件里的任务内容'); agy(4, 1030, '周末去哪里玩呀')
+  const app = await startApp(env)
+  try {
+    const titles = (await app.req({ path: '/api/threads?mine=1' })).json().threads.map(t => t.title).sort()
+    assert.deepEqual(titles, ['主会话', '周末去哪里玩呀', '文件里的任务内容', '晚饭吃什么好呢'].sort())
+    for (const p of ['/api/options', '/api/threads']) assert.equal((await app.req({ path: p, headers: { 'sec-fetch-site': 'cross-site' } })).status, 403)
+    assert.equal((await app.req({ path: '/api/threads', headers: { 'sec-fetch-site': 'same-origin' } })).status, 200)
+  } finally { await app.close(); env.cleanup() }
+})

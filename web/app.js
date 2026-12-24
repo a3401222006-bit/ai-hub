@@ -421,7 +421,7 @@ async function send(e) {
     try {
       const res = await withForce(force => api('/api/chats', { provider: S.newProvider, cwd, text, ...(model && { model }), ...(effort && { effort }), ...(force && { force: true }) }, 'POST'));
       if (res == null) return;
-      const d = S.drafts.get('__new__'); if (d) d.text = '';
+      const d = S.drafts.get('__new__'); if (d?.text === text) d.text = '';
       if (S.newChat && $('input').value === text) { $('input').value = ''; autoGrow() }
       setRunning(res.threadId, true); lazyThreads();
       if (token === S.token && S.newChat) open(res.threadId);
@@ -436,7 +436,7 @@ async function send(e) {
   try {
     const res = await withForce(force => api(`/api/threads/${targetId}/send`, { text, ...(model && { model }), ...(effort && { effort }), ...(mode && { mode }), ...(force && { force: true }) }, 'POST'));
     if (res == null) return;
-    const d = S.drafts.get(targetId); if (d) d.text = '';
+    const d = S.drafts.get(targetId); if (d?.text === text) d.text = '';
     if (S.cur === targetId && !S.newChat && $('input').value === text) { $('input').value = ''; autoGrow() } // 等待时又打的字不清掉
     setRunning(targetId, true);
     if (token === S.token && S.cur === targetId) loadRun(targetId, token);
@@ -461,6 +461,7 @@ async function undoRun(runId, btn) {
     const res = await withForce(force => api(`/api/runs/${runId}/undo`, force ? { force: true } : {}, 'POST'));
     if (res == null) { btn.disabled = false; btn.textContent = '撤回这一轮'; return }
     if (token === S.token && S.cur === id) await loadRun(id, token);
+    if (res.kept?.length && token === S.token) setErr(`已撤回。这 ${res.kept.length} 个文件没有删，因为它们是被忽略的文件，或者之前就在：${res.kept.slice(0, 5).join('、')}${res.kept.length > 5 ? ' 等' : ''}`);
   } catch (e) {
     btn.disabled = false; btn.textContent = '撤回这一轮';
     if (token === S.token) setErr(e.message || '撤回失败。');
