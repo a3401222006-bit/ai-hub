@@ -51,7 +51,7 @@ function inspect(dir,cutoff,files){
 
 export class Snapshots{
   constructor(root,home=os.homedir()){this.root=root;this.home=home}
-  git(cwd,args,input='',index,dir=path.join(this.root,repoName(folderKey(cwd)))){
+  git(cwd,args,input='',index,dir=path.join(this.root,repoName(folderKey(cwd))),limit=Infinity){
     const env={...process.env}
     for(const k of Object.keys(env))if(/^(GIT_|TYPESAFE_API_KEY$)/i.test(k))delete env[k]
     Object.assign(env,{GIT_DIR:dir,GIT_WORK_TREE:cwd,GIT_LITERAL_PATHSPECS:'1',GIT_TERMINAL_PROMPT:'0',...index&&{GIT_INDEX_FILE:index}})
@@ -59,7 +59,11 @@ export class Snapshots{
       const p=spawn('git',['-c','core.autocrlf=false','-c','core.longpaths=true','-c','core.fsmonitor=false','-c','gc.auto=0','-c','core.precomposeunicode=false','-c','core.hooksPath='+path.join(dir,'none'),...args],{cwd,env,windowsHide:true})
       const out=[],err=[]
       const timer=setTimeout(()=>{p.kill();reject(noSnapshot('文件太多，一分钟内没存完'))},60000)
-      p.stdout.on('data',d=>out.push(d));p.stderr.on('data',d=>err.push(d))
+      let bytes=0
+      p.stdout.on('data',d=>{
+        if(bytes<limit)out.push(d.subarray(0,limit-bytes))
+        bytes+=d.length
+      });p.stderr.on('data',d=>err.push(d))
       p.stdin.on('error',()=>{})
       p.on('error',()=>{clearTimeout(timer);reject(noSnapshot('没找到 git'))})
       p.on('close',code=>{
@@ -189,6 +193,9 @@ export class Snapshots{
     if(!list)try{return JSON.parse(fs.readFileSync(f,'utf8'))}catch{return []}
     fs.mkdirSync(path.dirname(f),{recursive:true})
     fs.writeFileSync(f,JSON.stringify(list))
+  }
+  async patch(cwd,a,b){
+    return this.git(cwd,['diff-tree','-r','-p','--no-renames','--no-ext-diff','--no-textconv',treeOf(a),treeOf(b)],'',null,undefined,200000)
   }
   async diff(cwd,a,b){
     const parts=(await this.git(cwd,['diff-tree','-r','-z','--no-renames','--name-status',treeOf(a),treeOf(b)])).split('\0'),list=[]

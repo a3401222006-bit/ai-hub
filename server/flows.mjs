@@ -43,7 +43,7 @@ export function flows(db){
       (SELECT min(created_at) FROM items WHERE thread_id=v.thread_id) started,
       CASE WHEN v.origin='app' AND v.provider!='antigravity' THEN NULL ELSE
         (SELECT substr(text,1,4000) FROM items WHERE thread_id=v.thread_id AND author='user' AND kind='message' ORDER BY ord LIMIT 1) END first,
-      EXISTS(SELECT 1 FROM runs WHERE thread_id=v.thread_id) mine
+      v.origin!='review' AND EXISTS(SELECT 1 FROM runs WHERE thread_id=v.thread_id) mine
       FROM natives v JOIN threads t ON t.id=v.thread_id`).all()
     const byThread=new Map(natives.map(n=>[n.thread_id,n]))
     const byNative=new Map(natives.map(n=>[n.provider+'/'+(n.provider==='codex'?n.native_id.slice(-36):n.native_id),n]))
@@ -73,7 +73,7 @@ export function flows(db){
         const id=out.match(/agentId: (\w+)/)?.[1]
         kid=id&&byNative.get('claude/'+from.native_id.split('/')[0]+'/agent-'+id)
       }else{loose.push({c,agy:true});continue}
-      if(kid&&!kid.mine){taken.set(kid,c);add(c.thread_id,{call:c,out,kid})}
+      if(kid&&!kid.mine&&kid.origin!=='review'){taken.set(kid,c);add(c.thread_id,{call:c,out,kid})}
       else loose.push({c,out})
     }
     // 没有编号的，用派活原文对
@@ -102,6 +102,15 @@ export function flows(db){
       if(parent&&parent!==k)add(parent.thread_id,step);else unlinked.push(step)
       taken.set(k,step.call)
     }
+    for(const r of P(`SELECT u.*,v.thread_id parent,v.reviewer,v.review_thread FROM runs u
+      JOIN reviews v ON v.id=u.review_id ORDER BY u.started_at,u.rowid`).all()){
+      const kid=byThread.get(r.review_thread)
+      if(!kid)continue
+      taken.set(kid,true)
+      const fix=r.thread_id===r.parent
+      add(r.parent,{call:{id:r.id,at:r.started_at,status:r.status},kid:fix?null:kid,
+        review:r,fix,to:fix?byThread.get(r.parent).provider:r.reviewer})
+    }
     for(const l of steps.values())l.sort((a,b)=>a.call.at-b.call.at)
     return {byThread,steps,unlinked,dispatched:new Set([...taken.keys()].map(k=>k.thread_id))}
   }
@@ -110,10 +119,23 @@ export function flows(db){
     if(!cache||now!==key){cache=build();key=now}
     return cache
   }
-  const target=s=>s.kid?.provider??(s.call.name===JEV?'jev':s.call.name===GPT?'codex':s.call.name===GEM?'antigravity':'claude')
+  const target=s=>s.to??s.kid?.provider??(s.call.name===JEV?'jev':s.call.name===GPT?'codex':s.call.name===GEM?'antigravity':'claude')
   function shape(g,from,s,seen){
     const {call:c,out,kid}=s,to=target(s)
     const step={id:c.id,from,to,label:'',createdAt:c.at,ask:null,answer:null,jev:null,childThreadId:kid?.thread_id??null,status:c.status==='error'?'error':'done',steps:[]}
+    if(s.review){
+      const r=s.review
+      step.label=(s.fix?'发回复核意见':'复核')+' · 第 '+r.review_round+' 次'
+      if(s.fix)step.from=r.reviewer
+      step.ask=cut(r.text)
+      step.answer=cut(r.answer)
+      if(c.status==='running')step.status='running'
+      if(kid&&r.review_round===1&&!seen.has(kid.thread_id)){
+        seen.add(kid.thread_id)
+        step.steps=(g.steps.get(kid.thread_id)??[]).map(x=>shape(g,kid.provider,x,seen))
+      }
+      return step
+    }
     if(to==='jev'){
       let q={}
       try{q=JSON.parse(c.input)}catch{}

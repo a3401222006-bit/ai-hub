@@ -5,7 +5,8 @@ import {randomUUID} from 'node:crypto'
 const choices={
   style:['claude-dark','claude-light','kanagawa','catppuccin','rose-pine','tokyonight','terminal','rack','chart','day'],
   fontSize:['normal','small','large','xlarge'],density:['comfy','compact'],sendKey:['enter','ctrl-enter'],
-  busyMode:['steer','queue','interrupt'],autoPick:[true,false],lowQuota:[70],snapshotDays:[30]
+  busyMode:['steer','queue','interrupt'],autoPick:[true,false],lowQuota:[70],snapshotDays:[30],
+  autoReview:[false,true],reviewer:['auto','claude','codex','antigravity']
 }
 const defaults=Object.fromEntries(Object.entries(choices).map(([k,v])=>[k,v[0]]))
 function valid(k,v){

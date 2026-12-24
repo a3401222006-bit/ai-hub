@@ -25,6 +25,17 @@ function send(obj) {
   process.stdout.write(JSON.stringify(obj) + '\n')
 }
 
+// 测试脚本在临时项目之外，避免被计为项目改动。
+function replyFor(text, normal) {
+  if (!logFile || !text.startsWith('只读复核，')) return normal
+  const script = logFile + '.reviews'
+  if (!fs.existsSync(script)) return normal
+  const [answer, ...rest] = JSON.parse(fs.readFileSync(script, 'utf8'))
+  fs.writeFileSync(script, JSON.stringify(rest))
+  if (answer?.touch) doWrite('review')
+  return answer?.text ?? answer ?? ''
+}
+
 function doWrite(tag) {
   fs.writeFileSync(path.join(process.cwd(), 'a.txt'), `modified by ${tag}\n`)
   fs.writeFileSync(path.join(process.cwd(), 'b.txt'), `created by ${tag}\n`)
@@ -88,7 +99,7 @@ function runClaude() {
 
     if (active) {
       emitText(`steered:${text}`)
-      if (text.includes('WRITE')) doWrite('claude')
+      if (!text.startsWith('只读复核，') && text.includes('WRITE')) doWrite('claude')
       if (text.includes('FINISH')) {
         clear()
         active = false
@@ -109,7 +120,7 @@ function runClaude() {
     if (text.includes('SECRET')) {
       emitText(`token: ${FAKE_SECRET} end `)
     }
-    if (text.includes('WRITE')) {
+    if (!text.startsWith('只读复核，') && text.includes('WRITE')) {
       send({
         type: 'assistant',
         message: {
@@ -140,7 +151,7 @@ function runClaude() {
       }, 40)
       return
     }
-    emitText(`claude-ok:${text}`)
+    emitText(replyFor(text, `claude-ok:${text}`))
     send({ type: 'result', subtype: 'success', is_error: false, result: 'done' })
   })
 }
@@ -197,6 +208,7 @@ function runCodex() {
         ],
       })
     }
+    if (method === 'thread/start' || method === 'thread/resume') log({ event: 'sandbox', params })
     if (method === 'thread/start') {
       threadId = randomUUID()
       const fakePath = path.join(os.tmpdir(), 'fake-codex', `rollout-2026-12-24T00-00-00-${threadId}.jsonl`)
@@ -215,7 +227,7 @@ function runCodex() {
       }
       reply(id, {})
       notify('item/agentMessage/delta', { threadId, itemId: 'm1', delta: `steered:${text}` })
-      if (text.includes('WRITE')) doWrite('codex')
+      if (!text.startsWith('只读复核，') && text.includes('WRITE')) doWrite('codex')
       if (text.includes('FINISH')) completeTurn(activeTurnId, 'completed')
       return
     }
@@ -233,6 +245,10 @@ function runCodex() {
       log({ event: 'prompt', text })
       reply(id, { turn: { id: turnId } })
       notify('turn/started', { threadId, turn: { id: turnId } })
+      if (text.startsWith('只读复核，') && fs.existsSync(logFile + '.hold')) {
+        notify('item/agentMessage/delta', { threadId, itemId: 'm1', delta: 'waiting' })
+        return
+      }
 
       if (text.includes('CRASH')) {
         setTimeout(() => {
@@ -248,7 +264,7 @@ function runCodex() {
       if (text.includes('SECRET')) {
         notify('item/agentMessage/delta', { threadId, itemId: 'm1', delta: `token: ${FAKE_SECRET} end ` })
       }
-      if (text.includes('WRITE')) {
+      if (!text.startsWith('只读复核，') && text.includes('WRITE')) {
         notify('item/started', { threadId, item: { type: 'fileChange', changes: [{ path: 'a.txt' }, { path: 'b.txt' }] } })
         doWrite('codex')
       }
@@ -267,7 +283,7 @@ function runCodex() {
         }, 40)
         return
       }
-      notify('item/agentMessage/delta', { threadId, itemId: 'm1', delta: `codex-ok:${text}` })
+      notify('item/agentMessage/delta', { threadId, itemId: 'm1', delta: replyFor(text, `codex-ok:${text}`) })
       setImmediate(() => completeTurn(turnId, 'completed'))
       return
     }
@@ -315,6 +331,7 @@ function runAgy() {
     if (method === 'initialize') {
       return reply(id, { protocolVersion: 1 })
     }
+    if (msg.id === 'permission-check' && msg.result) { log({ event: 'permission', result: msg.result }); return }
     if (method === 'session/new') {
       sessionId = randomUUID()
       return reply(id, { sessionId })
@@ -323,6 +340,7 @@ function runAgy() {
       sessionId = params.sessionId || randomUUID()
       return reply(id, {})
     }
+    if (method === 'session/set_mode') { log({ event: 'mode', params }); return reply(id, {}) }
     if (method === 'session/set_model') {
       return reply(id, {})
     }
@@ -344,6 +362,13 @@ function runAgy() {
       promptReqId = id
       log({ event: 'prompt', text })
 
+      if (text.startsWith('只读复核，')) {
+        send({ jsonrpc: '2.0', id: 'permission-check', method: 'session/request_permission',
+          params: { options: [{ kind: 'allow_once', optionId: 'yes' }, { kind: 'reject_once', optionId: 'no' }] } })
+        promptReqId = null
+        return setTimeout(() => reply(id, { stopReason: 'cancelled' }), 50) // 真的 agy 被拒后就是这样，一个字不写
+      }
+      if (text.startsWith('命令不能运行。')) { emitChunk(replyFor('只读复核，', '')); promptReqId = null; return reply(id, { stopReason: 'end_turn' }) }
       if (text.includes('CRASH')) {
         fs.writeSync(2, 'fake agy crash: boom\n')
         process.exit(1)
@@ -355,7 +380,7 @@ function runAgy() {
       if (text.includes('SECRET')) {
         emitChunk(`token: ${FAKE_SECRET} end `)
       }
-      if (text.includes('WRITE')) {
+      if (!text.startsWith('只读复核，') && text.includes('WRITE')) {
         send({
           jsonrpc: '2.0',
           method: 'session/update',
@@ -385,7 +410,7 @@ function runAgy() {
         }, 40)
         return
       }
-      emitChunk(`agy-ok:${text}`)
+      emitChunk(replyFor(text, `agy-ok:${text}`))
       promptReqId = null
       return reply(id, { stopReason: 'end_turn' })
     }

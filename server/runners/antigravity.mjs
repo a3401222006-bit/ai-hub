@@ -2,20 +2,21 @@ import {launch,rpc} from '../cli.mjs'
 
 const init={protocolVersion:1,clientCapabilities:{}}
 const args=desktop=>['acp','--dangerously-skip-permissions',...desktop?['--app-data-dir','antigravity']:[]]
-export async function run({cmd,cwd,nativeId,desktop,text,model,onNative,onProc,live}){
-  const p=await launch(cmd,args(desktop),cwd)
+export async function run({cmd,cwd,readOnly,nativeId,desktop,text,model,onNative,onProc,live}){
+  const p=await launch(cmd,readOnly?['acp']:args(desktop),cwd)
   onProc(p)
-  let ready=false,stopped=false
+  let ready=false,stopped=false,denied=false,spoke=false
   const c=rpc(p,{
-    onRequest(m){ // 全程免确认：选「允许」
+    onRequest(m){
       if(m.method!=='session/request_permission')return {error:{code:-32601,message:'not supported'}}
-      const o=m.params.options,yes=o.find(x=>x.kind==='allow_once')??o.find(x=>/^allow/.test(x.kind))
+      denied=true
+      const o=m.params.options,yes=readOnly?o.find(x=>/^reject/.test(x.kind)):o.find(x=>x.kind==='allow_once')??o.find(x=>/^allow/.test(x.kind))
       return {result:{outcome:yes?{outcome:'selected',optionId:yes.optionId}:{outcome:'cancelled'}}}
     },
     onNotify(method,m){
       if(method!=='session/update'||!ready)return // 接旧会话时会先重放历史，不显示
       const u=m.update
-      if(u.sessionUpdate==='agent_message_chunk')live.text(u.content?.text??'')
+      if(u.sessionUpdate==='agent_message_chunk'){spoke||=!!u.content?.text?.trim();live.text(u.content?.text??'')}
       if(u.sessionUpdate==='tool_call')live.tool(u.title??'工具','')
     }
   })
@@ -27,10 +28,14 @@ export async function run({cmd,cwd,nativeId,desktop,text,model,onNative,onProc,l
       id=(await c.call('session/new',{cwd,mcpServers:[]})).sessionId
       onNative(id)
     }
+    if(readOnly)await c.call('session/set_mode',{sessionId:id,modeId:'plan'}) // 不切的话，它按用户设置直接就写（2026-12-25 实测）；切不成就算启动失败
     if(model)await c.call('session/set_model',{sessionId:id,modelId:model})
   }catch(e){p.kill();throw e}
   ready=true
-  const turn=c.call('session/prompt',{sessionId:id,prompt:[{type:'text',text}]})
+  const ask=text=>c.call('session/prompt',{sessionId:id,prompt:[{type:'text',text}]})
+  const turn=ask(readOnly?text+'\n\n（这里不能运行终端命令，要看文件就用读文件工具。）':text)
+    // 只读时权限一被拒，它整轮就结束、一个字不写（2026-12-25 实测），再让它直接写一次
+    .then(r=>readOnly&&denied&&!spoke&&!stopped?ask('命令不能运行。不要再用工具，按已有材料直接写复核意见和最后一行结论。'):r)
     .then(r=>stopped||r.stopReason==='cancelled'?{status:'interrupted'}:r.stopReason==='end_turn'?{status:'done'}:{status:'error',error:'Gemini 提前停了：'+r.stopReason},
       e=>stopped?{status:'interrupted'}:{status:'error',error:e.message})
   return {

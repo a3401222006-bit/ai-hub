@@ -100,7 +100,7 @@ function ingest(db,{file,provider,origin,size},fd){
         S.line++
         offset=next
       }
-      P("UPDATE natives SET path=?,state='active',head_hash=?,read_offset=?,cursor_state=?,cwd=coalesce(?,cwd),origin=?,parent_native_id=coalesce(?,parent_native_id),adapter_version=? WHERE id=?")
+      P("UPDATE natives SET path=?,state='active',head_hash=?,read_offset=?,cursor_state=?,cwd=coalesce(?,cwd),origin=CASE WHEN origin='review' THEN origin ELSE ? END,parent_native_id=coalesce(?,parent_native_id),adapter_version=? WHERE id=?")
         .run(file,hash,offset,JSON.stringify(S),S.cwd??null,S.origin??origin,S.parent??null,VERSION,n.id)
       P('UPDATE threads SET title=CASE WHEN title_by_user THEN title ELSE ? END, project=?,updated_at=? WHERE id=?')
         .run(S.custom||S.ai||S.first||'未命名',(S.cwd??n.cwd)?path.win32.basename(S.cwd??n.cwd):null,S.latest??null,n.thread_id)

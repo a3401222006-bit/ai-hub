@@ -1,3 +1,4 @@
+import fs from 'node:fs'
 import {createServer} from 'node:http'
 import {Worker} from 'node:worker_threads'
 import {once} from 'node:events'
@@ -36,4 +37,33 @@ export async function start({
     }
   }
 }
-if(import.meta.main)console.log((await start()).url)
+export function logEvent(home,label){
+  try{
+    fs.mkdirSync(home,{recursive:true})
+    const f=path.join(home,'hub.log'),now=new Date()
+    const stamp=new Date(now.getTime()-now.getTimezoneOffset()*60000).toISOString().slice(0,19).replace('T',' ')
+    const line=stamp+' ['+process.pid+'] '+label+'\n'
+    if((fs.statSync(f,{throwIfNoEntry:false})?.size??0)+Buffer.byteLength(line)>1024*1024)fs.renameSync(f,f+'.1')
+    fs.appendFileSync(f,line)
+  }catch{console.error('运行日志没写成')}
+}
+if(import.meta.main){
+  const home=process.env.AI_HUB_HOME||path.join(os.homedir(),'.ai-hub')
+  const log=label=>logEvent(home,label)
+  process.on('uncaughtException',e=>{ // 只记代码和位置，错误原文里可能带着对话内容
+    log('未捕获的错误 '+(e?.code??e?.name??'')+' '+(String(e?.stack).match(/[\w-]+\.mjs:\d+/g)??[]).slice(0,4).join(' < '))
+    console.error(e)
+    process.exit(1)
+  })
+  log('启动')
+  const app=await start({home})
+  console.log(app.url)
+  let closing=false
+  for(const signal of ['SIGINT','SIGTERM','SIGHUP','SIGBREAK'])process.on(signal,async()=>{
+    log('收到 '+signal)
+    if(closing)return
+    closing=true
+    await app.close()
+    log('正常关闭')
+  })
+}

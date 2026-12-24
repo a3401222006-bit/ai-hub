@@ -34,6 +34,24 @@ export function open(home){
   if(db.prepare('PRAGMA user_version').get().user_version<4)tx(db,()=>{
     if(db.prepare('PRAGMA user_version').get().user_version<4)db.exec('ALTER TABLE runs ADD COLUMN pick TEXT; PRAGMA user_version=4')
   })
+  if(db.prepare('PRAGMA user_version').get().user_version<5)tx(db,()=>{
+    if(db.prepare('PRAGMA user_version').get().user_version<5){
+      db.exec(`
+        ALTER TABLE runs ADD COLUMN text TEXT;
+        ALTER TABLE runs ADD COLUMN answer TEXT;
+        ALTER TABLE runs ADD COLUMN review_id TEXT;
+        ALTER TABLE runs ADD COLUMN review_round INTEGER;
+        CREATE INDEX runs_review ON runs(review_id) WHERE review_id IS NOT NULL;
+        CREATE TABLE reviews(
+          id TEXT PRIMARY KEY, thread_id TEXT NOT NULL REFERENCES threads(id), run_id TEXT NOT NULL REFERENCES runs(id),
+          status TEXT NOT NULL, round INTEGER NOT NULL DEFAULT 1, reviewer TEXT, opinion TEXT, note TEXT,
+          touched INTEGER NOT NULL DEFAULT 0, review_thread TEXT, updated_at INTEGER NOT NULL);
+        CREATE INDEX reviews_thread ON reviews(thread_id);
+        CREATE TABLE seen(thread_id TEXT PRIMARY KEY REFERENCES threads(id), at INTEGER NOT NULL);
+        PRAGMA user_version=5;`)
+      db.prepare('INSERT INTO seen SELECT id,? FROM threads').run(Date.now())
+    }
+  })
   return db
 }
 export function tx(db,fn){

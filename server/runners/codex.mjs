@@ -4,8 +4,8 @@ import {HubError} from '../snapshot.mjs'
 
 const input=text=>[{type:'text',text}]
 const hello={clientInfo:{name:'ai-hub',title:'AI Hub',version:'0.2.0'}}
-export async function run({cmd,cwd,nativeId,text,model,effort,onNative,onProc,live}){
-  const p=await launch(cmd,['app-server'],cwd)
+export async function run({cmd,cwd,readOnly,nativeId,text,model,effort,onNative,onProc,live}){
+  const p=await launch(cmd,['app-server',...readOnly&&process.platform==='win32'?['--enable','prefer_mxc']:[]],cwd)
   onProc(p)
   let turn,thread,stopped=false,finish
   const finished=new Promise(r=>finish=r)
@@ -30,7 +30,7 @@ export async function run({cmd,cwd,nativeId,text,model,effort,onNative,onProc,li
   try{
     await c.call('initialize',hello)
     c.notify('initialized')
-    const opts={cwd,approvalPolicy:'never',sandbox:'danger-full-access',...model&&{model}}
+    const opts={cwd,approvalPolicy:'never',sandbox:readOnly?'read-only':'danger-full-access',...model&&{model}}
     const r=nativeId?await c.call('thread/resume',{threadId:nativeId.slice(-36),...opts}):await c.call('thread/start',opts)
     thread=r.thread.id
     if(!nativeId){
@@ -51,13 +51,23 @@ export async function run({cmd,cwd,nativeId,text,model,effort,onNative,onProc,li
     done:finished.then(async r=>{p.end();setTimeout(()=>p.kill(),3000).unref();await p.exited;return r})
   }
 }
-export async function models(cmd){
+export async function models(cmd,signal){
   const p=await launch(cmd,['app-server'])
   const c=rpc(p,{onRequest:()=>({error:{code:-32601,message:'not supported'}}),onNotify(){}})
+  const cancel=()=>{p.end();setTimeout(p.kill,1000).unref()}
+  if(signal?.aborted)cancel()
+  signal?.addEventListener('abort',cancel,{once:true})
   const timer=setTimeout(()=>p.kill(),30000)
   try{
     await c.call('initialize',hello)
     c.notify('initialized')
     return (await c.call('model/list')).data.filter(m=>!m.hidden).map(m=>({id:m.model,name:m.displayName,efforts:m.supportedReasoningEfforts.map(e=>e.reasoningEffort)}))
-  }finally{clearTimeout(timer);p.kill()}
+  }finally{
+    clearTimeout(timer)
+    signal?.removeEventListener('abort',cancel)
+    if(!signal?.aborted)p.end()
+    const fallback=setTimeout(p.kill,1000)
+    await p.exited
+    clearTimeout(fallback)
+  }
 }

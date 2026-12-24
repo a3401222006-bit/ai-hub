@@ -1,4 +1,6 @@
 // 发话、排队、插话、停止、撤回。每轮启动一次原厂命令行，跑完就退。
+import {Reviews,lastAnswer} from './review.mjs'
+import {mask} from './mask.mjs'
 import {Settings} from './settings.mjs'
 import {auto} from './auto.mjs'
 import {health} from './health.mjs'
@@ -34,6 +36,7 @@ export class Chat{
     Object.assign(this,{db,sourceHome,cli,active:new Map(),starts:new Set(),asking:new Set(),folders:new Set(),emit:()=>{}})
     this.classify=classify
     this.settings=new Settings(home)
+    this.reviews=new Reviews(this)
     this.health=health(db,cli)
     this.snaps=new Snapshots(path.join(home,'snapshots'),sourceHome)
     db.prepare("UPDATE runs SET status='error',error='总管中途退出了，这一轮没跑完',ended_at=? WHERE status='running'").run(Date.now())
@@ -121,28 +124,37 @@ export class Chat{
     check(b)
     if(!Object.hasOwn(runners,b.provider))throw bad('没有这个 AI')
     const cwd=this.dir(b.cwd),cmd=this.cmd(b.provider),threadId=uid(),now=Date.now()
-    const r=await this.start({threadId,provider:b.provider,cwd,cmd,...this.pick(b),fresh:nativeId=>{
+    const r=await this.start({threadId,provider:b.provider,cwd,cmd,...this.pick(b),fresh:this.register(threadId,b,cwd,now)})
+    return [202,{threadId,runId:r.id}]
+  }
+  register(threadId,b,cwd,now,origin='app'){
+    return nativeId=>{
       tx(this.db,()=>{
         this.db.prepare('INSERT INTO threads(id,title,project,machine,created_at,updated_at) VALUES(?,?,?,?,?,?)')
           .run(threadId,Array.from(b.text.replace(/\s+/g,' ').trim()).slice(0,40).join(''),path.basename(cwd),hostname(),now,now)
-        this.db.prepare("INSERT INTO natives(id,thread_id,provider,origin,native_id,machine,cwd,adapter_version,state) VALUES(?,?,?,'app',?,?,?,0,'detached')")
-          .run(uid(),threadId,b.provider,nativeId,hostname(),cwd)
+        this.db.prepare("INSERT INTO natives(id,thread_id,provider,origin,native_id,machine,cwd,adapter_version,state) VALUES(?,?,?,?,?,?,?,0,'detached')")
+          .run(uid(),threadId,b.provider,origin,nativeId,hostname(),cwd)
         event(this.db,threadId)
       })
-    }})
-    return [202,{threadId,runId:r.id}]
+    }
   }
   pick(b){return {text:b.text,auto:b.auto===true,pick:null,model:b.auto===true?null:b.model||null,effort:b.auto===true?null:b.effort||null,force:b.force===true}}
 
   async send(id,b){
     check(b)
-    const run=this.active.get(id),mode=b.mode??'steer'
+    if(this.active.get(id)?.o.readOnly)throw new HubError(409,'read_only','复核会话只能看。')
+    const mode=b.mode??'steer'
     if(!['steer','queue','interrupt'].includes(mode))throw bad('不认识的发送方式')
+    const pending=this.reviews?.user(id)
+    if(pending)await pending
+    const run=this.active.get(id)
     if(run){
+      run.skipReview=true
       if(run.status==='starting'&&mode==='interrupt'){run.replaced=true;return this.enqueue(run,b,true)} // 还没启动好，一启动就打断
       if(run.status==='stopping'&&mode==='steer'||run.status==='starting')return this.enqueue(run,b)
       if(mode==='interrupt'){this.enqueue(run,b,true);this.halt(run);return [202,{runId:run.id,queued:true}]}
       if(mode==='steer'&&await run.handle.steer(b.text)){
+        run.o.text+='\n'+b.text
         run.live.push({kind:'user',text:b.text})
         run.block=null
         this.push(run)
@@ -195,7 +207,7 @@ export class Chat{
       timer=setTimeout(()=>{slow=true;p.kill()},START_MS)
     }
     const save=()=>{
-      P('INSERT INTO runs(id,thread_id,cwd,status,model,effort,before_ref,started_at,pick) VALUES(?,?,?,?,?,?,?,?,?)').run(run.id,o.threadId,o.cwd,'running',o.model,o.effort,run.before??null,run.startedAt,o.pick&&JSON.stringify(o.pick))
+      P('INSERT INTO runs(id,thread_id,cwd,status,model,effort,before_ref,started_at,pick,text,review_id,review_round) VALUES(?,?,?,?,?,?,?,?,?,?,?,?)').run(run.id,o.threadId,o.cwd,'running',o.model,o.effort,run.before??null,run.startedAt,o.pick&&JSON.stringify(o.pick),mask(o.text),o.reviewId??null,o.round??null)
       saved=true
     }
     const live={
@@ -237,9 +249,11 @@ export class Chat{
     let after=null,files=[],note=[r.error,run.dropped&&'被后来的打断取代，没有发出：'+run.dropped.join(' / ')].filter(Boolean).join('\n')||null
     if(run.before)try{after=await this.snaps.take(o.cwd);files=await this.snaps.diff(o.cwd,run.before,after)}
       catch(e){after=null;note=[note,'改动后的快照没存成，这一轮不能撤回：'+e.message].filter(Boolean).join('\n')}
-    this.db.prepare('UPDATE runs SET status=?,error=?,after_ref=?,changed_files=?,ended_at=? WHERE id=?').run(r.status,note,after,JSON.stringify(files),Date.now(),run.id)
+    this.db.prepare('UPDATE runs SET status=?,error=?,after_ref=?,changed_files=?,ended_at=?,text=?,answer=? WHERE id=?').run(run.stopped?'interrupted':r.status,mask(note),after,JSON.stringify(files),Date.now(),mask(o.text),lastAnswer(run.live),run.id)
+    if(o.readOnly)await this.reviews.restore(run,after,files)
     unlock()
     this.active.delete(run.threadId)
+    this.reviews?.finished(run,r,files)
     clearTimeout(run.timer);run.timer=null
     this.emit('live',{threadId:run.threadId,active:null})
     this.emit('run',{threadId:run.threadId})
@@ -257,14 +271,16 @@ export class Chat{
     this.start({threadId:o.threadId,provider:o.provider,cwd:o.cwd,cmd:o.cmd,chained:true,nativeId:n.native_id,desktop:this.desktop(n),...next},rest).catch(e=>lost(e.message))
   }
   halt(run){
+    run.stopped=true
     run.status='stopping'
     if(run.handle)run.handle.stop()
     else{run.cancel=true;run.proc?.kill()}
     this.push(run)
   }
   async stop(id){
+    this.reviews.stop(id)
     const run=this.active.get(id)
-    if(run){run.queue.length=0;this.halt(run)}
+    if(run&&!run.o.reviewId){run.queue.length=0;this.halt(run)}
     return [200,{}]
   }
   shape(run){return {runId:run.id,startedAt:run.startedAt,status:run.status,model:run.o.model,effort:run.o.effort,pick:run.o.pick,auto:!!run.o.auto,live:run.live,queued:run.queue.map(q=>q.text)}}
@@ -283,7 +299,7 @@ export class Chat{
       return {id:r.id,status:r.status,model:r.model,effort:r.effort,pick:JSON.parse(r.pick),error:r.error,startedAt:r.started_at,endedAt:r.ended_at,changedFiles,undone:!!r.undone_at,
         canUndo:!!(r.after_ref&&!r.undone_at&&changedFiles.length)}
     }).filter(r=>r.status!=='running')
-    return {canSend:!reason,reason,active:run?this.shape(run):null,runs}
+    return {review:this.reviews.view(id),canSend:!reason,reason,active:run?this.shape(run):null,runs}
   }
   async undo(id,b){
     const r=this.db.prepare('SELECT * FROM runs WHERE id=?').get(id)
@@ -316,15 +332,16 @@ export class Chat{
     }
     return {providers:await this.models,folders}
   }
-  async list(id){
+  async list(id,signal){
     const cmd=this.cmd(id)
     if(id==='claude')return ['opus','sonnet','haiku','fable'].map(m=>({id:m,name:m[0].toUpperCase()+m.slice(1),efforts:m==='haiku'?[]:['low','medium','high','xhigh','max']}))
-    if(id==='codex')return codex.models(cmd)
-    const {stdout}=await promisify(execFile)(cmd[0],[...cmd.slice(1),'models'],{windowsHide:true,timeout:20000,env:await childEnv()})
+    if(id==='codex')return codex.models(cmd,signal)
+    const {stdout}=await promisify(execFile)(cmd[0],[...cmd.slice(1),'models'],{windowsHide:true,signal,timeout:20000,env:await childEnv()})
     return stdout.split('\n').map(l=>l.trim().split('\t')).filter(x=>x.length===2).map(([id,name])=>({id,name,efforts:[]}))
   }
   async close(){
     this.closing=true
+    this.reviews?.shutdown()
     clearTimeout(this.firstClean)
     clearInterval(this.cleanTimer)
     clearInterval(this.quotaTimer)
@@ -334,6 +351,7 @@ export class Chat{
     const all=[...this.active.values()]
     for(const r of all)r.handle.kill()
     await Promise.allSettled(all.map(r=>r.finished))
+    await this.reviews?.idle()
     await this.cleaning
     await this.health?.idle()
   }

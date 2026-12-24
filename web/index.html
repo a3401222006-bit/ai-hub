@@ -14,6 +14,7 @@
 <body>
 <aside id="side" aria-label="会话">
   <header><strong>AI 总管</strong><button id="newchat" type="button">新会话</button><button id="settings-btn" type="button">设置</button></header>
+  <button id="inbox-btn" type="button" hidden aria-haspopup="dialog"></button>
   <button id="flows-btn" type="button">AI 之间</button>
   <label class="search"><span class="vh">搜索会话</span><input id="q" type="search" placeholder="搜索会话和内容" autocomplete="off"></label>
   <div class="filters" id="filters" role="group" aria-label="按 AI 筛选"></div>
@@ -24,6 +25,14 @@
   <footer id="status" role="status"></footer>
 </aside>
 <main id="main">
+  <div id="global-actions">
+    <button type="button" id="stop-all" hidden>全部停止</button>
+    <span role="status" id="notice"></span>
+  </div>
+  <dialog id="inbox" aria-labelledby="inbox-heading">
+    <header><h2 id="inbox-heading">等你处理</h2><button id="dismiss" type="button">关闭</button></header>
+    <div id="inbox-items" class="flow-list"></div>
+  </dialog>
   <div id="quota"></div>
   <header id="head" hidden>
     <button id="back" type="button">会话</button>
@@ -79,6 +88,7 @@
     <form id="compose">
       <label class="vh" for="input">输入消息</label>
       <textarea id="input" rows="1" placeholder="发消息…（Enter 发送，Shift+Enter 换行）"></textarea>
+      <label class="check" id="cooperate"><input type="checkbox" id="auto-review"> 自动复核</label>
       <div class="bar">
         <select id="model" aria-label="选择模型"><option value="">默认模型</option></select>
         <select id="effort" aria-label="选择强度" hidden><option value="">默认强度</option></select>

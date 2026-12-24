@@ -53,7 +53,7 @@ async function askGPT(r,cmd,task,onProc){
   }
 }
 const GPT_MS=30000
-function used(chat,id){ // 5 小时额度用了多少；过了重置时间的不算
+export function used(chat,id){ // 5 小时额度用了多少；过了重置时间的不算
   const q=chat.db.prepare('SELECT used_pct,resets_at FROM quotas WHERE provider=? AND pool=? ORDER BY taken_at DESC LIMIT 1').get(id,(id==='antigravity'?'gemini':id)+'/300m')
   return q&&(!q.resets_at||q.resets_at>Date.now())?q.used_pct:0
 }

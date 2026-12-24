@@ -111,9 +111,14 @@ export function api(db,chat){
       }catch{return send(404)}
     }
     if(['cross-site','same-site'].includes(req.headers['sec-fetch-site']))return send(403) // 别的网页连查询也不给，免得被拿来反复启动命令行
-    if(extra!==undefined)return send(404)
+    const reviewStop=route==='threads'&&id&&action==='review'&&extra==='stop'&&pathname.split('/').length===6
+    if(extra!==undefined&&!reviewStop)return send(404)
     if(!get){
-      const post=req.method==='POST'&&chat&&(route==='chats'&&!id?'create':route==='threads'&&['send','stop'].includes(action)?action:route==='runs'&&action==='undo'?'undo':null)
+      const reviewPost=reviewStop?'stop':route==='runs'&&action==='review'?'begin':
+        route==='reviews'&&action==='resolve'?'resolve':route==='threads'&&action==='seen'?'seen':
+        route==='stop-all'&&!id?'stopAll':null
+      const post=req.method==='POST'&&chat&&(reviewPost||(
+        route==='chats'&&!id?'create':route==='threads'&&['send','stop'].includes(action)?action:route==='runs'&&action==='undo'?'undo':null))
       const settings=route==='settings'&&!id&&chat
       if(!post&&(req.method!=='PATCH'||!settings&&(route!=='threads'||!id||action)))return send(405)
       const chunks=[]
@@ -124,7 +129,7 @@ export function api(db,chat){
         chunks.push(chunk)
       }
       let body
-      try{body=JSON.parse(Buffer.concat(chunks).toString())}catch(e){
+      try{body=!size&&reviewPost?{}:JSON.parse(Buffer.concat(chunks).toString())}catch(e){
         if(settings)return send(400,{error:'bad_request',message:'设置内容的格式不对。'})
         throw e
       }
@@ -136,7 +141,7 @@ export function api(db,chat){
       }
       if(post){
         if(!body||typeof body!=='object')return send(400)
-        try{return send(...await (post==='create'?chat.create(body):chat[post](id,body)))}
+        try{return send(...await (reviewPost?chat.reviews[post](id,body):post==='create'?chat.create(body):chat[post](id,body)))}
         catch(e){
           if(!e.code||!e.status)console.error(e)
           return send(e.status??500,{error:e.status?e.code:'failed',message:e.message,files:e.files})
@@ -168,6 +173,7 @@ export function api(db,chat){
       flush()
       return thread?send(200,boolThread(thread)):send(404)
     }
+    if(route==='inbox'&&!id&&chat)return send(200,chat.reviews.inbox())
     if(route==='events'){
       res.writeHead(200,{'Content-Type':'text/event-stream','Cache-Control':'no-cache'})
       res.flushHeaders()
@@ -226,14 +232,15 @@ export function api(db,chat){
       const param=long?'"'+term.replaceAll('"','""')+'"':'%'+term.replace(/[%_\\]/g,'\\$&')+'%'
       const results=P(`SELECT i.id itemId,i.thread_id threadId,i.ord,t.title,v.provider,v.origin,i.author,i.text,i.created_at createdAt
         FROM items i JOIN threads t ON t.id=i.thread_id JOIN natives v ON v.id=i.native_ref
-        WHERE i.kind='message' AND ${where} ORDER BY i.created_at DESC LIMIT 50`).all(param)
+        WHERE i.kind='message' AND ${where} ${q.get("mine")==="1"?"AND v.origin IN ('app','scheduled')":""} ORDER BY i.created_at DESC LIMIT 50`).all(param)
+      const hidden=q.get('mine')==='1'?flow.dispatched():new Set()
       for(const r of results){
         const safe=mask(r.text)
         const pos=Math.max(0,safe.toLowerCase().indexOf(term.toLowerCase())-60)
         r.snippet=safe.slice(pos,pos+200)
         delete r.text
       }
-      return send(200,{results})
+      return send(200,{results:results.filter(r=>!hidden.has(r.threadId))})
     }
     if(route==='flows'&&!action){
       if(!id)return send(200,{flows:flow.list()})

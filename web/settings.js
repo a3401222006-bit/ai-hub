@@ -41,7 +41,7 @@ export function initSettings(api, $, el, changed, show) {
         input.value = settings[key];
         return;
       }
-      const value = key === 'autoPick' ? input.value === 'true' : choices ? input.value : input.valueAsNumber;
+      const value = ['autoPick', 'autoReview'].includes(key) ? input.value === 'true' : choices ? input.value : input.valueAsNumber;
       save(key, value);
     };
     controls.set(key, input);
@@ -67,6 +67,11 @@ export function initSettings(api, $, el, changed, show) {
   field(chat, 'busyMode', '忙时发送', { steer: '插话', queue: '排队', interrupt: '打断' });
   field(chat, 'autoPick', '默认自动选模型和强度', { true: '开', false: '关' });
   chat.append(el('p', 'note', '自动选择时，会把这句话发给 Jev 判断难度，Jev 连不上时改由 GPT 判断，多等几秒。里面的密码和密钥会先遮掉。'));
+  const team = section('协作');
+  field(team, 'autoReview', '自动复核', { false: '关', true: '开' });
+  field(team, 'reviewer', '谁来复核', { auto: '自动', claude: 'Claude', codex: 'GPT', antigravity: 'Gemini' });
+  team.append(el('p', 'note', '做完改了文件，就请另一家看这一轮。会发给它你的原话、最后的回答和改动，密钥会先遮住。'));
+  $('auto-review').onchange = () => save('autoReview', $('auto-review').checked);
   const limits = section('额度和快照');
   field(limits, 'lowQuota', '用到多少提醒（50–95%）');
   field(limits, 'snapshotDays', '快照保留天数（0 表示一直留）');
@@ -76,6 +81,7 @@ export function initSettings(api, $, el, changed, show) {
   let saved = { ...settings }, pending = [], revision = 0;
   function apply() {
     Object.assign(settings, saved, ...pending);
+    $('auto-review').checked = !!settings.autoReview;
     for (const key of ['style', 'fontSize', 'density']) {
       root[key] = settings[key];
       try { localStorage[key] = settings[key] } catch { }
