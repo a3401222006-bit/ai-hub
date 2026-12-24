@@ -1,0 +1,243 @@
+import fs from 'node:fs'
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import { open } from '../server/db.mjs'
+import { scan } from '../server/importer.mjs'
+import { makeEnv, writeFile, writeLines, claudePath, codexPath, antigravityPath } from './helper.mjs'
+
+const selectComparable = db =>
+  db.prepare('SELECT native_key, kind, author, text, tool_output, ord FROM items ORDER BY ord').all().map(r => ({
+    native_key: r.native_key,
+    kind: r.kind,
+    author: r.author,
+    text: r.text,
+    tool_output: r.tool_output,
+    ord: r.ord,
+  }))
+
+test('半行写入 + 关库重开 + 补全后与一次写完一致，重复扫描条数不变', () => {
+  const envFull = makeEnv('ai-hub-full-')
+  const envSplit = makeEnv('ai-hub-split-')
+  let dbFull
+  let dbSplit
+  try {
+    const records = [
+      {
+        type: 'user',
+        uuid: 'u1',
+        promptId: 'p1',
+        cwd: 'C:\\work\\half-line',
+        timestamp: '2026-01-01T00:00:01.000Z',
+        message: { role: 'user', content: '第一轮提问' },
+      },
+      {
+        type: 'assistant',
+        uuid: 'a1',
+        timestamp: '2026-01-01T00:00:02.000Z',
+        message: {
+          role: 'assistant',
+          content: [
+            { type: 'text', text: '准备执行工具' },
+            { type: 'tool_use', id: 'toolu_half', name: 'Bash', input: { command: 'echo ok' } },
+          ],
+        },
+      },
+      {
+        type: 'user',
+        uuid: 'u2',
+        timestamp: '2026-01-01T00:00:03.000Z',
+        message: {
+          role: 'user',
+          content: [{ type: 'tool_result', tool_use_id: 'toolu_half', content: '执行成功输出', is_error: false }],
+        },
+      },
+      {
+        type: 'assistant',
+        uuid: 'a2',
+        timestamp: '2026-01-01T00:00:04.000Z',
+        message: { role: 'assistant', content: [{ type: 'text', text: '全部完成了' }] },
+      },
+    ]
+
+    const jsonLines = records.map(r => JSON.stringify(r))
+    writeFile(claudePath(envFull.sourceHome, 'p', 'sess.jsonl'), jsonLines.join('\n') + '\n')
+    dbFull = open(envFull.home)
+    scan(dbFull, envFull.sourceHome)
+    const expected = selectComparable(dbFull)
+    assert.equal(expected.length, 4)
+
+    const splitFile = claudePath(envSplit.sourceHome, 'p', 'sess.jsonl')
+    const line2 = jsonLines[2]
+    const cutAt = Math.floor(line2.length / 2)
+    writeFile(splitFile, `${jsonLines[0]}\n${jsonLines[1]}\n${line2.slice(0, cutAt)}`)
+
+    dbSplit = open(envSplit.home)
+    scan(dbSplit, envSplit.sourceHome)
+    const midItems = selectComparable(dbSplit)
+    assert.equal(midItems.length, 3)
+    assert.equal(midItems[2].tool_output, null)
+
+    dbSplit.close()
+    dbSplit = null
+
+    fs.appendFileSync(splitFile, `${line2.slice(cutAt)}\n${jsonLines[3]}\n`)
+    dbSplit = open(envSplit.home)
+    scan(dbSplit, envSplit.sourceHome)
+
+    const afterSplit = selectComparable(dbSplit)
+    assert.deepStrictEqual(afterSplit, expected)
+
+    scan(dbSplit, envSplit.sourceHome)
+    scan(dbSplit, envSplit.sourceHome)
+    assert.deepStrictEqual(selectComparable(dbSplit), expected)
+  } finally {
+    dbFull?.close()
+    dbSplit?.close()
+    envFull.cleanup()
+    envSplit.cleanup()
+  }
+})
+
+test('文件重写成更短内容后重导并保留用户标题与置顶；删除后 natives.state=missing 且内容保留', () => {
+  const env = makeEnv('ai-hub-rewrite-')
+  let db
+  try {
+    const file = claudePath(env.sourceHome, 'proj-rw', 'sess-rw.jsonl')
+    writeLines(file, [
+      { type: 'user', uuid: 'u1', cwd: 'C:\\work\\rw', timestamp: '2026-01-01T00:00:01.000Z', message: { role: 'user', content: '旧的第一条很长很长的消息内容用于撑大文件长度' } },
+      { type: 'assistant', uuid: 'a1', timestamp: '2026-01-01T00:00:02.000Z', message: { role: 'assistant', content: [{ type: 'text', text: '旧的第二条回复同样比较长用于确保截断后文件更短' }] } },
+      { type: 'user', uuid: 'u2', timestamp: '2026-01-01T00:00:03.000Z', message: { role: 'user', content: '旧的第三条消息内容' } },
+      { type: 'assistant', uuid: 'a2', timestamp: '2026-01-01T00:00:04.000Z', message: { role: 'assistant', content: [{ type: 'text', text: '旧的第四条消息内容' }] } },
+    ])
+    const originalSize = fs.statSync(file).size
+
+    db = open(env.home)
+    scan(db, env.sourceHome)
+
+    const nativeBefore = db.prepare('SELECT * FROM natives').get()
+    assert.equal(db.prepare('SELECT count(*) c FROM items WHERE thread_id=?').get(nativeBefore.thread_id).c, 4)
+
+    db.prepare('UPDATE threads SET title=?, title_by_user=1, pinned=1 WHERE id=?').run('用户手动标题', nativeBefore.thread_id)
+
+    writeLines(file, [
+      { type: 'user', uuid: 'nu1', cwd: 'C:\\work\\rw', timestamp: '2026-01-02T00:00:01.000Z', message: { role: 'user', content: '新的短消息' } },
+      { type: 'assistant', uuid: 'na1', timestamp: '2026-01-02T00:00:02.000Z', message: { role: 'assistant', content: [{ type: 'text', text: '新的短回复' }] } },
+      { type: 'custom-title', customTitle: '不该覆盖用户标题' },
+    ])
+    assert.ok(fs.statSync(file).size < originalSize)
+
+    scan(db, env.sourceHome)
+
+    const threadAfterRewrite = db.prepare('SELECT title, title_by_user, pinned FROM threads WHERE id=?').get(nativeBefore.thread_id)
+    assert.equal(threadAfterRewrite.title, '用户手动标题')
+    assert.equal(threadAfterRewrite.title_by_user, 1)
+    assert.equal(threadAfterRewrite.pinned, 1)
+
+    const itemsAfterRewrite = db.prepare('SELECT ord, author, text FROM items WHERE thread_id=? ORDER BY ord').all(nativeBefore.thread_id)
+    assert.deepStrictEqual(
+      itemsAfterRewrite.map(r => ({ ord: r.ord, author: r.author, text: r.text })),
+      [
+        { ord: 1, author: 'user', text: '新的短消息' },
+        { ord: 2, author: 'claude', text: '新的短回复' },
+      ]
+    )
+
+    fs.unlinkSync(file)
+    scan(db, env.sourceHome)
+
+    const nativeMissing = db.prepare('SELECT state FROM natives WHERE id=?').get(nativeBefore.id)
+    assert.equal(nativeMissing.state, 'missing')
+    const itemsAfterDelete = db.prepare('SELECT ord, author, text FROM items WHERE thread_id=? ORDER BY ord').all(nativeBefore.thread_id)
+    assert.deepStrictEqual(
+      itemsAfterDelete.map(r => ({ ord: r.ord, author: r.author, text: r.text })),
+      [
+        { ord: 1, author: 'user', text: '新的短消息' },
+        { ord: 2, author: 'claude', text: '新的短回复' },
+      ]
+    )
+  } finally {
+    db?.close()
+    env.cleanup()
+  }
+})
+
+test('扫描前后原文件的内容和 mtime 均保持不变', () => {
+  const env = makeEnv('ai-hub-readonly-')
+  let db
+  try {
+    const files = [
+      writeLines(claudePath(env.sourceHome, 'ro', 'c1.jsonl'), [
+        { type: 'user', uuid: 'u1', timestamp: '2026-01-01T00:00:01.000Z', message: { role: 'user', content: 'hello claude' } },
+      ]),
+      writeLines(codexPath(env.sourceHome, '2026', '01', '01', 'x1.jsonl'), [
+        { type: 'session_meta', timestamp: '2026-01-01T00:00:00.000Z', payload: { cwd: 'C:\\work\\ro', source: 'cli' } },
+        { type: 'event_msg', timestamp: '2026-01-01T00:00:01.000Z', payload: { type: 'item_completed', item: { id: 'm1', type: 'UserMessage', content: [{ type: 'Text', text: 'hello codex' }] } } },
+      ]),
+      writeLines(antigravityPath(env.sourceHome, 'ag-ro'), [
+        { step_index: 0, type: 'USER_INPUT', source: 'USER', created_at: '2026-01-01T00:00:01.000Z', content: 'hello ag' },
+      ]),
+    ]
+
+    const fixedTime = new Date('2025-06-15T12:34:56.000Z')
+    const snapshots = files.map(file => {
+      fs.utimesSync(file, fixedTime, fixedTime)
+      return {
+        file,
+        content: fs.readFileSync(file),
+        mtimeNs: fs.statSync(file, { bigint: true }).mtimeNs,
+      }
+    })
+
+    db = open(env.home)
+    scan(db, env.sourceHome)
+    scan(db, env.sourceHome)
+
+    assert.equal(db.prepare('SELECT count(*) c FROM items').get().c, 3)
+
+    for (const snap of snapshots) {
+      const afterContent = fs.readFileSync(snap.file)
+      const afterMtimeNs = fs.statSync(snap.file, { bigint: true }).mtimeNs
+      assert.equal(Buffer.compare(afterContent, snap.content), 0)
+      assert.equal(afterMtimeNs, snap.mtimeNs)
+    }
+  } finally {
+    db?.close()
+    env.cleanup()
+  }
+})
+
+test('单行 5 MB 的消息能完整导入', () => {
+  const env = makeEnv('ai-hub-5mb-')
+  let db
+  try {
+    const payloadText = `START_5MB_${'a'.repeat(5 * 1024 * 1024)}_END_5MB`
+    const file = writeLines(claudePath(env.sourceHome, 'big', 'sess-5mb.jsonl'), [
+      {
+        type: 'user',
+        uuid: 'u-5mb',
+        cwd: 'C:\\work\\big',
+        timestamp: '2026-01-01T00:00:01.000Z',
+        message: { role: 'user', content: payloadText },
+      },
+    ])
+    const fileSize = fs.statSync(file).size
+    assert.ok(fileSize > 5 * 1024 * 1024)
+
+    db = open(env.home)
+    scan(db, env.sourceHome)
+
+    const native = db.prepare('SELECT read_offset, cursor_state FROM natives').get()
+    assert.equal(native.read_offset, fileSize)
+    assert.equal(JSON.parse(native.cursor_state).errors, 0)
+
+    const row = db.prepare('SELECT kind, author, text FROM items').get()
+    assert.equal(row.kind, 'message')
+    assert.equal(row.author, 'user')
+    assert.equal(row.text.length, payloadText.length)
+    assert.equal(row.text.slice(0, 10), 'START_5MB_')
+    assert.equal(row.text.slice(-8), '_END_5MB')
+  } finally {
+    db?.close()
+    env.cleanup()
+  }
+})

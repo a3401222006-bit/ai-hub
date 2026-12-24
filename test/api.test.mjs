@@ -1,0 +1,350 @@
+import fs from 'node:fs'
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import { open } from '../server/db.mjs'
+import { mask } from '../server/mask.mjs'
+import { makeEnv, writeLines, claudePath, startApp, openSse } from './helper.mjs'
+
+test('搜索：中文 2 字与 3 字可命中，含 " % * 的查询返回 200', async () => {
+  const env = makeEnv('ai-hub-search-')
+  let app
+  try {
+    writeLines(claudePath(env.sourceHome, 's', 'sess-search.jsonl'), [
+      {
+        type: 'user',
+        uuid: 'u1',
+        timestamp: '2026-01-01T00:00:01.000Z',
+        message: { role: 'user', content: '正在调试分布式数据库索引引擎' },
+      },
+      {
+        type: 'assistant',
+        uuid: 'a1',
+        timestamp: '2026-01-01T00:00:02.000Z',
+        message: { role: 'assistant', content: [{ type: 'text', text: '折扣达到100%并且带有"引号"和*星号*' }] },
+      },
+      {
+        type: 'user',
+        uuid: 'u2',
+        timestamp: '2026-01-01T00:00:03.000Z',
+        message: { role: 'user', content: '普通英文消息 hello world' },
+      },
+    ])
+
+    app = await startApp(env)
+
+    const r2 = await app.req({ path: `/api/search?q=${encodeURIComponent('数据')}` })
+    assert.equal(r2.status, 200)
+    const d2 = r2.json()
+    assert.equal(d2.results.length, 1)
+    assert.match(d2.results[0].snippet, /数据/)
+
+    const r3 = await app.req({ path: `/api/search?q=${encodeURIComponent('数据库')}` })
+    assert.equal(r3.status, 200)
+    const d3 = r3.json()
+    assert.equal(d3.results.length, 1)
+    assert.match(d3.results[0].snippet, /数据库/)
+
+    const rPct = await app.req({ path: `/api/search?q=${encodeURIComponent('%')}` })
+    assert.equal(rPct.status, 200)
+    const dPct = rPct.json()
+    assert.equal(dPct.results.length, 1)
+    assert.match(dPct.results[0].snippet, /100%/)
+
+    for (const q of ['"', '*', '" % *', '"%*', '"""']) {
+      const res = await app.req({ path: `/api/search?q=${encodeURIComponent(q)}` })
+      assert.equal(res.status, 200, `query ${q} should return 200`)
+      assert.ok(Array.isArray(res.json().results))
+    }
+  } finally {
+    await app?.close()
+    env.cleanup()
+  }
+})
+
+test('mask：遮住常见密钥但不误伤普通词，并经由 threads、items、search、full 全部验证', async () => {
+  const fakeSk = 'sk-' + 'abcdefghijklmnopqrstuvwx'
+  const fakeGhp = 'ghp_' + '1234567890abcdefghijklmnop'
+  const fakeBearer = 'Bearer ' + 'AbCdEfGhIjKlMnOpQrStUvWx'
+  const fakePem = '-----BEGIN ' + 'RSA PRIVATE KEY-----\nMIIEFAKEKEYDATA1234567890\n-----END ' + 'RSA PRIVATE KEY-----'
+
+  assert.equal(mask(`key=${fakeSk}`), 'key=[已遮住]')
+  assert.equal(mask(`tok=${fakeGhp}`), 'tok=[已遮住]')
+  assert.equal(mask(`auth: ${fakeBearer}`), 'auth: [已遮住]')
+  assert.equal(mask(`pem:\n${fakePem}\nend`), 'pem:\n[已遮住]\nend')
+  assert.equal(mask('task-list'), 'task-list')
+  assert.equal(mask('risk-assessment-plan-for-you'), 'risk-assessment-plan-for-you')
+
+  const env = makeEnv('ai-hub-mask-')
+  let app
+  let db
+  try {
+    const longSecretOutput = `${fakePem}\n${'x'.repeat(4050)}\ntask-list ${fakeSk}`
+    writeLines(claudePath(env.sourceHome, 'm', 'sess-mask.jsonl'), [
+      { type: 'custom-title', customTitle: `标题含 ${fakeSk} 与 task-list` },
+      {
+        type: 'user',
+        uuid: 'u1',
+        timestamp: '2026-01-01T00:00:01.000Z',
+        message: {
+          role: 'user',
+          content: `掩码核对词 ${fakeGhp} 与 ${fakeBearer} 以及 risk-assessment-plan-for-you`,
+        },
+      },
+      {
+        type: 'assistant',
+        uuid: 'a1',
+        timestamp: '2026-01-01T00:00:02.000Z',
+        message: {
+          role: 'assistant',
+          content: [{ type: 'tool_use', id: 'toolu_secret', name: 'Read', input: { token: fakeSk, note: 'task-list' } }],
+        },
+      },
+      {
+        type: 'user',
+        uuid: 'u2',
+        timestamp: '2026-01-01T00:00:03.000Z',
+        message: {
+          role: 'user',
+          content: [{ type: 'tool_result', tool_use_id: 'toolu_secret', content: longSecretOutput, is_error: false }],
+        },
+      },
+    ])
+
+    app = await startApp(env)
+
+    // 1. threads 标题
+    const threadsRes = await app.req({ path: '/api/threads' })
+    assert.equal(threadsRes.status, 200)
+    const { threads } = threadsRes.json()
+    assert.equal(threads.length, 1)
+    assert.equal(threads[0].title, '标题含 [已遮住] 与 task-list')
+    assert.ok(!threadsRes.text.includes(fakeSk))
+
+    // 2. items
+    const itemsRes = await app.req({ path: `/api/threads/${threads[0].id}/items` })
+    assert.equal(itemsRes.status, 200)
+    const { items } = itemsRes.json()
+    assert.equal(items.length, 2)
+    assert.equal(items[0].text, '掩码核对词 [已遮住] 与 [已遮住] 以及 risk-assessment-plan-for-you')
+    assert.ok(!itemsRes.text.includes(fakeGhp))
+    assert.ok(!itemsRes.text.includes(fakeBearer))
+    assert.ok(!itemsRes.text.includes(fakeSk))
+    assert.ok(!itemsRes.text.includes('MIIEFAKEKEYDATA1234567890'))
+    assert.ok(items[1].toolInput.includes('[已遮住]'))
+    assert.ok(items[1].toolInput.includes('task-list'))
+    assert.ok(items[1].toolOutput.includes('[已遮住]'))
+
+    // 3. search
+    const searchRes = await app.req({ path: `/api/search?q=${encodeURIComponent('掩码核对词')}` })
+    assert.equal(searchRes.status, 200)
+    const { results } = searchRes.json()
+    assert.equal(results.length, 1)
+    assert.equal(results[0].title, '标题含 [已遮住] 与 task-list')
+    assert.equal(results[0].snippet, '掩码核对词 [已遮住] 与 [已遮住] 以及 risk-assessment-plan-for-you')
+    assert.ok(!searchRes.text.includes(fakeGhp))
+    assert.ok(!searchRes.text.includes(fakeBearer))
+    assert.ok(!searchRes.text.includes(fakeSk))
+
+    // 4. full
+    const fullRes = await app.req({ path: `/api/items/${items[1].id}/full` })
+    assert.equal(fullRes.status, 200)
+    const fullBody = fullRes.json()
+    assert.ok(fullBody.toolInput.includes('[已遮住]'))
+    assert.ok(fullBody.toolInput.includes('task-list'))
+    assert.ok(fullBody.toolOutput.includes('[已遮住]'))
+    assert.ok(fullBody.toolOutput.includes('task-list'))
+    assert.ok(!fullRes.text.includes(fakeSk))
+    assert.ok(!fullRes.text.includes('MIIEFAKEKEYDATA1234567890'))
+    assert.ok(!fullRes.text.includes('PRIVATE KEY'))
+
+    // 库里存原文
+    db = open(env.home)
+    const rawTitle = db.prepare('SELECT title FROM threads WHERE id=?').get(threads[0].id).title
+    assert.ok(rawTitle.includes(fakeSk))
+  } finally {
+    db?.close()
+    await app?.close()
+    env.cleanup()
+  }
+})
+
+test('HTTP 安全：非法 Host / 缺少 x-ai-hub / 跨源 Origin 均 403，正常 PATCH 成功，路径穿越拿不到 package.json', async () => {
+  const env = makeEnv('ai-hub-sec-')
+  let app
+  try {
+    writeLines(claudePath(env.sourceHome, 'sec', 'sess-sec.jsonl'), [
+      { type: 'user', uuid: 'u1', timestamp: '2026-01-01T00:00:01.000Z', message: { role: 'user', content: '初始标题内容' } },
+    ])
+
+    app = await startApp(env)
+    const threads = (await app.req({ path: '/api/threads' })).json().threads
+    const threadId = threads[0].id
+
+    const badHost = await app.req({ path: '/api/state', headers: { Host: `evil.example:${app.port}` } })
+    assert.equal(badHost.status, 403)
+
+    const badPortHost = await app.req({ path: '/api/state', headers: { Host: '127.0.0.1:1' } })
+    assert.equal(badPortHost.status, 403)
+
+    const noHubHeader = await app.req({
+      method: 'PATCH',
+      path: `/api/threads/${threadId}`,
+      body: { title: '不应成功' },
+    })
+    assert.equal(noHubHeader.status, 403)
+
+    const crossOrigin = await app.req({
+      method: 'PATCH',
+      path: `/api/threads/${threadId}`,
+      headers: { 'x-ai-hub': '1', Origin: 'http://evil.example' },
+      body: { title: '不应成功' },
+    })
+    assert.equal(crossOrigin.status, 403)
+
+    const okPatch = await app.req({
+      method: 'PATCH',
+      path: `/api/threads/${threadId}`,
+      headers: { 'x-ai-hub': '1', Origin: `http://127.0.0.1:${app.port}` },
+      body: { title: '修改后的标题', pinned: true },
+    })
+    assert.equal(okPatch.status, 200)
+    const updated = okPatch.json()
+    assert.equal(updated.id, threadId)
+    assert.equal(updated.title, '修改后的标题')
+    assert.equal(updated.pinned, true)
+
+    const afterThreads = (await app.req({ path: '/api/threads' })).json().threads
+    assert.equal(afterThreads[0].title, '修改后的标题')
+    assert.equal(afterThreads[0].pinned, true)
+
+    for (const travPath of ['/..%2fpackage.json', '/%2e%2e/package.json']) {
+      const res = await app.req({ path: travPath })
+      assert.equal(res.status, 404, `${travPath} should be rejected`)
+      assert.ok(!res.text.includes('"engines"'))
+      assert.ok(!res.text.includes('"ai-hub"'))
+    }
+  } finally {
+    await app?.close()
+    env.cleanup()
+  }
+})
+
+test('SSE：带 Last-Event-ID 补发后续事件；调大 meta.events_pruned_to 后旧游标收到 resync', async () => {
+  const env = makeEnv('ai-hub-sse-')
+  let app
+  let db
+  let sse1
+  let sse2
+  try {
+    writeLines(claudePath(env.sourceHome, 'sse', 'sess-sse.jsonl'), [
+      { type: 'user', uuid: 'u1', timestamp: '2026-01-01T00:00:01.000Z', message: { role: 'user', content: 'SSE测试会话' } },
+    ])
+
+    app = await startApp(env)
+    const baseSeq = (await app.req({ path: '/api/state' })).json().seq
+    const threadId = (await app.req({ path: '/api/threads' })).json().threads[0].id
+
+    const p1 = await app.req({
+      method: 'PATCH',
+      path: `/api/threads/${threadId}`,
+      headers: { 'x-ai-hub': '1' },
+      body: { pinned: true },
+    })
+    assert.equal(p1.status, 200)
+
+    const p2 = await app.req({
+      method: 'PATCH',
+      path: `/api/threads/${threadId}`,
+      headers: { 'x-ai-hub': '1' },
+      body: { title: 'SSE新标题' },
+    })
+    assert.equal(p2.status, 200)
+
+    const afterSeq = (await app.req({ path: '/api/state' })).json().seq
+    assert.equal(afterSeq, baseSeq + 2)
+
+    sse1 = await openSse(app.port, { headers: { 'Last-Event-ID': String(baseSeq) } })
+    const ev1 = await sse1.nextEvent(e => e.event !== 'progress')
+    const ev2 = await sse1.nextEvent(e => e.event !== 'progress')
+    assert.equal(ev1.event, 'thread.updated')
+    assert.equal(Number(ev1.id), baseSeq + 1)
+    assert.deepStrictEqual(JSON.parse(ev1.data), { threadId })
+    assert.equal(ev2.event, 'thread.updated')
+    assert.equal(Number(ev2.id), baseSeq + 2)
+    assert.deepStrictEqual(JSON.parse(ev2.data), { threadId })
+    sse1.close()
+    sse1 = null
+
+    db = open(env.home)
+    db.prepare("UPDATE meta SET value=? WHERE key='events_pruned_to'").run(String(afterSeq + 10))
+    db.close()
+    db = null
+
+    sse2 = await openSse(app.port, { headers: { 'Last-Event-ID': String(baseSeq) } })
+    const resync = await sse2.nextEvent(e => e.event !== 'progress')
+    assert.equal(resync.event, 'resync')
+    assert.deepStrictEqual(JSON.parse(resync.data), {})
+    sse2.close()
+    sse2 = null
+  } finally {
+    sse1?.close()
+    sse2?.close()
+    db?.close()
+    await app?.close()
+    env.cleanup()
+  }
+})
+
+test('超过 4000 字的 Claude 工具输出：items 截断，/full 取回全文，删原文件后 /full 返回 410', async () => {
+  const env = makeEnv('ai-hub-fullout-')
+  let app
+  try {
+    const longOutput = `PREFIX_${'0123456789'.repeat(450)}_SUFFIX`
+    assert.equal(longOutput.length, 4514)
+
+    const file = writeLines(claudePath(env.sourceHome, 'long', 'sess-long.jsonl'), [
+      { type: 'user', uuid: 'u1', timestamp: '2026-01-01T00:00:01.000Z', message: { role: 'user', content: '看长输出' } },
+      {
+        type: 'assistant',
+        uuid: 'a1',
+        timestamp: '2026-01-01T00:00:02.000Z',
+        message: {
+          role: 'assistant',
+          content: [{ type: 'tool_use', id: 'toolu_long', name: 'Bash', input: { command: 'cat big.log' } }],
+        },
+      },
+      {
+        type: 'user',
+        uuid: 'u2',
+        timestamp: '2026-01-01T00:00:03.000Z',
+        message: {
+          role: 'user',
+          content: [{ type: 'tool_result', tool_use_id: 'toolu_long', content: longOutput, is_error: false }],
+        },
+      },
+    ])
+
+    app = await startApp(env)
+    const threadId = (await app.req({ path: '/api/threads' })).json().threads[0].id
+    const { items } = (await app.req({ path: `/api/threads/${threadId}/items` })).json()
+    const toolItem = items.find(i => i.kind === 'tool')
+    assert.ok(toolItem)
+    assert.equal(toolItem.truncated, true)
+    assert.equal(toolItem.toolOutput.length, 4000)
+    assert.equal(toolItem.toolOutput, longOutput.slice(0, 4000))
+
+    const fullRes = await app.req({ path: `/api/items/${toolItem.id}/full` })
+    assert.equal(fullRes.status, 200)
+    const fullData = fullRes.json()
+    assert.equal(fullData.toolOutput.length, longOutput.length)
+    assert.equal(fullData.toolOutput, longOutput)
+    assert.equal(fullData.toolInput, '{"command":"cat big.log"}')
+
+    fs.unlinkSync(file)
+    const goneRes = await app.req({ path: `/api/items/${toolItem.id}/full` })
+    assert.equal(goneRes.status, 410)
+  } finally {
+    await app?.close()
+    env.cleanup()
+  }
+})
