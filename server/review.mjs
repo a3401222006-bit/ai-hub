@@ -253,7 +253,7 @@ export class Reviews{
       const kind=current&&r.review==='needs_you'?'needs_you':current&&r.review==='error'?'error':r.status
       const at=current?r.updated_at:r.ended_at
       if(kind!=='needs_you'&&(!['done','error'].includes(kind)||at<=r.seen||current&&r.review==='stopped'))continue
-      const text=kind==='done'?r.answer:current?r.note||r.opinion:r.error
+      const text=kind==='done'?r.answer:current?[r.note,r.opinion].filter(Boolean).join('\n'):r.error
       items.push({threadId,title,provider,kind,text:(text||'').slice(0,200),at})
     }
     const rank={needs_you:0,error:1,done:2}

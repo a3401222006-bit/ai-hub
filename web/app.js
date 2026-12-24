@@ -281,7 +281,7 @@ function reviewAuthor(text) {
 const reviewBusy = r => ['reviewing', 'fixing'].includes(r?.status);
 function renderReview() {
   const id = S.cur, token = S.token, v = S.run?.review, r = S.run?.runs?.[0];
-  const expanded = reviewEl.querySelector('details')?.open && reviewEl.dataset.id === v?.id;
+  const old = reviewEl.dataset.id === v?.id + v?.status && reviewEl.querySelector('details'), expanded = old ? old.open : v?.status === 'needs_you';
   reviewEl.replaceChildren();
   if (!id || S.newChat || S.newer || !S.run?.canSend) return;
   const post = (box, title, route, data = {}) => {
@@ -302,9 +302,9 @@ function renderReview() {
   if (v) {
     const ai = NAME[v.reviewer] || 'AI', d = el('details', 'run-card');
     const labels = { reviewing: ai + ' 正在复核…', fixing: ai + ' 挑出问题，' + (NAME[curProvider()] || '执行者') + ' 正在改',
-      passed: '复核通过', needs_you: '要你定：' + ((v.note || '').split('\n').at(-1) || '复核有疑问。'),
+      passed: /(你选了就这样|已按你的选择修改)。$/.exec(v.note || '')?.[0] || '复核通过', // 你拍板的不能写成复核通过 needs_you: '要你定：' + ((v.note || '').split('\n').at(-1) || '复核有疑问。'),
       stopped: '复核已停', error: '复核出错了' };
-    reviewEl.dataset.id = v.id;
+    reviewEl.dataset.id = v.id + v.status;
     d.open = !!expanded;
     d.append(el('summary', '', labels[v.status]));
     if (v.note) d.append(el('p', 'note', v.note));
