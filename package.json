@@ -1,0 +1,11 @@
+{
+  "name": "ai-hub",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "engines": { "node": ">=24" },
+  "scripts": {
+    "start": "node --no-warnings server/main.mjs",
+    "test": "node --no-warnings --test test/*.test.mjs"
+  }
+}
