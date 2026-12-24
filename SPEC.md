@@ -121,3 +121,34 @@ server/main.mjs（启动、打印网址，不自动开浏览器；`export async 
 - **导出**：`GET /api/threads/:id/export?format=md|json`，要 `x-ai-hub: 1`。界面用 fetch 取回再存成文件（Blob 下载）。md：标题、AI、项目、导出时间，然后按顺序写发言（谁、时间、原文）；工具调用只写一行「运行命令：…」，不带输出；思考和系统提示不写。json：thread 加全部 items（字段同 items 接口）。正文照样过 mask()，工具内容用库里截断过的。大会话分批读库，不能一次占住后台很久；文件名由标题生成，去掉 Windows 不许的字符和保留名，最长 60 字。
 - **标签**：用已有的 threads.tags（JSON 数组）。`PATCH /api/threads/:id` 接受 `tags:[字符串]`：去首尾空格、去重、去空，每个 ≤ 20 字，最多 8 个，不合规就 400。threads 列表和 thread 都带 `tags`。会话顶部「标签」按钮打开小编辑框（回车加、点叉删）；左栏会话下显示标签；筛选区有标签时多一行标签按钮（按使用次数，最多 12 个，单选可取消），和按 AI 筛选叠加。
 - **撤回更早的轮次**：每轮记录里（现在的「前几轮用的模型」改叫「前几轮」）对 canUndo 的轮次给「撤回」按钮，显示改了几个文件；沿用现有接口，之后改过的文件照旧提示 changed_since 再确认。
+
+# 里程碑 5（第二期第一版）：执行 → 复核、全部停止、等你处理（2026-12-25）
+Claude、Gemini 各出方案后合并。后面几版：换 AI + 角色 → 受限互派 → 群聊。
+
+## 复核流程（server/review.mjs，表 reviews，user_version 5）
+- 触发：① 一轮正常结束后，点「请别的 AI 复核」；② 设置 `autoReview`（默认关，输入框旁也有开关），只对 app 会话里改了文件且正常结束、没有排队的话的一轮生效。对同一会话同时只有一个复核在进行。
+- 谁来复核：设置 `reviewer` = `auto`（默认）/ claude / codex / antigravity。auto 顺序：执行者 claude → codex、antigravity；codex → claude、antigravity；antigravity → codex、claude。5 小时额度 ≥ lowQuota 的跳过（没有额度数据算可用）；没装的跳过。都不行就不复核，状态 needs_you，说明原因。指定的那家等于执行者、没装或额度不够时也按 auto 换，并写明原因。模型：codex `gpt-6.2-sol`/medium，claude `opus`/medium，antigravity `gemini-4-neon-high`；列表里没有就用默认模型。
+- 材料（过 mask，不给历史）：用户原话、执行者最后的回答（各截 8000 字）、改动清单、快照之间的文本 diff（最多 40000 字，二进制只列名字，截断要写明）。第 2 次复核接着同一个复核会话，只给执行者的新回答和新 diff。为此 runs 加 `text`、`answer` 两列（旧记录为空时取会话里对应的发言）。
+- 只读：claude 用 `--tools Read,Grep,Glob` 且不免确认；codex 用 `sandbox:'read-only'`，Windows 上给命令行加 `--enable prefer_mxc`（不加沙箱起不来）；antigravity 不带 `--dangerously-skip-permissions`，权限请求一律拒绝（选 reject 类选项，没有就 cancelled）。兜底：复核前后照常存快照，有改动就用现有 undo 自动还原，并在复核里记 `touched:true` 和说明；还原失败就 needs_you。
+- 结论：要求最后一行只写 `【结论：通过】`、`【结论：要改】` 或 `【结论：要用户定】`。从最后 5 个非空行里认，容忍空格、半角冒号、加粗；认不出或出现不止一种 → needs_you，不重问。
+- 要改：把意见作为下一条消息发回原会话，开头固定 `【复核意见 · GPT · 第 1 次】`（界面据此显示成「GPT 的复核意见」，不当成用户说的话），并说明「不同意就讲理由，别照单全收」。执行者改完（正常结束）自动再复核一次。**复核最多 2 次**，第 2 次仍要改 → needs_you。
+- 手动触发也走同样流程。
+- 用户在原会话说话 → 立刻停掉复核，状态 stopped，用户的话照常处理。用户按停止、执行者出错、被打断、复核启动失败或出错 → 结束流程（stopped 或 error），不自动重试，已改的文件不动（仍可撤回）。总管重启时，进行中的复核记为 error。
+- 复核会话 origin 为 `review`：不进主页列表，只能看，重新导入后 origin 不变；在「AI 之间」里挂在原会话下，label「复核 · 第 n 次」，发回意见这一步也看得出来。
+
+## API
+- `POST /api/runs/:id/review` → 202 `{reviewId}`；只接受该会话最后一轮，且空闲；否则 409 + 中文说明。
+- `POST /api/threads/:id/review/stop` → 200。`POST /api/reviews/:id/resolve` `{action:'accept'|'fix'}` → 就这样（标记已处理）/ 让它按意见改（再发回一次，改完不再自动复核）。只对 needs_you 有效。
+- `GET /api/threads/:id/run` 加 `review:null|{id,status:'reviewing'|'fixing'|'passed'|'needs_you'|'stopped'|'error',round,reviewer,opinion,note,touched,threadId(复核会话)}`（最近一个）。变化时发 SSE `run`。
+- `POST /api/stop-all` → `{stopped:数量}`：停掉所有正在跑的（含启动中、复核、修改），清空排队，复核流程一起结束。
+- `GET /api/inbox` → `{items:[{threadId,title,provider,kind:'needs_you'|'error'|'done',text,at}]}`：没处理的 needs_you；从总管发起、最后一轮出错或做完、结束后还没看过的会话。每个会话最多一条，按 needs_you、error、done 再按时间排。用户自己停的不算。复核进行中不算 done。
+- `POST /api/threads/:id/seen` → 200。看过的时间存表 `seen`；升级时已有的会话都算看过。
+
+## 界面
+- 复核状态是会话末尾的一行：「GPT 正在复核…」「GPT 挑出问题，Claude 正在改」「复核通过」「复核了 2 次还有分歧，要你定」，点开看意见原文，能跳到复核会话。needs_you 时给「就这样」「让它按意见改」，或直接打字。
+- 左栏顶部「等你处理」带数字，没有就不显示；点开是清单，点一条打开会话。打开会话、并且窗口在前台时才算看过；正在看的会话做完不进清单。
+- 有东西在跑时，顶部出现「全部停止」，点一下就停，不用二次确认，停完提示停了几个。
+- 设置里加「协作」：自动复核开关、谁来复核。
+
+## 运行日志
+`~/.ai-hub/hub.log` 追加写：启动、正常关闭、未捕获的错误（记下后退出码 1）、收到的退出信号；带本地时间和进程号，过 1 MB 就转成 hub.log.1。不写对话内容和密钥。
