@@ -34,3 +34,27 @@
 
 ## 目录
 server/main.mjs（启动、打印网址，不自动开浏览器；`export async function start({port,home,sourceHome})` 返回 `{url,close}` 供测试）、server/http.mjs、server/db.mjs、server/importer.mjs（worker）、server/mask.mjs、server/adapters/*.mjs；web/（界面，由另一方写）；test/。
+
+# 里程碑 2：能聊（规格，2026-12-24）
+
+## 硬规则
+1. 每发一句话启动一次原厂命令行，这一轮结束就退出（不留常驻进程，避免原厂 app 里接着聊之后这边拿着旧上下文）。原始会话文件仍只由原厂程序写，总管只读。
+2. 全程免确认（用户定）。兜底：每轮改动前后各存一次快照，可一键撤回。快照存不了（文件夹太大、是家目录或盘符根目录、超时）时返回 409 `no_snapshot`，用户确认后带 `force:true` 重发。
+3. 快照放 `~/.ai-hub/snapshots/`，用独立的 git 目录，不碰项目自己的 .git。遵守 .gitignore，所以被忽略的文件（.env、node_modules）不在快照里，撤回也不动它们；内嵌的其他 git 仓库同样不在内。不管文件夹以外的改动和联网操作。
+4. 同一个文件夹（含上下级）同时只能有一轮在跑，否则 409 `folder_busy`。
+5. 撤回只还原这一轮改过的文件；之后又被改过的文件返回 409 `changed_since` 和文件清单，带 `force:true` 才覆盖。撤回前先存一份当前状态。
+6. 子进程去掉 CLAUDE*/ANTHROPIC*/CODEX* 等继承来的环境变量；没设代理而本机 7897 端口开着时走 Clash。
+7. 只有 origin 为 app / scheduled 的会话能接着聊，其余只读（409 `read_only`）。
+
+## API（非 GET 都要 `x-ai-hub: 1`，错误体 `{error:'代码', message:'中文说明', files?:[]}`，message 可直接给用户看）
+- `GET /api/options` → `{providers:[{id:'claude'|'codex'|'antigravity', ok, message, models:[{id,name,efforts:[string]}]}], folders:[{name,cwd}]}`。models 里没有“默认”项，界面自己加（发送时不带 model/effort）。efforts 可能为空数组。首次可能要几秒。
+- `POST /api/chats` `{provider,cwd,text,model?,effort?,force?}` → 202 `{threadId,runId}`
+- `POST /api/threads/:id/send` `{text,model?,effort?,mode?,force?}` → 202 `{runId, queued?:bool, steered?:bool}`。空闲时直接开始。正在跑时 mode：`steer`（插话，默认）/ `queue`（排队）/ `interrupt`（打断并改做这句）。Antigravity 不支持插话，steer 会变成排队（queued:true）。
+- `POST /api/threads/:id/stop` → 200 `{}`，同时清空排队。
+- `GET /api/threads/:id/run` → `{canSend, reason, active:null|{runId,startedAt,status:'starting'|'running'|'stopping',live:[{kind:'user'|'text'|'tool',text}],queued:[string]}, runs:[{id,status:'done'|'interrupted'|'error',error,startedAt,endedAt,changedFiles:[{status:'A'|'M'|'D',path}],canUndo,undone}]}`，runs 最新在前，≤ 20 条。
+- `POST /api/runs/:id/undo` `{force?}` → 200 `{restored:数量}`
+- SSE 新增：`event: live`，data = `{threadId,active}`（active 同上，约每 120ms 最多一次，无 id）；`event: run`，data = `{threadId}`，表示一轮开始或结束，要重取 `/run`。
+- 会产生 409 且可带 force 重试的代码：`no_snapshot`、`recently_active`（这个会话两分钟内在别处有动静）、`desktop_session`（Antigravity 桌面版的会话，要先关桌面版）、`changed_since`。
+
+## 软件模式
+`AI 总管.exe`（launcher/launcher.cs，用 Windows 自带的 csc 编译）：没启动就在后台拉起 node，不出现黑窗口；用 Edge 的应用窗口打开。
