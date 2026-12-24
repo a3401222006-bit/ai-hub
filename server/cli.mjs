@@ -60,7 +60,7 @@ export async function launch(cmd,args,cwd){
     p.on('close',c=>{gone=true;done(c)})
   })
   return {
-    exited,onMessage:f=>lines.push(f),send:o=>p.stdin.write(JSON.stringify(o)+'\n'),end:()=>p.stdin.end(),
+    exited,onMessage:f=>lines.push(f),send:o=>p.stdin.write(JSON.stringify(o)+'\n'),end:s=>p.stdin.end(s),
     errorText:()=>tail.trim().split('\n').slice(-3).join('\n'),
     kill(){
       if(gone||!p.pid)return

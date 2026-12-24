@@ -98,3 +98,39 @@ test('连着打断两次只做最后那句，被取代的那句会写明没发�
   await waitUntil(async () => { const v = await run(); return !v.active && v.runs.length === 4 })
   assert.match((await run()).runs[2].error, /没有发出：打断的B/)
 })
+function gptEnv(t, body) {
+  const env = makeEnv(), saved = { ...process.env }, router = writeFile(path.join(env.root, 'router.mjs'), `
+    export const KINDS={coding:''},DIFFICULTY=[0,1,2,3,4],STAKES=[0,1,2,3],CODEX_CLASSIFIER={model:'m',effort:'low'},ROUTES=[],GEMINI_ROUTES=[]
+    export const routingPrompt=t=>'Q:'+t
+    export const classifyWithJev=async()=>{globalThis.jevCalls=(globalThis.jevCalls??0)+1;throw Error('Jev returned HTTP 451')}`)
+  Object.assign(process.env, { MODEL_TRIAGE_ROUTER: router, TYPESAFE_API_KEY: 'k-should-stay' }); globalThis.jevCalls = 0
+  t.after(() => { for (const k of ['MODEL_TRIAGE_ROUTER', 'TYPESAFE_API_KEY']) saved[k] === undefined ? delete process.env[k] : process.env[k] = saved[k] })
+  return { env, log: path.join(env.root, 'log'), cmd: [process.execPath, writeFile(path.join(env.root, 'gpt.cjs'), `const fs=require('fs'),a=process.argv;fs.appendFileSync(${JSON.stringify(path.join(env.root, 'log'))},process.pid+'\\n');fs.writeFileSync(${JSON.stringify(path.join(env.root, 'log.dir'))},process.cwd());let s='';process.stdin.on('data',d=>s+=d).on('end',()=>{${body}})`)] }
+}
+test('Jev 用不了时改由 GPT 判断，十分钟内不再问 Jev，GPT 额度不多就不用它', async t => {
+  const { env, log, cmd } = gptEnv(t, `if(process.env.TYPESAFE_API_KEY||s.includes('hunter22')||!a.includes('--ephemeral'))process.exit(1);console.log(JSON.stringify({type:'item.completed',item:{type:'agent_message',text:'{"kind":"coding","difficulty":3,"stakes":1}'}}));setInterval(()=>{},1000)`)
+  const db = open(env.home); t.after(() => { db.close(); env.cleanup() })
+  const chat = { db, cmd: () => cmd, list: async () => [{ id: 'opus' }], settings: { values: { lowQuota: 70 } } }
+  const go = () => auto(chat, { threadId: 't', provider: 'claude', text: long + ' password=hunter22' })
+  for (let i = 0; i < 2; i++) { const r = await go(); assert.equal(r.effort, 'high'); assert.match(r.pick.reason, /GPT 判断/) }
+  assert.equal(globalThis.jevCalls, 1)
+  const mine = Number(fs.readFileSync(log, 'utf8').split('\n')[0]); await waitUntil(() => { try { process.kill(mine, 0) } catch { return true } })
+  await waitUntil(() => !fs.existsSync(fs.readFileSync(log + '.dir', 'utf8')))
+  db.prepare("INSERT INTO quotas VALUES('q','codex','codex/300m',75,NULL,1,'q')").run()
+  const r = await go(); assert.equal(r.model, null); assert.match(r.pick.reason, /额度/)
+  assert.equal(fs.readFileSync(log, 'utf8').trim().split('\n').length, 2)
+})
+test('GPT 判断时点停止，马上停，不留进程', async t => {
+  const { env, log, cmd } = gptEnv(t, 'setInterval(()=>{},1000)')
+  const cwd = path.join(env.root, 'w'); fs.mkdirSync(cwd)
+  const app = await start({ ...env, port: 0, cli: { claude: [process.execPath, path.join(import.meta.dirname, 'fake-cli.mjs'), 'claude'], codex: cmd } })
+  t.after(async () => { await app.close(); env.cleanup() })
+  const req = async (p, body) => (await fetch(app.url + '/api/' + p, { method: body ? 'POST' : 'GET', headers: { 'x-ai-hub': '1' }, body: body && JSON.stringify(body) })).json()
+  const { threadId: id } = await req('chats', { provider: 'claude', cwd, text: long })
+  await waitUntil(async () => !(await req(`threads/${id}/run`)).active)
+  const first = req(`threads/${id}/send`, { auto: true, text: long })
+  const pid = await waitUntil(async () => fs.existsSync(log) && Number(fs.readFileSync(log, 'utf8')))
+  const at = Date.now(); await req(`threads/${id}/stop`, {})
+  assert.equal((await first).error, 'stopped'); assert.ok(Date.now() - at < 5000)
+  assert.throws(() => process.kill(pid, 0))
+})

@@ -233,7 +233,7 @@ function renderLive() {
     }
   }
   if (act.status === 'stopping') frag.append(el('p', 'live-state', '正在停止…'));
-  else if (!hasText) frag.append(el('p', 'live-state', act.status === 'starting' ? '正在启动…' : '正在处理…'));
+  else if (!hasText) frag.append(el('p', 'live-state', act.status === 'starting' ? (act.auto && !act.pick ? '正在判断难度…' : '正在启动…') : '正在处理…'));
   m.querySelector('.empty')?.remove();
   if ('model' in act || act.pick) frag.append(modelNote(act));
   liveEl.replaceChildren(frag);

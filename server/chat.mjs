@@ -209,7 +209,7 @@ export class Chat{
     }
     try{
       this.emit('run',{threadId:o.threadId});this.push(run)
-      if(o.auto)Object.assign(o,await auto(this,o))
+      if(o.auto)Object.assign(o,await auto(this,o,p=>{run.proc=p;if(run.cancel)p.kill()}));this.push(run)
       if(run.cancel)throw new HubError(409,'stopped','已停止')
       try{run.before=await this.snaps.take(o.cwd)}catch(e){if(!o.force||e.code!=='no_snapshot')throw e}
       if(run.cancel)throw new HubError(409,'stopped','已停止')
