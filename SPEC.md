@@ -69,3 +69,48 @@ server/main.mjs（启动、打印网址，不自动开浏览器；`export async 
 
 # 额度
 有人开着界面时每 5 分钟、以及每轮结束后，直接问三家命令行（server/quota.mjs，不花额度），存进 quotas 表，SSE 发 `quota`。界面放右上角（用户 2026-12-24：左下角太挤，要可视化）；左下角只在读取会话或出错时出现。
+
+# 里程碑 3：设置、风格、自动选档、自检、快照期限（2026-12-24）
+
+## 设置
+存在 `<AI_HUB_HOME>/settings.json`（缩进 2 格，人能直接看；不放密钥）。只存和默认不同的项。文件坏了：改名留底为 `settings.bad.json`，用默认值，不能让后台起不来。写入用临时文件再改名。
+- `GET /api/settings` → `{settings:{…全部项的当前值}, defaults:{…}, jevKey:bool}`（只说有没有 key，绝不返回 key）
+- `PATCH /api/settings` 体 `{项:值,…}` → 同上；有不认识的项或值不对就 400 `bad_request` 且一项都不改；值为 null 表示恢复默认。成功后 SSE 发 `event: settings`，data=`{}`。
+| 项 | 取值（默认在前） |
+|---|---|
+| style | claude-dark, claude-light, kanagawa, catppuccin, rose-pine, tokyonight, terminal, rack, chart, day |
+| fontSize | normal, small, large, xlarge |
+| density | comfy, compact |
+| sendKey | enter, ctrl-enter |
+| busyMode | steer, queue, interrupt（AI 正忙时发送的默认方式） |
+| autoPick | true, false（新选择器的默认是不是「自动」） |
+| lowQuota | 70（50–95 的整数：额度条变黄、自动选档开始降档的线） |
+| snapshotDays | 30（0=一直留，或 1–365 的整数） |
+
+## 自动选模型和强度（server/auto.mjs）
+- `POST /api/chats` 和 `send` 可带 `auto:true`（带了就忽略 model/effort）。在 launch() 里、存快照之前判断，排队的话轮到它时才判断。插话不判断。
+- 分类用 model-triage（`~/.agents/skills/model-triage/scripts/router.mjs`，`MODEL_TRIAGE_ROUTER` 可改路径，动态 import）的 `classifyWithJev`，再用它的 `triage()`；超时 8 秒。发出去的只有用户这句话（先过 mask()，最多 6000 字）和会话标题，不带文件和历史。key 只从环境变量 TYPESAFE_API_KEY 取。
+- Codex：triage() 的 model/effort。Gemini：geminiTier()（返回 null 时用 gemini-4-neon-high）。Claude 用本项目自己的表，分五档：haiku（无强度）→ sonnet/medium → opus/medium → opus/high → opus/xhigh；难度 <1、<2、<2.8、<3.5、其余；安全等级 ≥1.6 保底 opus/high；kindConfidence 或 difficultyConfidence <0.5 用 opus/medium（保底照样生效）。不用 fable。
+- 选出的模型不在 `list(id)` 的结果里时，不传 model/effort，用默认。
+- 同一会话里只升不降（换模型会让上文缓存失效，更费额度）：拿同一会话里最近一轮 runs 的 model/effort 在本家档位表里的位置比较，比它低就沿用它；不在表里就按新判断。不到 12 个字的话（「继续」「好」）如果上一轮在表里，就直接沿用，不去问 Jev。
+- 额度：这一家 5 小时用量（quotas 表最新一条，已过重置时间算 0）≥ lowQuota 且安全等级 <1.6 时，最终结果降一档（已是最低就不动）；这条优先于「只升不降」。
+- 判断失败（没 key、超时、没装 model-triage）：有上一轮就沿用，没有就用默认模型，不能因此发不出话。
+- 结果写进 runs.pick（新列，数据库升到 user_version 4）：JSON `{reason:'大白话中文一句，如「难度 2.1，普通写代码」「额度已用 82%，降一档」'}`；手动选的为 null。`/run` 的 runs[] 和 active 都带 `model`、`effort`、`pick`。
+- 测试用注入：`start({cli, classify})`，classify(text)→分类结果。
+
+## 启动自检（server/health.mjs）
+`GET /api/health`（要 `x-ai-hub: 1`，和 options 一样）→ `{checkedAt, items:[{id:'claude'|'codex'|'antigravity'|'git'|'jev', name, state:'ok'|'warn'|'bad', version, message, fix}]}`；结果缓存 10 分钟，`?fresh=1` 重查；同时来的请求共用一次检查。
+- 三家：找得到命令行 → `--version` → 登录：`claude auth status`（JSON 的 loggedIn，不输出里面的邮箱等）、`codex login status`（退出码 0）、`agy usage`（退出码 0 且有输出）。每条命令 20 秒超时，三家并行。
+- 版本和上次记下的不同（meta 表 `cli_version:<id>`）→ warn，说明「从 x 变成 y，聊天不正常时先怀疑它」；24 小时内一直显示，之后算正常。没装、没登录 → bad，fix 写要用户在自己终端里跑的那一条命令。查询超时或出错 → warn「没查成」。
+- git 没有 → bad（存不了快照、不能撤回）；没有 TYPESAFE_API_KEY → warn（自动选档用不了）。
+
+## 快照期限
+启动 1 分钟后和之后每 24 小时清一次（snapshotDays=0 不清）。结束时间早于期限的 runs：before_ref/after_ref 置空（记录留着，界面显示不能撤回）。然后逐个影子仓库处理：该文件夹没有任何留着的 ref，且仓库里没有期限内的动静 → 删整个 `<sha1>.git`；否则给留着的每个 ref 的 tree 建 `refs/keep/<ref>`，删掉多余的 refs/keep 和 `outside/*.json`（只删超过期限的），再 `git prune --expire=<期限天数>.days.ago`。
+- 只能动 `<AI_HUB_HOME>/snapshots/` 里 `^[0-9a-f]{40}\.git$` 的真实文件夹（不跟链接）。清理某个文件夹时要占用它的锁，正在跑就跳过、下次再清。项目文件夹已经不在了也要能清（从 runs.cwd 算 sha1 时不能用 realpath 报错中断；对不上的仓库按它自己最近的修改时间判断）。清理失败只写日志，不影响聊天。
+
+## 界面
+- 左上角的深浅按钮换成「设置」。设置是 main 里的一整页（和「AI 之间」同样的进出方式），改了马上生效，没有保存按钮；保存失败要显示并退回原值。分四块：外观（10 种风格的小预览图、字号、疏密）、聊天（发送键、忙时发送、默认自动选档并说明会把那句话发给 Jev）、额度和快照（提醒线、快照保留天数）、自检（五项状态、版本、怎么修，「重新检查」按钮）。
+- 开着界面时自检有 bad，在左下角状态区显示一行，点了进设置页的自检；warn 不打扰。
+- 模型下拉第一项「自动」（value `auto`），第二项「默认模型」。autoPick 决定没手动选过时停在哪一项；选了「自动」就隐藏强度。每轮结束后显示用的模型和理由，正在跑时也显示。
+- 风格只改颜色、圆角、字体、边框，不改布局。三家各自的字体在所有风格里都保留。风格写在 `web/themes.css`，色值取自 `claude-config/projects/ai-hub/mockup/index.html`（不要 arwes / Win98 / 新粗野）。
+- 为免闪一下旧颜色，风格另存一份在 localStorage，页面加载最早的时候用上（CSP 不许内联脚本，用单独的小文件）。
