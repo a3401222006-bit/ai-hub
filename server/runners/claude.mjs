@@ -1,39 +1,157 @@
 import {randomUUID} from 'node:crypto'
+import fs from 'node:fs'
+import os from 'node:os'
+import path from 'node:path'
 import {launch} from '../cli.mjs'
 
 const user=text=>({type:'user',message:{role:'user',content:[{type:'text',text}]}})
 const brief=i=>String(i?.command??i?.file_path??i?.pattern??i?.description??i?.query??'').split('\n')[0].slice(0,160)
-export async function run({cmd,cwd,readOnly,nativeId,text,model,effort,onNative,onProc,live}){
-  const id=nativeId??randomUUID()
-  if(!nativeId)onNative(id)
-  const p=await launch(cmd,['-p','--input-format','stream-json','--output-format','stream-json','--include-partial-messages','--verbose',
-    ...readOnly?['--tools','Read,Grep,Glob','--strict-mcp-config']:['--permission-mode','bypassPermissions'],nativeId?'--resume':'--session-id',id,...model?['--model',model]:[],...effort?['--effort',effort]:[]],cwd)
-  onProc(p)
-  let result,stopped=false,ending=false
+
+// 常驻进程：一轮答完（result）后进程留着，下一句直接写进去，省掉命令行启动（钩子、读会话文件）的几秒。
+// 只读和可写绝不共用；cmd、cwd、权限、effort 不同不复用；会话文件被别处写过不复用。
+export const LIMITS={idleMs:5*60e3,max:4,grace:800,stopMs:5000,modelMs:3000}
+const all=new Set()  // 所有活着的进程（忙的和空闲的）
+const idle=new Set() // 空闲的，按放入顺序，最旧的在前
+
+// 会话文件：先按文件夹名编码找，找不到（超长路径会被改写）再扫一遍
+const projects=()=>path.join(process.env.AI_HUB_SOURCE_HOME||os.homedir(),'.claude','projects')
+function sessionFile(cwd,id){
+  const f=path.join(projects(),cwd.replace(/[^a-zA-Z0-9]/g,'-'),id+'.jsonl')
+  if(fs.existsSync(f))return f
+  try{for(const d of fs.readdirSync(projects())){const g=path.join(projects(),d,id+'.jsonl');if(fs.existsSync(g))return g}}catch{}
+}
+// 大小+mtime；没起过一轮的进程（warm）CLI 启动后会 touch 一下 mtime，所以只比大小（jsonl 只追加，内容变了大小必变）
+function sig(e){
+  const f=sessionFile(e.cwd,e.nativeId)
+  try{const s=fs.statSync(f);return e.turned?s.size+':'+s.mtimeMs:String(s.size)}catch{return ''}
+}
+const spawnArgs=(o,id,resume)=>['-p','--input-format','stream-json','--output-format','stream-json','--include-partial-messages','--verbose',
+  ...o.readOnly?['--tools','Read,Grep,Glob','--strict-mcp-config']:['--permission-mode','bypassPermissions'],resume?'--resume':'--session-id',id,...o.model?['--model',o.model]:[],...o.effort?['--effort',o.effort]:[]]
+
+async function spawnEntry(o,id,resume){
+  const p=await launch(o.cmd,spawnArgs(o,id,resume),o.cwd)
+  const e={p,cmd:JSON.stringify(o.cmd),cwd:o.cwd,readOnly:!!o.readOnly,model:o.model,effort:o.effort,nativeId:id,turned:false,turn:null,sig:'',timer:null,dead:false,pending:new Map()}
+  all.add(e)
+  p.exited.then(()=>{e.dead=true;all.delete(e);idle.delete(e);clearTimeout(e.timer)})
   p.onMessage(m=>{
+    if(m.type==='control_response'){const f=e.pending.get(m.response?.request_id);if(f){e.pending.delete(m.response.request_id);f(m.response)}return}
+    if(e.turn)return e.turn(m)
+    if(['result','assistant','stream_event'].includes(m.type))p.kill() // 空闲时自己开了一轮（比如后台任务通知）：状态不明，不再复用
+  })
+  return e
+}
+function park(e){ // 放进空闲池
+  e.turn=null
+  e.sig=sig(e)
+  idle.add(e)
+  clearTimeout(e.timer)
+  e.timer=setTimeout(()=>e.p.kill(),LIMITS.idleMs);e.timer.unref()
+  while(idle.size>LIMITS.max)for(const old of idle){old.p.kill();idle.delete(old);break}
+}
+const same=(e,o,id)=>!e.dead&&e.nativeId===id&&e.cmd===JSON.stringify(o.cmd)&&e.cwd===o.cwd&&e.readOnly===!!o.readOnly&&e.effort===o.effort
+// 取一个能用的空闲进程；同一会话有但不能用的，关掉（免得两个进程写同一个文件）
+async function claim(o,id){
+  for(const e of [...idle]){
+    if(e.dead||e.nativeId!==id)continue
+    idle.delete(e);clearTimeout(e.timer)
+    if(!same(e,o,id)||sig(e)!==e.sig){e.p.kill();continue}
+    if(e.model!==o.model){ // 换模型：用 set_model 在线切，不行就换新进程
+      if(!o.model){e.p.kill();continue}
+      const rid=randomUUID()
+      const r=await new Promise(ok=>{
+        e.pending.set(rid,ok);setTimeout(()=>ok(null),LIMITS.modelMs).unref()
+        e.p.send({type:'control_request',request_id:rid,request:{subtype:'set_model',model:o.model}})
+      })
+      e.pending.delete(rid)
+      if(r?.subtype!=='success'||e.dead){e.p.kill();continue}
+      e.model=o.model
+    }
+    return e
+  }
+}
+
+export async function warm(o){
+  try{
+    if(!o.nativeId||[...idle].some(e=>same(e,o,o.nativeId)&&e.model===o.model))return
+    const e=await spawnEntry(o,o.nativeId,true)
+    park(e)
+  }catch{}
+}
+export function release({nativeId}){for(const e of all)if(e.nativeId===nativeId&&idle.has(e)){idle.delete(e);e.p.kill()}}
+export async function close(){
+  const ps=[...all].map(e=>(e.p.kill(),e.p.exited))
+  idle.clear()
+  await Promise.all(ps)
+}
+
+export async function run(o){
+  const {text,onNative,onProc,live}=o
+  const id=o.nativeId??randomUUID()
+  if(!o.nativeId)onNative(id)
+  let e=o.nativeId?await claim(o,id):null
+  const reused=!!e
+  if(!e)e=await spawnEntry(o,id,!!o.nativeId)
+  onProc(e.p)
+  const sent=[text]
+  let result,stopped=false,got=false,over,graceT,stopT
+  const done=new Promise(r=>over=r)
+  const end=()=>{clearTimeout(graceT);clearTimeout(stopT);e.turn=null;over()}
+  const settle=()=>{ // result 之后：插话可能让 CLI 紧接着再开一轮，等一小会儿；没有插话就立刻结束
+    clearTimeout(graceT)
+    if(sent.length>1&&!stopped)graceT=setTimeout(finishTurn,LIMITS.grace)
+    else finishTurn()
+  }
+  const finishTurn=()=>{
+    clearTimeout(graceT)
+    if(!e.dead&&(!result?.is_error||stopped)&&result){e.turned=true;park(e)} // 出错的进程不留（停止造成的除外）
+    else e.p.kill()
+    end()
+  }
+  const onMsg=m=>{
     if(m.parent_tool_use_id)return // 子 agent 的细节不进主对话
+    got=true
+    if(result&&m.type!=='result'&&m.type!=='rate_limit_event'&&!(m.type==='system'&&m.subtype!=='init')){ // result 之后又有动静：插话开了新一轮，继续等它的 result
+      result=null;clearTimeout(graceT)
+    }
     if(m.type==='stream_event'){
-      const e=m.event
-      if(e.type==='content_block_start'&&e.content_block.type==='text')live.begin()
-      if(e.type==='content_block_delta'&&e.delta.type==='text_delta')live.text(e.delta.text)
+      const ev=m.event
+      if(ev.type==='content_block_start'&&ev.content_block.type==='text')live.begin()
+      if(ev.type==='content_block_delta'&&ev.delta.type==='text_delta')live.text(ev.delta.text)
     }else if(m.type==='assistant'){
       for(const b of m.message.content)if(b.type==='tool_use')live.tool(b.name,brief(b.input))
     }else if(m.type==='result'){
       result=m
-      ending=true
-      p.end() // 已经写进去的插话会先处理完再退出
+      settle()
     }
-  })
-  p.send(user(text))
+  }
+  const attach=()=>{
+    const pe=e
+    pe.turn=onMsg
+    pe.p.exited.then(()=>{
+      if(pe.turn!==onMsg)return
+      if(reused&&!got&&!stopped){ // 复用的进程在出声前就死了：换新进程重发，不把错误甩给用户
+        spawnEntry(o,id,true).then(n=>{e=n;onProc(n.p);attach();for(const t of sent)n.p.send(user(t))},()=>end())
+        return
+      }
+      end()
+    })
+  }
+  attach()
+  e.p.send(user(text))
   return {
-    steer(t){if(ending||stopped)return false;p.send(user(t));return true},
+    steer(t){
+      if(stopped||e.dead||!e.turn)return false
+      if(result&&!graceT)return false
+      sent.push(t);e.p.send(user(t));return true
+    },
     stop(){
       stopped=true
-      p.send({type:'control_request',request_id:randomUUID(),request:{subtype:'interrupt'}})
-      setTimeout(()=>p.kill(),5000).unref()
+      if(!e.turn||e.dead)return // 这一轮其实已经结束了
+      e.p.send({type:'control_request',request_id:randomUUID(),request:{subtype:'interrupt'}})
+      stopT=setTimeout(()=>e.p.kill(),LIMITS.stopMs);stopT.unref()
     },
-    kill:p.kill,
-    done:p.exited.then(()=>stopped?{status:'interrupted'}:!result||result.is_error
-      ?{status:'error',error:result?.result||result?.errors?.join('\n')||p.errorText()||'Claude 没有返回结果就退出了'}:{status:'done'})
+    kill:()=>e.p.kill(),
+    done:done.then(()=>stopped?{status:'interrupted'}:!result||result.is_error
+      ?{status:'error',error:result?.result||result?.errors?.join('\n')||e.p.errorText()||'Claude 没有返回结果就退出了'}:{status:'done'})
   }
 }
