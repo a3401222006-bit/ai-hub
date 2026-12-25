@@ -7,7 +7,7 @@ import {launch,rpc,childEnv} from '../cli.mjs'
 import * as pool from './rpcpool.mjs'
 import {HubError} from '../snapshot.mjs'
 
-const input=text=>[{type:'text',text}]
+const input=(text,images=[])=>[...text?[{type:'text',text}]:[],...images.map(pic=>({type:'localImage',path:pic.path}))]
 const hello={clientInfo:{name:'ai-hub',title:'AI Hub',version:'0.2.0'}}
 // 外部工具（MCP）不受只读沙箱限制，复核时全关掉；列不出来就不启动
 async function listOff(cmd,cwd){
@@ -61,14 +61,14 @@ export async function warm({cmd,cwd,nativeId,readOnly,signal}){
 export const release=({nativeId,cwd})=>pool.drop('codex',e=>e.thread&&e.thread===nativeId?.slice(-36)||e.cwd===cwd)
 export const close=()=>pool.closeAll('codex')
 
-export async function run({cmd,cwd,readOnly,nativeId,text,model,effort,onNative,onProc,live}){
+export async function run({cmd,cwd,readOnly,nativeId,text,images,model,effort,onNative,onProc,live}){
   const args=await argsOf(cmd,cwd,readOnly),key=keyOf(cmd,args,cwd),want=nativeId?.slice(-36)
   let e=await grab(key,want,{model,effort}),reused=!!e
   for(;;){
     e??=await open(cmd,args,cwd)
     const t=pool.mkTurn(e,{thread:e.thread,stopped:false})
     onProc(t.proxy)
-    try{await e.ready;return await begin(e,t,{cwd,readOnly,nativeId,want,text,model,effort,onNative,live})}
+    try{await e.ready;return await begin(e,t,{cwd,readOnly,nativeId,want,text,images,model,effort,onNative,live})}
     catch(err){
       t.end()
       if(reused&&e.dead&&!t.killed&&!t.heard){e=null;reused=false;continue} // 复用的进程一点动静没有就死了：换新的重来。有过动静就不重发，免得同一件事做两遍
@@ -78,7 +78,7 @@ export async function run({cmd,cwd,readOnly,nativeId,text,model,effort,onNative,
     }
   }
 }
-async function begin(e,t,{cwd,readOnly,nativeId,want,text,model,effort,onNative,live}){
+async function begin(e,t,{cwd,readOnly,nativeId,want,text,images,model,effort,onNative,live}){
   let turn,finish,early=[]
   const finished=new Promise(r=>finish=r)
   const halt=()=>e.c.call('turn/interrupt',{threadId:t.thread,turnId:turn}).catch(()=>{})
@@ -108,13 +108,13 @@ async function begin(e,t,{cwd,readOnly,nativeId,want,text,model,effort,onNative,
       onNative(path.basename(r.thread.path,'.jsonl'))
     }
   }
-  const s=await e.c.call('turn/start',{threadId:t.thread,input:input(text),...model&&{model},...effort&&{effort}})
+  const s=await e.c.call('turn/start',{threadId:t.thread,input:input(text,images),...model&&{model},...effort&&{effort}})
   turn??=s.turn.id
   const l=early;early=null
   for(const m of l)t.notify('turn/completed',m)
   e.model=model;e.effort=effort
   return {
-    async steer(x){try{await e.c.call('turn/steer',{threadId:t.thread,expectedTurnId:turn,input:input(x)});return true}catch{return false}},
+    async steer(x,pics){try{await e.c.call('turn/steer',{threadId:t.thread,expectedTurnId:turn,input:input(x,pics)});return true}catch{return false}},
     stop(){
       if(t.stopped||e.turn!==t)return // 已经停过，或这一轮早完了：别碰后面那一轮
       t.stopped=true;halt()

@@ -57,7 +57,8 @@
     <form id="branch-form" class="field">
       <strong>另开会话</strong>
       <label>谁来答 <select id="branch-who"></select></label>
-      <label class="field">第一句<textarea id="first" rows="4" required></textarea></label>
+      <label class="field">第一句<textarea id="first" rows="4"></textarea></label>
+      <div id="branch-pics" class="pics" aria-live="polite"></div>
       <details id="preview"><summary>看摘要</summary><pre id="preview-text"></pre></details>
       <div id="branch-error" role="alert" class="bad"></div>
       <div class="bar"><button id="create" type="submit">创建并打开</button><button id="cancel-branch" type="button">取消</button></div>
@@ -112,6 +113,7 @@
         <button type="button" id="cancel-switch">取消</button>
       </div>
       <label class="vh" for="input">输入消息</label>
+      <div id="pics" class="pics" aria-live="polite"></div>
       <textarea id="input" rows="1" placeholder="发消息…（Enter 发送，Shift+Enter 换行）"></textarea>
       <div class="bar">
         <select id="who" aria-label="谁来答"></select>

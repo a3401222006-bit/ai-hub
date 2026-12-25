@@ -4,6 +4,7 @@ import {fileURLToPath} from 'node:url'
 import {mask} from './mask.mjs'
 import {tx,event} from './db.mjs'
 import {flows} from './flows.mjs'
+import {attachment} from './attach.mjs'
 import {exportThread,readItems} from './export.mjs'
 
 const web=fileURLToPath(new URL('../web/',import.meta.url))
@@ -119,6 +120,7 @@ export function api(db,chat){
       }catch{return send(404)}
     }
     if(['cross-site','same-site'].includes(req.headers['sec-fetch-site']))return send(403) // 别的网页连查询也不给，免得被拿来反复启动命令行
+    if(route==='attachments'&&chat&&action===undefined)return attachment(req,res,send,chat.attachDir,id)
     const reviewStop=route==='threads'&&id&&action==='review'&&extra==='stop'&&pathname.split('/').length===6
     const clear=route==='runs'&&id&&action==='unsent'&&extra==='clear'&&pathname.split('/').length===6
     if(extra!==undefined&&!reviewStop&&!clear)return send(404)

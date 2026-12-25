@@ -18,6 +18,8 @@ import * as claude from './runners/claude.mjs'
 import * as codex from './runners/codex.mjs'
 import * as antigravity from './runners/antigravity.mjs'
 
+import {pictures,recover,cleanPictures} from './attach.mjs'
+
 const runners={claude,codex,antigravity}
 const NAME={claude:'Claude',codex:'GPT',antigravity:'Gemini'}
 const HOW={claude:'没找到 Claude 命令行',codex:'没找到 codex 命令行',antigravity:'没找到 agy 命令行'}
@@ -25,8 +27,10 @@ const SECRETISH=/(?<![\w-])(?:sk-|gh[pousr]_|github_pat_|AKIA|AIza|xox[a-z]-|eyJ
 const bad=m=>new HubError(400,'bad_request',m)
 const encode=dir=>dir.replace(/[^a-zA-Z0-9]/g,'-') // Claude 给项目文件夹起名的办法
 
-function check(b,needText=true){
-  if(needText&&(typeof b.text!=='string'||!b.text.trim()))throw bad('没有内容')
+function check(b,dir){
+  b.images=pictures(dir,b.images)
+  if(b.images.length&&b.text==null)b.text=''
+  if(typeof b.text!=='string'||!b.text.trim()&&!b.images.length)throw bad('没有内容')
   if(b.provider!==undefined&&!Object.hasOwn(runners,b.provider))throw bad('没有这个 AI')
   if(b.role!=null&&!Object.hasOwn(ROLES,b.role))throw bad('没有这个角色')
   if(b.auto===true)return
@@ -35,7 +39,7 @@ function check(b,needText=true){
 }
 const START_MS=120000 // 命令行这么久还没准备好就算启动失败
 const inside=(a,b)=>a===b||b.startsWith(a.endsWith(path.sep)?a:a+path.sep)
-function missed(run,reason,queue=run.queue.map(q=>q.text)){
+function missed(run,reason,queue=run.queue.map(recover)){
   const dropped=run.dropped??[],waiting=[...(run.cleared??[]),...queue]
   const words=[...dropped,...waiting].map(mask)
   const note=[reason,dropped.length&&'有 '+dropped.length+' 句被后来的打断取代，没有发出',
@@ -46,6 +50,7 @@ export class Chat{
   constructor(db,{home,sourceHome,classify,cli={},runners:injected}){ // injected：测试里换假的 runner
     Object.assign(this,{db,sourceHome,cli,runners:injected??runners,active:new Map(),starts:new Set(),asking:new Set(),folders:new Set(),emit:()=>{}})
     this.classify=classify
+    this.attachDir=path.join(home,'attachments')
     this.settings=new Settings(home)
     this.reviews=new Reviews(this)
     this.health=health(db,cli)
@@ -65,14 +70,17 @@ export class Chat{
   }
   clean(){
     if(this.closing||this.cleaning)return this.cleaning
-    this.cleaning=this.snaps.clean(this.db,this.settings.values.snapshotDays,(key,name)=>{
+    const days=this.settings.values.snapshotDays
+    const images=cleanPictures(this.attachDir,days,this.active,this.sending).catch(e=>console.error('图片清理没完成',e.message))
+    const snapshots=this.snaps.clean(this.db,days,(key,name)=>{
       if(this.closing||[...this.folders].some(k=>repoName(k)===name))return
       try{
         this.cleaningRepo=name
         const unlock=key?this.lockKey(key):null
         return ()=>{unlock?.();this.cleaningRepo=null}
       }catch{this.cleaningRepo=null}
-    }).catch(e=>console.error('快照清理没完成',e.message)).finally(()=>{this.cleaning=null})
+    }).catch(e=>console.error('快照清理没完成',e.message))
+    this.cleaning=Promise.all([images,snapshots]).finally(()=>{this.cleaning=null})
     return this.cleaning
   }
   async quotas(ids=Object.keys(readers)){
@@ -135,7 +143,7 @@ export class Chat{
   desktop(n){return n.provider==='antigravity'&&/[\\/]\.gemini[\\/]antigravity[\\/]/.test(n.path??'')}
 
   async create(b,cwd=this.dir(b.cwd),parent=null){
-    check(b)
+    check(b,this.attachDir)
     if(!b.provider)throw bad('没有选 AI')
     const cmd=this.cmd(b.provider),threadId=uid(),now=Date.now()
     const before=parent&&card(this.db,parent,{to:b.provider,upto:this.spot(parent,b.upto),branch:true})
@@ -144,7 +152,6 @@ export class Chat{
   }
   // 另开会话：原会话不动，只能看的也行
   async branch(id,b){
-    check(b)
     if(!b.provider)throw bad('没有选 AI')
     const n=this.current(id)
     if(!n)throw new HubError(404,'not_found','没有这个会话')
@@ -176,24 +183,24 @@ export class Chat{
       tx(this.db,()=>{
         const ref=uid()
         this.db.prepare('INSERT INTO threads(id,title,project,machine,created_at,updated_at,current_ref,parent_thread_id) VALUES(?,?,?,?,?,?,?,?)')
-          .run(threadId,Array.from(b.text.replace(/\s+/g,' ').trim()).slice(0,40).join(''),path.basename(cwd),hostname(),now,now,ref,parent)
+          .run(threadId,Array.from((b.text||'[图片]').replace(/\s+/g,' ').trim()).slice(0,40).join(''),path.basename(cwd),hostname(),now,now,ref,parent)
         this.db.prepare("INSERT INTO natives(id,thread_id,provider,origin,native_id,machine,cwd,adapter_version,state) VALUES(?,?,?,?,?,?,?,0,'detached')")
           .run(ref,threadId,b.provider,origin,nativeId,hostname(),cwd)
         event(this.db,threadId)
       })
     }
   }
-  pick(b){return {text:b.text,auto:b.auto===true,pick:null,model:b.auto===true?null:b.model||null,effort:b.auto===true?null:b.effort||null,force:b.force===true}}
+  pick(b){return {text:b.text,images:b.images,auto:b.auto===true,pick:null,model:b.auto===true?null:b.model||null,effort:b.auto===true?null:b.effort||null,force:b.force===true}}
 
   async send(id,b){
-    check(b)
+    check(b,this.attachDir)
     if(this.active.get(id)?.o.readOnly)throw new HubError(409,'read_only','复核会话只能看。')
     const mode=b.mode??'steer'
     if(!['steer','queue','interrupt'].includes(mode))throw bad('不认识的发送方式')
     this.sending??=new Map()
     const pending=this.sending.get(id)??new Set()
     this.sending.set(id,pending)
-    const token={}
+    const token={images:b.images}
     pending.add(token)
     const checkStop=()=>{
       if(token.cancel)throw new HubError(409,'stopped','已停止，这句没有发出。')
@@ -221,11 +228,12 @@ export class Chat{
       if(mode==='interrupt'){this.enqueue(run,b,true);this.halt(run);return [202,{runId:run.id,queued:true}]}
       let steered=false
       if(mode==='steer'){
-        try{steered=await run.handle.steer(b.text)}finally{checkStop()}
+        try{steered=await run.handle.steer(b.text,b.images)}finally{checkStop()}
       }
       if(steered){
+        if(b.images.length)(run.o.images??=[]).push(...b.images)
         run.o.text+='\n'+b.text
-        run.live.push({kind:'user',text:b.text})
+        run.live.push({kind:'user',text:b.text||'[图片]'})
         run.block=null
         this.push(run)
         return [202,{runId:run.id,steered:true}]
@@ -256,7 +264,7 @@ export class Chat{
   }
   enqueue(run,b,first){
     if(first){ // 连着打断两次，只做最后那句
-      if(run.queue[0]?.jump)(run.dropped??=[]).push(run.queue.shift().text)
+      if(run.queue[0]?.jump)(run.dropped??=[]).push(recover(run.queue.shift()))
       run.queue.unshift({...this.pick(b),jump:true})
     }else run.queue.push(this.pick(b))
     this.push(run)
@@ -276,7 +284,7 @@ export class Chat{
     if(this.active.has(o.threadId))throw new HubError(409,'thread_busy','这个会话刚刚已经开始跑了，稍等再发。')
     o.role??=null
     const unlock=this.lock(o.cwd),P=s=>this.db.prepare(s)
-    const run={id:uid(),threadId:o.threadId,o,startedAt:Date.now(),status:'starting',live:[{kind:'user',text:o.text}],queue,block:null,quit:new AbortController()}
+    const run={id:uid(),threadId:o.threadId,o,startedAt:Date.now(),status:'starting',live:[{kind:'user',text:o.text||'[图片]'}],queue,block:null,quit:new AbortController()}
     this.active.set(o.threadId,run)
     let saved=false,timer,slow=false
     const onProc=p=>{
@@ -286,7 +294,7 @@ export class Chat{
       if(run.status==='starting')timer=setTimeout(()=>{slow=true;p.kill()},START_MS) // 常驻进程中途死了会重开再叫一次，已经在答就不计时
     }
     const save=()=>{
-      P('INSERT INTO runs(id,thread_id,cwd,status,model,effort,before_ref,started_at,pick,text,review_id,review_round,provider,role,sent) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,0)').run(run.id,o.threadId,o.cwd,'running',o.model,o.effort,run.before??null,run.startedAt,o.pick&&JSON.stringify(o.pick),mask(o.text),o.reviewId??null,o.round??null,o.provider,o.role)
+      P('INSERT INTO runs(id,thread_id,cwd,status,model,effort,before_ref,started_at,pick,text,review_id,review_round,provider,role,sent) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,0)').run(run.id,o.threadId,o.cwd,'running',o.model,o.effort,run.before??null,run.startedAt,o.pick&&JSON.stringify(o.pick),mask(o.text||'[图片]'),o.reviewId??null,o.round??null,o.provider,o.role)
       saved=true
     }
     const live={
@@ -335,8 +343,8 @@ export class Chat{
     }catch(err){
       const e=run.cancel?new HubError(409,'stopped','已停止'):slow?new Error('等了两分钟还没准备好'):err
       if(run.proc){run.proc.kill();await Promise.race([run.proc.exited,new Promise(r=>setTimeout(r,5000).unref())])} // 退干净了再放开文件夹
-      const given=!!run.handle,rest=run.queue.map(q=>q.text) // 有 handle 就是已经送到了，只是登记没成，不能叫人重发
-      const lost=missed(run,e.message,[...saved&&o.chained&&!given?[o.text]:[],...rest]) // 排队接着跑的这句没人在等回音，它自己没发成也要能找回
+      const given=!!run.handle,rest=run.queue.map(recover) // 有 handle 就是已经送到了，只是登记没成，不能叫人重发
+      const lost=missed(run,e.message,[...saved&&o.chained&&!given?[recover(o)]:[],...rest]) // 排队接着跑的这句没人在等回音，它自己没发成也要能找回
       this.active.delete(o.threadId);unlock() // 先放开，后面写库就算出错也不会一直锁着
       let kept=false // 记下了才算数，没记下就交给等着的人（网页或上一轮）
       if(saved)try{P("UPDATE runs SET status=?,error=?,unsent=?,ended_at=?,sent=? WHERE id=?").run(run.cancel?'interrupted':'error',lost.error,lost.json,Date.now(),+given,run.id);kept=true}catch(x){console.error('启动失败没记下 '+(x.code??''))}
@@ -374,7 +382,7 @@ export class Chat{
     if(run.before)try{after=await this.snaps.take(o.cwd);files=await this.snaps.diff(o.cwd,run.before,after)}
       catch(e){after=null;note=[note,'改动后的快照没存成，这一轮不能撤回：'+e.message].filter(Boolean).join('\n')}
     const initial=missed(run,note,[])
-    this.db.prepare('UPDATE runs SET status=?,error=?,after_ref=?,changed_files=?,ended_at=?,text=?,answer=?,sent=?,unsent=? WHERE id=?').run(run.stopped?'interrupted':r.status,initial.error,after,JSON.stringify(files),Date.now(),mask(o.text),lastAnswer(run.live),+said,initial.json,run.id)
+    this.db.prepare('UPDATE runs SET status=?,error=?,after_ref=?,changed_files=?,ended_at=?,text=?,answer=?,sent=?,unsent=? WHERE id=?').run(run.stopped?'interrupted':r.status,initial.error,after,JSON.stringify(files),Date.now(),mask(o.text||'[图片]'),lastAnswer(run.live),+said,initial.json,run.id)
     if(!said&&o.back&&(r.status==='error'||!run.queue.length))this.back({...o,joined:o.joined??o.prior?.joined})
     if(o.readOnly)this.reviews.changed(run,after,files)
     unlock()
@@ -387,10 +395,10 @@ export class Chat{
     const [next,...rest]=run.queue // 先不取出：下面要是写库失败，兜底那里还找得到
     if(!next)return
     const prior=!said&&o.back?{threadId:o.threadId,joined:o.joined??o.prior?.joined,back:o.back}:null // 前一句没送到，接着的这句也不成就一起退回
-    const lost=(why,remaining=rest.map(q=>q.text),given)=>{
+    const lost=(why,remaining=rest.map(recover),given)=>{
       if(prior&&r.status!=='error'&&!given)this.back(prior)
       if(!this.db.prepare('SELECT unsent FROM runs WHERE id=?').get(run.id)?.unsent)run.dropped=run.cleared=null // 等接力的工夫已经被领走了，别再记一遍
-      const pending=missed(run,[note,why].filter(Boolean).join('\n'),[...given?[]:[next.text],...remaining])
+      const pending=missed(run,[note,why].filter(Boolean).join('\n'),[...given?[]:[recover(next)],...remaining])
       this.db.prepare('UPDATE runs SET error=?,unsent=? WHERE id=?').run(pending.error,pending.json,run.id)
       this.emit('run',{threadId:run.threadId,ended:!run.stopped&&run.id})
     }
@@ -427,10 +435,10 @@ export class Chat{
     for(const token of this.sending?.get(id)??[])token.cancel=true
     this.reviews.stop(id)
     const run=this.active.get(id)
-    if(run&&!run.o.reviewId){(run.cleared??=[]).push(...run.queue.splice(0).map(q=>q.text));this.halt(run)} // 答完存快照时 halt 只记一笔，不改状态
+    if(run&&!run.o.reviewId){(run.cleared??=[]).push(...run.queue.splice(0).map(recover));this.halt(run)} // 答完存快照时 halt 只记一笔，不改状态
     return [200,{}]
   }
-  shape(run){return {provider:run.o.provider,role:run.o.role,runId:run.id,startedAt:run.startedAt,status:run.status,model:run.o.model,effort:run.o.effort,pick:run.o.pick,auto:!!run.o.auto,live:this.shown(run),queued:run.queue.map(q=>q.text)}}
+  shape(run){return {provider:run.o.provider,role:run.o.role,runId:run.id,startedAt:run.startedAt,status:run.status,model:run.o.model,effort:run.o.effort,pick:run.o.pick,auto:!!run.o.auto,live:this.shown(run),queued:run.queue.map(q=>q.text||'[图片]')}}
   // 记下客户端手里有的是什么（遮盖后的字），之后的 delta 才接得上
   mark(run){const b=run.block,l=run.live;run.sent=b&&l[l.length-1]===b?{i:l.length-1,m:mask(b.text.slice(0,this.safe(run,b.text)))}:null}
   shown(run){

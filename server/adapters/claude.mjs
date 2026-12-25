@@ -1,6 +1,6 @@
 const str=x=>x==null?null:typeof x==='string'?x:JSON.stringify(x);
 const ms=t=>t==null?null:typeof t==='number'?t:Date.parse(t)||null;
-const txt=c=>typeof c==='string'?c:Array.isArray(c)?c.map(x=>x.text??'').join(''):'';
+const txt=c=>typeof c==='string'?c:Array.isArray(c)?c.map(x=>x.type==='image'?'[图片]':x.text??'').join(''):'';
 
 export default function claude(o,off,{S,add,res,turn,ign,unk,ctx,end,turnGet,n,quota,nid,uid}){const t=ms(o.timestamp);
     if(o.cwd) S.cwd=o.cwd
@@ -10,7 +10,7 @@ export default function claude(o,off,{S,add,res,turn,ign,unk,ctx,end,turnGet,n,q
       c.forEach((b,i)=>{const k=o.uuid+':'+i;
         if(b.type==='tool_result')res(b.tool_use_id,b.content,b.is_error?'error':'done',off);
         else if(b.type==='text')add(k,o.isMeta?'notice':'message',o.isMeta?'system':'user',b.text,off,t);
-        else if(b.type==='image'||b.type==='document')add(k,'message','user','['+b.type+']',off,t);else unk('user/'+b.type,off)})}
+        else if(b.type==='image'||b.type==='document')add(k,'message','user',b.type==='image'?'[图片]':'[document]',off,t);else unk('user/'+b.type,off)})}
     else if(o.type==='assistant'){const u=o.message.usage;if(u&&S.turn)ctx.run((u.input_tokens||0)+(u.cache_read_input_tokens||0)+(u.cache_creation_input_tokens||0),null,S.turn);
       o.message.content.forEach((b,i)=>{const k=o.uuid+':'+i;
         if(b.type==='text')add(k,'message','claude',b.text,off,t);

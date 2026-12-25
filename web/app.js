@@ -630,7 +630,7 @@ async function loadRun(id, token) {
     const draft = S.drafts.get(id);
     if (S.thread && last && !last.pick && !last.auto && !draft?.picked && !draft?.who &&
         !pendingSwitch() && (!last.provider || last.provider === curProvider())) {
-      S.drafts.set(id, { text: $('input').value, picked: true, model: last.model || '', effort: last.effort || '' });
+      S.drafts.set(id, { ...draft, text: $('input').value, picked: true, model: last.model || '', effort: last.effort || '' });
       renderModels();
     }
     renderComposer(); renderLive(); renderRunFoot();
@@ -736,7 +736,7 @@ function fillWho(sel, value) {
 function choose(who) {
   const { provider } = target(who);
   if (S.newChat) S.newProvider = provider;
-  S.drafts.set(draftKey(), { text: $('input').value, who, picked: false });
+  S.drafts.set(draftKey(), { ...S.drafts.get(draftKey()), text: $('input').value, who, picked: false });
   if (S.newChat) renderNewChat();
   renderModels(); renderComposer(); warm();
 }
@@ -769,6 +769,57 @@ function autoGrow() {
   ta.style.height = Math.min(ta.scrollHeight, max) + 'px';
   ta.style.overflowY = ta.scrollHeight > max ? 'auto' : 'hidden';
 }
+function showPics(list = [], box = $('pics')) {
+  box.replaceChildren();
+  for (const pic of list) {
+    const row = el('div');
+    if (pic.id) {
+      const img = el('img');
+      img.src = '/api/attachments/' + pic.id;
+      img.alt = '已贴的图片';
+      row.append(img);
+    } else row.append(el('span', pic.error ? 'bad' : '', pic.error || '正在上传…'));
+    const remove = el('button', '', '删除');
+    remove.type = 'button';
+    remove.onclick = () => { list.splice(list.indexOf(pic), 1); showPics(list, box) };
+    row.append(remove);
+    box.append(row);
+  }
+}
+function attach(e) {
+  const files = [...(e.clipboardData || e.dataTransfer).files];
+  if (!files.length) return;
+  e.preventDefault();
+  const other = e.currentTarget === $('first'), key = draftKey();
+  if (other && branch.saving || !other && !key) return;
+  if (!other) saveDraft();
+  const owner = other ? branch : S.drafts.get(key), list = owner.pics ??= [];
+  const box = other ? $('branch-pics') : $('pics');
+  const error = msg => { if (other) $('branch-error').textContent = msg; else setErr(msg) };
+  for (const file of files) {
+    if (e.type === 'drop' && !file.type.startsWith('image/') && !/\.(png|jpe?g|webp|gif)$/i.test(file.name)) continue;
+    if (list.length >= 6) { error('一次最多贴 6 张图。'); break }
+    if (file.size > 10 * 1024 * 1024) { error('每张图最多 10 MB。'); continue }
+    const pic = {};
+    list.push(pic);
+    pic.ready = fetch('/api/attachments', { method: 'POST', headers: { 'x-ai-hub': '1' }, body: file })
+      .then(async r => {
+        const data = await r.json();
+        if (r.ok) pic.id = data.id;
+        else pic.error = data.message || '上传失败，请删掉再贴。';
+      }).catch(() => { pic.error = '没传上去，请删掉再贴。' }).finally(() => {
+        // 上传时可能已经切到别的会话，别把图画到另一份草稿里。
+        if (branch?.pics.includes(pic)) showPics(branch.pics, $('branch-pics'));
+        if (list === S.drafts.get(draftKey())?.pics) showPics(list);
+      });
+  }
+  showPics(list, box);
+}
+for (const input of [$('input'), $('first')]) {
+  input.onpaste = input.ondrop = attach;
+}
+document.addEventListener('dragover', e => { if (e.dataTransfer.types.includes('Files')) e.preventDefault() });
+document.addEventListener('drop', e => { if (e.dataTransfer.types.includes('Files')) e.preventDefault() });
 function saveDraft() {
   const k = draftKey(); if (!k) return;
   const draft = S.drafts.get(k) || {};
@@ -782,6 +833,7 @@ function saveDraft() {
 function restoreDraft() {
   const d = S.drafts.get(draftKey()) || {};
   if (d.err) { setErr(d.err); delete d.err } // 离开时发送失败的原因，回来补上
+  showPics(d.pics);
   $('input').value = d.text || '';
   autoGrow();
   renderModels();
@@ -867,7 +919,16 @@ async function send(e) {
   const key = draftKey();
   if (!key || S.inflight.has(key)) return;
   const text = $('input').value;
-  if (!text.trim()) return;
+  const pics = S.drafts.get(key)?.pics || [];
+  if (pics.some(p => p.error)) return setErr('请先删掉没传上去的图。');
+  if (pics.some(p => !p.id)) {
+    setErr('图片传好后就发送。');
+    await Promise.all(pics.map(p => p.ready));
+    if (key === draftKey() && text === $('input').value && pics === S.drafts.get(key)?.pics) return send(e);
+    return;
+  }
+  if (!text.trim() && !pics.length) return;
+  const images = pics.map(p => p.id);
   setErr('');
   const { provider, role } = target(selected());
   if (!S.options) return setErr(S.optErr || '正在检查可用的 AI，请稍等。');
@@ -883,18 +944,19 @@ async function send(e) {
   if (!isNew && (!targetId || !S.thread)) return;
   const mode = !isNew && !$('mode').hidden && $('mode').value ? $('mode').value : undefined;
   // 先上屏：画上这句、清空输入框、显示「正在启动…」，不等后台（它要等命令行起来才回）
-  const p = { id: 'p' + ++pendId, key, text, ord: S.items.at(-1)?.ord ?? 0, base: shownUsers.get(text.trim()) || 0 };
+  const p = { id: 'p' + ++pendId, key, text: text || '[图片]', ord: S.items.at(-1)?.ord ?? 0, base: shownUsers.get((text || '[图片]').trim()) || 0 };
   S.inflight.add(key); S.pending.push(p);
   $('input').value = ''; autoGrow();
-  const d0 = S.drafts.get(key); if (d0) d0.text = '';
+  const d0 = S.drafts.get(key); if (d0) { d0.text = ''; d0.pics = [] }
+  showPics();
   if (isNew) showCreating();
   renderSwitch(); renderPending();
   $('msgs').scrollTop = $('msgs').scrollHeight;
   let failed = null;
   try {
     const changes = { provider, role }; // 每次都写明：别的窗口可能已经换过人
-    const res = await withForce(force => isNew ? api('/api/chats', { provider, role, cwd, text, ...choice, ...(force && { force: true }) }, 'POST')
-      : api(`/api/threads/${targetId}/send`, { text, ...changes, ...choice, ...(mode && { mode }), ...(force && { force: true }) }, 'POST'), words => putBack(key, words.join('\n\n')));
+    const res = await withForce(force => isNew ? api('/api/chats', { provider, role, cwd, text, images, ...choice, ...(force && { force: true }) }, 'POST')
+      : api(`/api/threads/${targetId}/send`, { text, images, ...changes, ...choice, ...(mode && { mode }), ...(force && { force: true }) }, 'POST'), words => putBack(key, words.join('\n\n')));
     if (res == null) failed = { silent: true }; // 确认框里点了取消
     else if (isNew) {
       const d = S.drafts.get('__new__'); if (d) delete d.who;
@@ -920,6 +982,12 @@ async function send(e) {
   S.inflight.delete(key);
   if (failed) {
     dropPending(p);
+    if (!failed.given && pics.length) {
+      const d = S.drafts.get(key) || {};
+      d.pics = pics.concat(d.pics || []);
+      S.drafts.set(key, d);
+      if (draftKey() === key) showPics(d.pics);
+    }
     giveBack(key, [...(failed.given ? [] : [text]), ...(failed.unsent || [])].join('\n\n'), failed.message);
     if (isNew && token === S.token && S.newChat) { $('stage').hidden = true; $('newbox').hidden = false }
   }
@@ -955,6 +1023,8 @@ function previewBranch() {
 function startBranch(upto, carry = false) {
   if (!S.thread) return;
   branch = { id: S.cur, upto, carry, text: carry ? $('input').value : '' };
+  branch.pics = carry ? [...(S.drafts.get(S.cur)?.pics || [])] : [];
+  showPics(branch.pics, $('branch-pics'));
   const sel = $('branch-who');
   fillWho(sel, carry ? selected() : currentWho());
   if (!carry && sel.selectedOptions[0]?.disabled) sel.value = 'p:' + S.options?.providers?.find(p => p.ok)?.id;
@@ -974,13 +1044,20 @@ $('branch-form').onsubmit = async e => {
   e.preventDefault();
   const source = branch, sel = $('branch-who'), text = $('first').value, token = S.token;
   if (source.saving || !sel.value || sel.selectedOptions[0].disabled) return;
-  if (!text.trim()) {
+  if (source.pics.some(p => p.error)) return $('branch-error').textContent = '请先删掉没传上去的图。';
+  if (source.pics.some(p => !p.id)) {
+    $('branch-error').textContent = '图片传好后就发送。';
+    await Promise.all(source.pics.map(p => p.ready));
+    if (branch === source && $('branch').open) $('branch-form').requestSubmit();
+    return;
+  }
+  if (!text.trim() && !source.pics.length) {
     $('branch-error').textContent = '请先写第一句。';
     $('first').focus();
     return;
   }
   const { provider, role } = target(sel.value);
-  const body = { provider, text, upto: source.upto };
+  const body = { provider, text, images: source.pics.map(p => p.id), upto: source.upto };
   if (role) body.role = role;
   const config = settings.roles[role];
   if (config?.model) {
@@ -1001,6 +1078,7 @@ $('branch-form').onsubmit = async e => {
       if (draft?.text === source.text) S.drafts.delete(source.id);
       if (S.cur === source.id && $('input').value === source.text) {
         $('input').value = '';
+        showPics();
         renderModels();
       }
     }
