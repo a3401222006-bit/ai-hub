@@ -191,7 +191,8 @@ export class Reviews{
     }else{
       if(!r.opinion)throw conflict('没有可以发回的意见。')
       if(this.last(r.thread_id).undone_at)throw conflict('这一轮已经撤回了。想接着改，就直接打字告诉它。')
-      this.schedule(r,this.last(r.thread_id),true)
+      // 之后换 AI 没启动成的那轮不能当依据，角色和模型要取真正做过的那轮
+      this.schedule(r,this.sql("SELECT * FROM runs WHERE thread_id=? AND status='done' ORDER BY started_at DESC,rowid DESC LIMIT 1").get(r.thread_id),true)
     }
     return [200,{}]
   }

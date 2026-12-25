@@ -25,7 +25,7 @@ test('v5 回填当前会话和历史轮次',t=>{
   t.after(()=>{db.close();env.cleanup()})
   db.exec(`ALTER TABLE threads DROP COLUMN current_ref; ALTER TABLE threads DROP COLUMN role;
     ALTER TABLE natives DROP COLUMN role_key; ALTER TABLE runs DROP COLUMN provider;
-    ALTER TABLE runs DROP COLUMN role; PRAGMA user_version=5`)
+    ALTER TABLE runs DROP COLUMN role;ALTER TABLE runs DROP COLUMN sent; PRAGMA user_version=5`)
   seed(db)
   db.close()
   db=open(env.home)

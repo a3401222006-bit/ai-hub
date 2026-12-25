@@ -130,7 +130,7 @@ export class Chat{
     check(b)
     if(!b.provider)throw bad('没有选 AI')
     const cmd=this.cmd(b.provider),threadId=uid(),now=Date.now()
-    const before=parent&&card(this.db,parent,{to:b.provider,upto:b.upto??null,branch:true})
+    const before=parent&&card(this.db,parent,{to:b.provider,upto:this.spot(parent,b.upto),branch:true})
     const r=await this.start({threadId,provider:b.provider,cwd,cmd,role:b.role,card:before,...this.pick(b),fresh:this.register(threadId,b,cwd,now,'app',parent)})
     return [202,{threadId,runId:r.id}]
   }
@@ -138,15 +138,22 @@ export class Chat{
   async branch(id,b){
     check(b)
     if(!b.provider)throw bad('没有选 AI')
-    if(b.upto!=null&&!Number.isSafeInteger(b.upto))throw bad('位置不对')
     const n=this.current(id)
     if(!n)throw new HubError(404,'not_found','没有这个会话')
+    this.spot(id,b.upto)
     return this.create(b,await this.cwdOf(n),id)
+  }
+  // 「从这里另开」认的是消息编号；顺序号会随重排变
+  spot(id,item){
+    if(item==null)return null
+    const ord=this.db.prepare('SELECT ord FROM items WHERE id=? AND thread_id=?').get(item,id)?.ord
+    if(ord==null)throw new HubError(409,'moved','这条消息的位置变了，请刷新后重新选。')
+    return ord
   }
   cardText(id,{provider,branch,upto}){
     if(!Object.hasOwn(runners,provider)||!this.current(id))return null
     const n=!branch&&this.other(id,provider)
-    return card(this.db,id,{to:provider,since:n?sinceFor(this.db,id,n.id):0,upto,branch})
+    return card(this.db,id,{to:provider,since:n?sinceFor(this.db,id,n.id):0,upto:this.spot(id,upto),branch})
   }
   // 换来的 AI：原厂会话挂在同一个会话下
   join(o){
@@ -295,6 +302,7 @@ export class Chat{
       tx(this.db,()=>{
         const id=this.other(o.threadId,o.provider)?.id
         if(!id)return
+        o.back={...P('SELECT current_ref ref,role FROM threads WHERE id=?').get(o.threadId),id,key:had||null}
         P('UPDATE natives SET role_key=? WHERE id=?').run(key,id)
         P('UPDATE threads SET current_ref=?,role=? WHERE id=?').run(id,o.role,o.threadId)
         event(this.db,o.threadId)
@@ -303,7 +311,7 @@ export class Chat{
       const e=run.cancel?new HubError(409,'stopped','已停止'):slow?new Error('等了两分钟还没准备好'):err
       if(run.proc){run.proc.kill();await Promise.race([run.proc.exited,new Promise(r=>setTimeout(r,5000).unref())])} // 退干净了再放开文件夹
       if(run.queue.length&&!o.chained)e.message+='\n排队的话没有发出：'+run.queue.map(q=>q.text).join(' / ')
-      if(saved)P("UPDATE runs SET status=?,error=?,ended_at=? WHERE id=?").run(run.cancel?'interrupted':'error',e.message,Date.now(),run.id)
+      if(saved)P("UPDATE runs SET status=?,error=?,ended_at=?,sent=0 WHERE id=?").run(run.cancel?'interrupted':'error',e.message,Date.now(),run.id)
       if(o.joined)P('DELETE FROM natives WHERE id=? AND NOT EXISTS(SELECT 1 FROM items WHERE native_ref=natives.id) AND NOT EXISTS(SELECT 1 FROM turns WHERE native_ref=natives.id)').run(o.joined)
       this.active.delete(o.threadId);unlock()
       this.emit('live',{threadId:o.threadId,active:null});this.emit('run',{threadId:o.threadId})
@@ -322,7 +330,9 @@ export class Chat{
     let after=null,files=[],note=[r.error,run.dropped&&'被后来的打断取代，没有发出：'+run.dropped.join(' / ')].filter(Boolean).join('\n')||null
     if(run.before)try{after=await this.snaps.take(o.cwd);files=await this.snaps.diff(o.cwd,run.before,after)}
       catch(e){after=null;note=[note,'改动后的快照没存成，这一轮不能撤回：'+e.message].filter(Boolean).join('\n')}
-    this.db.prepare('UPDATE runs SET status=?,error=?,after_ref=?,changed_files=?,ended_at=?,text=?,answer=? WHERE id=?').run(run.stopped?'interrupted':r.status,mask(note),after,JSON.stringify(files),Date.now(),mask(o.text),lastAnswer(run.live),run.id)
+    const said=r.status==='done'||run.live.some(b=>b.kind!=='user') // 一个字没答就停了：可能根本没收到前情
+    this.db.prepare('UPDATE runs SET status=?,error=?,after_ref=?,changed_files=?,ended_at=?,text=?,answer=?,sent=? WHERE id=?').run(run.stopped?'interrupted':r.status,mask(note),after,JSON.stringify(files),Date.now(),mask(o.text),lastAnswer(run.live),+said,run.id)
+    if(!said&&o.back&&(r.status==='error'||!run.queue.length))this.back(o)
     if(o.readOnly)this.reviews.changed(run,after,files)
     unlock()
     this.active.delete(run.threadId)
@@ -341,7 +351,17 @@ export class Chat{
     if(this.closing||r.status==='error')return lost()
     const n=this.native(run.threadId)
     if(!n)return lost('会话文件不在了')
-    this.start({threadId:o.threadId,provider:o.provider,cwd:o.cwd,cmd:o.cmd,chained:true,role:o.role,nativeId:n.native_id,desktop:this.desktop(n),...next},rest).catch(e=>lost(e.message))
+    this.start({threadId:o.threadId,provider:o.provider,cwd:o.cwd,cmd:o.cmd,chained:true,role:o.role,card:said?null:o.card,nativeId:n.native_id,desktop:this.desktop(n),...next},rest).catch(e=>lost(e.message))
+  }
+  // 没答上来就不算换成，退回原来那家；原厂要是其实记下了，导入时会把它找回来
+  back({threadId,joined,back:{ref,role,id,key}}){
+    const P=s=>this.db.prepare(s)
+    tx(this.db,()=>{
+      P('UPDATE natives SET role_key=? WHERE id=?').run(key,id)
+      P('UPDATE threads SET current_ref=?,role=? WHERE id=?').run(ref,role,threadId)
+      if(joined&&ref!==joined)P("UPDATE natives SET state='missing' WHERE id=? AND state='detached'").run(joined)
+      event(this.db,threadId)
+    })
   }
   halt(run){
     run.stopped=true

@@ -219,9 +219,9 @@ function userMessage(raw, article) {
     text = text.slice(part[0].length);
   }
 }
-function branchButton(article, ord) {
+function branchButton(article, id) {
   const button = el('button', 'branch-btn', '从这里另开');
-  button.onclick = () => startBranch(ord);
+  button.onclick = () => startBranch(id);
   article.prepend(button);
 }
 function renderItems() {
@@ -240,7 +240,7 @@ function renderItems() {
       const m = el('article', feedback ? 'msg feedback' : `msg ${i.author} p-${i.author}`); m.dataset.ord = i.ord;
       if (prev !== i.author || i.author === 'user') { const w = el('div', 'who'); w.append(el('b', '', feedback || NAME[i.author] || i.author), ' ' + time(i.createdAt)); m.append(w) }
       const b = el('div', 'body'); b.append(markdown(user ? userMessage(i.text, m) : stripReq(i.text))); m.append(b);
-      if (user || PROVIDERS.includes(i.author)) branchButton(m, i.ord);
+      if (user || PROVIDERS.includes(i.author)) branchButton(m, i.id);
       box.append(m); prev = i.author;
     } else {
       const d = el('details', 'act'); d.dataset.ord = i.ord; d.append(el('summary', '', i.kind === 'unknown' ? '不认识的记录：' + i.text : '系统提示'));
@@ -482,6 +482,15 @@ async function more(dir) {
     renderItems(); renderLive(); renderRunFoot(); m.scrollTop = dir === 'older' ? y + m.scrollHeight - h : y;
   } finally { S.busy = false }
 }
+// 消息顺序整体变过，手上的旧顺序号作废
+async function reloadItems() {
+  if (!S.cur || S.newChat || S.newer || !S.items.length) return;
+  const token = S.token, end = atEnd(), y = $('msgs').scrollTop;
+  const r = await api(`/api/threads/${S.cur}/items?limit=${Math.min(300, Math.max(100, S.items.length))}`); if (token !== S.token) return;
+  Object.assign(S, { thread: r.thread, items: r.items, older: r.hasOlder, newer: r.hasNewer });
+  renderItems(); renderLive(); renderRunFoot();
+  $('msgs').scrollTop = end ? $('msgs').scrollHeight : y;
+}
 // 正在看的会话有新内容：在底部就跟着走，往上翻着就只提示
 async function refresh() {
   if (!S.cur || S.newChat || S.newer) { if (S.newer && !S.newChat) $('latest').hidden = false; return }
@@ -499,11 +508,11 @@ async function refresh() {
 
 /* ---- 输入区 ---- */
 const draftKey = () => S.newChat ? '__new__' : S.cur;
-const currentWho = () => S.thread?.role && settings.roles[S.thread.role].provider === S.thread.provider ? 'r:' + S.thread.role : // 角色后来改配了别家，就按现在这家算
-  'p:' + (S.newChat ? S.newProvider : S.thread?.provider || '');
+const currentWho = () => S.thread?.role ? 'r:' + S.thread.role : 'p:' + (S.newChat ? S.newProvider : S.thread?.provider || '');
 const selected = () => S.drafts.get(draftKey())?.who || currentWho();
 function target(who) {
   const role = who.startsWith('r:') ? who.slice(2) : null;
+  if (S.thread && who === currentWho()) return { role, provider: S.thread.provider }; // 设置里后来改了角色配的 AI，不能连带改掉旧会话
   return { role, provider: role ? settings.roles[role].provider : who.slice(2) };
 }
 const curProvider = () => target(selected()).provider;
@@ -518,7 +527,7 @@ function fillWho(sel, value) {
     box.append(o);
   }
   for (const [key, title] of Object.entries(roles)) {
-    const id = settings.roles[key].provider;
+    const id = target('r:' + key).provider;
     add(group, title + ' · ' + NAME[id], 'r:' + key, id);
   }
   for (const id of PROVIDERS) add(ai, NAME[id], 'p:' + id, id);
@@ -650,9 +659,7 @@ async function send(e) {
     return;
   }
   if (!targetId || !S.thread) return;
-  const changes = {};
-  if (provider !== S.thread.provider) changes.provider = provider;
-  if (role !== (S.thread.role || null)) changes.role = role;
+  const changes = { provider, role }; // 每次都写明：别的窗口可能已经换过人
   const mode = !$('mode').hidden && $('mode').value ? $('mode').value : undefined;
   S.sending = true; $('send').disabled = true; renderSwitch();
   try {
@@ -716,7 +723,7 @@ $('branch-who').onchange = $('preview').ontoggle = previewBranch;
 $('branch').oncancel = e => { if (branch?.saving) e.preventDefault() };
 $('branch-form').onsubmit = async e => {
   e.preventDefault();
-  const source = branch, sel = $('branch-who'), text = $('first').value;
+  const source = branch, sel = $('branch-who'), text = $('first').value, token = S.token;
   if (source.saving || !sel.value || sel.selectedOptions[0].disabled) return;
   if (!text.trim()) {
     $('branch-error').textContent = '请先写第一句。';
@@ -747,9 +754,8 @@ $('branch-form').onsubmit = async e => {
         renderModels();
       }
     }
-    $('branch').close();
     setRunning(res.threadId, true); lazyThreads();
-    open(res.threadId);
+    if (token === S.token && branch === source) { $('branch').close(); open(res.threadId) }
   } catch (err) {
     $('branch-error').textContent = err.message || '没能另开会话，请再试一次。';
   } finally {
@@ -979,7 +985,7 @@ function connect() {
   const es = new EventSource('/api/events');
   es.addEventListener('thread.updated', e => { lazyThreads(); lazyStatus(); if (JSON.parse(e.data).threadId === S.cur) lazyRefresh(); if (S.flowId) scheduleFlowRefresh() });
   es.addEventListener('progress', () => { lazyStatus(); lazyThreads() });
-  es.addEventListener('resync', () => { reloadSettings(); lazyThreads(); lazyStatus(); lazyRefresh(); if (S.cur) loadRun(S.cur, S.token); if (S.flowId) scheduleFlowRefresh() });
+  es.addEventListener('resync', () => { reloadItems(); reloadSettings(); lazyThreads(); lazyStatus(); lazyRefresh(); if (S.cur) loadRun(S.cur, S.token); if (S.flowId) scheduleFlowRefresh() });
   es.addEventListener('settings', reloadSettings);
   es.addEventListener('quota', lazyStatus);
   es.addEventListener('live', e => {

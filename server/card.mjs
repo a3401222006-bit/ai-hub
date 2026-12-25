@@ -24,7 +24,7 @@ export function roleKey(role){
 }
 export function sinceFor(db,threadId,nativeId){
   return db.prepare(`SELECT max(coalesce((SELECT max(created_at) FROM items WHERE thread_id=? AND native_ref=v.id),0),
-    coalesce((SELECT max(ended_at) FROM runs WHERE thread_id=? AND provider=v.provider AND status!='error'),0)) at
+    coalesce((SELECT max(ended_at) FROM runs WHERE thread_id=? AND provider=v.provider AND sent=1),0)) at
     FROM natives v WHERE v.thread_id=? AND v.id=?`).get(threadId,threadId,threadId,nativeId)?.at??0
 }
 
@@ -61,7 +61,8 @@ export function card(db,threadId,{to,since=0,upto=null,branch=false}){
     }
   }
   const runs=P(`SELECT provider,text,answer,started_at,ended_at,changed_files,undone_at FROM runs
-    WHERE thread_id=? AND started_at>? AND started_at<=? ORDER BY started_at,rowid`).all(threadId,since||-1,upto==null?Number.MAX_SAFE_INTEGER:until??-1)
+    WHERE thread_id=? AND sent=1 AND started_at>? AND started_at<=? ORDER BY started_at,rowid`).all(threadId,since||-1,upto==null?Number.MAX_SAFE_INTEGER:until??-1)
+  const used=new Set()
   for(const r of runs){
     if(since&&r.provider===to)continue
     if(r.undone_at==null)for(const file of JSON.parse(r.changed_files)){
@@ -72,8 +73,8 @@ export function card(db,threadId,{to,since=0,upto=null,branch=false}){
     const text=strip(r.text)
     if(!text)continue
     // 按时间认，不按原文：插过话的一轮，runs 里是几句拼在一起的
-    const known=rounds.findLast(x=>x.provider===r.provider&&x.at>=r.started_at-1000&&x.at<=(r.ended_at??Infinity))
-    if(known){known.answer??=strip(r.answer)||undefined;continue}
+    const known=rounds.findLast(x=>!used.has(x)&&x.provider===r.provider&&x.at>=r.started_at-1000&&x.at<=(r.ended_at??Infinity))
+    if(known){used.add(known);known.answer=strip(r.answer)||known.answer;continue} // 可能只导进了中间那段发言
     rounds.push({text,answer:strip(r.answer),provider:r.provider,at:r.started_at,review:text.startsWith('【复核意见 · ')})
   }
   if(!rounds.length&&!files.size)return ''

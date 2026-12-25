@@ -48,7 +48,7 @@ test('换 AI 带整卡，换回来续原会话、只带增量卡',async t=>{
   await say(id,{provider:'claude',text:'第五句'})
   assert.equal(prompts().at(-1).text,'第五句')
   const card=await api('threads/'+id+'/card?provider=codex')
-  assert.ok(card.text.includes('第五句')&&!card.text.includes('第三句'))
+  assert.match(card.text,/就问用户\n用户：第四句\n[\s\S]*用户：第五句/)
 })
 test('换 AI 启动失败，什么都不变，也不留空会话',async t=>{
   const {raw,row,natives,id,api,say,prompts,cli}=await setup(t)
@@ -60,6 +60,7 @@ test('换 AI 启动失败，什么都不变，也不留空会话',async t=>{
   assert.deepEqual(row(id),before)
   assert.equal(natives(id).length,1)
   assert.equal((await api('threads/'+id+'/run')).canSend,true)
+  assert.ok(!(await api('threads/'+id+'/card?provider=codex')).text.includes('用户：x')) // 没送到的话不算说过
   await say(id,{text:'继续'})
   assert.equal(prompts().at(-1).provider,'claude')
 })
@@ -111,8 +112,9 @@ test('另开会话：原会话不动，标题不带卡，有来处',async t=>{
   assert.equal(natives(id).length,1)
   assert.equal(row(threadId).role,'advise')
   assert.equal((await raw('threads/nope/branch',{provider:'claude',text:'x'})).status,404)
-  for(const b of [{text:'x'},{provider:'claude',text:' '},{provider:'x',text:'x'},{provider:'claude',role:'x',text:'x'},{provider:'claude',text:'x',upto:'1'}])
+  for(const b of [{text:'x'},{provider:'claude',text:' '},{provider:'x',text:'x'},{provider:'claude',role:'x',text:'x'}])
     assert.equal((await raw('threads/'+id+'/branch',b)).status,400)
+  assert.equal((await raw('threads/'+id+'/branch',{provider:'claude',text:'x',upto:'nope'})).status,409)
 })
 test('换过 AI 以后，复核找的是现在这家以外的，意见发回现在这家',async t=>{
   const {api,say,id,env,prompts,idle}=await setup(t)
@@ -125,4 +127,29 @@ test('换过 AI 以后，复核找的是现在这家以外的，意见发回现�
   assert.equal(v.review.reviewer,'claude')
   assert.ok(prompts().some(p=>p.provider==='codex'&&p.text.startsWith('【复核意见 · Claude')))
   assert.equal((await api('inbox')).items.length,1)
+})
+
+test('换回来时启动失败，前情下次还会带',async t=>{
+  const {raw,say,id,cli,prompts,idle,row}=await setup(t)
+  await say(id,{provider:'codex',text:'重要决定'})
+  const good=cli.claude
+  cli.claude=[process.execPath,'-e','process.exit(1)']
+  await raw('threads/'+id+'/send',{provider:'claude',role:'decide',text:'坏'})
+  await idle(id)
+  assert.deepEqual([row(id).provider,row(id).role],['codex',null])
+  cli.claude=good
+  await say(id,{provider:'claude',text:'好'})
+  assert.match(prompts().at(-1).text,/^【交接卡[\s\S]*重要决定[\s\S]*好$/)
+})
+test('换 AI 没成以后点按意见改，用的还是原来那轮的角色和模型',async t=>{
+  const {api,raw,id,env,cli,idle,db}=await setup(t)
+  writeFile(path.join(env.root,'cli.reviews'),JSON.stringify(['没结论']))
+  await api('runs/'+db.prepare('SELECT id FROM runs').get().id+'/review',{})
+  const v=await waitUntil(async()=>{const x=await api('threads/'+id+'/run');return x.review.status==='needs_you'&&x},{timeoutMs:20000})
+  cli.codex=[process.execPath,'-e','process.exit(1)']
+  await raw('threads/'+id+'/send',{provider:'codex',role:'do',model:'gpt-x',text:'换'})
+  await api('reviews/'+v.review.id+'/resolve',{action:'fix'})
+  await waitUntil(async()=>(await api('threads/'+id+'/run')).review.status==='passed',{timeoutMs:20000})
+  const last=(await idle(id)).runs[0]
+  assert.deepEqual([last.provider,last.role,last.model],['claude',null,null])
 })

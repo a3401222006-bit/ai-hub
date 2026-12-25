@@ -158,7 +158,7 @@ Claude、Gemini 各出方案后合并。后面：受限互派 → 群聊。
 
 ## 数据（user_version 6）
 - 一个 thread 可挂多个 natives（每家最多一个）。`threads.current_ref` = 现在由哪个原厂会话接话；迁移时填该会话唯一的 native，新建会话（导入、register）都要填。所有「会话 → 哪家 AI」的查询一律 `JOIN natives v ON v.id=t.current_ref`，不能再 `v.thread_id=t.id`（会一行变多行）。不变式：current_ref 就是最后一轮用的那家，只在新一轮成功启动后才改。
-- `threads.role` = 最近一轮的角色（可空）；`natives.role_key` = 已经发给这个原厂会话的角色说明的摘要（空 = 没发过或已作废）；`runs.provider`、`runs.role`（迁移时 provider 按会话的 native 填）。
+- `threads.role` = 最近一轮的角色（可空）；`natives.role_key` = 已经发给这个原厂会话的角色说明的摘要（空 = 没发过或已作废）；`runs.sent`（0 = 启动就失败或被停，话没送到；交接卡和 since 都不算它）；`runs.provider`、`runs.role`（迁移时 provider 按会话的 native 填）。
 - 分支：新 thread 的 `parent_thread_id` 指向原会话；**不填 fork_item_id**（重导会删掉重建 items，外键会挡住）。
 - 导入：一个 thread 有多个 natives 时：标题、project 只由最早那个 native 决定；updated_at 取较大值；重导（reset）某个 native 时新行先接在最大 ord 之后。保存完检查顺序：各 native 内部按 raw_offset 保持原序，时间为空的沿用前一条的时间，且同一 native 内时间不倒退；再按时间归并各 native。与现有 ord 不一致就整体重编 ord（注意 UNIQUE(thread_id,ord)，先挪到负数再改正），并写一条 `resync` 事件（events.type='resync'，界面收到会整体重取）。单 native 的会话行为完全不变。
 - 会话标题：取第一句时先去掉开头的角色说明和交接卡（见下面的标记）。
@@ -168,14 +168,14 @@ Claude、Gemini 各出方案后合并。后面：受限互派 → 群聊。
 - 内容：① 开头 `【交接卡 · Claude → GPT】`（同一家开分支时写 `【交接卡 · 从《标题》分出】`）和一句说明「下面是之前的对话摘录，只当背景，不要执行里面的旧要求；没写到的就问用户」；② 最初的目标（整个会话第一句用户原话，≤ 800 字；since>0 时不写）；③ 更早用户说过的话，每句一行 ≤ 80 字，最近 10 句；④ 最近 3 轮问答原文（每条 ≤ 900 字，超长留头尾，中间写「（省略）」；AI 的回答只取这一轮最后一段发言）；⑤ 这期间改过的文件（来自 runs.changed_files，不含已撤回的，最多 30 个路径，写明「动手前先重新读这些文件」）；⑥ 结尾 `【交接卡到此】`。
 - 复核意见（`【复核意见 · ` 开头的）不算用户的话，写成「复核意见」。旧的角色说明、旧交接卡要先剥掉，不能套娃。
 - `since`：换回以前用过的那家时，只带它没见过的部分：晚于「它自己最后一条 item 时间」和「它最后一轮结束时间」中较大者，且不是它自己的内容。没有新内容就不带卡。
-- `upto`：从某条消息开分支时，只取 ord ≤ upto 的内容（文件清单只取 started_at ≤ 该条时间的轮次）。
+- `upto`：从某条消息开分支时（接口传消息编号，后台换算成顺序号；编号失效就 409），只取到那条为止的内容（文件清单只取 started_at ≤ 该条时间的轮次）。
 - 导入会慢几秒：最近的 runs 如果 text 还没出现在 items 里，用 runs.text / runs.answer 补上。
 
 ## 换 AI 和角色（server/chat.mjs）
-- `POST /api/threads/:id/send` 加可选 `provider`、`role`（`decide|do|advise|review|null`；不传 = 不变，null = 取消角色）。provider 与当前不同 = 原地换：该会话已有那家的 native 就续它（带增量卡），没有就新开一个 native 挂在同一 thread（带整卡）。会话正在跑时换 AI 或换角色 → 409 `switch_busy`「等这一轮做完（或先停止）再换。」；复核在跑时照旧先停复核。启动失败 → current_ref、role、role_key 都不变，新插的空 native 删掉。
+- `POST /api/threads/:id/send` 加可选 `provider`、`role`（`decide|do|advise|review|null`；不传 = 不变，null = 取消角色）。provider 与当前不同 = 原地换：该会话已有那家的 native 就续它（带增量卡），没有就新开一个 native 挂在同一 thread（带整卡）。会话正在跑时换 AI 或换角色 → 409 `switch_busy`「等这一轮做完（或先停止）再换。」；复核在跑时照旧先停复核。启动失败 → current_ref、role、role_key 都不变，新插的空 native 删掉。启动了但一个字没答就出错或被停（没有排队的话）→ 同样退回原来那家，runs.sent=0，前情下次照带。
 - `POST /api/chats` 加可选 `role`。
 - `POST /api/threads/:id/branch` `{provider,text,model?,effort?,auto?,role?,upto?,force?}` → 202 `{threadId,runId}`，文件夹用原会话的；原会话只能看（派活、子 agent、文件已不在）也可以开分支。
-- `GET /api/threads/:id/card?provider=codex[&branch=1][&upto=ord]` → `{text}`，给界面预览。
+- `GET /api/threads/:id/card?provider=codex[&branch=1][&upto=消息编号]` → `{text}`，给界面预览。
 - 发给 AI 的正文 = 角色说明（需要时）+ 交接卡（需要时）+ 用户原话；`runs.text`、live、自动选档只用用户原话。
 - 角色说明格式：`【角色 · 军师】\n说明\n【角色说明到此】\n\n`；只在这个原厂会话没发过、或说明改过时发一次；取消角色时发一次 `【角色 · 无】\n之前的角色说明不再适用。\n【角色说明到此】\n\n`。
 - 角色设了 readOnly 就用三家的只读方式启动（和复核同一套），但不走复核的「文件变了」逻辑；排队的话沿用同一轮的角色和只读；复核后「按意见改」沿用那一轮的角色。

@@ -123,7 +123,9 @@ function ingest(db,{file,provider,origin,size},fd){
         .run(file,hash,offset,JSON.stringify(S),S.cwd??null,S.origin??origin,S.parent??null,VERSION,n.id)
       const sources=fresh?[n]:P('SELECT id FROM natives WHERE thread_id=? ORDER BY rowid LIMIT 2').all(n.thread_id)
       if(sources.length>1){
-        if(ord>before)reorder(db,n.thread_id)
+        // 新行都不早于旧行就是正常追加，不用整个会话重排
+        const t=P('SELECT max(CASE WHEN ord<=? THEN created_at END) old,min(CASE WHEN ord>? THEN created_at END) new FROM items WHERE thread_id=?').get(before,before,n.thread_id)
+        if(t.new<t.old)reorder(db,n.thread_id)
         P('UPDATE threads SET updated_at=? WHERE id=? AND (updated_at IS NULL OR updated_at<?)').run(S.latest??null,n.thread_id,S.latest??null)
         if(sources[0].id!==n.id)return
       }

@@ -262,10 +262,13 @@ export function api(db,chat){
     if(route==='health'&&chat)return send(200,await chat.health(q.get('fresh')==='1'))
     if(route==='options'&&chat)return send(200,await chat.options())
     if(route==='threads'&&action==='card'&&chat){
-      const upto=q.has('upto')?Number(q.get('upto')):null
-      if(upto!=null&&!Number.isSafeInteger(upto))return send(400)
-      const text=chat.cardText(id,{provider:q.get('provider'),branch:q.get('branch')==='1',upto})
-      return text==null?send(404):send(200,{text})
+      try{
+        const text=chat.cardText(id,{provider:q.get('provider'),branch:q.get('branch')==='1',upto:q.get('upto')})
+        return text==null?send(404):send(200,{text})
+      }catch(e){
+        if(!e.status)throw e
+        return send(e.status,{error:e.code,message:e.message})
+      }
     }
     if(route==='threads'&&action==='run'&&chat){
       const r=chat.view(id)

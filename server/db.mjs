@@ -60,6 +60,7 @@ export function open(home){
       ALTER TABLE natives ADD COLUMN role_key TEXT;
       ALTER TABLE runs ADD COLUMN provider TEXT;
       ALTER TABLE runs ADD COLUMN role TEXT;
+      ALTER TABLE runs ADD COLUMN sent INTEGER NOT NULL DEFAULT 1; -- 0 = 启动就失败或被停，话没送到
       UPDATE threads SET current_ref=(SELECT id FROM natives WHERE thread_id=threads.id ORDER BY rowid LIMIT 1);
       UPDATE runs SET provider=(SELECT v.provider FROM threads t JOIN natives v ON v.id=t.current_ref WHERE t.id=runs.thread_id);`)
     db.exec('PRAGMA user_version=6')
