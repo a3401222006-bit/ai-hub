@@ -624,9 +624,9 @@ async function open(id, ord, fromFlow = null) {
   } catch { if (token === S.token) { S.thread = null; S.run = null; renderHead(); renderComposer(); view = newView(); mount(); view.box.append(el('p', 'empty', '没读到这个会话，再点一次试试。')) } }
 }
 async function more(dir) {
-  if (S.busy || !S.items.length) return; S.busy = true; const token = S.token, m = $('msgs');
+  if (S.busy || !S.items.length) return; S.busy = true; const token = S.token, version = itemsVersion, m = $('msgs');
   try {
-    const r = await api(`/api/threads/${S.cur}/items?limit=100&${dir === 'older' ? 'before=' + S.items[0].ord : 'after=' + S.items.at(-1).ord}`); if (token !== S.token) return;
+    const r = await api(`/api/threads/${S.cur}/items?limit=100&${dir === 'older' ? 'before=' + S.items[0].ord : 'after=' + S.items.at(-1).ord}`); if (token !== S.token || version !== itemsVersion) return;
     const h = m.scrollHeight, y = m.scrollTop;
     if (dir === 'older') { S.items = [...r.items, ...S.items]; S.older = r.hasOlder } else { S.items.push(...r.items); S.newer = r.hasNewer }
     S.thread = r.thread; renderHead(); renderModels(); renderComposer();
@@ -634,24 +634,33 @@ async function more(dir) {
   } finally { S.busy = false }
 }
 // 消息顺序整体变过，手上的旧顺序号作废
+let itemsVersion = 0; // 重排前发出的分页和增量请求，回来就丢掉
+function setThread(thread) {
+  const changed = thread.provider !== S.thread?.provider || thread.role !== S.thread?.role;
+  S.thread = thread; renderHead();
+  if (changed) { renderModels(); renderComposer() } // 下拉必须和实际要发给谁一致；没换人就别重建，免得正点着就收起来
+}
 async function reloadItems() {
-  if (!S.cur || S.newChat || S.newer || !S.items.length) return;
-  const token = S.token, end = atEnd(), y = $('msgs').scrollTop;
-  const r = await api(`/api/threads/${S.cur}/items?limit=${Math.min(300, Math.max(100, S.items.length))}`); if (token !== S.token) return;
-  Object.assign(S, { thread: r.thread, items: r.items, older: r.hasOlder, newer: r.hasNewer });
+  itemsVersion++;
+  if (!S.cur || S.newChat || !S.items.length) return;
+  const token = S.token, version = itemsVersion, m = $('msgs'), end = atEnd() && !S.newer, y = m.scrollTop;
+  const top = m.getBoundingClientRect().top, seen = [...m.querySelectorAll('[data-ord]')].find(n => n.getBoundingClientRect().bottom > top);
+  const anchor = S.items.find(i => i.ord === +seen?.dataset.ord), offset = seen?.getBoundingClientRect().top;
+  const limit = Math.min(300, Math.max(100, S.items.length)), around = S.newer && anchor ? '&around=' + anchor.ord : ''; // 在看中间一段就还取这附近
+  const r = await api(`/api/threads/${S.cur}/items?limit=${limit}${around}`); if (token !== S.token || version !== itemsVersion) return;
+  Object.assign(S, { items: r.items, older: r.hasOlder, newer: r.hasNewer }); setThread(r.thread);
   renderItems(); renderLive(); renderRunFoot();
-  $('msgs').scrollTop = end ? $('msgs').scrollHeight : y;
+  const now = anchor && S.items.find(i => i.id === anchor.id), node = now && m.querySelector(`[data-ord="${now.ord}"]`);
+  if (end) m.scrollTop = m.scrollHeight; else if (node) m.scrollTop += node.getBoundingClientRect().top - offset; else m.scrollTop = y;
 }
 // 正在看的会话有新内容：在底部就跟着走，往上翻着就只提示
 async function refresh() {
   if (!S.cur || S.newChat || S.newer) { if (S.newer && !S.newChat) $('latest').hidden = false; return }
-  const token = S.token, end = atEnd(), y = $('msgs').scrollTop, opened = $('msgs').querySelector('details[open]');
+  const token = S.token, version = itemsVersion, end = atEnd(), y = $('msgs').scrollTop, opened = $('msgs').querySelector('details[open]');
   const from = S.items.length ? S.items[Math.max(0, S.items.length - 60)].ord - 1 : -1; // 最近几条的工具结果可能刚补上，一起重取
-  const r = await api(`/api/threads/${S.cur}/items?limit=300&after=${from}`); if (token !== S.token) return;
+  const r = await api(`/api/threads/${S.cur}/items?limit=300&after=${from}`); if (token !== S.token || version !== itemsVersion) return;
   const before = S.items.at(-1)?.ord ?? -1, grew = r.items.some(i => i.ord > before);
-  const changed = r.thread.provider !== S.thread?.provider || r.thread.role !== S.thread?.role;
-  S.items = [...S.items.filter(i => i.ord <= from), ...r.items]; S.newer = r.hasNewer; S.thread = r.thread; renderHead();
-  if (changed) { renderModels(); renderComposer() } // 没换人就别重建下拉，免得正点着就收起来
+  S.items = [...S.items.filter(i => i.ord <= from), ...r.items]; S.newer = r.hasNewer; setThread(r.thread);
   renderItems(); renderLive(); // 按 key 原地更新，选中的字和展开的块不受影响
   if (grew || !opened) renderRunFoot(); // 用户正展开着东西、又没有新内容，就别重画小结
   if (end) $('msgs').scrollTop = $('msgs').scrollHeight; else { $('msgs').scrollTop = y; if (grew) $('latest').hidden = false }
