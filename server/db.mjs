@@ -65,7 +65,17 @@ export function open(home){
       UPDATE runs SET provider=(SELECT v.provider FROM threads t JOIN natives v ON v.id=t.current_ref WHERE t.id=runs.thread_id);`)
     db.exec('PRAGMA user_version=6')
   })
+  // 查询用的索引：不挂 user_version（老版本打开也无妨，缺了只是慢），每次打开只在缺的时候补
+  const have=new Set(db.prepare("SELECT name FROM sqlite_master WHERE type='index'").all().map(r=>r.name))
+  for(const [name,on] of Object.entries(INDEXES))if(!have.has(name))db.exec(`CREATE INDEX IF NOT EXISTS ${name} ON ${on}`)
   return db
+}
+// 会话列表的消息数、短词搜索（按时间倒着找，够 50 条就停）、AI 之间的会话起点和脚本派活查询
+const INDEXES={
+  items_msg:"items(thread_id) WHERE kind='message'",
+  items_msg_time:"items(created_at) WHERE kind='message'",
+  items_native_time:'items(native_ref,created_at)',
+  items_tool_time:"items(tool_name,created_at) WHERE kind='tool'"
 }
 export function tx(db,fn){
   db.exec('BEGIN IMMEDIATE')

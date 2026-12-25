@@ -1,9 +1,7 @@
-import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import {pathToFileURL} from 'node:url'
 import {mask} from './mask.mjs'
-import {launch} from './cli.mjs'
 
 const claude=[
   {model:'haiku',effort:null},{model:'sonnet',effort:'medium'},
@@ -27,45 +25,46 @@ export function tier(id,f,r){
   return claude[stakes>=1.6?Math.max(3,i):i]
 }
 
-// Jev 用不了时的备用：问法和模型照 model-triage 的 classifyWithCodex，它那个是同步的，会卡住整个后台
-async function askGPT(r,cmd,task,onProc){
-  const dir=fs.mkdtempSync(path.join(os.tmpdir(),'ai-hub-pick-')),schema=path.join(dir,'schema.json')
-  const int=l=>({type:'integer',minimum:0,maximum:l.length-1}),bool={type:'boolean'}
-  const properties={kind:{type:'string',enum:Object.keys(r.KINDS)},difficulty:int(r.DIFFICULTY),stakes:int(r.STAKES),clear_done:bool,decision:bool,copy:bool}
-  let p,timer
-  try{
-    fs.writeFileSync(schema,JSON.stringify({type:'object',additionalProperties:false,required:Object.keys(properties),properties}))
-    // --ephemeral 不留会话；不读用户配置，省得把 MCP 都启动一遍
-    p=await launch(cmd,['exec','--json','--ephemeral','--skip-git-repo-check','--ignore-user-config','-s','read-only','-C',dir,'-m',r.CODEX_CLASSIFIER.model,
-      '-c',`model_reasoning_effort="${r.CODEX_CLASSIFIER.effort}"`,'--output-schema',schema,'-'],dir)
-    timer=setTimeout(()=>p.kill(),GPT_MS)
-    onProc?.(p)
-    const answer=new Promise((ok,no)=>{ // 拿到答案就用，等它自己退出还要好几秒
-      p.onMessage(m=>{if(m.type==='item.completed'&&m.item?.type==='agent_message')ok(m.item.text)})
-      p.exited.then(()=>no(Error('GPT 没判断出来')))
-    })
-    p.end(r.routingPrompt(task))
-    return JSON.parse(await answer)
-  }finally{
-    clearTimeout(timer)
-    p?.kill()
-    Promise.resolve(p?.exited).then(()=>fs.rmSync(dir,{recursive:true,force:true,maxRetries:3})).catch(()=>{}) // 退干净了才删得掉
-  }
-}
-const GPT_MS=30000
 export function used(chat,id){ // 5 小时额度用了多少；过了重置时间的不算
   const q=chat.db.prepare('SELECT used_pct,resets_at FROM quotas WHERE provider=? AND pool=? ORDER BY taken_at DESC LIMIT 1').get(id,(id==='antigravity'?'gemini':id)+'/300m')
   return q&&(!q.resets_at||q.resets_at>Date.now())?q.used_pct:0
 }
-async function judge(chat,r,task,onProc){
+const JEV_S=1.2 // 实测 Jev 回 451 要 0.25–0.8 秒；通了的话一般更快。超时就用本地规则，不拖发送
+const RISK=/密码|口令|密钥|令牌|token|secret|api[ _-]?key|passw(?:or)?d|credential|账号|账户|帐号|银行|信用卡|转账|付款|支付|汇款|付费|购买|报税|身份证|护照|删除|刪除|清空|格式化|强制推送|force[ -]?push|rm\s+-rf|drop\s+(?:table|database)|reset\s+--hard|部署|上线|发布|生产环境|线上|deploy|production|提交作业|防火墙|路由器|注册表|\bsudo\b|\bssh\b/i
+const SECURITY=/密码|口令|密钥|令牌|token|secret|api[ _-]?key|passw(?:or)?d|credential|账号|账户|帐号|防火墙|路由器|注册表|\bsudo\b|\bssh\b/i
+const EMERGENCY=/被盗|被黑|入侵|泄露|泄漏|勒索|数据.{0,4}丢|宕机|挂了|无法登录|compromis|breach|ransom/i
+const ERR=/报错|错误|异常|崩溃|失败|不工作|跑不通|error|exception|traceback|stack ?trace|\bbug\b|exit code|cannot|undefined/i
+const FILE=/[\w.\\/-]+\.(?:m?[jt]sx?|py|cpp?|h|java|go|rs|json|ya?ml|html?|css|sql|md|sh|ps1|toml|cs|txt)\b/gi
+const CODE=/```|\b(?:function|class|const|def|import|SELECT|git|npm|node|pip)\b|=>|函数|代码|程序|脚本|页面|按钮|样式|接口|测试|编译|仓库|分支|提交/
+const HARD=/架构|重构|设计|方案|跨|整个|全部|所有|迁移|性能|并发|竞态|诊断|根因|为什么|原理|推导|证明/
+const EASY=/改名|重命名|格式|翻译|错别字|typo|总结|润色|改写|颜色|文案/
+// 不联网的粗估：字数、代码/文件/报错、难词、高风险词。不准时宁可估高（stakes 取高、拿不准就走中间档）
+export function local(text){
+  const t=text.trim(),len=Array.from(t).length,files=(t.match(FILE)??[]).length
+  const code=CODE.test(t)||files>0,err=ERR.test(t),hard=HARD.test(t),easy=EASY.test(t)
+  const emergency=EMERGENCY.test(t),risk=RISK.test(t)||emergency
+  let d=len<30?1.0:len<100?1.2:len<300?1.6:len<800?2:2.5
+  if(code)d+=0.4
+  if(err)d+=0.5
+  if(files>=3)d+=0.6;else if(files>=2)d+=0.3
+  if(hard)d+=0.5
+  if(easy)d-=0.4
+  const kind=SECURITY.test(t)||emergency?'security':code||err?'coding':/翻译|改写|润色|总结|摘要|改.{0,2}文案/.test(t)?'language':hard?'reasoning':/[?？]\s*$/.test(t)&&len<80?'knowledge':len<40?'language':'coding'
+  const known=code||err||hard||easy||risk||len<40||kind!=='coding'
+  return {kind,difficulty:Math.round(Math.min(4,Math.max(0,d))*100)/100,stakes:emergency?2.6:risk?2:code?1.2:0.6,kindConfidence:known?1:0.4,difficultyConfidence:known?1:0.4}
+}
+// 不再让 GPT 判断：它要多花十几秒，挡在发送前面。Jev 能通就用它（限时），否则本地规则
+async function judge(chat,r,task){
+  const mine=local(task)
   if(chat.classify)return [await chat.classify(task)]
-  if(key()&&!(chat.jevOff>Date.now()))try{return [await r.classifyWithJev(task,{key:key(),timeout:8})]}
-    catch{chat.jevOff=Date.now()+600000} // 十分钟内不再试，免得每句都白等
-  if(used(chat,'codex')>=chat.settings.values.lowQuota)throw Error('Jev 用不了，GPT 额度也不多了')
-  return [await askGPT(r,chat.cmd('codex'),task,onProc),'，GPT 判断的']
+  if(key()&&!(chat.jevOff>Date.now()))try{
+    const f=await Promise.race([r.classifyWithJev(task,{key:key(),timeout:JEV_S}),new Promise((_,no)=>setTimeout(()=>no(Error('Jev TimeoutError')),JEV_S*1000+300).unref())]) // 自己也掐一道，免得它不认超时
+    return [{...f,stakes:Math.max(f.stakes,mine.stakes)}] // 高风险词本地也认，取高的
+  }catch(e){chat.jevOff=Date.now()+(/Timeout|Abort/.test(e?.message)?60000:600000)} // 超时只歇一分钟；451 之类歇十分钟
+  return [mine,'，本地规则估的']
 }
 
-async function choose(chat,{provider:id,text},last,onProc){
+async function choose(chat,{provider:id,text},last){
   const r=id==='claude'&&chat.classify?null:await router()
   const table=(id==='claude'?claude:id==='codex'?r.ROUTES:r.GEMINI_ROUTES)??[]
   const rank=x=>!x?-1:table.findIndex(t=>t.model===x.model&&(t.effort??null)===x.effort)
@@ -78,7 +77,7 @@ async function choose(chat,{provider:id,text},last,onProc){
     cut=!!last.pick?.cut // 上一轮已经降过，别每说一次「继续」就再降一档
   }else{
     const task=Array.from(scrub(text)).slice(0,6000).join('')
-    const [f,by='']=await judge(chat,r,task,onProc)
+    const [f,by='']=await judge(chat,r,task)
     if(!Number.isFinite(f?.difficulty)||!Number.isFinite(f.stakes))throw Error()
     choice=tier(id,f,r)
     stakes=f.stakes
@@ -94,15 +93,15 @@ async function choose(chat,{provider:id,text},last,onProc){
     cut=true
     reason='额度已用 '+Math.round(pct)+'%，降一档'
   }
-  if(!(await chat.list(id)).some(m=>m.id===choice.model))
+  if(!(await (chat.cached?chat.cached(id):chat.list(id))).some(m=>m.id===choice.model))
     return {model:null,effort:null,pick:{reason:'找不到选中的模型，用默认模型'}}
   return {model:choice.model,effort:choice.effort??null,pick:{reason,stakes,...cut&&{cut}}}
 }
 
-export async function auto(chat,o,onProc){
+export async function auto(chat,o){
   const last=chat.db.prepare('SELECT model,effort,pick FROM runs WHERE thread_id=? ORDER BY started_at DESC,rowid DESC LIMIT 1').get(o.threadId)
   if(last)last.pick=JSON.parse(last.pick??null)
-  try{return await choose(chat,o,last,onProc)}
+  try{return await choose(chat,o,last)}
   catch(e){
     const why=/额度/.test(e?.message)?e.message:'没判断出来'
     return {model:last?.model??null,effort:last?.effort??null,pick:{reason:why+(last?'，沿用上一轮':'，用默认模型')}}

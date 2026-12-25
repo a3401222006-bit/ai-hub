@@ -17,6 +17,14 @@ export function folderKey(dir){
 }
 const stat=f=>{try{return fs.lstatSync(f)}catch(e){if(e.code==='ENOENT'||e.code==='ENOTDIR')return null;throw e}}
 const zlist=s=>s.split('\0').filter(Boolean)
+// 一批一批量大小，中间让出事件循环（同步量一万多个文件会卡住整个后台 0.2 秒）；超过上限就不再量
+async function sizeOf(cwd,files){
+  const list=[...files]
+  let bytes=0
+  for(let i=0;i<list.length&&bytes<=MAX_BYTES;i+=128)
+    await Promise.all(list.slice(i,i+128).map(f=>fs.promises.lstat(path.join(cwd,f)).then(s=>{bytes+=s.size},e=>{if(e.code!=='ENOENT'&&e.code!=='ENOTDIR')throw e})))
+  return bytes
+}
 const treeOf=ref=>ref.split('-')[0]
 const fold=s=>process.platform==='win32'?s.toLowerCase():s
 // 只认磁盘上真实存在、大小写一致、中间不经过链接或目录联接的普通文件
@@ -167,21 +175,23 @@ export class Snapshots{
     const empty=path.join(dir,'empty-index')
     for(const x of ['index.lock','empty-index','empty-index.lock'])fs.rmSync(path.join(dir,x),{force:true}) // 上次中途被杀留下的
     // 用空索引列，拿到的才是磁盘上现在的样子（真实大小写、现在的忽略规则）
-    const [fresh,hidden,known]=(await Promise.all([
+    // 第四个 diff-files 只看索引里哪些文件的 stat 变了：update-index 逐个路径处理很慢（1.3 万个文件约 0.75 秒，diff-files 约 0.1 秒），
+    // 所以只把「新出现的 + stat 变了的」交给它；没变的，它本来也不会改索引里的条目
+    const [fresh,hidden,known,dirty]=(await Promise.all([
       this.git(cwd,['ls-files','-o','-z','--exclude-standard'],'',empty),
       this.git(cwd,['ls-files','-o','-i','-z','--exclude-standard','--directory'],'',empty),
-      this.git(cwd,['ls-files','-c','-z'])
+      this.git(cwd,['ls-files','-c','-z']),
+      this.git(cwd,['diff-files','-z','--name-only'])
     ])).map(zlist)
     const real=onDisk(cwd),want=new Set(fresh.filter(f=>!f.endsWith('/')&&real(f))) // 以 / 结尾的是内嵌的别的 git 仓库，跳过
     const now=new Set(want)
     for(const f of known)if(real(f))want.add(f) // 存过的文件后来被忽略也接着存，不然会被当成删除
     if(want.size>MAX_FILES)throw noSnapshot(`文件太多（${want.size} 个）`)
-    let bytes=0
-    for(const f of want)bytes+=stat(path.join(cwd,f))?.size??0
-    if(bytes>MAX_BYTES)throw noSnapshot('文件太大（超过 1 GB）')
+    if(await sizeOf(cwd,want)>MAX_BYTES)throw noSnapshot('文件太大（超过 1 GB）')
     const gone=known.filter(f=>!want.has(f))
     if(gone.length)await this.git(cwd,['update-index','--force-remove','-z','--stdin'],gone.join('\0')+'\0')
-    if(want.size)await this.git(cwd,['update-index','--add','--remove','-z','--stdin'],[...want].join('\0')+'\0')
+    const indexed=new Set(known),changed=new Set(dirty),touch=[...want].filter(f=>!indexed.has(f)||changed.has(f))
+    if(touch.length)await this.git(cwd,['update-index','--add','--remove','-z','--stdin'],touch.join('\0')+'\0')
     const ref=(await this.git(cwd,['write-tree'])).trim()+'-'+randomUUID().slice(0,8) // 同样的内容每次也各有编号，清单不混
     // 记下当时就在、但没进快照的东西（被忽略的、内嵌仓库、链接里的）：撤回时不许删
     const outside=[...hidden,...fresh.filter(f=>f.endsWith('/')||!now.has(f))]
