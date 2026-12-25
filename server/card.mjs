@@ -2,7 +2,8 @@ import {createHash} from 'node:crypto'
 import {mask} from './mask.mjs'
 
 const names={claude:'Claude',codex:'GPT',antigravity:'Gemini'}
-const safe=s=>mask(s).replaceAll('【交接卡到此】','〔交接卡到此〕')
+export const safe=s=>mask(s).replace(/【(交接卡到此|角色说明到此|帮忙结果到此|材料到此)】/g,'〔$1〕')
+const feedback=text=>text.startsWith('【帮忙结果 · ')?'帮忙结果':text.startsWith('【复核意见 · ')?'复核意见':null
 const line=s=>s.replace(/\s+/g,' ').trim()
 export function strip(text){
   let s=(text??'').trim().replace(/^<USER_REQUEST>\s*|\s*<\/USER_REQUEST>[\s\S]*$/g,'').replace(/^\/plan\s+/,'').trim()
@@ -58,7 +59,7 @@ export function card(db,threadId,{to,since=0,upto=null,branch=false}){
     const text=strip(m.text)
     if(!text)continue
     if(m.author==='user'){
-      current={text,provider:m.provider,at,review:text.startsWith('【复核意见 · ')}
+      current={text,provider:m.provider,at,review:feedback(text)}
       rounds.push(current)
     }else{
       if(!current||current.provider!==m.author){
@@ -83,7 +84,7 @@ export function card(db,threadId,{to,since=0,upto=null,branch=false}){
     // 插过话的一轮，runs 里是几句拼在一起的，所以看包不包含；时间再对一下，免得认成以前说过的同一句
     const known=imported.findLast(x=>!used.has(x)&&flat(text).includes(flat(x.text))&&x.provider===r.provider&&x.at>=r.started_at-1000&&x.at<=(r.ended_at??Infinity))
     if(known){used.add(known);known.answer=strip(r.answer)||known.answer;continue} // 可能只导进了中间那段发言
-    rounds.push({text,answer:strip(r.answer),provider:r.provider,at:r.started_at,review:text.startsWith('【复核意见 · ')})
+    rounds.push({text,answer:strip(r.answer),provider:r.provider,at:r.started_at,review:feedback(text)})
   }
   if(!rounds.length&&!files.size)return ''
   // 最近几轮里失败、后来也没再跑成的命令，免得接手的 AI 重走弯路
@@ -106,7 +107,7 @@ export function card(db,threadId,{to,since=0,upto=null,branch=false}){
     if(goal&&!recent.includes(goal))parts.push('最初的目标：'+clip(safe(goal.text),800))
     if(earlier.length)parts.push('更早用户说过的话：',...earlier.map(r=>clip(line(safe(r.text)),80)))
     for(const r of recent){
-      if(r.text)parts.push((r.review?'复核意见':'用户')+'：'+clip(safe(r.text),limit))
+      if(r.text)parts.push((r.review||'用户')+'：'+clip(safe(r.text),limit))
       if(r.answer)parts.push((names[r.provider]??'AI')+'：'+clip(safe(r.answer),limit))
     }
     if(last==='interrupted'||last==='error')parts.push(last==='error'?'上一轮中途出错，可能没做完。':'上一轮被用户停下，没做完。')

@@ -109,10 +109,10 @@ export function flows(db){
       if(parent&&parent!==k)add(parent.thread_id,step);else unlinked.push(step)
       taken.set(k,step.call)
     }
-    for(const r of P(`SELECT u.*,base.provider initiator,v.thread_id parent,v.reviewer,v.review_thread FROM runs u
+    for(const r of P(`SELECT u.*,base.provider initiator,v.thread_id parent,v.reviewer,v.review_thread,v.kind,v.question FROM runs u
       JOIN reviews v ON v.id=u.review_id JOIN runs base ON base.id=v.run_id ORDER BY u.started_at,u.rowid`).all()){
       const kid=byThread.get(r.review_thread)
-      if(!kid||!byThread.has(r.parent))continue
+      if(!kid||!byThread.has(r.parent)||r.kind==='help'&&r.thread_id===r.parent)continue
       if(!kid.mine)taken.set(kid,true)
       const fix=r.thread_id===r.parent
       add(r.parent,{call:{id:r.id,at:r.started_at,status:r.status},kid:fix?null:kid,
@@ -132,9 +132,9 @@ export function flows(db){
     const step={id:c.id,from:g.byRef.get(c.native_ref)?.provider??from,to,label:'',createdAt:c.at,ask:null,answer:null,jev:null,childThreadId:kid?.thread_id??null,status:c.status==='error'?'error':'done',steps:[]}
     if(s.review){
       const r=s.review
-      step.label=(s.fix?'发回复核意见':'复核')+' · 第 '+r.review_round+' 次'
+      step.label=r.kind==='help'?'请帮忙':(s.fix?'发回复核意见':'复核')+' · 第 '+r.review_round+' 次'
       step.from=s.fix?r.reviewer:r.initiator??from
-      step.ask=cut(strip(r.text))
+      step.ask=r.kind==='help'?r.question:cut(strip(r.text))
       step.answer=cut(r.answer)
       if(c.status==='running')step.status='running'
       if(kid&&r.review_round===1&&!seen.has(kid.thread_id)){

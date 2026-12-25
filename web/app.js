@@ -440,6 +440,8 @@ function renderPending() {
   runFootEl.hidden = reviewEl.hidden = !!starting; // 旧的一轮小结先藏起来，免得夹在新话和回答之间
 }
 function reviewAuthor(text) {
+  const help = /^【帮忙结果 · (GPT|Claude|Gemini) · ([^】]+)】/.exec(text);
+  if (help) return help[1] + '（' + help[2] + '）的回答';
   const m = /^【复核意见 · (GPT|Claude|Gemini) · 第 [12] 次】/.exec(text);
   return m && m[1] + ' 的复核意见';
 }
@@ -466,7 +468,10 @@ function renderReview() {
   };
   if (v) {
     const ai = NAME[v.reviewer] || 'AI', d = el('details', 'run-card');
-    const labels = { reviewing: ai + ' 正在复核…', fixing: ai + ' 挑出问题，' + (NAME[curProvider()] || '执行者') + ' 正在改',
+    const labels = v.kind === 'help' ? {
+      reviewing: '正在请 ' + ai + '（' + roles[v.role] + '）帮忙…', fixing: '正在把回答发回去，接着做…',
+      passed: '已请 ' + ai + ' 帮忙，接着做完了', stopped: '已停止请教', error: '没请成，' + (v.note || '请看详情')
+    } : { reviewing: ai + ' 正在复核…', fixing: ai + ' 挑出问题，' + (NAME[curProvider()] || '执行者') + ' 正在改',
       passed: /(你选了就这样|已按你的选择修改)。$/.exec(v.note || '')?.[0] || '复核通过', /* 你拍板的不能写成复核通过 */ needs_you: '要你定：' + ((v.note || '').split('\n').at(-1) || '复核有疑问。'),
       stopped: '复核已停', error: '复核出错了' };
     reviewEl.dataset.id = v.id + v.status;
@@ -475,12 +480,12 @@ function renderReview() {
     if (v.note) d.append(el('p', 'note', v.note));
     if (v.opinion) d.append(el('pre', '', v.opinion));
     if (v.threadId) {
-      const jump = el('button', '', '看复核会话');
+      const jump = el('button', '', v.kind === 'help' ? '看帮忙会话' : '看复核会话');
       jump.onclick = () => open(v.threadId, null, id);
       d.append(jump);
     }
     reviewEl.append(d);
-    if (v.status === 'needs_you') {
+    if (v.kind !== 'help' && v.status === 'needs_you') {
       const actions = el('div', 'review-actions');
       post(actions, '就这样', 'reviews/' + v.id + '/resolve', { action: 'accept' });
       if (v.opinion) post(actions, '让它按意见改', 'reviews/' + v.id + '/resolve', { action: 'fix' });

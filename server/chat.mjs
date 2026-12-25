@@ -314,8 +314,15 @@ export class Chat{
       if(!o.fresh)save()
       const had=o.prior?o.prior.back.key:o.nativeId&&this.other(o.threadId,o.provider)?.role_key
       const prompt=(role?.prompt.trim()??'')+(role?.readOnly&&o.provider==='antigravity'?'\n这里不能运行终端命令，要看文件就用读文件工具。':'') // 它一碰命令被拒，整轮就白跑
-      const key=prompt?roleKey({name:ROLES[o.role],prompt}):null
-      const intro=key===(had||null)?'':key?rolePrefix(ROLES[o.role],prompt):roleOff() // 说明只在变了的时候发一次
+      const name=ROLES[o.role]??'普通'
+      run.canAsk=this.settings.values.delegate&&!o.reviewId
+      const hint=run.canAsk?'只有真需要第二意见时，才在最后一个非空行写【请帮忙：'+ROLES.advise+'】一句问题。可请'+Object.values(ROLES).join('、')+'，一次只问一个问题，每句用户消息最多请一次。':''
+      const instructions=[prompt,hint].filter(Boolean).join('\n\n')
+      // 发回和复核修改沿用原会话的说明，免得下次用户说话又发一遍。
+      const hash=instructions&&roleKey({name,prompt:instructions})
+      const key=o.reviewId&&o.nativeId?had||null:run.canAsk?'help:'+hash:hash||null
+      const off=!run.canAsk&&!o.reviewId&&had?.startsWith('help:')?'之前互相请教的说明不再适用。\n':''
+      const intro=key===(had||null)?'':key?rolePrefix(name,off+instructions):roleOff()
       run.handle=await this.runners[o.provider].run({...o,text:intro+(o.card??'')+o.text,readOnly,live,onProc,onNative:id=>{o.fresh(id);save()}})
       tx(this.db,()=>{
         const id=this.other(o.threadId,o.provider)?.id
