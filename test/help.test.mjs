@@ -264,3 +264,22 @@ test('图和字分成两条记的，交接卡里当一句，不重复',async t=>
   assert.match(c,/用户（附了图）：修这个报错/)
   assert.equal(c.split('修这个报错').length,2)
 })
+
+test('发回那轮出错，写明前面的改动没人复核；正文里的[图片]不删',async t=>{
+  const {db,chat,start,end,next}=rig(t)
+  chat.settings.patch({autoReview:true})
+  chat.snaps.diff=async()=>[...chat.active.values()][0]?.o.readOnly?[]:[{status:'M',path:'a'}]
+  const id=await start('把[图片]换成封面');await end(ask)
+  await next(2);await end('答复')
+  await next(3);await end('断了','error');await chat.reviews.idle()
+  const r=chat.reviews.latest(id)
+  assert.equal(r.kind,'help');assert.equal(r.status,'error');assert.match(r.note,/还没有复核/)
+  assert.match(card(db,id,{to:'codex'}),/把\[图片\]换成封面/)
+})
+test('关总管时文件正好变了，也不记成用户停的',async t=>{
+  const {chat,start,end,next}=rig(t)
+  const id=await start();await end(ask);await next(2)
+  chat.snaps.diff=async()=>[{status:'M',path:'a'}]
+  await chat.close();await chat.reviews.idle()
+  assert.equal(new Reviews(chat).latest(id).status,'error')
+})

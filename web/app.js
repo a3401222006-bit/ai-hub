@@ -1077,10 +1077,13 @@ $('branch-form').onsubmit = async e => {
     if (!res) return;
     if (source.carry) {
       const draft = S.drafts.get(source.id);
-      if (draft?.text === source.text) S.drafts.delete(source.id);
-      else if (draft) draft.pics = []; // 图已经带过去了，别在原会话再发一遍
+      // 只收走真的带过去的字和图，删掉没带的、改写过的都留在原会话
+      const same = text === source.text;
+      if (draft?.pics) draft.pics = draft.pics.filter(p => !source.pics.includes(p));
+      if (draft && same && draft.text === source.text) draft.text = '';
+      if (draft && !draft.text && !draft.pics?.length) S.drafts.delete(source.id);
       if (S.cur === source.id) showPics();
-      if (S.cur === source.id && $('input').value === source.text) {
+      if (S.cur === source.id && same && $('input').value === source.text) {
         $('input').value = '';
         renderModels();
       }
