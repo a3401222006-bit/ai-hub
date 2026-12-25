@@ -119,9 +119,10 @@ export function api(db,chat){
     }
     if(['cross-site','same-site'].includes(req.headers['sec-fetch-site']))return send(403) // 别的网页连查询也不给，免得被拿来反复启动命令行
     const reviewStop=route==='threads'&&id&&action==='review'&&extra==='stop'&&pathname.split('/').length===6
-    if(extra!==undefined&&!reviewStop)return send(404)
+    const clear=route==='runs'&&id&&action==='unsent'&&extra==='clear'&&pathname.split('/').length===6
+    if(extra!==undefined&&!reviewStop&&!clear)return send(404)
     if(!get){
-      const reviewPost=reviewStop?'stop':route==='runs'&&action==='review'?'begin':
+      const reviewPost=clear?'clearUnsent':reviewStop?'stop':route==='runs'&&action==='review'?'begin':
         route==='reviews'&&action==='resolve'?'resolve':route==='threads'&&action==='seen'?'seen':
         route==='stop-all'&&!id?'stopAll':null
       const post=req.method==='POST'&&chat&&(reviewPost||(
@@ -149,12 +150,13 @@ export function api(db,chat){
       if(post){
         if(!body||typeof body!=='object')return send(400)
         try{
+          if(clear){P('UPDATE runs SET unsent=NULL WHERE id=?').run(id);return send(200,{})}
           if(post==='seen')return send(...chat.reviews.seen(id,body.at))
           return send(...await (reviewPost?chat.reviews[post](id,body):post==='create'?chat.create(body):chat[post](id,body)))
         }
         catch(e){
           if(!e.code||!e.status)console.error(e)
-          return send(e.status??500,{error:e.status?e.code:'failed',message:e.message,files:e.files})
+          return send(e.status??500,{error:e.status?e.code:'failed',message:e.message,files:e.files,unsent:e.unsent})
         }
       }
       if(!body||!Object.keys(body).length)return send(400)

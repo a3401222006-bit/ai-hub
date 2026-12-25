@@ -65,7 +65,7 @@ export class Reviews{
     this.sql(`UPDATE reviews SET status=?,round=?,reviewer=?,opinion=?,note=?,touched=?,review_thread=?,updated_at=? WHERE id=?`)
       .run(status,r.round,r.reviewer,r.opinion,r.note,+r.touched,r.review_thread,Date.now(),r.id)
     event(this.chat.db,r.thread_id)
-    this.chat.emit('run',{threadId:r.thread_id})
+    this.chat.emit('run',{threadId:r.thread_id,ended:this.jobs.has(r.thread_id)&&['passed','needs_you','error'].includes(status)&&this.last(r.thread_id)?.id})
   }
   finished(run,result,files){
     const {o}=run
@@ -262,7 +262,7 @@ export class Reviews{
   }
   inbox(){
     const items=[]
-    for(const r of this.sql(`SELECT t.id threadId,t.title,n.provider,u.status,u.ended_at,u.answer,u.error,s.at seen,
+    for(const r of this.sql(`SELECT t.id threadId,t.title,n.provider,u.id runId,u.status,u.ended_at,u.answer,u.error,s.at seen,
       v.status review,v.updated_at,v.note,v.opinion FROM threads t JOIN natives n ON n.id=t.current_ref
       JOIN runs u ON u.rowid=(SELECT rowid FROM runs WHERE thread_id=t.id ORDER BY started_at DESC,rowid DESC LIMIT 1)
       LEFT JOIN seen s ON s.thread_id=t.id
@@ -275,7 +275,7 @@ export class Reviews{
       const at=current?r.updated_at:r.ended_at
       if(kind!=='needs_you'&&(!['done','error'].includes(kind)||at<=r.seen||current&&r.review==='stopped'))continue
       const text=kind==='done'?r.answer:current?[r.note,r.opinion].filter(Boolean).join('\n'):r.error
-      items.push({threadId,title,provider,kind,text:(text||'').slice(0,200),at})
+      items.push({threadId,runId:r.runId,title,provider,kind,text:(text||'').slice(0,200),at})
     }
     const rank={needs_you:0,error:1,done:2}
     return {items:items.sort((a,b)=>rank[a.kind]-rank[b.kind]||b.at-a.at),running:this.running()}

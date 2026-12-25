@@ -96,7 +96,8 @@ test('连着打断两次只做最后那句，被取代的那句会写明没发�
   assert.deepEqual((await run()).active.queued, ['打断的C', '排队的Q'])
   release(); await first
   await waitUntil(async () => { const v = await run(); return !v.active && v.runs.length === 4 })
-  assert.match((await run()).runs[2].error, /没有发出：打断的B/)
+  assert.match((await run()).runs[2].error, /有 1 句被后来的打断取代，没有发出/)
+  assert.deepEqual((await run()).runs[2].unsent, ['打断的B'])
 })
 function gptEnv(t, body) {
   const env = makeEnv(), saved = { ...process.env }, router = writeFile(path.join(env.root, 'router.mjs'), `

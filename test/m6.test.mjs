@@ -162,6 +162,7 @@ test('换过去还没答就被打断，接着那句也没成：退回原来的 A
   await idle(id)
   await waitUntil(async()=>row(id).provider==='claude')
   assert.deepEqual(row(id),was)
+  assert.deepEqual(JSON.parse(db.prepare('SELECT unsent FROM runs WHERE thread_id=? AND unsent IS NOT NULL').get(id).unsent),['二'])
   assert.deepEqual(db.prepare('SELECT DISTINCT sent FROM runs WHERE thread_id=? AND provider=?').all(id,'codex').map(r=>r.sent),[0])
   await say(id,{provider:'codex',role:'do',text:'三'})
   assert.match(prompts().at(-1).text,/^【角色 · 执行】[\s\S]*【交接卡[\s\S]*只读着[\s\S]*三$/)

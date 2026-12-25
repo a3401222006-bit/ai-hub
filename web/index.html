@@ -91,7 +91,10 @@
       </div>
     </div>
   </section>
-  <section id="settings" hidden tabindex="-1" aria-label="设置"></section>
+  <section id="settings" hidden tabindex="-1" aria-label="设置">
+    <label class="setting">做完了通知我 <input id="notify" type="checkbox" disabled></label>
+    <p id="notify-error" role="alert"></p>
+  </section>
   <section id="flows" hidden tabindex="0" aria-label="AI 之间"></section>
   <div id="stage">
     <div id="msgs" tabindex="0" aria-label="会话内容"><p class="empty">选一个会话开始看。</p></div>

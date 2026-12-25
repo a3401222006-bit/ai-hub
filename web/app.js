@@ -59,7 +59,7 @@ async function api(path, body, method = body !== undefined ? 'PATCH' : 'GET') {
   const opts = method === 'GET' ? { headers: { 'x-ai-hub': '1' } } : { method, headers: { 'x-ai-hub': '1', ...(body !== undefined ? { 'content-type': 'application/json' } : {}) }, ...(body !== undefined ? { body: JSON.stringify(body) } : {}) };
   const r = await fetch(path, opts);
   const data = await r.json().catch(() => ({}));
-  if (!r.ok) throw Object.assign(new Error(data.message || 'HTTP ' + r.status), { status: r.status, error: data.error, files: data.files });
+  if (!r.ok) throw Object.assign(new Error(data.message || 'HTTP ' + r.status), { status: r.status, error: data.error, files: data.files, unsent: data.unsent });
   return data;
 }
 async function withForce(fn) {
@@ -489,6 +489,40 @@ function renderReview() {
   if (!S.run.active && r?.status === 'done' && !reviewBusy(v) && v?.status !== 'needs_you')
     post(reviewEl, '请别的 AI 复核', 'runs/' + r.id + '/review');
 }
+const restored = new Set();
+function recovery(box, run) {
+  if (run.unsent?.length) {
+    const row = el('div', 'run-row'), btn = el('button', '', '放回输入框');
+    row.append('有 ' + run.unsent.length + ' 句话没发出去', btn);
+    box.append(row);
+    btn.onclick = async () => {
+      if (!restored.has(run.id)) {
+        $('input').value = [$('input').value, ...run.unsent].filter(Boolean).join('\n\n');
+        saveDraft(); autoGrow(); $('input').focus();
+        restored.add(run.id);
+      }
+      btn.disabled = true;
+      try {
+        await api('/api/runs/' + run.id + '/unsent/clear', {}, 'POST');
+        delete run.unsent;
+        if (S.cur) await loadRun(S.cur, S.token);
+        restored.delete(run.id);
+      } catch { btn.disabled = false; btn.textContent = '已经放回，点这里重试清空' }
+    };
+  }
+  if (run.quota) {
+    const row = el('div', 'run-row'), btn = el('button', '', '换一家接着做');
+    const at = new Date(run.quota.resetsAt).toTimeString().slice(0, 5);
+    row.append('额度用完了，大约 ' + at + ' 恢复', btn);
+    btn.onclick = () => {
+      const other = PROVIDERS.find(id => id !== run.provider && providerInfo(id)?.ok);
+      if (other) choose('p:' + other);
+      else setErr('没找到别家能用的 AI。');
+      $('input').focus();
+    };
+    box.append(row);
+  }
+}
 function renderRunFoot() {
   const m = $('msgs'), end = atEnd();
   runFootEl.replaceChildren();
@@ -515,8 +549,9 @@ function renderRunFoot() {
         btn.onclick = () => undoRun(run.id, btn);
         line.append(btn);
       }
-      history.append(line);
+      history.append(line); recovery(history, run);
     }
+    history.open = earlier.some(run => run.unsent?.length);
     card.append(history);
   }
   if (r.status === 'error') card.append(el('p', 'bad', r.error || '这一轮出错了。'));
@@ -524,6 +559,7 @@ function renderRunFoot() {
     if (r.status === 'interrupted') card.append(el('p', 'run-note', '已停止'));
     if (r.error) card.append(el('p', 'bad', r.error));
   }
+  recovery(card, r);
   if (files.length || r.canUndo || r.undone) {
     const rrow = el('div', 'run-row');
     if (files.length) {
@@ -872,11 +908,11 @@ async function send(e) {
         if (S.pending.includes(p)) { await refresh().catch(() => { }); dropPending(p) } // 这一轮已经结束的话，等记录里出现
       }
     }
-  } catch (err) { failed = { message: err?.message || '发送失败。' } }
+  } catch (err) { failed = { unsent: err?.unsent, message: err?.message || '发送失败。' } }
   S.inflight.delete(key);
   if (failed) {
     dropPending(p);
-    giveBack(key, text, failed.message);
+    giveBack(key, [text, ...(failed.unsent || [])].join('\n\n'), failed.message);
     if (isNew && token === S.token && S.newChat) { $('stage').hidden = true; $('newbox').hidden = false }
   }
   renderSwitch();
@@ -963,6 +999,7 @@ $('branch-form').onsubmit = async e => {
     setRunning(res.threadId, true); lazyThreads();
     if (token === S.token && branch === source) { $('branch').close(); open(res.threadId) }
   } catch (err) {
+    if (err.unsent?.length) $('first').value += '\n\n' + err.unsent.join('\n\n');
     $('branch-error').textContent = err.message || '没能另开会话，请再试一次。';
   } finally {
     source.saving = sel.disabled = $('first').disabled = $('create').disabled = $('cancel-branch').disabled = false;
@@ -1223,7 +1260,8 @@ function connect() {
   es.addEventListener('run', e => {
     lazyInbox();
     if (S.flowId) scheduleFlowRefresh();
-    const { threadId } = JSON.parse(e.data);
+    const { threadId, ended } = JSON.parse(e.data);
+    if (ended) notifyEnd(ended);
     lazyThreads();
     if (threadId === S.cur && !S.newChat) { loadRun(threadId, S.token); lazyRefresh() }
     else api(`/api/threads/${threadId}/run`).then(r => setRunning(threadId, !!r.active)).catch(() => { });
@@ -1388,6 +1426,35 @@ $('q').oninput = later(async () => {
   const q = $('q').value.trim(); S.q = q; if (q.length < 2) { S.results = null; return renderList() }
   const r = await api('/api/search?mine=1&q=' + encodeURIComponent(q)); if (q === S.q) { S.results = r.results; renderList() }
 }, 200);
+function updateTitle() {
+  const title = document.title.replace(/^\(\d+\) /, '');
+  const next = (itemsToRead.length ? '(' + itemsToRead.length + ') ' : '') + title;
+  if (document.title !== next) document.title = next;
+}
+new MutationObserver(updateTitle).observe(document.querySelector('title'), { childList: true });
+
+function notificationBody(kind, enabled, watching, seen) {
+  if (!enabled || watching || seen) return;
+  return { done: '做完了', error: '出错了', needs_you: '等你来定' }[kind];
+}
+// 只有实时结束事件会叫这里，重连时只刷新待处理数。
+const notified = new Set();
+async function notifyEnd(id) {
+  if (!settings.notify || window.Notification?.permission !== 'granted') return;
+  try {
+    const { items } = await api('/api/inbox');
+    const item = items.find(i => i.runId === id);
+    if (!item) return;
+    const watching = S.cur === item.threadId && !document.hidden && document.hasFocus() &&
+      !$('stage').hidden && $('stage').getClientRects().length && !$('inbox').open;
+    const body = notificationBody(item.kind, settings.notify, !!watching, notified.has(id));
+    notified.add(id);
+    if (notified.size > 500) notified.delete(notified.values().next().value);
+    if (!body) return;
+    const n = new Notification(item.title || '新会话', { body, tag: id });
+    n.onclick = () => { window.focus(); n.close(); $('inbox').close(); open(item.threadId) };
+  } catch { }
+}
 let inboxVersion = 0, itemsToRead = [];
 const lazyInbox = later(syncInbox, 100);
 async function syncInbox() {
@@ -1395,7 +1462,7 @@ async function syncInbox() {
   try {
     const { items, running } = await api('/api/inbox');
     if (version !== inboxVersion) return;
-    itemsToRead = items;
+    itemsToRead = items; updateTitle();
     $('stop-all').hidden = !running.length;
     $('inbox-btn').hidden = !items.length;
     $('inbox-btn').textContent = '等你处理 · ' + items.length;
@@ -1435,6 +1502,8 @@ $('stop-all').onclick = async () => {
 window.addEventListener('focus', markSeen);
 document.addEventListener('visibilitychange', markSeen);
 const { reload: reloadSettings, optionsChanged } = initSettings(api, $, el, () => {
+  $('notify').checked = !!settings.notify;
+  $('notify').disabled = false;
   $('input').placeholder = settings.sendKey === 'enter' ? '发消息…（Enter 发送，Shift+Enter 换行）' : '发消息…（Ctrl / ⌘ + Enter 发送，Enter 换行）';
   if (S.newChat) { S.newProvider = curProvider(); renderNewChat() }
   if (draftKey()) { renderModels(); renderRunControls(); autoGrow() }
@@ -1447,5 +1516,19 @@ const { reload: reloadSettings, optionsChanged } = initSettings(api, $, el, () =
   ++S.token;
   enterFlows('settings', null);
 }, () => S.options?.providers || []);
+const toggle = $('notify');
+$('settings').querySelector('section').append(toggle.parentElement, $('notify-error'));
+toggle.onchange = async () => {
+  const on = toggle.checked;
+  toggle.disabled = true;
+  $('notify-error').textContent = '';
+  try {
+    if (on && (!window.Notification || await Notification.requestPermission() !== 'granted'))
+      return $('notify-error').textContent = '浏览器没允许通知，请在网站设置里打开通知权限。';
+    await api('/api/settings', { notify: on });
+    settings.notify = on;
+  } catch { $('notify-error').textContent = '没能打开或保存通知设置，请再试一次。' }
+  finally { toggle.checked = !!settings.notify; toggle.disabled = false }
+};
 renderFilters(); renderStatus(); connect(); loadOptions();
 loadThreads().catch(() => { $('list').replaceChildren(el('p', 'note', '后台没有响应，确认它还开着。')) });
