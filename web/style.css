@@ -61,6 +61,18 @@ main{display:flex;flex-direction:column;min-width:0;min-height:0;position:relati
 #title{font-size:16px;font-weight:600;margin:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 #meta{color:var(--mu);font-size:13px;margin-right:auto;white-space:nowrap}
 #head button{white-space:nowrap;font-size:13px}
+#parent{max-width:min(100%,22em);overflow:hidden;text-overflow:ellipsis}
+#branch,#card{background:var(--bg);color:var(--tx);border:1px solid var(--bd);border-radius:var(--radius);width:min(560px,92vw);max-height:85dvh}
+#branch textarea,.role textarea{background:var(--card);border:1px solid var(--bd);border-radius:var(--radius);padding:8px;resize:vertical;width:100%}
+#branch summary,.intro summary,.role summary{cursor:pointer;overflow-wrap:anywhere}
+#switch,.intro{font-size:13px;color:var(--mu)}
+#switch button,.branch-btn{font-size:13px;color:var(--tx);padding:2px 7px}
+.branch-btn{float:right;margin-left:6px}
+.msg.user .branch-btn{float:left;margin:0 6px 0 0}
+.msg::after{content:"";display:block;clear:both}
+@media(hover:hover) and (pointer:fine) and (min-width:761px){
+  .msg:not(:hover):not(:focus-within) .branch-btn{opacity:0}
+}
 #back{display:none}
 #newbox{flex:1;overflow:auto;padding:24px max(18px,calc((100% - 780px)/2))}
 .new-inner{display:flex;flex-direction:column;gap:18px}
@@ -130,6 +142,7 @@ details.act details>summary{cursor:pointer;overflow-wrap:anywhere}
 #input{width:100%;border:0;background:none;resize:none;outline:none;max-height:40vh;line-height:1.5;padding:2px 0;min-height:24px}
 .bar{display:flex;align-items:center;gap:6px;flex-wrap:wrap}
 .bar select{font-size:13px;background:var(--bg);max-width:100%;min-width:0}
+#who{max-width:100%}
 .acts{margin-left:auto;display:flex;align-items:center;gap:6px;flex-wrap:wrap}
 #send{background:var(--tx);color:var(--bg);border-color:var(--tx);font-weight:500}
 #send:hover:not(:disabled){opacity:.9;background:var(--tx)}

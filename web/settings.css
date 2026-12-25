@@ -12,6 +12,10 @@ html[data-font-size=xlarge]{font-size:19px}
 #settings h2{font-size:1.08rem;margin:0 0 10px}
 #settings .alert{position:sticky;top:0;z-index:1}
 .setting{display:flex;gap:10px;align-items:center;justify-content:space-between;padding:6px 0}
+.role{padding:8px 0;border-top:1px solid var(--bd)}
+.role select{max-width:65%;min-width:0}
+.role .setting:has(textarea){flex-direction:column;align-items:stretch}
+.role input[type=checkbox]{width:auto;accent-color:var(--focus)}
 .setting input{background:var(--card);border:1px solid var(--bd);border-radius:var(--radius);width:6em;padding:4px 8px}
 .styles{--selected:var(--focus);display:grid;grid-template-columns:repeat(auto-fit,minmax(max(116px,18%),1fr));gap:10px;margin-bottom:12px}
 .styles label{cursor:pointer;font-size:.9rem}
