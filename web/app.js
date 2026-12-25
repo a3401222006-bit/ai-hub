@@ -1,4 +1,4 @@
-import { settings, initSettings } from '/settings.js';
+import { settings, initSettings, roles } from '/settings.js';
 import { markdown } from '/md.js';
 import { drawQuota } from '/quota.js';
 import { filename } from '/filename.js';
@@ -128,7 +128,8 @@ async function loadOptions(force) {
   if (optReq) return optReq;
   S.optErr = '';
   optReq = api('/api/options').then(o => {
-    S.options = o;
+    S.options = o; optionsChanged();
+    if ($('branch').open) { fillWho($('branch-who'), $('branch-who').value || currentWho()); previewBranch() }
     const dl = $('folders'); dl.replaceChildren();
     for (const f of o.folders || []) {
       const op = el('option'); op.value = f.cwd;
@@ -137,8 +138,8 @@ async function loadOptions(force) {
     }
     const ok = (o.providers || []).find(p => p.ok);
     if (!S.newProvider || !(o.providers || []).some(p => p.id === S.newProvider && p.ok)) S.newProvider = ok?.id || '';
-    if (S.newChat) renderNewChat();
-    renderModels();
+    if (S.newChat) { S.newProvider = curProvider(); renderNewChat() }
+    renderModels(); renderComposer();
     return o;
   }).catch(e => {
     S.optErr = e.message || '没取到可用 AI 列表。';
@@ -169,12 +170,7 @@ function renderNewChat() {
       const note = el('p'); note.id = nid; note.append(el('strong', '', (NAME[id] || id) + '：'), p.message);
       notes.append(note);
     }
-    b.onclick = () => {
-      if (S.newProvider === id) return;
-      S.newProvider = id;
-      const d = S.drafts.get('__new__'); if (d) { d.picked = false; d.model = ''; d.effort = '' }
-      renderNewChat(); renderModels('', '');
-    };
+    b.onclick = () => choose('p:' + id);
     box.append(b);
   }
 }
@@ -185,6 +181,7 @@ function openNewChat() {
   Object.assign(S, { cur: null, thread: null, items: [], older: false, newer: false, run: null, newChat: true, fromFlow: null });
   document.body.classList.add('reading');
   $('stage').hidden = true; $('newbox').hidden = false; $('latest').hidden = true;
+  S.newProvider = curProvider();
   renderList(); renderHead(); renderNewChat();
   $('cwd').value = S.newCwd;
   setErr(''); restoreDraft(); renderComposer();
@@ -207,6 +204,26 @@ function toolNode(i) {
   };
   return d;
 }
+function userMessage(raw, article) {
+  let text = stripReq(raw);
+  while (true) {
+    const part = /^【(角色|交接卡) · ([^\n]+?)】[\s\S]*?【(角色说明|交接卡)到此】(?:\r?\n){0,2}/.exec(text);
+    if (!part || !part[3].startsWith(part[1])) return text;
+    if (article) {
+      const info = el('details', 'intro'), name = part[2];
+      const label = part[1] === '角色' ? '角色：' + name : name.startsWith('从《') ?
+        name + '来 · 看摘要' : '换成 ' + name.split('→').pop().trim() + ' 接着答 · 看摘要';
+      info.append(el('summary', '', label), el('pre', '', part[0].trim()));
+      article.append(info);
+    }
+    text = text.slice(part[0].length);
+  }
+}
+function branchButton(article, ord) {
+  const button = el('button', 'branch-btn', '从这里另开');
+  button.onclick = () => startBranch(ord);
+  article.prepend(button);
+}
 function renderItems() {
   const box = document.createDocumentFragment(); let group = null, prev = null;
   if (S.older) { const b = el('button', '', '更早的内容'); b.type = 'button'; b.onclick = () => more('older'); box.append(b) }
@@ -219,10 +236,12 @@ function renderItems() {
     }
     group = null;
     if (i.kind === 'message') {
-      const feedback = i.author === 'user' && reviewAuthor(stripReq(i.text));
+      const user = i.author === 'user', feedback = user && reviewAuthor(userMessage(i.text));
       const m = el('article', feedback ? 'msg feedback' : `msg ${i.author} p-${i.author}`); m.dataset.ord = i.ord;
       if (prev !== i.author || i.author === 'user') { const w = el('div', 'who'); w.append(el('b', '', feedback || NAME[i.author] || i.author), ' ' + time(i.createdAt)); m.append(w) }
-      const b = el('div', 'body'); b.append(markdown(stripReq(i.text))); m.append(b); box.append(m); prev = i.author;
+      const b = el('div', 'body'); b.append(markdown(user ? userMessage(i.text, m) : stripReq(i.text))); m.append(b);
+      if (user || PROVIDERS.includes(i.author)) branchButton(m, i.ord);
+      box.append(m); prev = i.author;
     } else {
       const d = el('details', 'act'); d.dataset.ord = i.ord; d.append(el('summary', '', i.kind === 'unknown' ? '不认识的记录：' + i.text : '系统提示'));
       if (i.kind !== 'unknown') d.append(el('pre', '', i.text || '')); box.append(d); prev = null;
@@ -234,17 +253,19 @@ function renderItems() {
 }
 function modelNote(run) {
   const name = [run.model || '默认模型', run.effort].filter(Boolean).join(' / ');
-  return el('p', 'run-note', '用了 ' + name + (run.pick?.reason ? ' · ' + run.pick.reason : ''));
+  const show = S.thread?.providers?.length > 1 || run.role || S.thread?.role || S.run?.runs?.some(r => r.role);
+  const prefix = show ? [NAME[run.provider], roles[run.role]].filter(Boolean).join(' · ') : '';
+  return el('p', 'run-note', (prefix ? prefix + ' · ' : '') + '用了 ' + name + (run.pick?.reason ? ' · ' + run.pick.reason : ''));
 }
 function renderLive() {
   const m = $('msgs'), end = atEnd(), act = !S.newChat && !S.newer && S.run?.active || null;
   if (!act) { liveEl.replaceChildren(); return }
-  const prov = S.thread?.provider || '', frag = document.createDocumentFragment();
+  const prov = act.provider || S.thread?.provider || '', frag = document.createDocumentFragment();
   // 与最近 60 条已落库消息去重
   const seen = new Set();
   for (const i of S.items.slice(-60)) {
     if (i.kind !== 'message') continue;
-    const t = (i.author === 'user' ? stripReq(i.text) : (i.text || '')).trim();
+    const t = (i.author === 'user' ? userMessage(i.text) : (i.text || '')).trim();
     if (t) seen.add(i.author + '\0' + t);
   }
   let prev = null, hasText = false;
@@ -388,6 +409,12 @@ function renderRunFoot() {
 function renderHead() {
   const t = S.thread;
   $('tags').hidden = $('export').hidden = !t;
+  $('another').hidden = !t;
+  $('parent').hidden = !t?.parent;
+  if (t?.parent) {
+    $('parent').textContent = '来自：《' + (t.parent.title || '未命名') + '》';
+    $('parent').onclick = () => open(t.parent.id);
+  }
   drawContext(t?.context);
   $('head').hidden = !t && !S.newChat;
   if (S.newChat) {
@@ -414,11 +441,17 @@ async function loadRun(id, token) {
     S.run = r;
     markSeen();
     const last = r.active || r.runs[0]; // 上一轮是手动选的就接着用，不悄悄换
-    if (last && !last.pick && !last.auto && !S.drafts.get(id)?.picked) { S.drafts.set(id, { text: $('input').value, picked: true, model: last.model || '', effort: last.effort || '' }); renderModels(last.model || '', last.effort || '') }
+    const draft = S.drafts.get(id);
+    if (S.thread && last && !last.pick && !last.auto && !draft?.picked && !draft?.who &&
+        !pendingSwitch() && (!last.provider || last.provider === curProvider())) {
+      S.drafts.set(id, { text: $('input').value, picked: true, model: last.model || '', effort: last.effort || '' });
+      renderModels();
+    }
     renderComposer(); renderLive(); renderRunFoot();
   } catch { }
 }
 async function open(id, ord, fromFlow = null) {
+  $('branch').close(); $('card').close();
   $('editor').close();
   $('download').close();
   saveDraft();
@@ -445,7 +478,7 @@ async function more(dir) {
     const r = await api(`/api/threads/${S.cur}/items?limit=100&${dir === 'older' ? 'before=' + S.items[0].ord : 'after=' + S.items.at(-1).ord}`); if (token !== S.token) return;
     const h = m.scrollHeight, y = m.scrollTop;
     if (dir === 'older') { S.items = [...r.items, ...S.items]; S.older = r.hasOlder } else { S.items.push(...r.items); S.newer = r.hasNewer }
-    S.thread = r.thread; renderHead();
+    S.thread = r.thread; renderHead(); renderModels(); renderComposer();
     renderItems(); renderLive(); renderRunFoot(); m.scrollTop = dir === 'older' ? y + m.scrollHeight - h : y;
   } finally { S.busy = false }
 }
@@ -456,7 +489,7 @@ async function refresh() {
   const from = S.items.length ? S.items[Math.max(0, S.items.length - 60)].ord - 1 : -1; // 最近几条的工具结果可能刚补上，一起重取
   const r = await api(`/api/threads/${S.cur}/items?limit=300&after=${from}`); if (token !== S.token) return;
   const before = S.items.at(-1)?.ord ?? -1, grew = r.items.some(i => i.ord > before);
-  S.items = [...S.items.filter(i => i.ord <= from), ...r.items]; S.newer = r.hasNewer; S.thread = r.thread; renderHead();
+  S.items = [...S.items.filter(i => i.ord <= from), ...r.items]; S.newer = r.hasNewer; S.thread = r.thread; renderHead(); renderModels(); renderComposer();
   if (!grew && opened) return; // 用户正展开着工具记录，没有新内容就不重画
   renderItems(); renderLive(); renderRunFoot();
   if (end && !opened) $('msgs').scrollTop = $('msgs').scrollHeight; else { $('msgs').scrollTop = y; if (grew) $('latest').hidden = false }
@@ -464,7 +497,45 @@ async function refresh() {
 
 /* ---- 输入区 ---- */
 const draftKey = () => S.newChat ? '__new__' : S.cur;
-const curProvider = () => S.newChat ? S.newProvider : S.thread?.provider || '';
+const currentWho = () => S.thread?.role ? 'r:' + S.thread.role : 'p:' + (S.newChat ? S.newProvider : S.thread?.provider || '');
+const selected = () => S.drafts.get(draftKey())?.who || currentWho();
+function target(who) {
+  const role = who.startsWith('r:') ? who.slice(2) : null;
+  return { role, provider: role ? settings.roles[role].provider : who.slice(2) };
+}
+const curProvider = () => target(selected()).provider;
+const pendingSwitch = () => !S.newChat && (selected() !== currentWho() || curProvider() !== S.thread?.provider);
+const providerInfo = id => S.options?.providers?.find(p => p.id === id);
+function fillWho(sel, value) {
+  const group = el('optgroup'), ai = el('optgroup');
+  group.label = '角色'; ai.label = 'AI';
+  function add(box, label, key, id) {
+    const o = new Option(label, key);
+    o.disabled = !providerInfo(id)?.ok;
+    box.append(o);
+  }
+  for (const [key, title] of Object.entries(roles)) {
+    const id = settings.roles[key].provider;
+    add(group, title + ' · ' + NAME[id], 'r:' + key, id);
+  }
+  for (const id of PROVIDERS) add(ai, NAME[id], 'p:' + id, id);
+  sel.replaceChildren(group, ai);
+  sel.value = value;
+}
+function choose(who) {
+  const { provider } = target(who);
+  if (S.newChat) S.newProvider = provider;
+  S.drafts.set(draftKey(), { text: $('input').value, who, picked: false });
+  if (S.newChat) renderNewChat();
+  renderModels(); renderComposer();
+}
+function renderSwitch() {
+  const busy = !!S.run?.active || reviewBusy(S.run?.review);
+  $('who').disabled = busy || S.sending || !S.options;
+  $('who').title = busy ? '等这一轮做完再换' : '';
+  $('switch').hidden = !S.thread || curProvider() === S.thread.provider;
+  $('switch-note').textContent = '下一句起由 ' + NAME[curProvider()] + ' 接着答，会带上前面的摘要。';
+}
 function autoGrow() {
   const ta = $('input'), max = Math.round(window.innerHeight * 0.4);
   ta.style.height = 'auto';
@@ -473,29 +544,36 @@ function autoGrow() {
 }
 function saveDraft() {
   const k = draftKey(); if (!k) return;
-  const d = S.drafts.get(k), own = S.newChat || d?.picked; // picked：用户在这个会话里亲手换过模型
-  S.drafts.set(k, { text: $('input').value, model: own && S.options ? $('model').value : d?.model || '', effort: own && S.options ? ($('effort').hidden ? '' : $('effort').value) : d?.effort || '', picked: d?.picked });
+  const draft = S.drafts.get(k) || {};
+  draft.text = $('input').value;
+  if (draft.picked && S.options) {
+    draft.model = $('model').value;
+    draft.effort = $('effort').hidden ? '' : $('effort').value;
+  }
+  S.drafts.set(k, draft);
 }
 function restoreDraft() {
-  const d = S.drafts.get(draftKey()) || { text: '', model: '', effort: '' };
+  const d = S.drafts.get(draftKey()) || {};
   $('input').value = d.text || '';
   autoGrow();
-  renderModels(d.model, d.effort);
+  renderModels();
 }
-function renderModels(wantModel, wantEffort) {
+function renderModels() {
   const sel = $('model'), pId = curProvider(), d = S.drafts.get(draftKey());
-  const prev = d?.picked ? (wantModel ?? d.model) : settings.autoPick ? 'auto' : '';
-  const models = S.options?.providers?.find(p => p.id === pId)?.models || [];
+  fillWho($('who'), selected());
+  const role = settings.roles[target(selected()).role];
+  const prev = d?.picked ? d.model : role?.model || (settings.autoPick ? 'auto' : '');
+  const models = providerInfo(pId)?.models || [];
   sel.replaceChildren(el('option', '', '默认模型')); sel.firstChild.value = '';
   sel.prepend(new Option('自动', 'auto'));
   for (const m of models) { const o = el('option', '', m.name || m.id); o.value = m.id; sel.append(o) }
   sel.value = prev === 'auto' || models.some(m => m.id === prev) ? prev : '';
-  renderEfforts(wantEffort !== undefined ? wantEffort : d?.effort);
+  renderEfforts(d?.picked ? d.effort : role?.effort);
 }
 function renderEfforts(wantEffort) {
   const ef = $('effort'), mId = $('model').value, pId = curProvider();
-  const prev = wantEffort !== undefined ? wantEffort : ef.value;
-  const m = S.options?.providers?.find(p => p.id === pId)?.models?.find(x => x.id === mId);
+  const prev = wantEffort || '';
+  const m = providerInfo(pId)?.models?.find(x => x.id === mId);
   const list = mId && m?.efforts?.length ? m.efforts : [];
   ef.hidden = !list.length;
   ef.replaceChildren(el('option', '', '默认强度')); ef.firstChild.value = '';
@@ -509,7 +587,7 @@ function renderRunControls() {
   if (act) {
     const stopping = act.status === 'stopping';
     stop.disabled = stopping; stop.textContent = stopping ? '正在停止…' : '停止';
-    const isGem = curProvider() === 'antigravity', kind = curProvider() + '-' + settings.busyMode;
+    const running = act.provider || S.thread?.provider, isGem = running === 'antigravity', kind = running + '-' + settings.busyMode;
     if (mode.dataset.kind !== kind) {
       mode.dataset.kind = kind; mode.replaceChildren();
       for (const [v, t] of isGem ? [['queue', '排队'], ['interrupt', '打断']] : [['steer', '插话'], ['queue', '排队'], ['interrupt', '打断']]) {
@@ -518,6 +596,7 @@ function renderRunControls() {
       mode.value = isGem && settings.busyMode === 'steer' ? 'queue' : settings.busyMode;
     }
   } else delete mode.dataset.kind;
+  renderSwitch();
   const q = act?.queued || [];
   qbox.hidden = !q.length; qbox.replaceChildren();
   if (q.length) {
@@ -540,44 +619,140 @@ async function send(e) {
   const text = $('input').value;
   if (!text.trim()) return;
   setErr('');
+  const { provider, role } = target(selected());
+  if (!S.options) return setErr(S.optErr || '正在检查可用的 AI，请稍等。');
+  if (!providerInfo(provider)?.ok) return setErr('请先选一个能用的 AI。');
+  if ((S.run?.active || reviewBusy(S.run?.review)) && pendingSwitch()) return setErr('等这一轮做完再换。');
   const model = $('model').value || undefined;
   const effort = !$('effort').hidden && $('effort').value ? $('effort').value : undefined;
   const picked = S.drafts.get(draftKey())?.picked;
   const choice = model === 'auto' ? { auto: true } : { model, effort };
   const isNew = S.newChat, targetId = S.cur, token = S.token;
   if (isNew) {
-    if (!S.newProvider) return setErr('当前没有可用的 AI。');
     const cwd = $('cwd').value.trim();
     if (!cwd) { setErr('请先选择或填写文件夹路径。'); $('cwd').focus(); return }
-    const provider = S.newProvider; // 等确认时可能又点了别家
-    S.sending = true; $('send').disabled = true;
+    S.sending = true; $('send').disabled = true; renderSwitch();
     try {
-      const res = await withForce(force => api('/api/chats', { provider, cwd, text, ...choice, ...(force && { force: true }) }, 'POST'));
+      const res = await withForce(force => api('/api/chats', { provider, role, cwd, text, ...choice, ...(force && { force: true }) }, 'POST'));
       if (res == null) return;
       const d = S.drafts.get('__new__'); if (d?.text === text) d.text = '';
       if (S.newChat && $('input').value === text) { $('input').value = ''; autoGrow() }
+      if (d) delete d.who;
       if (picked) S.drafts.set(res.threadId, { text: '', picked: true, model: model || '', effort: effort || '' });
       setRunning(res.threadId, true); lazyThreads();
       if (token === S.token && S.newChat) open(res.threadId);
     } catch (err) {
       if (token === S.token && S.newChat) setErr(err.message || '发送失败。');
-    } finally { S.sending = false; $('send').disabled = false }
+    } finally { S.sending = false; $('send').disabled = false; renderSwitch() }
     return;
   }
-  if (!targetId) return;
+  if (!targetId || !S.thread) return;
+  const changes = {};
+  if (provider !== S.thread.provider) changes.provider = provider;
+  if (role !== (S.thread.role || null)) changes.role = role;
   const mode = !$('mode').hidden && $('mode').value ? $('mode').value : undefined;
-  S.sending = true; $('send').disabled = true;
+  S.sending = true; $('send').disabled = true; renderSwitch();
   try {
-    const res = await withForce(force => api(`/api/threads/${targetId}/send`, { text, ...choice, ...(mode && { mode }), ...(force && { force: true }) }, 'POST'));
+    const res = await withForce(force => api(`/api/threads/${targetId}/send`, { text, ...changes, ...choice, ...(mode && { mode }), ...(force && { force: true }) }, 'POST'));
     if (res == null) return;
     const d = S.drafts.get(targetId); if (d?.text === text) d.text = '';
     if (S.cur === targetId && !S.newChat && $('input').value === text) { $('input').value = ''; autoGrow() } // 等待时又打的字不清掉
+    if (d) delete d.who;
+    for (const t of [S.thread, ...S.threads]) if (t?.id === targetId) Object.assign(t, changes);
+    if (S.cur === targetId && S.thread) { renderHead(); renderModels(); renderList() }
     setRunning(targetId, true);
     if (token === S.token && S.cur === targetId) loadRun(targetId, token);
   } catch (err) {
     if (token === S.token && S.cur === targetId) setErr(err.message || '发送失败。');
-  } finally { S.sending = false; $('send').disabled = false }
+  } finally { S.sending = false; $('send').disabled = false; renderSwitch() }
 }
+/* ---- 摘要与另开会话 ---- */
+let branch = null, cardVersion = 0;
+async function showCard(node, provider, source) {
+  const query = new URLSearchParams({ provider });
+  if (source) query.set('branch', '1');
+  if (source?.upto != null) query.set('upto', source.upto);
+  const version = ++cardVersion;
+  node.textContent = '正在读摘要…';
+  try {
+    const { text } = await api('/api/threads/' + (source?.id || S.cur) + '/card?' + query);
+    if (version === cardVersion) node.textContent = text || '没有需要带上的内容。';
+  } catch (e) {
+    if (version === cardVersion) node.textContent = e.message || '没读到摘要。';
+  }
+}
+$('see-card').onclick = () => {
+  $('card').showModal();
+  showCard($('card-text'), curProvider());
+};
+$('card-close').onclick = () => $('card').close();
+function previewBranch() {
+  const sel = $('branch-who');
+  if (branch?.saving) return;
+  $('create').disabled = !sel.value || sel.selectedOptions[0].disabled;
+  if ($('create').disabled) { $('preview-text').textContent = '请先选一个能用的 AI。'; return }
+  if ($('preview').open && branch) showCard($('preview-text'), target(sel.value).provider, branch);
+}
+function startBranch(upto, carry = false) {
+  if (!S.thread) return;
+  branch = { id: S.cur, upto, carry, text: carry ? $('input').value : '' };
+  const sel = $('branch-who');
+  fillWho(sel, carry ? selected() : currentWho());
+  if (!carry && sel.selectedOptions[0]?.disabled) sel.value = 'p:' + S.options?.providers?.find(p => p.ok)?.id;
+  $('first').value = branch.text;
+  $('branch-error').textContent = '';
+  $('preview').open = false;
+  previewBranch();
+  $('branch').showModal();
+  $('first').focus();
+}
+$('another').onclick = () => startBranch();
+$('switch-branch').onclick = () => startBranch(undefined, true);
+$('cancel-branch').onclick = () => $('branch').close();
+$('branch-who').onchange = $('preview').ontoggle = previewBranch;
+$('branch').oncancel = e => { if (branch?.saving) e.preventDefault() };
+$('branch-form').onsubmit = async e => {
+  e.preventDefault();
+  const source = branch, sel = $('branch-who'), text = $('first').value;
+  if (source.saving || !sel.value || sel.selectedOptions[0].disabled) return;
+  if (!text.trim()) {
+    $('branch-error').textContent = '请先写第一句。';
+    $('first').focus();
+    return;
+  }
+  const { provider, role } = target(sel.value);
+  const body = { provider, text, upto: source.upto };
+  if (role) body.role = role;
+  const config = settings.roles[role];
+  if (config?.model) {
+    const model = providerInfo(provider)?.models?.find(m => m.id === config.model);
+    if (model) {
+      body.model = model.id;
+      if (model.efforts?.includes(config.effort)) body.effort = config.effort;
+    }
+  } else if (settings.autoPick) body.auto = true;
+  source.saving = sel.disabled = $('first').disabled = $('create').disabled = $('cancel-branch').disabled = true;
+  $('branch-error').textContent = '';
+  try {
+    const res = await withForce(force => api('/api/threads/' + source.id + '/branch', { ...body, ...(force && { force: true }) }, 'POST'));
+    if (!res) return;
+    if (source.carry) {
+      const draft = S.drafts.get(source.id);
+      if (draft?.text === source.text) S.drafts.delete(source.id);
+      if (S.cur === source.id && $('input').value === source.text) {
+        $('input').value = '';
+        renderModels();
+      }
+    }
+    $('branch').close();
+    setRunning(res.threadId, true); lazyThreads();
+    open(res.threadId);
+  } catch (err) {
+    $('branch-error').textContent = err.message || '没能另开会话，请再试一次。';
+  } finally {
+    source.saving = sel.disabled = $('first').disabled = $('create').disabled = $('cancel-branch').disabled = false;
+  }
+};
 async function stopRun() {
   const id = S.cur, token = S.token; if (!id) return;
   setErr(''); $('stop').disabled = true; $('stop').textContent = '正在停止…';
@@ -962,7 +1137,14 @@ $('input').onkeydown = e => {
     e.preventDefault(); $('compose').requestSubmit();
   }
 };
-const pick = () => { saveDraft(); const d = S.drafts.get(draftKey()); if (d) { d.picked = true; saveDraft() } };
+$('who').onchange = () => choose($('who').value);
+$('cancel-switch').onclick = () => choose(currentWho());
+function pick() {
+  const key = draftKey();
+  if (!key) return;
+  S.drafts.set(key, { ...S.drafts.get(key), picked: true });
+  saveDraft();
+}
 $('model').onchange = () => { renderEfforts(''); pick() };
 $('effort').onchange = pick;
 $('cwd').oninput = () => { S.newCwd = $('cwd').value; setErr('') };
@@ -1006,7 +1188,7 @@ function markSeen() {
   const id = S.cur;
   if (!id || !S.thread || !S.run || S.run.active || reviewBusy(S.run.review) ||
     document.hidden || !document.hasFocus() || $('stage').hidden || !$('stage').getClientRects().length || $('inbox').open) return;
-  api('/api/threads/' + id + '/seen', {}, 'POST').then(lazyInbox).catch(() => {});
+  api('/api/threads/' + id + '/seen', { at: S.run.seenAt }, 'POST').then(lazyInbox).catch(() => {});
 }
 $('inbox-btn').onclick = () => { showInbox(); $('inbox').showModal() };
 $('dismiss').onclick = () => $('inbox').close();
@@ -1022,13 +1204,18 @@ $('stop-all').onclick = async () => {
 };
 window.addEventListener('focus', markSeen);
 document.addEventListener('visibilitychange', markSeen);
-const reloadSettings = initSettings(api, $, el, () => {
+const { reload: reloadSettings, optionsChanged } = initSettings(api, $, el, () => {
   $('input').placeholder = settings.sendKey === 'enter' ? '发消息…（Enter 发送，Shift+Enter 换行）' : '发消息…（Ctrl / ⌘ + Enter 发送，Enter 换行）';
+  if (S.newChat) { S.newProvider = curProvider(); renderNewChat() }
   if (draftKey()) { renderModels(); renderRunControls(); autoGrow() }
+  if ($('branch').open && !branch.saving) {
+    fillWho($('branch-who'), $('branch-who').value);
+    previewBranch();
+  }
   if (S.quotas) drawQuota($('quota'), S.quotas, settings.lowQuota);
 }, () => {
   ++S.token;
   enterFlows('settings', null);
-});
+}, () => S.options?.providers || []);
 renderFilters(); renderStatus(); connect(); loadOptions();
 loadThreads().catch(() => { $('list').replaceChildren(el('p', 'note', '后台没有响应，确认它还开着。')) });

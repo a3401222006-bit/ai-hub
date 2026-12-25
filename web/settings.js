@@ -4,14 +4,21 @@ const styles = {
   terminal: '终端', rack: '机架', chart: '夜图', day: '白昼'
 };
 const root = document.documentElement.dataset;
+export const roles = { decide: '拍板', do: '执行', advise: '军师', review: '复核' };
+const defaults = {
+  decide: { provider: 'claude', model: 'opus', effort: '', readOnly: false, prompt: '你负责拍板：先弄清目标，再给一个明确的决定和理由，说明放弃了什么。涉及钱、目标、内容取舍的问用户。' },
+  do: { provider: 'codex', model: 'gpt-6.2-sol', effort: 'medium', readOnly: false, prompt: '你负责执行：按要求做完，不扩大范围。做完贴出验收命令和输出原文，没做到的直说。' },
+  advise: { provider: 'antigravity', model: 'gemini-4-neon-high', effort: '', readOnly: true, prompt: '你是军师：出主意、找漏洞、说风险和更简单的做法。只看不改。' },
+  review: { provider: 'codex', model: 'gpt-6.2-sol', effort: 'medium', readOnly: true, prompt: '你负责复核：找真会出错的地方，每条给证据（文件和行号）。没问题就直说，别凑数。' }
+};
 export const settings = {
   style: Object.hasOwn(styles, root.style) ? root.style : 'claude-dark',
   fontSize: root.fontSize || 'normal', density: root.density || 'comfy',
   sendKey: 'enter', busyMode: 'steer', autoPick: false, // 没读到设置前不自动选：自动选会把话发给 Jev
-  lowQuota: 70, snapshotDays: 30
+  lowQuota: 70, snapshotDays: 30, roles: defaults
 };
 
-export function initSettings(api, $, el, changed, show) {
+export function initSettings(api, $, el, changed, show, providers) {
   const page = $('settings'), error = el('div', 'alert'), controls = new Map();
   error.setAttribute('role', 'alert');
   error.hidden = true;
@@ -72,6 +79,50 @@ export function initSettings(api, $, el, changed, show) {
   field(team, 'reviewer', '谁来复核', { auto: '自动', claude: 'Claude', codex: 'GPT', antigravity: 'Gemini' });
   team.append(el('p', 'note', '做完改了文件，就请另一家看这一轮。会发给它你的原话、最后的回答和改动，密钥会先遮住。'));
   $('auto-review').onchange = () => save('autoReview', $('auto-review').checked);
+  let original = defaults;
+  const editors = [], names = { claude: 'Claude', codex: 'GPT', antigravity: 'Gemini' };
+  for (const [key, title] of Object.entries(roles)) {
+    const box = el('details', 'role'), summary = el('summary');
+    box.append(summary);
+    team.append(box);
+    function control(label, tag = 'select') {
+      const row = el('label', 'setting', label), input = el(tag);
+      row.append(input); box.append(row);
+      return input;
+    }
+    function update(change) {
+      save('roles', { ...settings.roles, [key]: { ...settings.roles[key], ...change } });
+    }
+    const ai = control('AI'), model = control('模型'), effort = control('强度');
+    for (const [id, name] of Object.entries(names)) ai.append(new Option(name, id));
+    ai.onchange = () => update({ provider: ai.value, model: '', effort: '' });
+    model.onchange = () => update({ model: model.value, effort: '' });
+    effort.onchange = () => update({ effort: effort.value });
+    const prompt = control('说明（最多 500 字）', 'textarea'), read = control('只读', 'input');
+    prompt.rows = 4; prompt.maxLength = 500;
+    prompt.onblur = () => { if (prompt.value !== settings.roles[key].prompt) update({ prompt: prompt.value }) };
+    read.type = 'checkbox'; read.disabled = key === 'review';
+    read.onchange = () => update({ readOnly: read.checked });
+    const reset = el('button', '', '恢复默认');
+    reset.onclick = () => update(original[key]);
+    box.append(reset);
+    editors.push(() => {
+      const r = settings.roles[key], models = providers().find(p => p.id === r.provider)?.models || [];
+      summary.textContent = [title, names[r.provider], r.model || '默认模型'].join(' · ');
+      ai.value = r.provider;
+      model.replaceChildren(new Option('默认模型', ''));
+      for (const m of models) model.append(new Option(m.name || m.id, m.id));
+      if (r.model && !models.some(m => m.id === r.model)) model.append(new Option(r.model, r.model));
+      model.value = r.model;
+      const list = models.find(m => m.id === r.model)?.efforts || [];
+      effort.replaceChildren(new Option('默认强度', ''));
+      for (const v of list) effort.append(new Option(v, v));
+      effort.value = list.includes(r.effort) ? r.effort : '';
+      effort.disabled = !list.length;
+      read.checked = read.disabled || r.readOnly;
+      if (document.activeElement !== prompt && prompt.value !== r.prompt) prompt.value = r.prompt;
+    });
+  }
   const limits = section('额度和快照');
   field(limits, 'lowQuota', '用到多少提醒（50–95%）');
   field(limits, 'snapshotDays', '快照保留天数（0 表示一直留）');
@@ -81,6 +132,8 @@ export function initSettings(api, $, el, changed, show) {
   let saved = { ...settings }, pending = [], revision = 0;
   function apply() {
     Object.assign(settings, saved, ...pending);
+    settings.roles = { ...original, ...settings.roles };
+    for (const draw of editors) draw();
     $('auto-review').checked = !!settings.autoReview;
     for (const key of ['style', 'fontSize', 'density']) {
       root[key] = settings[key];
@@ -97,6 +150,7 @@ export function initSettings(api, $, el, changed, show) {
     try {
       const data = await api('/api/settings');
       if (version !== revision || pending.length || !data.settings) return;
+      original = data.defaults?.roles || defaults;
       saved = data.settings;
       apply();
     } catch { error.hidden = false; error.textContent = '没读到设置，先按默认的来。' }
@@ -163,5 +217,5 @@ export function initSettings(api, $, el, changed, show) {
   reload();
   check();
   setInterval(check, 600000);
-  return reload;
+  return { reload, optionsChanged: () => editors.forEach(draw => draw()) };
 }
