@@ -268,6 +268,7 @@ export class Chat{
         if(b.images.length)(run.o.images??=[]).push(...b.images)
         if(run.o.relay?.hidden)run.o.relay.extra=[run.o.relay.extra,mask(b.text||'[图片]')].filter(Boolean).join('\n')
         run.o.text+='\n'+b.text
+        if(run.o.grp)this.db.prepare('UPDATE runs SET text=?,relay=? WHERE id=?').run(mask(run.o.text||'[图片]'),JSON.stringify(run.o.relay),run.id) // 当场记下，中途停了或退出也不丢
         run.live.push({kind:'user',text:b.text||'[图片]'})
         run.block=null
         this.push(run)
@@ -394,6 +395,7 @@ export class Chat{
       run.handle=await this.runners[o.provider].run({...o,text:intro+(o.card??'')+o.text,readOnly,live,onProc,onNative:id=>{o.fresh(id);if(!saved)save()}})
       tx(this.db,()=>{
         this.remember(run)
+        if(o.grp){o.relay.given=true;P('UPDATE runs SET relay=? WHERE id=?').run(JSON.stringify(o.relay),run.id)} // 真送到了，没答完也要让别家知道说过这句
         const id=this.other(o.threadId,o.provider)?.id
         if(!id)return
         o.back=o.prior?.back??{...P('SELECT current_ref ref,role FROM threads WHERE id=?').get(o.threadId),id,key:had||null}

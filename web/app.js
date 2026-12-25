@@ -313,14 +313,14 @@ function renderItems() {
     flush();
     if (i.kind === 'message') {
       if (S.thread?.grp && i.author === 'user' && i.text) {
-        const call = /^【群里 · (Claude|GPT|Gemini) 叫你】/.exec(userMessage(i.text));
+        const call = /^【群里 · (Claude|GPT|Gemini) 叫你】\n[\s\S]*\n【交代到此】/.exec(userMessage(i.text));
         if (call) {
           const to = i.provider || S.items.find(x => x.ord > i.ord && PROVIDERS.includes(x.author))?.author;
           const label = call[1] + ' 叫了 ' + (NAME[to] || '群成员');
           entries.push({ key: 'relay' + i.id, sig: label, make: () => ({ node: el('div', 'relay-note', label) }) });
           prev = null; continue;
         }
-        if (i.text?.includes('【交接卡 · 多人续答 · ')) continue;
+        if (/^\s*(?:<USER_REQUEST>\s*)?(?:【角色 · [^】]*】[\s\S]*?【角色说明到此】\s*)?【交接卡 · 多人续答 · /.test(i.text)) continue;
       }
       const showWho = !!S.thread?.grp || prev !== i.author || i.author === 'user';
       entries.push({ key: 'm' + i.id, sig: [i.ord, i.author, showWho, i.createdAt, i.text].join('\0'), make: () => ({ node: messageNode(i, showWho) }) });
@@ -814,6 +814,7 @@ function mentionMenu() {
   const match = g && /(?<![\w./-])@([a-z]*)$/i.exec(ta.value.slice(0, ta.selectionStart));
   menu.replaceChildren(); menu.hidden = true;
   if (!match) return;
+  const caret = ta.selectionStart;
   mentionIndex = 0; mentionStart = match.index;
   for (const id of g.members) {
     if (!NAME[id].toLowerCase().startsWith(match[1].toLowerCase())) continue;
@@ -821,6 +822,7 @@ function mentionMenu() {
     button.type = 'button';
     button.setAttribute('aria-pressed', String(!menu.childElementCount));
     button.onclick = () => {
+      if (ta.selectionStart !== caret) return mentionMenu(); // 光标挪走了，别盖掉中间的字
       ta.setRangeText('@' + NAME[id] + ' ', mentionStart, ta.selectionEnd, 'end');
       menu.hidden = true; ta.focus(); saveDraft(); autoGrow();
     };
@@ -832,7 +834,7 @@ function mentionKey(e) {
   const menu = $('mentions'), list = menu.children;
   if (menu.hidden || !list.length) return false;
   if (e.key === 'Escape') menu.hidden = true;
-  else if (e.key === 'Enter' && !e.shiftKey) list[mentionIndex].click();
+  else if (e.key === 'Enter' && !e.shiftKey && !e.ctrlKey && !e.metaKey) list[mentionIndex].click();
   else if (['ArrowDown', 'ArrowUp'].includes(e.key)) {
     list[mentionIndex].setAttribute('aria-pressed', 'false');
     mentionIndex = (mentionIndex + (e.key === 'ArrowDown' ? 1 : -1) + list.length) % list.length;
@@ -846,6 +848,7 @@ $('mention').onclick = () => {
   ta.focus(); saveDraft(); mentionMenu();
 };
 $('input').onclick = mentionMenu;
+$('input').onkeyup = e => { if (['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(e.key)) mentionMenu() };
 $('input').onblur = e => {
   if (!$('mentions').contains(e.relatedTarget)) $('mentions').hidden = true;
 };
@@ -1639,7 +1642,7 @@ $('compose').onsubmit = send;
 $('stop').onclick = stopRun;
 $('input').oninput = () => { mentionMenu(); autoGrow(); saveDraft(); setErr(''); if ($('input').value) warm() };
 $('input').onkeydown = e => {
-  if (!e.isComposing && mentionKey(e)) return;
+  if (!e.isComposing && e.keyCode !== 229 && mentionKey(e)) return;
   if (e.key === 'Enter' && !e.shiftKey) {
     if (e.isComposing || e.keyCode === 229) return;
     if (settings.sendKey === 'ctrl-enter' && !e.ctrlKey && !e.metaKey) return;
