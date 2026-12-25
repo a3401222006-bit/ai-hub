@@ -116,7 +116,7 @@ function renderList() {
     for (const k of keys) {
       entries.push({ key: 'h:' + k, sig: k, make: () => ({ node: el('h2', '', k) }) });
       for (const t of groups.get(k)) {
-        entries.push({ key: 'r:' + t.id, sig: [t.title, t.provider, t.tags, t.origin, t.archived, t.updatedAt].join('\0'), make: () => ({ node: row(t, [[NAME[t.provider] || t.provider, FROM[t.origin], t.archived && '已归档', time(t.updatedAt)].filter(Boolean).join(' · ')], () => open(t.id)) }) });
+        entries.push({ key: 'r:' + t.id, sig: [t.title, t.provider, t.grp?.members, t.tags, t.origin, t.archived, t.updatedAt].join('\0'), make: () => ({ node: row(t, [[t.grp ? t.grp.members.map(id => NAME[id]).join(' / ') : NAME[t.provider] || t.provider, FROM[t.origin], t.archived && '已归档', time(t.updatedAt)].filter(Boolean).join(' · ')], () => open(t.id)) }) });
       }
     }
     if (!shown.length) { const msg = S.scanning ? '正在读取会话…' : '没有会话。'; entries.push({ key: 'note', sig: msg, make: () => ({ node: el('p', 'note', msg) }) }) }
@@ -212,7 +212,7 @@ function renderNewChat() {
     const b = el('button', 'p-' + id); b.type = 'button';
     b.append(el('span', 'dot p-' + id), NAME[id] || id);
     b.disabled = !p.ok;
-    b.setAttribute('aria-pressed', String(p.ok && S.newProvider === id));
+    b.setAttribute('aria-pressed', String(p.ok && selected() !== 'group' && S.newProvider === id));
     if (!p.ok && p.message) {
       const nid = 'pn-' + id; b.setAttribute('aria-describedby', nid); b.title = p.message;
       const note = el('p'); note.id = nid; note.append(el('strong', '', (NAME[id] || id) + '：'), p.message);
@@ -221,6 +221,12 @@ function renderNewChat() {
     b.onclick = () => choose('p:' + id);
     box.append(b);
   }
+  const chat = el('button', '', '群聊');
+  chat.type = 'button'; chat.disabled = availableMembers().length < 2;
+  chat.setAttribute('aria-pressed', String(selected() === 'group'));
+  chat.onclick = () => choose('group');
+  box.append(chat);
+  if (selected() === 'group') groupFields($('new-members'), groupInfo(), g => { S.newGroup = g; renderGroup() });
 }
 function openNewChat() {
   saveDraft(); saveView();
@@ -306,7 +312,17 @@ function renderItems() {
     if (i.kind === 'tool' || i.kind === 'thinking') { (group ??= []).push(i); continue }
     flush();
     if (i.kind === 'message') {
-      const showWho = prev !== i.author || i.author === 'user';
+      if (S.thread?.grp && i.author === 'user' && i.text) {
+        const call = /^【群里 · (Claude|GPT|Gemini) 叫你】/.exec(userMessage(i.text));
+        if (call) {
+          const to = i.provider || S.items.find(x => x.ord > i.ord && PROVIDERS.includes(x.author))?.author;
+          const label = call[1] + ' 叫了 ' + (NAME[to] || '群成员');
+          entries.push({ key: 'relay' + i.id, sig: label, make: () => ({ node: el('div', 'relay-note', label) }) });
+          prev = null; continue;
+        }
+        if (i.text?.includes('【交接卡 · 多人续答 · ')) continue;
+      }
+      const showWho = !!S.thread?.grp || prev !== i.author || i.author === 'user';
       entries.push({ key: 'm' + i.id, sig: [i.ord, i.author, showWho, i.createdAt, i.text].join('\0'), make: () => ({ node: messageNode(i, showWho) }) });
       prev = i.author;
     } else {
@@ -386,6 +402,9 @@ function renderLive() {
   if (lv.run !== act.runId) lv = { run: act.runId, cache: new Map() };
   const prov = act.provider || S.thread?.provider || '', seen = seenOf(), entries = [];
   let prev = null, hasText = false; shownUsers = new Map();
+  if (act.relay?.from && !seen.has(prov + '\0' + act.live.find(b => b.kind === 'text')?.text?.trim())) {
+    entries.push({ key: 'relay', sig: act.runId, make: () => ({ node: el('div', 'relay-note', NAME[act.relay.from] + ' 叫了 ' + NAME[prov]) }) });
+  }
   (act.live || []).forEach((b, i) => {
     if (b.kind === 'user') {
       const norm = stripReq(b.text).trim();
@@ -675,7 +694,7 @@ async function more(dir) {
 // 消息顺序整体变过，手上的旧顺序号作废
 let itemsVersion = 0; // 重排前发出的分页和增量请求，回来就丢掉
 function setThread(thread) {
-  const changed = thread.provider !== S.thread?.provider || thread.role !== S.thread?.role;
+  const changed = JSON.stringify(thread.grp) !== JSON.stringify(S.thread?.grp) || thread.provider !== S.thread?.provider || thread.role !== S.thread?.role;
   S.thread = thread; renderHead();
   if (changed) { renderModels(); renderComposer() } // 下拉必须和实际要发给谁一致；没换人就别重建，免得正点着就收起来
 }
@@ -710,13 +729,128 @@ const draftKey = () => S.newChat ? '__new__' : S.cur;
 const currentWho = () => S.thread?.role ? 'r:' + S.thread.role : 'p:' + (S.newChat ? S.newProvider : S.thread?.provider || '');
 const selected = () => S.drafts.get(draftKey())?.who || currentWho();
 function target(who) {
+  if (who === 'group') return { provider: groupInfo()?.host, role: null };
   const role = who.startsWith('r:') ? who.slice(2) : null;
   if (S.thread && who === currentWho()) return { role, provider: S.thread.provider }; // 设置里后来改了角色配的 AI，不能连带改掉旧会话
   return { role, provider: role ? settings.roles[role].provider : who.slice(2) };
 }
 const curProvider = () => target(selected()).provider;
-const pendingSwitch = () => !S.newChat && (selected() !== currentWho() || curProvider() !== S.thread?.provider);
+const pendingSwitch = () => !groupInfo() && !S.newChat && (selected() !== currentWho() || curProvider() !== S.thread?.provider);
 const providerInfo = id => S.options?.providers?.find(p => p.id === id);
+function availableMembers() {
+  return PROVIDERS.filter(id => providerInfo(id)?.ok);
+}
+function groupInfo() {
+  return S.newChat ? selected() === 'group' && S.newGroup : S.thread?.grp;
+}
+function groupFields(box, initial, change) {
+  box.replaceChildren();
+  const fields = el('div', 'group-fields'), host = el('select'), label = el('label', '', '主持人');
+  const checks = [];
+  function update() {
+    const members = checks.filter(c => c.checked).map(c => c.value);
+    const wanted = host.value || initial.host;
+    host.replaceChildren(...members.map(id => new Option(NAME[id], id)));
+    if (members.includes(wanted)) host.value = wanted;
+    change({ members, host: host.value });
+  }
+  for (const id of PROVIDERS) {
+    const check = el('input'), row = el('label', 'p-' + id);
+    check.type = 'checkbox'; check.value = id; check.checked = initial.members.includes(id);
+    check.disabled = !check.checked && !providerInfo(id)?.ok;
+    check.onchange = update;
+    checks.push(check); row.append(check, NAME[id]); fields.append(row);
+  }
+  host.onchange = update;
+  label.append(host); fields.append(label); box.append(fields); update();
+}
+
+let editingGroup, editingId;
+$('members').onclick = () => {
+  editingId = S.cur;
+  $('group-error').textContent = '';
+  groupFields($('edit-members'), S.thread.grp, g => {
+    editingGroup = g; $('group-save').disabled = g.members.length < 2;
+  });
+  $('group-edit').showModal();
+};
+$('group-cancel').onclick = () => $('group-edit').close();
+$('group-save').onclick = async () => {
+  try {
+    const id = editingId, { grp } = await api('/api/threads/' + id + '/group', editingGroup, 'POST');
+    $('group-edit').close();
+    if (id === S.cur && S.thread) setThread({ ...S.thread, grp });
+    lazyThreads();
+  } catch (e) { $('group-error').textContent = e.message }
+};
+
+const normalHint = () => settings.sendKey !== 'ctrl-enter' ? '发消息…（Enter 发送，Shift+Enter 换行）' : '发消息…（Ctrl / ⌘ + Enter 发送，Enter 换行）';
+function renderGroup() {
+  const g = groupInfo(), act = S.run?.active, head = $('members');
+  $('new-members').hidden = !S.newChat || !g;
+  head.hidden = !g || S.newChat;
+  $('who').hidden = !!g && !S.newChat;
+  $('model').hidden = $('cooperate').hidden = !!g;
+  if (g) $('effort').hidden = true;
+  $('mention').hidden = !g;
+  $('input').placeholder = g ? '发给 ' + NAME[g.host] + '（主持），打 @ 可以点别人' : normalHint();
+  $('group-state').hidden = !g || !act;
+  if (!g) { $('mentions').hidden = true; return }
+  head.disabled = !!act || reviewBusy(S.run?.review) || S.inflight.has(draftKey());
+  if (S.newChat) return;
+  head.replaceChildren();
+  for (const id of [g.host, ...g.members.filter(x => x !== g.host)]) {
+    if (!id) continue;
+    if (head.childNodes.length) head.append(' · ');
+    const label = NAME[id] + (id === g.host ? '（主持）' : '');
+    head.append(act?.provider === id ? el('b', 'p-' + id, '● ' + label) : label);
+  }
+  if (act) $('group-state').textContent = NAME[act.provider] + ' 正在答' + (act.relay?.n ? '（接力 ' + act.relay.n + '/3）' : '');
+}
+
+let mentionIndex = 0, mentionStart = 0;
+function mentionMenu() {
+  const ta = $('input'), menu = $('mentions'), g = groupInfo();
+  const match = g && /(?<![\w./-])@([a-z]*)$/i.exec(ta.value.slice(0, ta.selectionStart));
+  menu.replaceChildren(); menu.hidden = true;
+  if (!match) return;
+  mentionIndex = 0; mentionStart = match.index;
+  for (const id of g.members) {
+    if (!NAME[id].toLowerCase().startsWith(match[1].toLowerCase())) continue;
+    const button = el('button', 'p-' + id, NAME[id]);
+    button.type = 'button';
+    button.setAttribute('aria-pressed', String(!menu.childElementCount));
+    button.onclick = () => {
+      ta.setRangeText('@' + NAME[id] + ' ', mentionStart, ta.selectionEnd, 'end');
+      menu.hidden = true; ta.focus(); saveDraft(); autoGrow();
+    };
+    menu.append(button);
+  }
+  menu.hidden = !menu.childElementCount;
+}
+function mentionKey(e) {
+  const menu = $('mentions'), list = menu.children;
+  if (menu.hidden || !list.length) return false;
+  if (e.key === 'Escape') menu.hidden = true;
+  else if (e.key === 'Enter' && !e.shiftKey) list[mentionIndex].click();
+  else if (['ArrowDown', 'ArrowUp'].includes(e.key)) {
+    list[mentionIndex].setAttribute('aria-pressed', 'false');
+    mentionIndex = (mentionIndex + (e.key === 'ArrowDown' ? 1 : -1) + list.length) % list.length;
+    list[mentionIndex].setAttribute('aria-pressed', 'true');
+  } else return false;
+  e.preventDefault(); return true;
+}
+$('mention').onclick = () => {
+  const ta = $('input');
+  ta.setRangeText(/[\w./-]$/.test(ta.value.slice(0, ta.selectionStart)) ? ' @' : '@', ta.selectionStart, ta.selectionEnd, 'end');
+  ta.focus(); saveDraft(); mentionMenu();
+};
+$('input').onclick = mentionMenu;
+$('input').onblur = e => {
+  if (!$('mentions').contains(e.relatedTarget)) $('mentions').hidden = true;
+};
+$('mentions').onmousedown = e => e.preventDefault();
+
 function fillWho(sel, value) {
   const group = el('optgroup'), ai = el('optgroup');
   group.label = '角色'; ai.label = 'AI';
@@ -731,11 +865,19 @@ function fillWho(sel, value) {
   }
   for (const id of PROVIDERS) add(ai, NAME[id], 'p:' + id, id);
   sel.replaceChildren(group, ai);
+  if (sel === $('who') && S.newChat) {
+    const option = new Option('群聊', 'group');
+    option.disabled = availableMembers().length < 2;
+    sel.append(option);
+  }
   sel.value = value;
 }
 function choose(who) {
-  const { provider } = target(who);
-  if (S.newChat) S.newProvider = provider;
+  if (S.newChat && who === 'group' && !S.newGroup) {
+    const members = availableMembers();
+    S.newGroup = { members, host: members.includes('claude') ? 'claude' : members[0] };
+  }
+  if (S.newChat) S.newProvider = who === 'group' ? S.newGroup.host : target(who).provider;
   S.drafts.set(draftKey(), { ...S.drafts.get(draftKey()), text: $('input').value, who, picked: false });
   if (S.newChat) renderNewChat();
   renderModels(); renderComposer(); warm();
@@ -744,7 +886,7 @@ const warmAt = new Map();
 // 换了答的人或模型：提前把命令行备好（失败不用管，同一会话同一选择 60 秒内只叫一次）
 function warm() {
   const id = S.cur;
-  if (S.newChat || !id || !S.thread || !S.options || S.run?.canSend === false || S.run?.active) return;
+  if (groupInfo() || S.newChat || !id || !S.thread || !S.options || S.run?.canSend === false || S.run?.active) return;
   const { provider, role } = target(selected()); if (!providerInfo(provider)?.ok) return;
   const model = $('model').value, effort = $('effort').hidden ? '' : $('effort').value;
   const body = { provider, role: role || undefined, model: model && model !== 'auto' ? model : undefined, effort: effort || undefined };
@@ -760,7 +902,8 @@ function renderSwitch() {
   $('send').disabled = sending;
   $('who').disabled = busy || sending || !S.options;
   $('who').title = busy ? '等这一轮做完再换' : '';
-  $('switch').hidden = !S.thread || curProvider() === S.thread.provider;
+  renderGroup();
+  $('switch').hidden = !!groupInfo() || !S.thread || curProvider() === S.thread.provider;
   $('switch-note').textContent = '下一句起由 ' + NAME[curProvider()] + ' 接着答，会带上前面的摘要。';
 }
 function autoGrow() {
@@ -856,7 +999,7 @@ function renderEfforts(wantEffort) {
   const prev = wantEffort || '';
   const m = providerInfo(pId)?.models?.find(x => x.id === mId);
   const list = mId && m?.efforts?.length ? m.efforts : [];
-  ef.hidden = !list.length;
+  ef.hidden = !!groupInfo() || !list.length;
   ef.replaceChildren(el('option', '', '默认强度')); ef.firstChild.value = '';
   for (const x of list) { const o = el('option', '', x); o.value = x; ef.append(o) }
   ef.value = list.includes(prev) ? prev : '';
@@ -887,8 +1030,10 @@ function renderRunControls() {
 }
 function renderComposer() {
   const show = S.newChat || !!S.thread;
+  $('members').hidden = !S.thread?.grp;
+  $('mentions').hidden = true;
   $('foot').hidden = !show;
-  if (!show) return;
+  if (!show) { $('members').hidden = true; return }
   const blocked = !S.newChat && S.run && S.run.canSend === false;
   $('compose').hidden = blocked; $('nosend').hidden = !blocked;
   if (blocked) $('nosend').textContent = S.run.reason || '这个会话不能继续发消息。';
@@ -934,12 +1079,14 @@ async function send(e) {
   setErr('');
   const { provider, role } = target(selected());
   if (!S.options) return setErr(S.optErr || '正在检查可用的 AI，请稍等。');
-  if (!providerInfo(provider)?.ok) return setErr('请先选一个能用的 AI。');
+  const grp = groupInfo();
+  if (grp && (grp.members.length < 2 || !grp.members.includes(grp.host))) return setErr('群聊至少选两家，并从中选主持人。');
+  if (!grp && !providerInfo(provider)?.ok) return setErr('请先选一个能用的 AI。');
   if ((S.run?.active || reviewBusy(S.run?.review)) && pendingSwitch()) return setErr('等这一轮做完再换。');
   const model = $('model').value || undefined;
   const effort = !$('effort').hidden && $('effort').value ? $('effort').value : undefined;
   const picked = S.drafts.get(draftKey())?.picked;
-  const choice = model === 'auto' ? { auto: true } : { model, effort };
+  const choice = grp ? {} : model === 'auto' ? { auto: true } : { model, effort };
   const isNew = S.newChat, targetId = S.cur, token = S.token;
   const cwd = isNew ? $('cwd').value.trim() : '';
   if (isNew && !cwd) { setErr('请先选择或填写文件夹路径。'); $('cwd').focus(); return }
@@ -948,6 +1095,7 @@ async function send(e) {
   // 先上屏：画上这句、清空输入框、显示「正在启动…」，不等后台（它要等命令行起来才回）
   const p = { id: 'p' + ++pendId, key, text: text || '[图片]', ord: S.items.at(-1)?.ord ?? 0, base: shownUsers.get((text || '[图片]').trim()) || 0 };
   S.inflight.add(key); S.pending.push(p);
+  $('mentions').hidden = true;
   $('input').value = ''; autoGrow();
   const d0 = S.drafts.get(key); if (d0) { d0.text = ''; d0.pics = [] }
   showPics();
@@ -956,8 +1104,8 @@ async function send(e) {
   $('msgs').scrollTop = $('msgs').scrollHeight;
   let failed = null;
   try {
-    const changes = { provider, role }; // 每次都写明：别的窗口可能已经换过人
-    const res = await withForce(force => isNew ? api('/api/chats', { provider, role, cwd, text, images, ...choice, ...(force && { force: true }) }, 'POST')
+    const changes = grp ? {} : { provider, role }; // 每次都写明：别的窗口可能已经换过人
+    const res = await withForce(force => isNew ? api('/api/chats', { ...(grp ? { grp } : changes), cwd, text, images, ...choice, ...(force && { force: true }) }, 'POST')
       : api(`/api/threads/${targetId}/send`, { text, images, ...changes, ...choice, ...(mode && { mode }), ...(force && { force: true }) }, 'POST'), words => putBack(key, words.join('\n\n')));
     if (res == null) failed = { silent: true }; // 确认框里点了取消
     else if (isNew) {
@@ -1486,8 +1634,9 @@ $('open-flow').onclick = () => S.cur && openFlow(S.cur);
 window.addEventListener('resize', later(checkClamps, 150));
 $('compose').onsubmit = send;
 $('stop').onclick = stopRun;
-$('input').oninput = () => { autoGrow(); saveDraft(); setErr(''); if ($('input').value) warm() };
+$('input').oninput = () => { mentionMenu(); autoGrow(); saveDraft(); setErr(''); if ($('input').value) warm() };
 $('input').onkeydown = e => {
+  if (!e.isComposing && mentionKey(e)) return;
   if (e.key === 'Enter' && !e.shiftKey) {
     if (e.isComposing || e.keyCode === 229) return;
     if (settings.sendKey === 'ctrl-enter' && !e.ctrlKey && !e.metaKey) return;
@@ -1596,7 +1745,7 @@ let askingNotify = false;
 const { reload: reloadSettings, save: saveSetting, optionsChanged } = initSettings(api, $, el, () => {
   $('notify').checked = !!settings.notify;
   $('notify').disabled = askingNotify;
-  $('input').placeholder = settings.sendKey === 'enter' ? '发消息…（Enter 发送，Shift+Enter 换行）' : '发消息…（Ctrl / ⌘ + Enter 发送，Enter 换行）';
+  $('input').placeholder = normalHint();
   if (S.newChat) { S.newProvider = curProvider(); renderNewChat() }
   if (draftKey()) { renderModels(); renderRunControls(); autoGrow() }
   if ($('branch').open && !branch.saving) {

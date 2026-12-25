@@ -73,6 +73,14 @@ export function open(home){
     }
     db.exec('PRAGMA user_version=7')
   })
+  if(db.prepare('PRAGMA user_version').get().user_version<8)tx(db,()=>{
+    if(db.prepare('PRAGMA user_version').get().user_version>=8)return
+    for(const [table,column] of [['threads','grp'],['runs','relay']]){
+      if(!db.prepare('PRAGMA table_info('+table+')').all().some(c=>c.name===column))
+        db.exec('ALTER TABLE '+table+' ADD COLUMN '+column+' TEXT')
+    }
+    db.exec('PRAGMA user_version=8')
+  })
   // 查询用的索引：不挂 user_version（老版本打开也无妨，缺了只是慢），每次打开只在缺的时候补
   const have=new Set(db.prepare("SELECT name FROM sqlite_master WHERE type='index'").all().map(r=>r.name))
   for(const [name,on] of Object.entries(INDEXES))if(!have.has(name))db.exec(`CREATE INDEX IF NOT EXISTS ${name} ON ${on}`)

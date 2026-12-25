@@ -37,6 +37,7 @@
   <header id="head" hidden>
     <button id="back" type="button">会话</button>
     <h1 id="title"></h1>
+    <button id="members" type="button" hidden aria-haspopup="dialog"></button>
     <span id="meta"></span>
     <span id="context" tabindex="0" hidden></span>
     <button id="parent" hidden></button>
@@ -78,11 +79,17 @@
     <button id="close-download">关闭</button>
     <div role="status" id="download-status"></div>
   </dialog>
+  <dialog id="group-edit" aria-label="修改群成员">
+    <div id="edit-members"></div>
+    <p id="group-error" class="bad" role="alert"></p>
+    <div class="bar"><button id="group-save">保存</button><button id="group-cancel">取消</button></div>
+  </dialog>
   <section id="newbox" hidden aria-label="新会话">
     <div class="new-inner">
       <div class="field">
         <span class="lbl">选 AI</span>
         <div id="providers" class="providers" role="group" aria-label="选择 AI"></div>
+        <div id="new-members" hidden></div>
         <div id="p-notes" class="p-notes"></div>
       </div>
       <div class="field">
@@ -114,12 +121,15 @@
       </div>
       <label class="vh" for="input">输入消息</label>
       <div id="pics" class="pics" aria-live="polite"></div>
+      <div id="mentions" class="bar" aria-label="点名" hidden></div>
       <textarea id="input" rows="1" placeholder="发消息…（Enter 发送，Shift+Enter 换行）"></textarea>
       <div class="bar">
+        <button id="mention" type="button" aria-label="点名" hidden>@</button>
         <select id="who" aria-label="谁来答"></select>
         <select id="model" aria-label="选择模型"><option value="">默认模型</option></select>
         <select id="effort" aria-label="选择强度" hidden><option value="">默认强度</option></select>
         <label class="check" id="cooperate"><input type="checkbox" id="auto-review"> 自动复核</label>
+        <span id="group-state" role="status" hidden></span>
         <div class="acts">
           <button id="stop" type="button" hidden>停止</button>
           <select id="mode" aria-label="运行中发送方式" hidden></select>

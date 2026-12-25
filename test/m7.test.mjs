@@ -33,7 +33,7 @@ test('从 6 升到 7，重开仍能用',t=>{
   db.close()
   for(let i=0;i<2;i++){
     db=open(env.home)
-    assert.equal(db.prepare('PRAGMA user_version').get().user_version,7)
+    assert.equal(db.prepare('PRAGMA user_version').get().user_version,8)
     db.prepare('SELECT unsent FROM runs')
     db.prepare('SELECT kind,question,role FROM reviews')
     db.close()

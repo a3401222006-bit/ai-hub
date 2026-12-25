@@ -9,7 +9,7 @@ import {exportThread,readItems} from './export.mjs'
 
 const web=fileURLToPath(new URL('../web/',import.meta.url))
 const types={'.html':'text/html','.js':'text/javascript','.mjs':'text/javascript','.css':'text/css','.svg':'image/svg+xml','.png':'image/png','.ico':'image/x-icon'}
-const threadSQL=`SELECT t.id,t.title,t.project,v.provider,v.origin,t.role,t.parent_thread_id parentId,
+const threadSQL=`SELECT t.id,t.grp,t.title,t.project,v.provider,v.origin,t.role,t.parent_thread_id parentId,
   (SELECT title FROM threads WHERE id=t.parent_thread_id) parentTitle,
   (SELECT json_group_array(provider) FROM (SELECT provider FROM natives WHERE thread_id=t.id ORDER BY rowid)) providers,updated_at updatedAt,
   (SELECT count(*) FROM items WHERE thread_id=t.id AND kind='message') messageCount,
@@ -24,6 +24,8 @@ function boolThread(t){
   t.parent=parentId?{id:parentId,title:parentTitle}:null
   delete t.parentId
   delete t.parentTitle
+  if(t.grp)t.grp=JSON.parse(t.grp)
+  else delete t.grp
   t.providers=JSON.parse(t.providers)
   let list
   try{list=tags(JSON.parse(t.tags))}catch{}
@@ -129,7 +131,7 @@ export function api(db,chat){
         route==='reviews'&&action==='resolve'?'resolve':route==='threads'&&action==='seen'?'seen':
         route==='stop-all'&&!id?'stopAll':null
       const post=req.method==='POST'&&chat&&(reviewPost||(
-        route==='chats'&&!id?'create':route==='threads'&&['send','stop','branch','warm'].includes(action)?action:route==='runs'&&action==='undo'?'undo':null))
+        route==='chats'&&!id?'create':route==='threads'&&['send','stop','branch','warm','group'].includes(action)?action:route==='runs'&&action==='undo'?'undo':null))
       const settings=route==='settings'&&!id&&chat
       if(!post&&(req.method!=='PATCH'||!settings&&(route!=='threads'||!id||action)))return send(405)
       const chunks=[]

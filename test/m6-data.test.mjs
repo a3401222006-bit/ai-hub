@@ -29,7 +29,7 @@ test('v5 回填当前会话和历史轮次',t=>{
   seed(db)
   db.close()
   db=open(env.home)
-  assert.equal(db.prepare('PRAGMA user_version').get().user_version,7)
+  assert.equal(db.prepare('PRAGMA user_version').get().user_version,8)
   assert.equal(db.prepare('SELECT current_ref FROM threads').get().current_ref,'a')
   assert.equal(db.prepare('SELECT provider FROM runs').get().provider,'claude')
 })

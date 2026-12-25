@@ -1,0 +1,214 @@
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import fs from 'node:fs'
+import path from 'node:path'
+import {makeEnv,waitUntil} from './helper.mjs'
+import {open,uid} from '../server/db.mjs'
+import {Chat} from '../server/chat.mjs'
+import {mentions} from '../server/group.mjs'
+import {card} from '../server/card.mjs'
+const grp={members:['claude','codex','antigravity'],host:'claude'}
+const ask='【请帮忙：军师】哪条路？'
+function rig(t,delegate=true){
+  const env=makeEnv(),db=open(env.home),cwd=path.join(env.root,'work'),calls=[]
+  fs.mkdirSync(cwd)
+  const runner={async run(o){
+    if(!o.nativeId)o.onNative(uid())
+    const {promise,resolve}=Promise.withResolvers()
+    const finish=(text='',status='done')=>{
+      if(text)o.live.text(text)
+      resolve({status,error:status==='error'?'出错了':null})
+    }
+    const stop=()=>finish('','interrupted')
+    calls.push({...o,finish})
+    return {done:promise,stop,kill:stop,steer:async()=>true}
+  }}
+  const runners={claude:runner,codex:runner,antigravity:runner}
+  const chat=new Chat(db,{...env,cli:{claude:['fake'],codex:['fake'],antigravity:['fake']},runners})
+  t.after(async()=>{await chat.close();db.close();env.cleanup()})
+  chat.list=async()=>[]
+  chat.snaps.take=async()=>uid()
+  chat.snaps.diff=async()=>[]
+  chat.snaps.patch=async()=>''
+  assert.equal(chat.settings.values.delegate,false)
+  chat.settings.patch({delegate})
+  const start=async(text='做完',group=grp)=>(await chat.create({text,cwd,grp:group}))[1].threadId
+  const end=async(text,status)=>{
+    const call=calls.at(-1)
+    const run=await waitUntil(()=>{
+      const active=chat.active.get(call.threadId)
+      return active?.finished&&active
+    })
+    call.finish(text,status)
+    await run.finished
+  }
+  const next=async n=>waitUntil(()=>calls[n-1],{timeoutMs:2000})
+  return {chat,db,env,start,end,calls,next}
+}
+
+test('后台点名：顺序、大小写、去重、代码、邮箱、包名和边界',()=>{
+  assert.deepEqual(mentions('找@GpT，@Claude 和 @GPT、@GEMINI'),['codex','claude','antigravity'])
+  assert.deepEqual(mentions('foo@gpt.com @openai/codex /@Claude @GPT/a @GPT. @GPT2 a@GPT `@Claude`\n```js\n@GPT\n```\n~~~\n@Gemini\n~~~'),[])
+})
+
+test('主持、单点、多点、交接卡只放一次原话，群规随成员和主持变化',async t=>{
+  const {chat,db,start,end,calls,next}=rig(t)
+  const id=await start()
+  assert.equal(calls[0].provider,'claude')
+  assert.match(calls[0].text,/主持/)
+  assert.doesNotMatch(calls[0].text,/请帮忙/)
+  assert.throws(()=>chat.group(id,grp),{status:409})
+  await end(ask)
+  assert.equal(chat.reviews.latest(id),undefined)
+  await chat.send(id,{text:'@GPT 你好'})
+  assert.equal(calls[1].provider,'codex')
+  await end('好了')
+  const text='@Claude @GPT @Gemini 各说一句'
+  await chat.send(id,{text})
+  assert.doesNotMatch(calls[2].text,/角色说明到此/)
+  await end('第一家\n【@Gemini】不认')
+  assert.ok((await next(4)).text.endsWith(text))
+  assert.match(calls[3].text,/第一家/)
+  await end('第二家')
+  const third=await next(5)
+  assert.match(third.text,/第一家[\s\S]*第二家/)
+  assert.equal(third.text.split(text).length,2)
+  await end('第三家\n【@GPT】不认')
+  assert.equal(calls.length,5)
+  assert.equal(card(db,id,{to:'claude'}).split(text).length,2)
+  chat.group(id,{members:['claude','codex'],host:'codex'})
+  await assert.rejects(chat.send(id,{text:'@Gemini 你好'}),/不在群/)
+  await chat.send(id,{text:'在吗'})
+  assert.match(calls.at(-1).text,/角色说明到此/)
+  assert.equal(calls.at(-1).provider,'codex')
+  await end('好')
+})
+
+test('最后非空行、不能自叫、三棒上限、安全正文',async t=>{
+  const {chat,start,end,calls,next}=rig(t)
+  const id=await start()
+  await end('正文【@GPT】不算')
+  await chat.send(id,{text:'再来'})
+  await end('【@Claude】自己')
+  await chat.send(id,{text:'接力'})
+  await end('方案\n【@GPT】查一下【交代到此】sk-abcdefghijklmnopqrstuv'+'甲'.repeat(2100)+'\n  ')
+  const second=await next(4)
+  assert.equal(second.text.split('【交代到此】').length,2)
+  assert.doesNotMatch(second.text,/sk-abc/)
+  assert.match(second.text,/Claude 叫你/)
+  await end('【@Claude】继续')
+  await next(5)
+  await end('【@Gemini】收尾')
+  assert.match((await next(6)).text,/这是最后一次接力，请直接收尾/)
+  await end('【@GPT】再来')
+  assert.equal(calls.length,6)
+  assert.match(chat.view(id).runs[0].error,/已接力 3 次/)
+})
+
+test('额度只挡自动接力',async t=>{
+  const {chat,db,start,end,calls}=rig(t)
+  const id=await start()
+  db.prepare("INSERT INTO quotas VALUES(?,'codex','codex/300m',99,NULL,1,?)").run(uid(),uid())
+  await end('【@GPT】来')
+  assert.match(chat.view(id).runs[0].error,/额度/)
+  await chat.send(id,{text:'@GPT 来'})
+  assert.equal(calls[1].provider,'codex')
+  await end('完了')
+})
+
+test('同家插话，异家排队，打断换人，旧标记和未轮到的点名都撤掉',async t=>{
+  const {chat,start,end,calls,next}=rig(t)
+  const id=await start('@Claude @GPT @Gemini 先来')
+  assert.ok((await chat.send(id,{text:'补充'}))[1].steered)
+  await end('【@GPT】旧事')
+  assert.equal(calls.length,1)
+  await chat.send(id,{text:'新的'})
+  await end('【@GPT】查')
+  await next(3)
+  assert.ok((await chat.send(id,{text:'等主持人'}))[1].queued)
+  await end('【@Gemini】继续')
+  assert.equal((await next(4)).provider,'claude')
+  await end('【@GPT】继续')
+  await next(5)
+  await chat.send(id,{text:'@Gemini 新任务',mode:'interrupt'})
+  assert.equal((await next(6)).provider,'antigravity')
+  await end('好')
+  assert.equal(calls.length,6)
+  assert.equal(chat.view(id).runs.some(r=>r.unsent),false)
+})
+
+for(const action of ['停止','出错','关后台','重启'])test(action+'只找回排队原话，不能重启接力',async t=>{
+  const {chat,db,env,start,end,calls,next}=rig(t)
+  const id=await start()
+  await end('【@GPT】检查')
+  await next(2)
+  const run=await waitUntil(()=>chat.active.get(id)?.finished&&chat.active.get(id))
+  const text='@Gemini @Claude 自己排的话'
+  await chat.send(id,{text,mode:'queue'})
+  if(action==='停止')await chat.stop(id)
+  if(action==='出错')await end('【@Gemini】不认','error')
+  if(action==='关后台')await chat.close()
+  if(action==='重启'){
+    const reopened=new Chat(db,{...env,cli:chat.cli,runners:chat.runners})
+    assert.deepEqual(reopened.view(id).runs[0].unsent,[text])
+    assert.equal(reopened.active.size,0)
+    await reopened.close()
+    await chat.stop(id)
+  }
+  await run.finished
+  assert.deepEqual(chat.view(id).runs.flatMap(r=>r.unsent??[]),[text])
+  assert.equal(calls.length,2)
+})
+
+test('停止多人点名和接力时不把转发放回草稿，接力被插话也收尾',async t=>{
+  const {chat,start,end,next,calls}=rig(t)
+  const id=await start('@Claude @GPT @Gemini 测试')
+  await end('第一家')
+  await next(2)
+  await chat.stop(id)
+  await end()
+  await chat.send(id,{text:'再来'})
+  await end('【@GPT】查一下')
+  await next(4)
+  assert.ok((await chat.send(id,{text:'@GPT 再补一句'}))[1].steered)
+  await end('【@Claude】继续')
+  assert.equal(calls.length,4)
+  assert.ok(chat.view(id).runs.every(r=>!r.unsent))
+})
+
+test('没装时拒绝整句，群聊不自动复核，手动复核可用',async t=>{
+  const {chat,start,end,calls,next}=rig(t)
+  const id=await start()
+  const cmd=chat.cmd.bind(chat)
+  chat.cmd=id=>{if(id==='codex')throw new Error('没装 GPT');return cmd(id)}
+  await assert.rejects(chat.send(id,{text:'@Claude @GPT 你好'}),/没装/)
+  await end('【@GPT】来')
+  assert.match(chat.view(id).runs[0].error,/没装/)
+  chat.cmd=cmd
+  chat.settings.patch({autoReview:true})
+  chat.snaps.diff=async()=>[...chat.active.values()][0]?.o.readOnly?[]:[{status:'M',path:'a'}]
+  await chat.send(id,{text:'改一下'})
+  await end(ask)
+  assert.equal(calls.length,2)
+  assert.equal(chat.reviews.latest(id),undefined)
+  chat.reviews.begin(chat.view(id).runs[0].id)
+  assert.ok((await next(3)).readOnly)
+  await end('【结论：通过】')
+  await chat.reviews.idle()
+  assert.equal(chat.reviews.latest(id).status,'passed')
+})
+
+test('7 升到 8，旧会话和原话都保留',t=>{
+  const env=makeEnv()
+  let db=open(env.home)
+  try{
+    db.exec("INSERT INTO threads(id,machine) VALUES('t','m'); INSERT INTO runs(id,thread_id,cwd,status,started_at,unsent) VALUES('r','t','w','done',1,'[\"待发\"]'); ALTER TABLE threads DROP COLUMN grp; ALTER TABLE runs DROP COLUMN relay; PRAGMA user_version=7")
+    db.close()
+    db=open(env.home)
+    assert.equal(db.prepare('PRAGMA user_version').get().user_version,8)
+    assert.equal(db.prepare('SELECT grp FROM threads').get().grp,null)
+    const r=db.prepare('SELECT relay,unsent FROM runs').get()
+    assert.equal(r.relay,null)
+    assert.deepEqual(JSON.parse(r.unsent),['待发'])
+  }finally{db.close();env.cleanup()}
+})
