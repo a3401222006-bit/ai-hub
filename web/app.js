@@ -742,6 +742,7 @@ $('branch-form').onsubmit = async e => {
     }
   } else if (settings.autoPick) body.auto = true;
   source.saving = sel.disabled = $('first').disabled = $('create').disabled = $('cancel-branch').disabled = true;
+  $('create').textContent = '正在创建…'; // 自动选模型时要等十来秒
   $('branch-error').textContent = '';
   try {
     const res = await withForce(force => api('/api/threads/' + source.id + '/branch', { ...body, ...(force && { force: true }) }, 'POST'));
@@ -760,6 +761,7 @@ $('branch-form').onsubmit = async e => {
     $('branch-error').textContent = err.message || '没能另开会话，请再试一次。';
   } finally {
     source.saving = sel.disabled = $('first').disabled = $('create').disabled = $('cancel-branch').disabled = false;
+    $('create').textContent = '创建并打开';
   }
 };
 async function stopRun() {
