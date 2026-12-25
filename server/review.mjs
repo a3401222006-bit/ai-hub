@@ -137,7 +137,10 @@ export class Reviews{
       if(!reviewer)return
       const list=await c.list(reviewer,j.controller.signal).catch(()=>[])
       if(j.cancel)return
-      j.model=list.some(m=>m.id===models[reviewer])?models[reviewer]:null
+      const role=c.settings.values.roles.review,mine=role.provider===reviewer // 复核角色配的就是这家，用它的模型和强度
+      const model=mine&&role.model||models[reviewer]
+      j.model=list.some(m=>m.id===model)?model:null
+      j.effort=mine?role.effort||null:'medium'
     }
     while(!j.cancel){
       if(r.status==='reviewing'){
@@ -150,7 +153,7 @@ export class Reviews{
           this.update(j,'reviewing')
         }
         const result=await this.turn(j,{threadId,provider,cwd:run.cwd,cmd:c.cmd(provider),readOnly:true,
-          text,model:j.model,effort:j.model&&provider!=='antigravity'?'medium':null,...n?{nativeId:n.native_id}:{fresh}})
+          text,model:j.model,effort:j.model&&provider!=='antigravity'?j.effort:null,...n?{nativeId:n.native_id}:{fresh}})
         if(!result||j.cancel)return
         r.opinion=result.answer
         const v=verdict(r.opinion)
@@ -161,7 +164,7 @@ export class Reviews{
       }
       const text=mask('【复核意见 · '+names[r.reviewer]+' · 第 '+r.round+' 次】\n请按下面的意见修改，不同意就讲理由，别照单全收。\n'+r.opinion)
       run=await this.turn(j,{threadId:id,provider:owner.provider,nativeId:owner.native_id,cwd:run.cwd,cmd:c.cmd(owner.provider),
-        desktop:c.desktop(owner),text,model:run.model,effort:run.effort})
+        desktop:c.desktop(owner),text,role:run.role,model:run.model,effort:run.effort})
       if(!run||j.cancel)return
       if(j.finalFix)return this.update(j,'passed','已按你的选择修改。')
       r.round++
@@ -258,7 +261,7 @@ export class Reviews{
   inbox(){
     const items=[]
     for(const r of this.sql(`SELECT t.id threadId,t.title,n.provider,u.status,u.ended_at,u.answer,u.error,s.at seen,
-      v.status review,v.updated_at,v.note,v.opinion FROM threads t JOIN natives n ON n.thread_id=t.id
+      v.status review,v.updated_at,v.note,v.opinion FROM threads t JOIN natives n ON n.id=t.current_ref
       JOIN runs u ON u.rowid=(SELECT rowid FROM runs WHERE thread_id=t.id ORDER BY started_at DESC,rowid DESC LIMIT 1)
       LEFT JOIN seen s ON s.thread_id=t.id
       LEFT JOIN reviews v ON v.rowid=(SELECT rowid FROM reviews WHERE thread_id=t.id ORDER BY rowid DESC LIMIT 1)

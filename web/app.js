@@ -489,7 +489,9 @@ async function refresh() {
   const from = S.items.length ? S.items[Math.max(0, S.items.length - 60)].ord - 1 : -1; // 最近几条的工具结果可能刚补上，一起重取
   const r = await api(`/api/threads/${S.cur}/items?limit=300&after=${from}`); if (token !== S.token) return;
   const before = S.items.at(-1)?.ord ?? -1, grew = r.items.some(i => i.ord > before);
-  S.items = [...S.items.filter(i => i.ord <= from), ...r.items]; S.newer = r.hasNewer; S.thread = r.thread; renderHead(); renderModels(); renderComposer();
+  const changed = r.thread.provider !== S.thread?.provider || r.thread.role !== S.thread?.role;
+  S.items = [...S.items.filter(i => i.ord <= from), ...r.items]; S.newer = r.hasNewer; S.thread = r.thread; renderHead();
+  if (changed) { renderModels(); renderComposer() } // 没换人就别重建下拉，免得正点着就收起来
   if (!grew && opened) return; // 用户正展开着工具记录，没有新内容就不重画
   renderItems(); renderLive(); renderRunFoot();
   if (end && !opened) $('msgs').scrollTop = $('msgs').scrollHeight; else { $('msgs').scrollTop = y; if (grew) $('latest').hidden = false }
@@ -497,7 +499,8 @@ async function refresh() {
 
 /* ---- 输入区 ---- */
 const draftKey = () => S.newChat ? '__new__' : S.cur;
-const currentWho = () => S.thread?.role ? 'r:' + S.thread.role : 'p:' + (S.newChat ? S.newProvider : S.thread?.provider || '');
+const currentWho = () => S.thread?.role && settings.roles[S.thread.role].provider === S.thread.provider ? 'r:' + S.thread.role : // 角色后来改配了别家，就按现在这家算
+  'p:' + (S.newChat ? S.newProvider : S.thread?.provider || '');
 const selected = () => S.drafts.get(draftKey())?.who || currentWho();
 function target(who) {
   const role = who.startsWith('r:') ? who.slice(2) : null;

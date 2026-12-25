@@ -125,7 +125,7 @@ export function api(db,chat){
         route==='reviews'&&action==='resolve'?'resolve':route==='threads'&&action==='seen'?'seen':
         route==='stop-all'&&!id?'stopAll':null
       const post=req.method==='POST'&&chat&&(reviewPost||(
-        route==='chats'&&!id?'create':route==='threads'&&['send','stop'].includes(action)?action:route==='runs'&&action==='undo'?'undo':null))
+        route==='chats'&&!id?'create':route==='threads'&&['send','stop','branch'].includes(action)?action:route==='runs'&&action==='undo'?'undo':null))
       const settings=route==='settings'&&!id&&chat
       if(!post&&(req.method!=='PATCH'||!settings&&(route!=='threads'||!id||action)))return send(405)
       const chunks=[]
@@ -261,6 +261,12 @@ export function api(db,chat){
     if(['options','health'].includes(route)&&req.headers['x-ai-hub']!=='1')return send(403) // 会启动命令行，别的网页带不了这个头
     if(route==='health'&&chat)return send(200,await chat.health(q.get('fresh')==='1'))
     if(route==='options'&&chat)return send(200,await chat.options())
+    if(route==='threads'&&action==='card'&&chat){
+      const upto=q.has('upto')?Number(q.get('upto')):null
+      if(upto!=null&&!Number.isSafeInteger(upto))return send(400)
+      const text=chat.cardText(id,{provider:q.get('provider'),branch:q.get('branch')==='1',upto})
+      return text==null?send(404):send(200,{text})
+    }
     if(route==='threads'&&action==='run'&&chat){
       const r=chat.view(id)
       return r?send(200,r):send(404)

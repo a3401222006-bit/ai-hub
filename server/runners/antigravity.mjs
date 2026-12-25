@@ -2,7 +2,7 @@ import {launch,rpc} from '../cli.mjs'
 
 const init={protocolVersion:1,clientCapabilities:{}}
 const args=desktop=>['acp','--dangerously-skip-permissions',...desktop?['--app-data-dir','antigravity']:[]]
-export async function run({cmd,cwd,readOnly,nativeId,desktop,text,model,onNative,onProc,live}){
+export async function run({cmd,cwd,readOnly,reviewId,nativeId,desktop,text,model,onNative,onProc,live}){
   const p=await launch(cmd,readOnly?['acp']:args(desktop),cwd)
   onProc(p)
   let ready=false,stopped=false,denied=false,spoke=false
@@ -33,9 +33,9 @@ export async function run({cmd,cwd,readOnly,nativeId,desktop,text,model,onNative
   }catch(e){p.kill();throw e}
   ready=true
   const ask=text=>c.call('session/prompt',{sessionId:id,prompt:[{type:'text',text}]})
-  const turn=ask(readOnly?text+'\n\n（这里不能运行终端命令，要看文件就用读文件工具。）':text)
+  const turn=ask(reviewId&&readOnly?text+'\n\n（这里不能运行终端命令，要看文件就用读文件工具。）':text)
     // 只读时权限一被拒，它整轮就结束、一个字不写（2026-12-25 实测），再让它直接写一次
-    .then(r=>readOnly&&denied&&!spoke&&!stopped?ask('命令不能运行。不要再用工具，按已有材料直接写复核意见和最后一行结论。'):r)
+    .then(r=>readOnly&&denied&&!spoke&&!stopped?ask('命令不能运行。不要再用工具，按已有材料直接'+(reviewId?'写复核意见和最后一行结论。':'回答。')):r)
     .then(r=>stopped||r.stopReason==='cancelled'?{status:'interrupted'}:r.stopReason==='end_turn'?{status:'done'}:{status:'error',error:'Gemini 提前停了：'+r.stopReason},
       e=>stopped?{status:'interrupted'}:{status:'error',error:e.message})
   return {

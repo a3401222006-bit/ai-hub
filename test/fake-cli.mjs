@@ -346,6 +346,7 @@ function runAgy() {
     }
     if (method === 'session/set_mode') { log({ event: 'mode', params }); return reply(id, {}) }
     if (method === 'session/set_model') {
+      if (params.modelId === 'bad-model') return send({ jsonrpc: '2.0', id, error: { code: -1, message: 'no such model' } })
       return reply(id, {})
     }
     if (method === 'session/list') {

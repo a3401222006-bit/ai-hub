@@ -1,7 +1,8 @@
 // 发话、排队、插话、停止、撤回。每轮启动一次原厂命令行，跑完就退。
 import {Reviews,lastAnswer} from './review.mjs'
 import {mask} from './mask.mjs'
-import {Settings} from './settings.mjs'
+import {Settings,ROLES} from './settings.mjs'
+import {card,rolePrefix,roleOff,roleKey,sinceFor} from './card.mjs'
 import {auto} from './auto.mjs'
 import {health} from './health.mjs'
 import fs from 'node:fs'
@@ -25,6 +26,8 @@ const encode=dir=>dir.replace(/[^a-zA-Z0-9]/g,'-') // Claude 给项目文件夹�
 
 function check(b,needText=true){
   if(needText&&(typeof b.text!=='string'||!b.text.trim()))throw bad('没有内容')
+  if(b.provider!==undefined&&!Object.hasOwn(runners,b.provider))throw bad('没有这个 AI')
+  if(b.role!=null&&!Object.hasOwn(ROLES,b.role))throw bad('没有这个角色')
   if(b.auto===true)return
   if(b.model!=null&&!/^\w[\w.:[\]-]{0,79}$/.test(b.model))throw bad('模型名不对')
   if(b.effort!=null&&!/^[a-z]{1,10}$/.test(b.effort))throw bad('强度不对')
@@ -80,7 +83,10 @@ export class Chat{
     if(!c)throw new HubError(409,'no_cli',HOW[id])
     return c
   }
-  native(id){return this.db.prepare(`SELECT v.*,t.updated_at FROM natives v JOIN threads t ON t.id=v.thread_id WHERE v.thread_id=? AND v.state!='missing'`).get(id)}
+  // 现在由谁接话；换过 AI 的会话还挂着别家的原厂会话
+  current(id){return this.db.prepare('SELECT v.*,t.updated_at,t.role FROM threads t JOIN natives v ON v.id=t.current_ref WHERE t.id=?').get(id)}
+  native(id){const n=this.current(id);return n?.state==='missing'?undefined:n}
+  other(id,provider){return this.db.prepare("SELECT * FROM natives WHERE thread_id=? AND provider=? AND state!='missing' ORDER BY rowid DESC LIMIT 1").get(id,provider)}
   lock(cwd){
     const key=folderKey(cwd)
     if(this.cleaningRepo===repoName(key))throw new HubError(409,'folder_busy','正在清理这个文件夹的快照，稍后再试。')
@@ -120,20 +126,44 @@ export class Chat{
   }
   desktop(n){return n.provider==='antigravity'&&/[\\/]\.gemini[\\/]antigravity[\\/]/.test(n.path??'')}
 
-  async create(b){
+  async create(b,cwd=this.dir(b.cwd),parent=null){
     check(b)
-    if(!Object.hasOwn(runners,b.provider))throw bad('没有这个 AI')
-    const cwd=this.dir(b.cwd),cmd=this.cmd(b.provider),threadId=uid(),now=Date.now()
-    const r=await this.start({threadId,provider:b.provider,cwd,cmd,...this.pick(b),fresh:this.register(threadId,b,cwd,now)})
+    if(!b.provider)throw bad('没有选 AI')
+    const cmd=this.cmd(b.provider),threadId=uid(),now=Date.now()
+    const before=parent&&card(this.db,parent,{to:b.provider,upto:b.upto??null,branch:true})
+    const r=await this.start({threadId,provider:b.provider,cwd,cmd,role:b.role,card:before,...this.pick(b),fresh:this.register(threadId,b,cwd,now,'app',parent)})
     return [202,{threadId,runId:r.id}]
   }
-  register(threadId,b,cwd,now,origin='app'){
+  // 另开会话：原会话不动，只能看的也行
+  async branch(id,b){
+    check(b)
+    if(!b.provider)throw bad('没有选 AI')
+    if(b.upto!=null&&!Number.isSafeInteger(b.upto))throw bad('位置不对')
+    const n=this.current(id)
+    if(!n)throw new HubError(404,'not_found','没有这个会话')
+    return this.create(b,await this.cwdOf(n),id)
+  }
+  cardText(id,{provider,branch,upto}){
+    if(!Object.hasOwn(runners,provider)||!this.current(id))return null
+    const n=!branch&&this.other(id,provider)
+    return card(this.db,id,{to:provider,since:n?sinceFor(this.db,id,n.id):0,upto,branch})
+  }
+  // 换来的 AI：原厂会话挂在同一个会话下
+  join(o){
+    return nativeId=>{
+      o.joined=uid()
+      this.db.prepare("INSERT INTO natives(id,thread_id,provider,origin,native_id,machine,cwd,adapter_version,state) VALUES(?,?,?,'app',?,?,?,0,'detached')")
+        .run(o.joined,o.threadId,o.provider,nativeId,hostname(),o.cwd)
+    }
+  }
+  register(threadId,b,cwd,now,origin='app',parent=null){
     return nativeId=>{
       tx(this.db,()=>{
-        this.db.prepare('INSERT INTO threads(id,title,project,machine,created_at,updated_at) VALUES(?,?,?,?,?,?)')
-          .run(threadId,Array.from(b.text.replace(/\s+/g,' ').trim()).slice(0,40).join(''),path.basename(cwd),hostname(),now,now)
+        const ref=uid()
+        this.db.prepare('INSERT INTO threads(id,title,project,machine,created_at,updated_at,current_ref,parent_thread_id) VALUES(?,?,?,?,?,?,?,?)')
+          .run(threadId,Array.from(b.text.replace(/\s+/g,' ').trim()).slice(0,40).join(''),path.basename(cwd),hostname(),now,now,ref,parent)
         this.db.prepare("INSERT INTO natives(id,thread_id,provider,origin,native_id,machine,cwd,adapter_version,state) VALUES(?,?,?,?,?,?,?,0,'detached')")
-          .run(uid(),threadId,b.provider,origin,nativeId,hostname(),cwd)
+          .run(ref,threadId,b.provider,origin,nativeId,hostname(),cwd)
         event(this.db,threadId)
       })
     }
@@ -166,6 +196,8 @@ export class Chat{
     checkStop()
     const run=this.active.get(id)
     if(run){
+      if(b.provider&&b.provider!==run.o.provider||b.role!==undefined&&b.role!==run.o.role)
+        throw new HubError(409,'switch_busy','等这一轮做完（或先停止）再换。')
       run.skipReview=true
       if(run.status==='starting'&&mode==='interrupt'){run.replaced=true;return this.enqueue(run,b,true)} // 还没启动好，一启动就打断
       if(run.status==='stopping'&&mode==='steer'||run.status==='starting')return this.enqueue(run,b)
@@ -183,20 +215,25 @@ export class Chat{
       }
       if(this.active.get(id)===run)return this.enqueue(run,b)
     }
-    const n=this.native(id)
-    if(!n)throw new HubError(404,'not_found','没有这个会话，或原文件已经不在了。')
-    const why=this.reason(n)
+    const now=this.native(id)
+    if(!now)throw new HubError(404,'not_found','没有这个会话，或原文件已经不在了。')
+    const why=this.reason(now)
     if(why)throw new HubError(409,'read_only',why)
-    const cmd=this.cmd(n.provider)
+    const provider=b.provider??now.provider,swap=provider!==now.provider
+    const n=swap?this.other(id,provider):now,cmd=this.cmd(provider) // 换来的那家以前没聊过就没有 n
     if(b.force!==true){
       const last=this.db.prepare('SELECT max(ended_at) e FROM runs WHERE thread_id=?').get(id).e??0
-      if(n.updated_at>Date.now()-120000&&n.updated_at>last+5000)
+      if(now.updated_at>Date.now()-120000&&now.updated_at>last+5000)
         throw new HubError(409,'recently_active','这个会话两分钟内在别处还有动静。两边同时聊会把记录弄乱，确定别处已经停了再继续。')
-      if(this.desktop(n))throw new HubError(409,'desktop_session','这是 Antigravity 桌面版的会话。先关掉桌面版再继续，免得两边同时写。')
+      if(n&&this.desktop(n))throw new HubError(409,'desktop_session','这是 Antigravity 桌面版的会话。先关掉桌面版再继续，免得两边同时写。')
     }
     let cwd
-    try{cwd=await this.cwdOf(n)}finally{checkStop()}
-    const r=await this.start({threadId:id,provider:n.provider,cwd,cmd,nativeId:n.native_id,desktop:this.desktop(n),...this.pick(b)})
+    try{cwd=await this.cwdOf(n??now)}finally{checkStop()}
+    const o={threadId:id,provider,cwd,cmd,role:b.role===undefined?now.role:b.role,...this.pick(b)}
+    if(swap)o.card=card(this.db,id,{to:provider,since:n?sinceFor(this.db,id,n.id):0})
+    if(n)Object.assign(o,{nativeId:n.native_id,desktop:this.desktop(n)})
+    else o.fresh=this.join(o)
+    const r=await this.start(o)
     this.reviews?.took(id)
     return [202,{runId:r.id}]
   }
@@ -220,6 +257,7 @@ export class Chat{
   async launch(o,queue){
     if(this.closing)throw new HubError(503,'closing','总管正在关闭')
     if(this.active.has(o.threadId))throw new HubError(409,'thread_busy','这个会话刚刚已经开始跑了，稍等再发。')
+    o.role??=null
     const unlock=this.lock(o.cwd),P=s=>this.db.prepare(s)
     const run={id:uid(),threadId:o.threadId,o,startedAt:Date.now(),status:'starting',live:[{kind:'user',text:o.text}],queue,block:null}
     this.active.set(o.threadId,run)
@@ -230,7 +268,7 @@ export class Chat{
       timer=setTimeout(()=>{slow=true;p.kill()},START_MS)
     }
     const save=()=>{
-      P('INSERT INTO runs(id,thread_id,cwd,status,model,effort,before_ref,started_at,pick,text,review_id,review_round) VALUES(?,?,?,?,?,?,?,?,?,?,?,?)').run(run.id,o.threadId,o.cwd,'running',o.model,o.effort,run.before??null,run.startedAt,o.pick&&JSON.stringify(o.pick),mask(o.text),o.reviewId??null,o.round??null)
+      P('INSERT INTO runs(id,thread_id,cwd,status,model,effort,before_ref,started_at,pick,text,review_id,review_round,provider,role) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?)').run(run.id,o.threadId,o.cwd,'running',o.model,o.effort,run.before??null,run.startedAt,o.pick&&JSON.stringify(o.pick),mask(o.text),o.reviewId??null,o.round??null,o.provider,o.role)
       saved=true
     }
     const live={
@@ -249,12 +287,24 @@ export class Chat{
       try{run.before=await this.snaps.take(o.cwd)}catch(e){if(!o.force||e.code!=='no_snapshot')throw e}
       if(run.cancel)throw new HubError(409,'stopped','已停止')
       if(!o.fresh)save()
-      run.handle=await runners[o.provider].run({...o,live,onProc,onNative:id=>{o.fresh(id);save()}})
+      const role=o.role&&this.settings.values.roles[o.role],had=o.nativeId&&this.other(o.threadId,o.provider)?.role_key
+      const prompt=(role?.prompt.trim()??'')+(role?.readOnly&&o.provider==='antigravity'?'\n这里不能运行终端命令，要看文件就用读文件工具。':'') // 它一碰命令被拒，整轮就白跑
+      const key=prompt?roleKey({name:ROLES[o.role],prompt}):null
+      const intro=key===(had||null)?'':key?rolePrefix(ROLES[o.role],prompt):roleOff() // 说明只在变了的时候发一次
+      run.handle=await runners[o.provider].run({...o,text:intro+(o.card??'')+o.text,readOnly:o.readOnly||role?.readOnly,live,onProc,onNative:id=>{o.fresh(id);save()}})
+      tx(this.db,()=>{
+        const id=this.other(o.threadId,o.provider)?.id
+        if(!id)return
+        P('UPDATE natives SET role_key=? WHERE id=?').run(key,id)
+        P('UPDATE threads SET current_ref=?,role=? WHERE id=?').run(id,o.role,o.threadId)
+        event(this.db,o.threadId)
+      })
     }catch(err){
       const e=run.cancel?new HubError(409,'stopped','已停止'):slow?new Error('等了两分钟还没准备好'):err
       if(run.proc){run.proc.kill();await Promise.race([run.proc.exited,new Promise(r=>setTimeout(r,5000).unref())])} // 退干净了再放开文件夹
       if(run.queue.length&&!o.chained)e.message+='\n排队的话没有发出：'+run.queue.map(q=>q.text).join(' / ')
       if(saved)P("UPDATE runs SET status=?,error=?,ended_at=? WHERE id=?").run(run.cancel?'interrupted':'error',e.message,Date.now(),run.id)
+      if(o.joined)P('DELETE FROM natives WHERE id=? AND NOT EXISTS(SELECT 1 FROM items WHERE native_ref=natives.id) AND NOT EXISTS(SELECT 1 FROM turns WHERE native_ref=natives.id)').run(o.joined)
       this.active.delete(o.threadId);unlock()
       this.emit('live',{threadId:o.threadId,active:null});this.emit('run',{threadId:o.threadId})
       throw e.status?e:new HubError(502,'start_failed',NAME[o.provider]+' 没启动成功：'+e.message)
@@ -291,7 +341,7 @@ export class Chat{
     if(this.closing||r.status==='error')return lost()
     const n=this.native(run.threadId)
     if(!n)return lost('会话文件不在了')
-    this.start({threadId:o.threadId,provider:o.provider,cwd:o.cwd,cmd:o.cmd,chained:true,nativeId:n.native_id,desktop:this.desktop(n),...next},rest).catch(e=>lost(e.message))
+    this.start({threadId:o.threadId,provider:o.provider,cwd:o.cwd,cmd:o.cmd,chained:true,role:o.role,nativeId:n.native_id,desktop:this.desktop(n),...next},rest).catch(e=>lost(e.message))
   }
   halt(run){
     run.stopped=true
@@ -307,7 +357,7 @@ export class Chat{
     if(run&&!run.o.reviewId){run.queue.length=0;this.halt(run)}
     return [200,{}]
   }
-  shape(run){return {runId:run.id,startedAt:run.startedAt,status:run.status,model:run.o.model,effort:run.o.effort,pick:run.o.pick,auto:!!run.o.auto,live:run.live,queued:run.queue.map(q=>q.text)}}
+  shape(run){return {provider:run.o.provider,role:run.o.role,runId:run.id,startedAt:run.startedAt,status:run.status,model:run.o.model,effort:run.o.effort,pick:run.o.pick,auto:!!run.o.auto,live:run.live,queued:run.queue.map(q=>q.text)}}
   push(run){ // 合并 120ms 内的小片段
     run.timer??=setTimeout(()=>{
       run.timer=null
@@ -320,7 +370,7 @@ export class Chat{
     const reason=n?this.reason(n):run?null:'原会话文件已经不在了，只能看。'
     const runs=this.db.prepare('SELECT * FROM runs WHERE thread_id=? ORDER BY started_at DESC LIMIT 20').all(id).map(r=>{
       const changedFiles=JSON.parse(r.changed_files)
-      return {id:r.id,status:r.status,model:r.model,effort:r.effort,pick:JSON.parse(r.pick),error:r.error,startedAt:r.started_at,endedAt:r.ended_at,changedFiles,undone:!!r.undone_at,
+      return {id:r.id,provider:r.provider,role:r.role,status:r.status,model:r.model,effort:r.effort,pick:JSON.parse(r.pick),error:r.error,startedAt:r.started_at,endedAt:r.ended_at,changedFiles,undone:!!r.undone_at,
         canUndo:!!(r.after_ref&&!r.undone_at&&changedFiles.length)}
     }).filter(r=>r.status!=='running')
     const latest=this.reviews.latest(id)
