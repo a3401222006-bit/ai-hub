@@ -1,65 +1,149 @@
+import fs from 'node:fs'
+import os from 'node:os'
+import path from 'node:path'
 import {launch,rpc} from '../cli.mjs'
+import * as pool from './rpcpool.mjs'
 
 const init={protocolVersion:1,clientCapabilities:{}}
 const args=desktop=>['acp','--dangerously-skip-permissions',...desktop?['--app-data-dir','antigravity']:[]]
-export async function run({cmd,cwd,readOnly,reviewId,nativeId,desktop,text,model,onNative,onProc,live}){
-  const p=await launch(cmd,readOnly?['acp']:args(desktop),cwd)
-  onProc(p)
-  let ready=false,stopped=false,denied=false,spoke=false
-  const c=rpc(p,{
-    onRequest(m){
-      if(m.method!=='session/request_permission')return {error:{code:-32601,message:'not supported'}}
-      denied=true
-      const o=m.params.options,yes=readOnly?o.find(x=>/^reject/.test(x.kind)):o.find(x=>x.kind==='allow_once')??o.find(x=>/^allow/.test(x.kind))
-      return {result:{outcome:yes?{outcome:'selected',optionId:yes.optionId}:{outcome:'cancelled'}}}
-    },
-    onNotify(method,m){
-      if(method!=='session/update'||!ready)return // 接旧会话时会先重放历史，不显示
-      const u=m.update
-      if(u.sessionUpdate==='agent_message_chunk'){spoke||=!!u.content?.text?.trim();live.text(u.content?.text??'')}
-      if(u.sessionUpdate==='tool_call')live.tool(u.title??'工具','')
-    }
-  })
-  let id=nativeId
-  try{
-    await c.call('initialize',init)
-    if(id)await c.call('session/load',{sessionId:id,cwd,mcpServers:[]})
-    else{
-      id=(await c.call('session/new',{cwd,mcpServers:[]})).sessionId
-      onNative(id)
-    }
-    if(readOnly)await c.call('session/set_mode',{sessionId:id,modeId:'plan'}) // 不切的话，它按用户设置直接就写（2026-12-25 实测）；切不成就算启动失败
-    if(model)await c.call('session/set_model',{sessionId:id,modelId:model})
-  }catch(e){p.kill();throw e}
-  ready=true
-  const ask=text=>c.call('session/prompt',{sessionId:id,prompt:[{type:'text',text}]})
-  const turn=ask(reviewId&&readOnly?text+'\n\n（这里不能运行终端命令，要看文件就用读文件工具。）':text)
-    // 只读时权限一被拒，它整轮就结束、一个字不写（2026-12-25 实测），再让它直接写一次
-    .then(r=>readOnly&&denied&&!spoke&&!stopped?ask('命令不能运行。不要再用工具，按已有材料直接'+(reviewId?'写复核意见和最后一行结论。':'回答。')):r)
-    .then(r=>stopped||r.stopReason==='cancelled'?{status:'interrupted'}:r.stopReason==='end_turn'?{status:'done'}:{status:'error',error:'Gemini 提前停了：'+r.stopReason},
-      e=>stopped?{status:'interrupted'}:{status:'error',error:e.message})
-  return {
-    steer:()=>false,
-    stop(){stopped=true;c.notify('session/cancel',{sessionId:id});setTimeout(()=>p.kill(),5000).unref()},
-    kill:p.kill,
-    done:turn.then(async r=>{p.end();setTimeout(()=>p.kill(),3000).unref();await p.exited;return r})
+const IDLE=300000
+const keyOf=(cmd,a,cwd)=>JSON.stringify([cmd,a,cwd])
+// 冷启动（约 3.5 秒）发生在第一次 session/list、load 或 new；握手后先 list 一次，后面的 load/new 就是几十毫秒（2026-12-25 实测）
+const open=(cmd,a,cwd,warmUp)=>pool.open('agy',{cmd,args:a,cwd,idleMs:IDLE,init:async e=>{await e.c.call('initialize',init);if(warmUp)await e.c.call('session/list',{})}})
+// 会话文件：用来看我们上一轮之后有没有被别处写过
+const fileOf=(id,desktop)=>{
+  const dirs=(desktop?['antigravity','antigravity-cli']:['antigravity-cli','antigravity']).map(d=>path.join(os.homedir(),'.gemini',d,'brain',id,'.system_generated','logs','transcript_full.jsonl'))
+  return dirs.find(f=>fs.existsSync(f))??dirs[0]
+}
+const note=(e,id,desktop)=>{
+  const s=e.sessions.get(id)
+  s.file=fileOf(id,desktop);s.stamp=pool.stamp(s.file)
+  return pool.watch(e,s.file,x=>{s.stamp=x})
+}
+// 空闲进程里载入过这个会话的最好，其次是任何同配置的（换会话比重启快）；会话文件被别处改过就不能再用这个进程接它
+async function grab(key,id){
+  for(;;){
+    const e=pool.take('agy',x=>x.key!==key?0:id&&x.sessions.has(id)?2:1)
+    if(!e)return
+    await e.settled
+    if(e.closing)continue
+    const s=id&&e.sessions.get(id)
+    if(!s||pool.stamp(s.file)===s.stamp)return e
+    e.kill();await e.p.exited
   }
 }
-// 会话文件里不记文件夹，只能问它自己
+const pending=new Map()
+export async function warm({cmd,cwd,nativeId,desktop,readOnly}){
+  try{
+    const a=readOnly?['acp']:args(desktop),key=keyOf(cmd,a,cwd)
+    if(pool.has('agy',x=>x.key===key&&(!nativeId||x.sessions.has(nativeId)))||pending.has(key))return
+    const p=open(cmd,a,cwd,true).then(async e=>{await e.ready;return e})
+    pending.set(key,p)
+    try{
+      const e=await p
+      if(nativeId)try{await e.c.call('session/load',{sessionId:nativeId,cwd,mcpServers:[]});e.sessions.set(nativeId,{});note(e,nativeId,desktop)}catch{}
+      pool.give(e)
+    }finally{pending.delete(key)}
+  }catch{}
+}
+export const release=({nativeId})=>pool.drop('agy',e=>e.sessions.has(nativeId))
+export const close=()=>pool.closeAll('agy')
+
+export async function run({cmd,cwd,readOnly,reviewId,nativeId,desktop,text,model,onNative,onProc,live}){
+  const a=readOnly?['acp']:args(desktop),key=keyOf(cmd,a,cwd)
+  let e=await grab(key,nativeId),reused=!!e
+  for(;;){
+    e??=await open(cmd,a,cwd)
+    const t=pool.mkTurn(e,{stopped:false})
+    onProc(t.proxy)
+    try{await e.ready;return await begin(e,t,{cwd,readOnly,reviewId,nativeId,desktop,text,model,onNative,live})}
+    catch(err){
+      t.end()
+      if(reused&&e.dead&&!t.killed){e=null;reused=false;continue} // 复用的进程中途死了：换新的重来
+      e.kill()
+      throw err
+    }
+  }
+}
+async function begin(e,t,{cwd,readOnly,reviewId,nativeId,desktop,text,model,onNative,live}){
+  let ready=false,denied=false,spoke=false,id=nativeId
+  t.request=m=>{
+    if(m.method!=='session/request_permission')return {error:{code:-32601,message:'not supported'}}
+    denied=true
+    const o=m.params.options,yes=readOnly?o.find(x=>/^reject/.test(x.kind)):o.find(x=>x.kind==='allow_once')??o.find(x=>/^allow/.test(x.kind))
+    return {result:{outcome:yes?{outcome:'selected',optionId:yes.optionId}:{outcome:'cancelled'}}}
+  }
+  t.notify=(method,m)=>{
+    if(method!=='session/update'||!ready||(m.sessionId&&m.sessionId!==id))return // 接旧会话时会先重放历史，不显示
+    const u=m.update
+    if(u.sessionUpdate==='agent_message_chunk'){spoke||=!!u.content?.text?.trim();live.text(u.content?.text??'')}
+    if(u.sessionUpdate==='tool_call')live.tool(u.title??'工具','')
+  }
+  if(!(id&&e.sessions.has(id))){
+    if(id)await e.c.call('session/load',{sessionId:id,cwd,mcpServers:[]})
+    else{
+      id=(await e.c.call('session/new',{cwd,mcpServers:[]})).sessionId
+      onNative(id)
+    }
+    e.sessions.set(id,{})
+  }
+  const s=e.sessions.get(id)
+  if(readOnly)await e.c.call('session/set_mode',{sessionId:id,modeId:'plan'}) // 不切的话，它按用户设置直接就写（2026-12-25 实测），每轮都要切；切不成就算启动失败
+  if(model&&s.model!==model){await e.c.call('session/set_model',{sessionId:id,modelId:model});s.model=model}
+  ready=true
+  const ask=x=>e.c.call('session/prompt',{sessionId:id,prompt:[{type:'text',text:x}]})
+  const turn=ask(reviewId&&readOnly?text+'\n\n（这里不能运行终端命令，要看文件就用读文件工具。）':text)
+    // 只读时权限一被拒，它整轮就结束、一个字不写（2026-12-25 实测），再让它直接写一次
+    .then(r=>readOnly&&denied&&!spoke&&!t.stopped?ask('命令不能运行。不要再用工具，按已有材料直接'+(reviewId?'写复核意见和最后一行结论。':'回答。')):r)
+    .then(r=>t.stopped||r.stopReason==='cancelled'?{status:'interrupted'}:r.stopReason==='end_turn'?{status:'done'}:{status:'error',error:'Gemini 提前停了：'+r.stopReason},
+      err=>t.stopped?{status:'interrupted'}:{status:'error',error:err.message})
+  return {
+    steer:()=>false,
+    stop(){
+      t.stopped=true;e.c.notify('session/cancel',{sessionId:id})
+      t.timer??=setTimeout(()=>e.kill(),5000) // 正常收尾了进程可以接着用，5 秒没反应才杀
+      t.timer.unref()
+    },
+    kill:t.proxy.kill,
+    done:turn.then(r=>{
+      clearTimeout(t.timer)
+      if(r.status==='error'||e.dead||e.drop)e.kill()
+      else{note(e,id,desktop);pool.give(e)}
+      t.end()
+      return r
+    })
+  }
+}
+// 会话文件里不记文件夹，只能问它自己；先借空闲进程，结果缓存（文件夹不会变）
+const folders=new Map()
+const lookup=async(c,id)=>{
+  let cursor
+  do{
+    const r=await c.call('session/list',cursor?{cursor}:{})
+    const hit=r.sessions.find(s=>s.sessionId===id)
+    if(hit)return hit.cwd||null
+    cursor=r.nextCursor
+  }while(cursor)
+  return null
+}
 export async function folderOf(cmd,id,desktop,onProc){
-  const p=await launch(cmd,args(desktop))
+  if(folders.has(id))return folders.get(id)
+  const a=args(desktop),done=v=>{if(v)folders.set(id,v);return v}
+  const e=pool.take('agy',x=>x.cmd===JSON.stringify(cmd)&&x.args===JSON.stringify(a)?1:0)
+  if(e){
+    let over
+    const released=new Promise(r=>over=r)
+    onProc({kill:e.kill,exited:Promise.race([e.p.exited,released]),errorText:()=>e.p.errorText()})
+    try{return done(await lookup(e.c,id))}
+    catch(err){if(!e.dead)throw err}
+    finally{over();pool.give(e)}
+  }
+  const p=await launch(cmd,a)
   onProc(p)
   const c=rpc(p,{onRequest:()=>({error:{code:-32601,message:'not supported'}}),onNotify(){}})
   const timer=setTimeout(()=>p.kill(),30000)
   try{
     await c.call('initialize',init)
-    let cursor
-    do{
-      const r=await c.call('session/list',cursor?{cursor}:{})
-      const hit=r.sessions.find(s=>s.sessionId===id)
-      if(hit)return hit.cwd||null
-      cursor=r.nextCursor
-    }while(cursor)
-    return null
+    return done(await lookup(c,id))
   }finally{clearTimeout(timer);p.kill()}
 }
