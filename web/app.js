@@ -265,7 +265,7 @@ function userMessage(raw, article) {
     if (!part || !part[3].startsWith(part[1])) return text;
     if (article) {
       const info = el('details', 'intro'), name = part[2];
-      const label = part[1] === '角色' ? (name === '无' ? '取消了角色' : '角色：' + name) : name.startsWith('从《') ?
+      const label = part[1] === '角色' ? (name === '无' ? '取消了角色' : name === '群规' ? '群规' : '角色：' + name) : name.startsWith('从《') ?
         name + '来 · 看摘要' : '换成 ' + name.split('→').pop().trim() + ' 接着答 · 看摘要';
       info.append(el('summary', '', label), el('pre', '', part[0].trim()));
       article.append(info);

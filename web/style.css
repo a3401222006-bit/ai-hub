@@ -55,7 +55,7 @@ main{display:flex;flex-direction:column;min-width:0;min-height:0;position:relati
 #tag-filter{max-height:18vh;overflow:auto;flex-shrink:0}
 #tag-filter button,#chips button,.row .tags{overflow-wrap:anywhere;max-width:100%}
 .row .tags{display:block;font-size:12px}
-#editor,#download{background:var(--bg);color:var(--tx);border:1px solid var(--bd);border-radius:var(--radius);width:min(360px,92vw)}
+#editor,#download,#group-edit{background:var(--bg);color:var(--tx);border:1px solid var(--bd);border-radius:var(--radius);width:min(360px,92vw)}
 #editor input{width:100%;background:var(--card);border:1px solid var(--bd);padding:6px;margin:8px 0}
 #editor button,#download button{margin:4px 4px 4px 0}
 #title{font-size:16px;font-weight:600;margin:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
@@ -234,7 +234,6 @@ details.act details>summary{cursor:pointer;overflow-wrap:anywhere}
 .group-fields{display:flex;gap:6px 14px;align-items:center;flex-wrap:wrap;margin:8px 0;min-width:0}
 .group-fields label{display:inline-flex;align-items:center;gap:6px;min-height:40px}
 .group-fields input{width:18px;height:18px}
-#group-edit{max-width:calc(100vw - 24px)}
 #group-state,.relay-note{font-size:13px;color:var(--mu);overflow-wrap:anywhere}
 #mentions button,#mention,#members,#group-edit button{min-height:40px}
 #mentions button{color:var(--who)}

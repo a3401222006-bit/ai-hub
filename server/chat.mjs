@@ -382,7 +382,7 @@ export class Chat{
       else if(saved)P('UPDATE runs SET model=?,effort=?,before_ref=?,pick=? WHERE id=?').run(o.model,o.effort,run.before??null,o.pick&&JSON.stringify(o.pick),run.id)
       const had=!o.grp&&o.prior?o.prior.back.key:o.nativeId&&this.other(o.threadId,o.provider)?.role_key
       const prompt=(role?.prompt.trim()??'')+(role?.readOnly&&o.provider==='antigravity'?'\n这里不能运行终端命令，要看文件就用读文件工具。':'') // 它一碰命令被拒，整轮就白跑
-      const name=ROLES[o.role]??'普通'
+      const name=o.grp?'群规':ROLES[o.role]??'普通'
       run.canAsk=!o.grp&&this.settings.values.delegate&&!o.reviewId
       const hint=run.canAsk?'只有真需要第二意见时，才在最后一个非空行写【请帮忙：'+ROLES.advise+'】一句问题。可请'+Object.values(ROLES).join('、')+'，一次只问一个问题，每句用户消息最多请一次。':''
       const instructions=[prompt,hint,o.grp&&rules(o.grp)].filter(Boolean).join('\n\n')
