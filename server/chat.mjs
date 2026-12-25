@@ -21,6 +21,7 @@ import * as antigravity from './runners/antigravity.mjs'
 const runners={claude,codex,antigravity}
 const NAME={claude:'Claude',codex:'GPT',antigravity:'Gemini'}
 const HOW={claude:'没找到 Claude 命令行',codex:'没找到 codex 命令行',antigravity:'没找到 agy 命令行'}
+const SECRETISH=/(?<![\w-])(?:sk-|gh[pousr]_|github_pat_|AKIA|AIza|xox[a-z]-|eyJ|Bearer)/
 const bad=m=>new HubError(400,'bad_request',m)
 const encode=dir=>dir.replace(/[^a-zA-Z0-9]/g,'-') // Claude 给项目文件夹起名的办法
 
@@ -35,8 +36,8 @@ function check(b,needText=true){
 const START_MS=120000 // 命令行这么久还没准备好就算启动失败
 const inside=(a,b)=>a===b||b.startsWith(a.endsWith(path.sep)?a:a+path.sep)
 export class Chat{
-  constructor(db,{home,sourceHome,classify,cli={}}){
-    Object.assign(this,{db,sourceHome,cli,active:new Map(),starts:new Set(),asking:new Set(),folders:new Set(),emit:()=>{}})
+  constructor(db,{home,sourceHome,classify,cli={},runners:injected}){ // injected：测试里换假的 runner
+    Object.assign(this,{db,sourceHome,cli,runners:injected??runners,active:new Map(),starts:new Set(),asking:new Set(),folders:new Set(),emit:()=>{}})
     this.classify=classify
     this.settings=new Settings(home)
     this.reviews=new Reviews(this)
@@ -206,6 +207,7 @@ export class Chat{
       if(b.provider&&b.provider!==run.o.provider||b.role!==undefined&&b.role!==run.o.role)
         throw new HubError(409,'switch_busy','等这一轮做完（或先停止）再换。')
       run.skipReview=true
+      if(run.status==='finishing')return this.enqueue(run,b,mode==='interrupt') // 答完了、改动后快照还在存，话先排着，存完接着跑
       if(run.status==='starting'&&mode==='interrupt'){run.replaced=true;return this.enqueue(run,b,true)} // 还没启动好，一启动就打断
       if(run.status==='stopping'&&mode==='steer'||run.status==='starting')return this.enqueue(run,b)
       if(mode==='interrupt'){this.enqueue(run,b,true);this.halt(run);return [202,{runId:run.id,queued:true}]}
@@ -266,13 +268,14 @@ export class Chat{
     if(this.active.has(o.threadId))throw new HubError(409,'thread_busy','这个会话刚刚已经开始跑了，稍等再发。')
     o.role??=null
     const unlock=this.lock(o.cwd),P=s=>this.db.prepare(s)
-    const run={id:uid(),threadId:o.threadId,o,startedAt:Date.now(),status:'starting',live:[{kind:'user',text:o.text}],queue,block:null}
+    const run={id:uid(),threadId:o.threadId,o,startedAt:Date.now(),status:'starting',live:[{kind:'user',text:o.text}],queue,block:null,quit:new AbortController()}
     this.active.set(o.threadId,run)
     let saved=false,timer,slow=false
     const onProc=p=>{
       run.proc=p
       if(run.cancel)p.kill()
-      timer=setTimeout(()=>{slow=true;p.kill()},START_MS)
+      clearTimeout(timer)
+      if(run.status==='starting')timer=setTimeout(()=>{slow=true;p.kill()},START_MS) // 常驻进程中途死了会重开再叫一次，已经在答就不计时
     }
     const save=()=>{
       P('INSERT INTO runs(id,thread_id,cwd,status,model,effort,before_ref,started_at,pick,text,review_id,review_round,provider,role,sent) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,0)').run(run.id,o.threadId,o.cwd,'running',o.model,o.effort,run.before??null,run.startedAt,o.pick&&JSON.stringify(o.pick),mask(o.text),o.reviewId??null,o.round??null,o.provider,o.role)
@@ -281,24 +284,31 @@ export class Chat{
     const live={
       begin:()=>{run.block=null},
       text:(t,key)=>{
-        if(!run.block||key!==run.key){run.block={kind:'text',text:''};run.key=key;run.live.push(run.block)}
+        const fresh=!run.block||key!==run.key
+        if(fresh){run.block={kind:'text',text:''};run.key=key;run.live.push(run.block)}
         run.block.text+=t
-        this.push(run)
+        if(fresh)this.pushNow(run) // 新的一段：整份发一次，首个字马上出来
+        else this.delta(run) // 接着长的一段：只发新增的字
       },
       tool:(name,text)=>{run.block=null;run.live.push({kind:'tool',text:text?name+'：'+text:name});this.push(run)}
     }
     try{
       this.emit('run',{threadId:o.threadId});this.push(run)
-      if(o.auto)Object.assign(o,await auto(this,o,p=>{run.proc=p;if(run.cancel)p.kill()}));this.push(run)
-      if(run.cancel)throw new HubError(409,'stopped','已停止')
-      try{run.before=await this.snaps.take(o.cwd)}catch(e){if(!o.force||e.code!=='no_snapshot')throw e}
+      const role=o.role&&this.settings.values.roles[o.role],readOnly=o.readOnly||role?.readOnly
+      if(!o.auto)run.warm=this.warmUp(o,o.model,o.effort,readOnly,run.quit.signal) // 自动选档要等选完才知道模型；手选的现在就能备
+      // 选档、发送前快照、备命令行并行。快照必须在命令行动文件之前存好（撤回靠它），下面 await 完才往下走
+      const picking=o.auto?auto(this,o).then(p=>{Object.assign(o,p);run.warm=this.warmUp(o,p.model,p.effort,readOnly,run.quit.signal);this.push(run)}):null
+      const taking=this.snaps.take(o.cwd).then(ref=>{run.before=ref},e=>{if(!o.force||e.code!=='no_snapshot')throw e})
+      const [pk,tk]=await Promise.allSettled([picking,taking])
+      for(const x of [pk,tk])if(x.status==='rejected')throw x.reason
+      if(run.cancel)await Promise.race([run.warm,new Promise(r=>setTimeout(r,3000))]) // 等预热的进程退干净，再说「已停止」
       if(run.cancel)throw new HubError(409,'stopped','已停止')
       if(!o.fresh)save()
-      const role=o.role&&this.settings.values.roles[o.role],had=o.prior?o.prior.back.key:o.nativeId&&this.other(o.threadId,o.provider)?.role_key
+      const had=o.prior?o.prior.back.key:o.nativeId&&this.other(o.threadId,o.provider)?.role_key
       const prompt=(role?.prompt.trim()??'')+(role?.readOnly&&o.provider==='antigravity'?'\n这里不能运行终端命令，要看文件就用读文件工具。':'') // 它一碰命令被拒，整轮就白跑
       const key=prompt?roleKey({name:ROLES[o.role],prompt}):null
       const intro=key===(had||null)?'':key?rolePrefix(ROLES[o.role],prompt):roleOff() // 说明只在变了的时候发一次
-      run.handle=await runners[o.provider].run({...o,text:intro+(o.card??'')+o.text,readOnly:o.readOnly||role?.readOnly,live,onProc,onNative:id=>{o.fresh(id);save()}})
+      run.handle=await this.runners[o.provider].run({...o,text:intro+(o.card??'')+o.text,readOnly,live,onProc,onNative:id=>{o.fresh(id);save()}})
       tx(this.db,()=>{
         const id=this.other(o.threadId,o.provider)?.id
         if(!id)return
@@ -327,10 +337,15 @@ export class Chat{
     const {o}=run
     let r
     try{r=await run.handle.done}catch(e){r={status:'error',error:e.message}}
+    const said=r.status==='done'||run.live.some(b=>b.kind!=='user') // 一个字没答就停了：可能根本没收到前情
+    // 答完了：先告诉界面 status='finishing'（答案都在了，可以当完成显示），不等改动后快照。
+    // active 仍在、文件夹仍锁着，直到快照存完；这期间发来的话一律排队。「能否撤回」和改动清单也要等快照存完才写
+    run.status='finishing'
+    clearTimeout(run.timer);run.timer=null;clearTimeout(run.dtimer);run.dtimer=null
+    this.emitLive(run)
     let after=null,files=[],note=[r.error,run.dropped&&'被后来的打断取代，没有发出：'+run.dropped.join(' / ')].filter(Boolean).join('\n')||null
     if(run.before)try{after=await this.snaps.take(o.cwd);files=await this.snaps.diff(o.cwd,run.before,after)}
       catch(e){after=null;note=[note,'改动后的快照没存成，这一轮不能撤回：'+e.message].filter(Boolean).join('\n')}
-    const said=r.status==='done'||run.live.some(b=>b.kind!=='user') // 一个字没答就停了：可能根本没收到前情
     this.db.prepare('UPDATE runs SET status=?,error=?,after_ref=?,changed_files=?,ended_at=?,text=?,answer=?,sent=? WHERE id=?').run(run.stopped?'interrupted':r.status,mask(note),after,JSON.stringify(files),Date.now(),mask(o.text),lastAnswer(run.live),+said,run.id)
     if(!said&&o.back&&(r.status==='error'||!run.queue.length))this.back({...o,joined:o.joined??o.prior?.joined})
     if(o.readOnly)this.reviews.changed(run,after,files)
@@ -367,24 +382,50 @@ export class Chat{
   }
   halt(run){
     run.stopped=true
+    if(run.status==='finishing')return // 已经答完，只剩存快照，没什么可停的
     run.status='stopping'
     if(run.handle)run.handle.stop()
-    else{run.cancel=true;run.proc?.kill()}
+    else{run.cancel=true;run.quit.abort();run.proc?.kill()}
     this.push(run)
   }
   async stop(id){
     for(const token of this.sending?.get(id)??[])token.cancel=true
     this.reviews.stop(id)
     const run=this.active.get(id)
-    if(run&&!run.o.reviewId){run.queue.length=0;this.halt(run)}
+    if(run&&!run.o.reviewId){run.queue.length=0;this.halt(run)} // 答完存快照时 halt 只记一笔，不改状态
     return [200,{}]
   }
   shape(run){return {provider:run.o.provider,role:run.o.role,runId:run.id,startedAt:run.startedAt,status:run.status,model:run.o.model,effort:run.o.effort,pick:run.o.pick,auto:!!run.o.auto,live:run.live,queued:run.queue.map(q=>q.text)}}
+  // 记下客户端手里有的是什么（遮盖后的字），之后的 delta 才接得上
+  mark(run){const b=run.block,l=run.live;run.sent=b&&l[l.length-1]===b?{i:l.length-1,m:mask(b.text)}:null}
+  emitLive(run){
+    if(this.active.get(run.threadId)!==run)return
+    this.mark(run)
+    this.emit('live',{threadId:run.threadId,active:this.shape(run)})
+  }
   push(run){ // 合并 120ms 内的小片段
-    run.timer??=setTimeout(()=>{
-      run.timer=null
-      if(this.active.get(run.threadId)===run)this.emit('live',{threadId:run.threadId,active:this.shape(run)})
-    },120)
+    run.timer??=setTimeout(()=>{run.timer=null;this.emitLive(run)},120)
+  }
+  pushNow(run){clearTimeout(run.timer);run.timer=null;this.emitLive(run)}
+  // 长回答只发新增的字：首个字马上发，之后 30ms 合并一次
+  delta(run){
+    if(run.dtimer)return
+    const again=()=>{run.dtimer=setTimeout(()=>{run.dtimer=null;if(this.sendDelta(run))again()},30)}
+    if(this.sendDelta(run))again()
+  }
+  sendDelta(run){
+    const b=run.block,l=run.live,i=l.length-1
+    if(!b||l[i]!==b||run.status==='finishing'||this.active.get(run.threadId)!==run)return false
+    let end=b.text.length,s=end
+    for(const lim=Math.max(0,end-256);s>lim&&!/\s/.test(b.text[s-1]);)s--
+    const tail=b.text.slice(s),key=process.env.TYPESAFE_API_KEY
+    if(tail&&(SECRETISH.test(tail)||key&&tail.length>=4&&key.startsWith(tail)))end=s // 像密钥开头的词先不发，认得出来再说
+    const sent=run.sent?.i===i?run.sent.m:'',m=mask(b.text.slice(0,end))
+    if(sent.startsWith(m))return false
+    if(!m.startsWith(sent)){this.pushNow(run);return false} // 后来才认出是密钥：遮盖改了已发的字，整份重发
+    this.emit('delta',{threadId:run.threadId,runId:run.id,i,at:sent.length,text:m.slice(sent.length)})
+    run.sent={i,m}
+    return true
   }
   view(id){
     const n=this.native(id),run=this.active.get(id)
@@ -397,7 +438,36 @@ export class Chat{
     }).filter(r=>r.status!=='running')
     const latest=this.reviews.latest(id)
     const seenAt=Math.max(this.reviews.last(id)?.ended_at??0,latest?.updated_at??0)
-    return {seenAt,review:this.reviews.view(id,latest),canSend:!reason,reason,active:run?this.shape(run):null,runs}
+    return {seenAt,review:this.reviews.view(id,latest),canSend:!reason,reason,active:run?(this.mark(run),this.shape(run)):null,runs}
+  }
+  // 提前备好命令行（不发话、不花额度）；备不成也不影响正常发送
+  warmUp(o,model,effort,readOnly,signal){
+    if(this.closing)return
+    try{
+      return Promise.resolve(this.runners[o.provider].warm?.({cmd:o.cmd,cwd:o.cwd,nativeId:o.nativeId,desktop:o.desktop,readOnly:!!readOnly,model:model??null,effort:effort??null,signal})).catch(()=>{})
+    }catch{}
+  }
+  // 用户点开会话时，界面先叫一声；总是回 202，备不备得成都不报错
+  async warm(id,b){
+    try{
+      if(this.closing||this.active.has(id)||!b||typeof b!=='object'||b.provider!==undefined&&!Object.hasOwn(runners,b.provider))return [202,{}]
+      const now=this.native(id)
+      if(!now||this.reason(now))return [202,{}]
+      const provider=b.provider??now.provider,n=provider!==now.provider?this.other(id,provider):now
+      const from=n??now
+      if(!from.cwd&&from.provider==='antigravity')return [202,{}] // 要先开命令行才查得到文件夹，不为备机去做这件事
+      const role=b.role===undefined?now.role:b.role,def=role&&Object.hasOwn(ROLES,role)&&this.settings.values.roles[role]
+      const ok=x=>typeof x==='string'&&/^[\w.:[\]-]{1,80}$/.test(x)?x:null
+      this.warmUp({provider,cwd:await this.cwdOf(from),cmd:this.cmd(provider),nativeId:n?.native_id,desktop:n?this.desktop(n):false},ok(b.model),ok(b.effort),def?.readOnly)
+    }catch{}
+    return [202,{}]
+  }
+  // 常用的列表缓存一小时，选档时不用再等命令行列一遍
+  cached(id){
+    const c=this.listed??={},e=c[id]
+    if(e&&Date.now()-e.at<3600000)return e.p
+    const p=this.list(id);c[id]={at:Date.now(),p};p.catch(()=>{delete c[id]})
+    return p
   }
   async undo(id,b){
     const r=this.db.prepare('SELECT * FROM runs WHERE id=?').get(id)
@@ -407,6 +477,8 @@ export class Chat{
     if(job){this.reviews.stop(r.thread_id);await job.done}
     const cwd=this.dir(r.cwd),unlock=this.lock(cwd)
     try{
+      // 先放开这个会话占着的常驻进程，免得它缓存着旧文件内容
+      await Promise.allSettled(this.db.prepare("SELECT provider,native_id FROM natives WHERE thread_id=? AND state!='missing'").all(r.thread_id).map(n=>this.runners[n.provider]?.release?.({nativeId:n.native_id})))
       const r2=await this.snaps.undo(cwd,r.before_ref,r.after_ref,b.force===true)
       this.db.prepare('UPDATE runs SET undone_at=? WHERE id=?').run(Date.now(),id)
       this.emit('run',{threadId:r.thread_id})
@@ -450,7 +522,9 @@ export class Chat{
     await Promise.allSettled([...this.starts,...[...this.asking].map(p=>p.exited)]) // 还在启动的也等它退干净
     const all=[...this.active.values()]
     for(const r of all)r.handle.kill()
+    const down=Promise.allSettled(Object.values(this.runners).map(x=>x.close?.())) // 常驻进程也要退干净
     await Promise.allSettled(all.map(r=>r.finished))
+    await down
     await this.reviews?.idle()
     await this.cleaning
     await this.health?.idle()

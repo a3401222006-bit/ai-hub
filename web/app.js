@@ -412,7 +412,7 @@ function renderLive() {
   // 话都已经在记录里了，剩下的工具行也一起撤
   if (held && !entries.some(e => e.key[0] === 'u' || e.key[0] === 't')) { dropHold(); liveEl.replaceChildren(); lv.cache.clear(); renderPending(); return }
   if (!held) {
-    const state = act.status === 'stopping' ? '正在停止…' : !hasText ? (act.status === 'starting' ? (act.auto && !act.pick ? '正在判断难度…' : '正在启动…') : '正在处理…') : '';
+    const state = act.status === 'finishing' ? '' : act.status === 'stopping' ? '正在停止…' : !hasText ? (act.status === 'starting' ? (act.auto && !act.pick ? '正在判断难度…' : '正在启动…') : '正在处理…') : '';
     if (state) entries.push({ key: 'state', sig: state, make: () => ({ node: el('p', 'live-state', state) }) });
     if ('model' in act || act.pick) { const note = modelNote(act); entries.push({ key: 'note', sig: note.textContent, make: () => ({ node: note }) }) }
   }
@@ -770,7 +770,7 @@ function renderEfforts(wantEffort) {
   ef.value = list.includes(prev) ? prev : '';
 }
 function renderRunControls() {
-  const act = !S.newChat && S.run?.active || null, stop = $('stop'), mode = $('mode'), qbox = $('queued');
+  const run = !S.newChat && S.run?.active || null, act = run?.status === 'finishing' && !run.queued?.length ? null : run, stop = $('stop'), mode = $('mode'), qbox = $('queued');
   stop.hidden = !act && !reviewBusy(S.run?.review); mode.hidden = !act;
   if (!act) { stop.disabled = false; stop.textContent = '停止' }
   if (act) {

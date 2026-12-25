@@ -45,6 +45,33 @@ export function take(kind,want){
   if(best){best.busy=true;clearTimeout(best.timer)}
   return best
 }
+// 提前备进程。还没备好用户就发话了：由那一轮直接接手（adopt），不再另开一个；一分钟还没好就关掉
+const warming=new Map()
+export async function prewarm(kind,key,start,signal){
+  const k=kind+key
+  if(warming.has(k))return
+  const w={taken:false,launched:start()};warming.set(k,w)
+  let timer,quit
+  try{
+    const e=await w.launched
+    quit=()=>{if(!w.taken)e.kill()} // 用户这时点了停止：还没备好的就关掉，可能是卡住了
+    if(signal?.aborted)quit()
+    signal?.addEventListener('abort',quit,{once:true})
+    timer=setTimeout(()=>{if(!w.taken)e.kill()},60000);timer.unref()
+    await e.ready
+    if(!w.taken)give(e)
+  }catch{}finally{
+    clearTimeout(timer);signal?.removeEventListener('abort',quit)
+    if(warming.get(k)===w)warming.delete(k)
+  }
+}
+export async function adopt(kind,key){
+  const w=warming.get(kind+key)
+  if(!w)return
+  w.taken=true;warming.delete(kind+key)
+  const e=await w.launched.catch(()=>{})
+  return e&&!e.closing?e:undefined
+}
 // 一轮答完（或用完）：放回空闲池，超过上限先关最旧的
 export function give(e){
   if(e.closing)return

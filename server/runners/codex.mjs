@@ -38,7 +38,7 @@ const argsOf=async(cmd,cwd,readOnly)=>['app-server',...readOnly?await readOnlyAr
 async function grab(key,want,o){
   for(;;){
     const e=pool.take('codex',x=>x.key!==key?0:want&&x.thread===want?2:!x.thread?1:0)
-    if(!e)return
+    if(!e)return pool.adopt('codex',key)
     await e.settled
     if(e.closing)continue // 等的时候进程已经没了
     const back=e.thread&&(e.model&&!o.model||e.effort&&!o.effort) // 指定过模型或强度，现在要用默认：在线切不回去，换新进程
@@ -46,15 +46,12 @@ async function grab(key,want,o){
     e.kill();await e.p.exited // 退干净了才能重新接这个会话，不然还占着写入权
   }
 }
-const pending=new Map()
 // 提前备好进程（只握手，不碰会话，不花额度）；失败静默
-export async function warm({cmd,cwd,nativeId,readOnly}){
+export async function warm({cmd,cwd,nativeId,readOnly,signal}){
   try{
     const args=await argsOf(cmd,cwd,readOnly),key=keyOf(cmd,args,cwd),want=nativeId?.slice(-36)
-    if(pool.has('codex',x=>x.key===key&&(!x.thread||x.thread===want))||pending.has(key))return
-    const p=open(cmd,args,cwd).then(async e=>{await e.ready;return e})
-    pending.set(key,p)
-    try{pool.give(await p)}finally{pending.delete(key)}
+    if(pool.has('codex',x=>x.key===key&&(!x.thread||x.thread===want)))return
+    await pool.prewarm('codex',key,()=>open(cmd,args,cwd),signal)
   }catch{}
 }
 export const release=({nativeId})=>pool.drop('codex',e=>e.thread===nativeId?.slice(-36))

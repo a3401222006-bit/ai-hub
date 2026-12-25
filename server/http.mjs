@@ -125,7 +125,7 @@ export function api(db,chat){
         route==='reviews'&&action==='resolve'?'resolve':route==='threads'&&action==='seen'?'seen':
         route==='stop-all'&&!id?'stopAll':null
       const post=req.method==='POST'&&chat&&(reviewPost||(
-        route==='chats'&&!id?'create':route==='threads'&&['send','stop','branch'].includes(action)?action:route==='runs'&&action==='undo'?'undo':null))
+        route==='chats'&&!id?'create':route==='threads'&&['send','stop','branch','warm'].includes(action)?action:route==='runs'&&action==='undo'?'undo':null))
       const settings=route==='settings'&&!id&&chat
       if(!post&&(req.method!=='PATCH'||!settings&&(route!=='threads'||!id||action)))return send(405)
       const chunks=[]
@@ -136,7 +136,7 @@ export function api(db,chat){
         chunks.push(chunk)
       }
       let body
-      try{body=!size&&reviewPost?{}:JSON.parse(Buffer.concat(chunks).toString())}catch(e){
+      try{body=!size&&(reviewPost||post==='warm')?{}:JSON.parse(Buffer.concat(chunks).toString())}catch(e){
         if(settings)return send(400,{error:'bad_request',message:'设置内容的格式不对。'})
         throw e
       }

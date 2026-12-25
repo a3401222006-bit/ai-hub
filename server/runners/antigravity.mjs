@@ -9,7 +9,7 @@ const args=desktop=>['acp','--dangerously-skip-permissions',...desktop?['--app-d
 const IDLE=300000
 const keyOf=(cmd,a,cwd)=>JSON.stringify([cmd,a,cwd])
 // 冷启动（约 3.5 秒）发生在第一次 session/list、load 或 new；握手后先 list 一次，后面的 load/new 就是几十毫秒（2026-12-25 实测）
-const open=(cmd,a,cwd,warmUp)=>pool.open('agy',{cmd,args:a,cwd,idleMs:IDLE,init:async e=>{await e.c.call('initialize',init);if(warmUp)await e.c.call('session/list',{})}})
+const open=(cmd,a,cwd,warmUp,then)=>pool.open('agy',{cmd,args:a,cwd,idleMs:IDLE,init:async e=>{await e.c.call('initialize',init);if(warmUp)await e.c.call('session/list',{});await then?.(e)}})
 // 会话文件：用来看我们上一轮之后有没有被别处写过
 const fileOf=(id,desktop)=>{
   const dirs=(desktop?['antigravity','antigravity-cli']:['antigravity-cli','antigravity']).map(d=>path.join(os.homedir(),'.gemini',d,'brain',id,'.system_generated','logs','transcript_full.jsonl'))
@@ -24,7 +24,7 @@ const note=(e,id,desktop)=>{
 async function grab(key,id,model){
   for(;;){
     const e=pool.take('agy',x=>x.key!==key?0:id&&x.sessions.has(id)?2:1)
-    if(!e)return
+    if(!e)return pool.adopt('agy',key)
     await e.settled
     if(e.closing)continue
     const s=id&&e.sessions.get(id)
@@ -32,18 +32,13 @@ async function grab(key,id,model){
     e.kill();await e.p.exited
   }
 }
-const pending=new Map()
-export async function warm({cmd,cwd,nativeId,desktop,readOnly}){
+export async function warm({cmd,cwd,nativeId,desktop,readOnly,signal}){
   try{
     const a=readOnly?['acp']:args(desktop),key=keyOf(cmd,a,cwd)
-    if(pool.has('agy',x=>x.key===key&&(!nativeId||x.sessions.has(nativeId)))||pending.has(key))return
-    const p=open(cmd,a,cwd,true).then(async e=>{await e.ready;return e})
-    pending.set(key,p)
-    try{
-      const e=await p
+    if(pool.has('agy',x=>x.key===key&&(!nativeId||x.sessions.has(nativeId))))return
+    await pool.prewarm('agy',key,()=>open(cmd,a,cwd,true,async e=>{
       if(nativeId)try{await e.c.call('session/load',{sessionId:nativeId,cwd,mcpServers:[]});e.sessions.set(nativeId,{});note(e,nativeId,desktop)}catch{}
-      pool.give(e)
-    }finally{pending.delete(key)}
+    }),signal)
   }catch{}
 }
 export const release=({nativeId})=>pool.drop('agy',e=>e.sessions.has(nativeId))

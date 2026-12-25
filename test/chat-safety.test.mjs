@@ -100,7 +100,7 @@ test('别的网站打不开查询接口；命令行派活不会带走用户自�
 test('查旧会话的文件夹时卡住，关总管也会结束那个进程', async () => {
   const env = makeEnv('ai-hub-ask-'), log = path.join(env.root, 'log')
   const c = Object.create(Chat.prototype)
-  Object.assign(c, { db: { prepare: () => ({ run() { throw Error('库已关') }, get: () => ({}) }) }, asking: new Set(), starts: new Set(), active: new Map(), cli: { antigravity: [process.execPath, '-e', 'setInterval(()=>{},1000)'] }, native: () => ({ provider: 'antigravity', origin: 'app' }) })
+  Object.assign(c, { db: { prepare: () => ({ run() { throw Error('库已关') }, get: () => ({}) }) }, asking: new Set(), starts: new Set(), active: new Map(), runners: {}, cli: { antigravity: [process.execPath, '-e', 'setInterval(()=>{},1000)'] }, native: () => ({ provider: 'antigravity', origin: 'app' }) })
   try {
     const sent = c.send('t', { text: 'hi', force: true }).catch(e => e)
     await waitUntil(async () => c.asking.size, { label: '启动' })

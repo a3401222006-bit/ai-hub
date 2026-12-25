@@ -51,6 +51,7 @@ function park(e){ // 放进空闲池
 const same=(e,o,id)=>!e.dead&&e.nativeId===id&&e.cmd===JSON.stringify(o.cmd)&&e.cwd===o.cwd&&e.readOnly===!!o.readOnly&&e.effort===o.effort
 // 取一个能用的空闲进程；同一会话有但不能用的，关掉（免得两个进程写同一个文件）
 async function claim(o,id){
+  await spawning.get(id) // 正在备的那个等它备好，别再开第二个
   for(const e of [...idle]){
     if(e.dead||e.nativeId!==id)continue
     idle.delete(e);clearTimeout(e.timer)
@@ -70,11 +71,12 @@ async function claim(o,id){
   }
 }
 
+const spawning=new Map()
 export async function warm(o){
   try{
-    if(!o.nativeId||[...idle].some(e=>same(e,o,o.nativeId)&&e.model===o.model))return
-    const e=await spawnEntry(o,o.nativeId,true)
-    park(e)
+    if(!o.nativeId||[...idle].some(e=>same(e,o,o.nativeId)&&e.model===o.model)||spawning.has(o.nativeId))return
+    const p=spawnEntry(o,o.nativeId,true).then(park,()=>{}).finally(()=>spawning.delete(o.nativeId))
+    spawning.set(o.nativeId,p);await p
   }catch{}
 }
 export function release({nativeId}){for(const e of all)if(e.nativeId===nativeId&&idle.has(e)){idle.delete(e);e.p.kill()}}
