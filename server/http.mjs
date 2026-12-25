@@ -67,6 +67,7 @@ function full(i){
   }finally{fs.closeSync(fd)}
 }
 export function api(db,chat){
+  const claims=new Map() // 哪个窗口领走了哪批没发出的话
   const P=sql=>db.prepare(sql)
   const clients=new Map(),flow=flows(db)
   let progress={scanning:true,filesTotal:0,filesDone:0}
@@ -151,17 +152,21 @@ export function api(db,chat){
         if(!body||typeof body!=='object')return send(400)
         try{
           if(clear){ // 话已经拿回去了，「没有发出」那行也一起收掉
+            const had=claims.get(id)
+            if(had&&had.key===body.key)return send(200,{unsent:had.unsent}) // 上次的回信没收到，再问一遍还给同一批
             const row=P('SELECT error,unsent FROM runs WHERE id=?').get(id)
             const error=row?.error?.split('\n').filter(l=>!/^有 \d+ 句.*没有发出$/.test(l)).join('\n')||null
             P('UPDATE runs SET unsent=NULL,error=? WHERE id=?').run(error,id)
-            return send(200,{unsent:JSON.parse(row?.unsent??'[]')}) // 谁先领到算谁的，两个窗口不会各放一遍
+            const unsent=JSON.parse(row?.unsent??'[]')
+            if(body.key&&unsent.length){claims.set(id,{key:body.key,unsent});if(claims.size>50)claims.delete(claims.keys().next().value)}
+            return send(200,{unsent}) // 谁先领到算谁的，两个窗口不会各放一遍
           }
           if(post==='seen')return send(...chat.reviews.seen(id,body.at))
           return send(...await (reviewPost?chat.reviews[post](id,body):post==='create'?chat.create(body):chat[post](id,body)))
         }
         catch(e){
           if(!e.code||!e.status)console.error(e)
-          return send(e.status??500,{error:e.status?e.code:'failed',message:e.message,files:e.files,unsent:e.unsent})
+          return send(e.status??500,{error:e.status?e.code:'failed',message:e.message,files:e.files,unsent:e.unsent,given:e.given||undefined})
         }
       }
       if(!body||!Object.keys(body).length)return send(400)

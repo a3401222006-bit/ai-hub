@@ -335,7 +335,7 @@ export class Chat{
       if(saved)try{P("UPDATE runs SET status=?,error=?,unsent=?,ended_at=?,sent=? WHERE id=?").run(run.cancel?'interrupted':'error',lost.error,lost.json,Date.now(),+given,run.id);kept=true}catch(x){console.error('启动失败没记下 '+(x.code??''))}
       if(o.joined&&!given)try{P('DELETE FROM natives WHERE id=? AND NOT EXISTS(SELECT 1 FROM items WHERE native_ref=natives.id) AND NOT EXISTS(SELECT 1 FROM turns WHERE native_ref=natives.id)').run(o.joined)}catch{}
       this.emit('live',{threadId:o.threadId,active:null});this.emit('run',{threadId:o.threadId,ended:kept&&!run.cancel&&run.id})
-      const failure=e.status?e:new HubError(502,'start_failed',NAME[o.provider]+' 没启动成功：'+e.message)
+      const failure=e.status?e:new HubError(502,'start_failed',given?'这句已经发给 '+NAME[o.provider]+' 了，但总管没记下来。先别重发，稍后刷新看看：'+e.message:NAME[o.provider]+' 没启动成功：'+e.message)
       failure.saved=kept;failure.given=given
       if(!kept)failure.unsent=missed(run,null,rest).words
       throw failure
@@ -380,9 +380,10 @@ export class Chat{
     const [next,...rest]=run.queue // 先不取出：下面要是写库失败，兜底那里还找得到
     if(!next)return
     const prior=!said&&o.back?{threadId:o.threadId,joined:o.joined??o.prior?.joined,back:o.back}:null // 前一句没送到，接着的这句也不成就一起退回
-    const lost=(why,remaining=rest.map(q=>q.text))=>{
-      if(prior&&r.status!=='error')this.back(prior)
-      const pending=missed(run,[note,why].filter(Boolean).join('\n'),[next.text,...remaining])
+    const lost=(why,remaining=rest.map(q=>q.text),given)=>{
+      if(prior&&r.status!=='error'&&!given)this.back(prior)
+      if(!this.db.prepare('SELECT unsent FROM runs WHERE id=?').get(run.id)?.unsent)run.dropped=run.cleared=null // 等接力的工夫已经被领走了，别再记一遍
+      const pending=missed(run,[note,why].filter(Boolean).join('\n'),[...given?[]:[next.text],...remaining])
       this.db.prepare('UPDATE runs SET error=?,unsent=? WHERE id=?').run(pending.error,pending.json,run.id)
       this.emit('run',{threadId:run.threadId,ended:!run.stopped&&run.id})
     }
@@ -392,7 +393,7 @@ export class Chat{
     if(!n)return lost('会话文件不在了')
     run.queue=[]
     const going=this.start({threadId:o.threadId,provider:o.provider,cwd:o.cwd,cmd:o.cmd,chained:true,role:o.role,card:said?null:o.card,prior,nativeId:n.native_id,desktop:this.desktop(n),...next},rest).catch(e=>{
-      if(!e.saved)return lost(e.message,e.unsent)
+      if(!e.saved)return lost(e.message,e.unsent,e.given)
       if(prior&&!e.given){this.back(prior);this.emit('run',{threadId:run.threadId})} // 那一轮自己记下了错误，这里只管退回原来的 AI
     }).catch(e=>console.error('没发出的话没记下 '+(e?.code??''))).then(()=>this.starts.delete(going))
     this.starts.add(going) // 关后台时也等这几笔写完

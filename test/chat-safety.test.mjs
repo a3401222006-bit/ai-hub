@@ -45,7 +45,7 @@ test('命令行启动后不应答时关总管，不留进程', () => hung(async 
 
 test('排队的第一句没启动成功，后面几句也记下来', async () => {
   const saved = [], c = Object.create(Chat.prototype)
-  Object.assign(c, { db: { prepare: () => ({ run: (...a) => saved.push(a) }) }, starts: new Set(), active: new Map(), emit() {}, native: () => ({ native_id: 'n' }), desktop: () => false, launch: async () => { throw Error('坏了') } })
+  Object.assign(c, { db: { prepare: () => ({ run: (...a) => saved.push(a), get: () => null }) }, starts: new Set(), active: new Map(), emit() {}, native: () => ({ native_id: 'n' }), desktop: () => false, launch: async () => { throw Error('坏了') } })
   await c.finish({ o: {}, id: 'A', handle: { done: Promise.resolve({ status: 'done' }) }, queue: [{ text: 'B' }, { text: 'C' }] }, () => {})
   await new Promise(r => setTimeout(r, 20))
   assert.match(saved.at(-1)[0], /坏了\n有 2 句排队的话没有发出/)

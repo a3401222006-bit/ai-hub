@@ -59,7 +59,7 @@ async function api(path, body, method = body !== undefined ? 'PATCH' : 'GET') {
   const opts = method === 'GET' ? { headers: { 'x-ai-hub': '1' } } : { method, headers: { 'x-ai-hub': '1', ...(body !== undefined ? { 'content-type': 'application/json' } : {}) }, ...(body !== undefined ? { body: JSON.stringify(body) } : {}) };
   const r = await fetch(path, opts);
   const data = await r.json().catch(() => ({}));
-  if (!r.ok) throw Object.assign(new Error(data.message || 'HTTP ' + r.status), { status: r.status, error: data.error, files: data.files, unsent: data.unsent });
+  if (!r.ok) throw Object.assign(new Error(data.message || 'HTTP ' + r.status), { status: r.status, error: data.error, files: data.files, unsent: data.unsent, given: data.given });
   return data;
 }
 async function withForce(fn, lost) {
@@ -490,6 +490,7 @@ function renderReview() {
   if (!S.run.active && r?.status === 'done' && !reviewBusy(v) && v?.status !== 'needs_you')
     post(reviewEl, '请别的 AI 复核', 'runs/' + r.id + '/review');
 }
+const claim = Math.random().toString(36).slice(2); // 这个窗口的记号，回信丢了能再领同一批
 function recovery(box, run) {
   if (run.unsent?.length) {
     const row = el('div', 'run-row'), btn = el('button', '', '放回输入框');
@@ -499,7 +500,7 @@ function recovery(box, run) {
       const key = draftKey();
       btn.disabled = true;
       try {
-        const { unsent } = await api('/api/runs/' + run.id + '/unsent/clear', {}, 'POST');
+        const { unsent } = await api('/api/runs/' + run.id + '/unsent/clear', { key: claim }, 'POST');
         if (unsent.length) putBack(key, unsent.join('\n\n'));
         delete run.unsent;
         if (S.cur) await loadRun(S.cur, S.token);
@@ -910,11 +911,11 @@ async function send(e) {
         if (S.pending.includes(p)) { await refresh().catch(() => { }); dropPending(p) } // 这一轮已经结束的话，等记录里出现
       }
     }
-  } catch (err) { failed = { unsent: err?.unsent, message: err?.message || '发送失败。' } }
+  } catch (err) { failed = { given: err?.given, unsent: err?.unsent, message: err?.message || '发送失败。' } }
   S.inflight.delete(key);
   if (failed) {
     dropPending(p);
-    giveBack(key, [text, ...(failed.unsent || [])].join('\n\n'), failed.message);
+    giveBack(key, [...(failed.given ? [] : [text]), ...(failed.unsent || [])].join('\n\n'), failed.message);
     if (isNew && token === S.token && S.newChat) { $('stage').hidden = true; $('newbox').hidden = false }
   }
   renderSwitch();

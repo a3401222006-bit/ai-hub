@@ -71,7 +71,8 @@ test('停止保留队列、遮住密钥，清空检查请求头',async t=>{
   const url='runs/'+r.id+'/unsent/clear'
   assert.equal((await req(url,{},{})).status,403)
   assert.equal((await req(url,{},{'x-ai-hub':'1',origin:'https://bad.test'})).status,403)
-  assert.equal((await req(url,{})).status,200)
+  assert.deepEqual((await req(url,{key:'甲'})).body.unsent,['[已遮住]'])
+  assert.deepEqual((await req(url,{key:'甲'})).body.unsent,['[已遮住]']) // 回信丢了，同一个窗口能再领
   const cleared=(await req('threads/'+id+'/run')).body.runs[0]
   assert.ok(!('unsent' in cleared))
   assert.equal(cleared.error,null)
@@ -149,4 +150,23 @@ test('结果没存成：排队的话还在，换人也退回去',async t=>{
   assert.deepEqual(r.unsent,['二'])
   assert.equal(r.status,'error')
   assert.equal(backs,1)
+})
+test('被取代的那句已经领走，接力再失败也不会冒出第二遍',async t=>{
+  const gate=Promise.withResolvers(),first=Promise.withResolvers();let n=0
+  const {chat,req,cwd,db}=await rig(t,{runner:{async run({onNative}){
+    if(!n++){onNative('n');return {done:first.promise,stop(){},kill(){},steer:async()=>false}}
+    await gate.promise;throw Error('没起来')
+  }}})
+  chat.snaps.take=async()=>null
+  const {threadId:id,runId}=(await req('chats',{cwd,provider:'claude',text:'一',model:'sonnet'})).body
+  const real=db.prepare.bind(db);db.prepare=q=>{if(n===1&&chat.active.size===1&&q.startsWith('INSERT INTO runs')&&chat.active.get(id)?.id!==runId)throw Error('满');return real(q)}
+  for(const text of ['二','三'])await req('threads/'+id+'/send',{text,mode:'interrupt'})
+  const {promise:slow,resolve:release}=Promise.withResolvers()
+  chat.snaps.take=async()=>{await slow;return null}
+  first.resolve({status:'interrupted'})
+  await waitUntil(()=>chat.active.has(id)&&chat.active.get(id).id!==runId)
+  assert.deepEqual((await req('runs/'+runId+'/unsent/clear',{key:'a'})).body.unsent,['二'])
+  release();gate.resolve()
+  await waitUntil(()=>!chat.active.has(id))
+  assert.deepEqual(JSON.parse(real('SELECT unsent FROM runs WHERE id=?').get(runId).unsent),['三'])
 })
