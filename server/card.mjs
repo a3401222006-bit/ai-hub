@@ -4,7 +4,7 @@ import {mask} from './mask.mjs'
 const names={claude:'Claude',codex:'GPT',antigravity:'Gemini'}
 export const safe=s=>mask(s).replace(/【(交接卡到此|角色说明到此|帮忙结果到此|材料到此|交代到此)】/g,'〔$1〕')
 const feedback=text=>text.startsWith('【帮忙结果 · ')?'帮忙结果':text.startsWith('【复核意见 · ')?'复核意见':null
-const words=s=>s.replace(/\s*\[图片\]\s*/g,'\n').trim()||s // 有字就不留「[图片]」，免得和发送时记的原话对不上
+const words=s=>s.replace(/^(\s*\[图片\])+\s*|(\s*\[图片\])+\s*$/g,'').trim()||s // 有字就不留「[图片]」，免得和发送时记的原话对不上
 const line=s=>s.replace(/\s+/g,' ').trim()
 export function strip(text){
   let s=(text??'').trim().replace(/^<USER_REQUEST>\s*|\s*<\/USER_REQUEST>[\s\S]*$/g,'').replace(/^\/plan\s+/,'').trim()
@@ -62,7 +62,7 @@ export function card(db,threadId,{to,since=0,upto=null,branch=false,repeat=null}
     if(t.grp&&m.author==='user'&&(/【交接卡 · 多人续答 · /.test(m.text)||text.startsWith('【群里 · ')))continue
     if(!text)continue
     if(m.author==='user'){
-      const pic=text.includes('[图片]')
+      const pic=text==='[图片]'||words(text)!==text
       if(current?.pic&&current.text==='[图片]'&&!current.answer&&Math.abs(at-current.at)<1000){current.text=words(text);continue} // Claude 把图和字记成几条，其实是一句
       current={text:words(text),pic,provider:m.provider,at,review:feedback(text)}
       rounds.push(current)

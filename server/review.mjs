@@ -14,7 +14,8 @@ export function verdict(text){
   const lines=text.split(/\r?\n/).filter(x=>x.trim()).slice(-5)
   const tags=new Set()
   for(const line of lines){
-    for(const m of line.replace(/[\s*]/g,'').matchAll(/【结论[:：](通过|要改|要用户定)】/g))tags.add(m[1])
+    const m=/^#*【结论[:：](通过|要改|要用户定)】[。.]?$/.exec(line.replace(/[\s*_`>]/g,'')) // 要单独占一行，正文里引用的不算
+    if(m)tags.add(m[1])
   }
   return tags.size===1?[...tags][0]:null
 }
@@ -73,7 +74,7 @@ export class Reviews{
   }
   update(j,status,note){
     const r=j.row
-    if(j.cancel)status='stopped' // 停过就不能再被晚到的回调改回去
+    if(j.cancel)status=this.chat.closing?r.status:'stopped' // 关总管不算用户停的，留着原状态，下次打开再说明； 停过就不能再被晚到的回调改回去
     if(note)r.note=[r.note,mask(note)].filter(Boolean).join('\n')
     r.status=status
     this.sql(`UPDATE reviews SET status=?,round=?,reviewer=?,opinion=?,note=?,touched=?,review_thread=?,updated_at=? WHERE id=?`)
@@ -127,7 +128,10 @@ export class Reviews{
       if(row.kind!=='help'||j.cancel||c.closing)return
       const base=j.returned??run
       if(c.active.has(t)||c.sending?.has(t)||this.waiting.has(t))return
-      if(c.settings.values.autoReview&&c.native(t)?.origin==='app'&&[run,base].some(x=>JSON.parse(x.changed_files).length)&&this.last(t)?.id===base.id&&!base.undone_at)
+      const check=c.settings.values.autoReview&&c.native(t)?.origin==='app'&&[run,base].some(x=>JSON.parse(x.changed_files).length)&&!base.undone_at
+      // 发回那轮中途出错，做到一半的不自动复核，但要告诉用户没人看过
+      if(check&&row.status==='error'&&this.last(t)?.review_id===row.id)this.update({row},'error','前面改的文件还没有复核。')
+      if(check&&this.last(t)?.id===base.id)
         try{this.begin(base.id)}catch(e){console.error('帮完忙没能接着复核 '+(e.code??''))}
       else if(['passed','error'].includes(row.status))c.emit('run',{threadId:t,ended:this.last(t)?.id})
     })

@@ -46,6 +46,8 @@ async function setup(t,answers=[],settings={}){
 test('结论、顺序、额度和材料',()=>{
   assert.equal(verdict('**【 结论 : 通过 】**'), '通过')
   assert.equal(verdict(pass+'\n'+change),null)
+  assert.equal(verdict('> **【结论：要改】**。'),'要改')
+  assert.equal(verdict('文件里的“【结论：要改】”是示例。\n材料不足，没法判断。'),null)
   assert.equal(verdict(pass+'\na\nb\nc\nd\ne'),null)
   const options={claude:{used:0},codex:{used:0},antigravity:{used:0}}
   for(const [owner,next] of [['claude','codex'],['codex','claude'],['antigravity','codex']])
