@@ -1,3 +1,4 @@
+import {strip} from './card.mjs'
 import fs from 'node:fs'
 import path from 'node:path'
 import {hostname} from 'node:os'
@@ -34,6 +35,22 @@ export function* chunks(fd,start,size){
     if(rows.length)yield rows
   }
 }
+function reorder(db,id){
+  // 时间相同的行用稳定排序保留原文件内的顺序，重导后也能得到同一结果
+  const rows=db.prepare(`SELECT i.n,i.ord,i.created_at,v.rowid source FROM items i
+    LEFT JOIN natives v ON v.id=i.native_ref WHERE i.thread_id=? ORDER BY source,i.raw_offset,i.n`).all(id)
+  let previous,at
+  for(const r of rows){
+    if(r.source!==previous){previous=r.source;at=0}
+    r.time=at=Math.max(at,r.created_at??at)
+  }
+  rows.sort((a,b)=>a.time-b.time)
+  if(rows.every((r,i)=>r.ord===i+1))return
+  db.prepare('UPDATE items SET ord=-ord WHERE thread_id=?').run(id)
+  const set=db.prepare('UPDATE items SET ord=? WHERE n=?')
+  rows.forEach((r,i)=>set.run(i+1,r.n))
+  db.prepare("INSERT INTO events(at,type,thread_id) VALUES(?,'resync',?)").run(Date.now(),id)
+}
 function ingest(db,{file,provider,origin,size},fd){
   const P=sql=>db.prepare(sql),VERSION=VERSIONS[provider]
   const head=Buffer.alloc(Math.min(4096,size))
@@ -53,7 +70,7 @@ function ingest(db,{file,provider,origin,size},fd){
   if(fresh)n={id:uid(),thread_id:uid(),read_offset:0,cursor_state:'{}'}
   const reset=!fresh&&(size<n.read_offset||hash!==n.head_hash||n.adapter_version!==VERSION)
   if(reset){n.read_offset=0;n.cursor_state='{}'}
-  let S=JSON.parse(n.cursor_state),ord=reset?0:P('SELECT coalesce(max(ord),0) m FROM items WHERE thread_id=?').get(n.thread_id).m;
+  let S=JSON.parse(n.cursor_state),ord=0
   const has=P('SELECT 1 FROM items WHERE native_ref=? AND native_key=?'),
     ins=P('INSERT INTO items(id,thread_id,native_ref,native_key,turn_id,kind,author,text,tool_name,tool_status,tool_input,truncated,raw_offset,created_at,ord) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)'),
     upd=P('UPDATE items SET tool_output=?,tool_status=?,output_offset=?,truncated=max(truncated,?) WHERE native_ref=? AND native_key=?'),
@@ -67,7 +84,7 @@ function ingest(db,{file,provider,origin,size},fd){
       // 定时任务和派给 Gemini 的活，默认都不进主列表
       if(origin==='app'&&raw.startsWith('<scheduled-task'))S.origin='scheduled'
       if(provider==='antigravity'&&/^<USER_REQUEST>\s*(?:\/plan\s+)?This is a read-only consultation/.test(raw))S.origin='ask_gemini'
-      const title=raw.replace(/^<USER_REQUEST>\s*([\s\S]*?)(?:<\/USER_REQUEST>[\s\S]*)?$/,'$1').replace(/^\/plan\s+/,'').replace(/\s+/g,' ').trim()
+      const title=strip(raw).replace(/\s+/g,' ').trim()
       if(title&&!title.startsWith('<'))S.first=Array.from(title.slice(0,100)).slice(0,40).join('')
     }
     if(at!=null)S.latest=Math.max(S.latest??at,at)};
@@ -84,16 +101,18 @@ function ingest(db,{file,provider,origin,size},fd){
     tx(db,()=>{
       if(first){
         if(fresh){
-          P('INSERT INTO threads(id,machine) VALUES(?,?)').run(n.thread_id,machine)
+          P('INSERT INTO threads(id,machine,current_ref) VALUES(?,?,?)').run(n.thread_id,machine,n.id)
           P('INSERT INTO natives(id,thread_id,provider,origin,native_id,machine,parent_native_id,path,adapter_version) VALUES(?,?,?,?,?,?,?,?,?)').run(n.id,n.thread_id,provider,origin,nid,machine,parent,file,VERSION)
         }
         if(reset){
           P('DELETE FROM items WHERE native_ref=?').run(n.id)
           P('DELETE FROM turns WHERE native_ref=?').run(n.id)
         }
+        ord=P('SELECT coalesce(max(ord),0) m FROM items WHERE thread_id=?').get(n.thread_id).m
         event(db,n.thread_id)
         first=false
       }
+      const before=ord
       for(const [line,next] of rows){
         try{if(line.length)adapters[provider](JSON.parse(line.toString()),offset,api)}
         catch(e){if(e.code==='ERR_SQLITE_ERROR')throw e;S.errors++}
@@ -102,8 +121,14 @@ function ingest(db,{file,provider,origin,size},fd){
       }
       P("UPDATE natives SET path=?,state='active',head_hash=?,read_offset=?,cursor_state=?,cwd=coalesce(?,cwd),origin=CASE WHEN origin='review' THEN origin ELSE ? END,parent_native_id=coalesce(?,parent_native_id),adapter_version=? WHERE id=?")
         .run(file,hash,offset,JSON.stringify(S),S.cwd??null,S.origin??origin,S.parent??null,VERSION,n.id)
-      P('UPDATE threads SET title=CASE WHEN title_by_user THEN title ELSE ? END, project=?,updated_at=? WHERE id=?')
-        .run(S.custom||S.ai||S.first||'未命名',(S.cwd??n.cwd)?path.win32.basename(S.cwd??n.cwd):null,S.latest??null,n.thread_id)
+      const sources=fresh?[n]:P('SELECT id FROM natives WHERE thread_id=? ORDER BY rowid LIMIT 2').all(n.thread_id)
+      if(sources.length>1){
+        if(ord>before)reorder(db,n.thread_id)
+        P('UPDATE threads SET updated_at=? WHERE id=? AND (updated_at IS NULL OR updated_at<?)').run(S.latest??null,n.thread_id,S.latest??null)
+        if(sources[0].id!==n.id)return
+      }
+      P('UPDATE threads SET title=CASE WHEN title_by_user THEN title ELSE ? END, project=?,updated_at=CASE WHEN ? THEN updated_at ELSE ? END WHERE id=?')
+        .run(S.custom||S.ai||S.first||'未命名',(S.cwd??n.cwd)?path.win32.basename(S.cwd??n.cwd):null,Number(sources.length>1),S.latest??null,n.thread_id)
     })
   }
   for(const rows of chunks(fd,offset,size))save(rows)

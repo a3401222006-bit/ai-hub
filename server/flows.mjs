@@ -1,10 +1,10 @@
+import {strip} from './card.mjs'
 // 「AI 之间」：从会话记录里现算谁派给了谁。规则见 SPEC.md。
 const GPT='mcp__gpt__ask_gpt',GEM='mcp__gemini__ask_gemini',JEV='mcp__jev__ask_jev'
 const TOOLS=[GPT,GEM,JEV,'Agent','Task']
 const KIND={review:'复核',code:'写代码',coding:'写代码',plan:'出方案',debug:'查错',factual:'查事实',knowledge:'查事实',mechanical:'杂活',language:'文字',reasoning:'推理',security:'安全',copy:'文案'}
 const AGY=/\bagy(\.exe)?["']?\s+(-p|--print|--prompt|--mode|--model|--conversation|-r)\b/
 const UUID='[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}'
-const strip=s=>(s??'').replace(/^<USER_REQUEST>\s*|\s*<\/USER_REQUEST>[\s\S]*$/g,'').replace(/^\/plan\s+/,'').trim()
 const flat=s=>strip(s).replace(/\s+/g,'')
 const cut=s=>s==null||s===''?null:s.length>3000?s.slice(0,3000)+'…':s
 // 入参超过 4000 字时库里只有开头，不是完整 JSON，要能从半截里取字段
@@ -33,37 +33,44 @@ export function flows(db){
   function scripted(k){
     if(old.has(k.native_id))return old.get(k.native_id)
     const text=strip(k.first).split(/["\\\n]/)[0].slice(0,80).trim()
-    const c=text.length<8?null:P(`SELECT id,thread_id,native_key,tool_name name,tool_status status,tool_input input,tool_output output,created_at at FROM items
+    const c=text.length<8?null:P(`SELECT id,thread_id,native_ref,native_key,tool_name name,tool_status status,tool_input input,tool_output output,created_at at FROM items
       WHERE kind='tool' AND tool_name IN ('Bash','PowerShell','Write') AND created_at BETWEEN ? AND ? AND instr(tool_input,?)>0 ORDER BY created_at DESC LIMIT 1`).get(k.started-600000,k.started+5000,text)??null
     if(Date.now()-k.started>900000)old.set(k.native_id,c)
     return c
   }
   function build(){
-    const natives=P(`SELECT v.thread_id,v.provider,v.origin,v.native_id,v.parent_native_id,t.title,t.updated_at,
-      (SELECT min(created_at) FROM items WHERE thread_id=v.thread_id) started,
+    const natives=P(`SELECT v.id,t.current_ref,v.thread_id,v.provider,v.origin,v.native_id,v.parent_native_id,t.title,t.updated_at,
+      (SELECT min(created_at) FROM items WHERE thread_id=v.thread_id AND native_ref=v.id) started,
       CASE WHEN v.origin='app' AND v.provider!='antigravity' THEN NULL ELSE
-        (SELECT substr(text,1,4000) FROM items WHERE thread_id=v.thread_id AND author='user' AND kind='message' ORDER BY ord LIMIT 1) END first,
+        (SELECT text FROM items WHERE thread_id=v.thread_id AND native_ref=v.id AND author='user' AND kind='message' ORDER BY ord LIMIT 1) END first,
       v.origin!='review' AND EXISTS(SELECT 1 FROM runs WHERE thread_id=v.thread_id) mine
       FROM natives v JOIN threads t ON t.id=v.thread_id`).all()
-    const byThread=new Map(natives.map(n=>[n.thread_id,n]))
+    const byThread=new Map(natives.filter(n=>n.id===n.current_ref).map(n=>[n.thread_id,n]))
+    const byRef=new Map(natives.map(n=>[n.id,n]))
+    for(const n of natives)if(n.id!==n.current_ref&&byThread.has(n.thread_id)){
+      n.mine=true
+      byThread.get(n.thread_id).mine=true
+    }
     const byNative=new Map(natives.map(n=>[n.provider+'/'+(n.provider==='codex'?n.native_id.slice(-36):n.native_id),n]))
     const kids=natives.filter(n=>!n.mine&&(['ask_gpt','ask_gemini','subagent'].includes(n.origin)||n.origin==='app'&&n.provider==='antigravity'))
     for(const k of kids)k.text=flat(k.first)
-    const cols='id,thread_id,native_key,tool_name name,tool_status status,tool_input input,tool_output output,created_at at'
+    const cols='id,thread_id,native_ref,native_key,tool_name name,tool_status status,tool_input input,tool_output output,created_at at'
     let calls=[...P(`SELECT ${cols} FROM items WHERE kind='tool' AND tool_name IN (${TOOLS.map(()=>'?')})`).all(...TOOLS),
       ...P(`SELECT ${cols} FROM items INDEXED BY items_agy WHERE tool_name IN ('Bash','PowerShell') AND instr(tool_input,'agy')>0`).all().filter(c=>AGY.test(c.input))]
     // 从旧会话分出来的新会话会抄一份历史，同一次调用只算在最早停下的那个会话里
     const once=new Map()
     for(const c of calls){
-      const old=once.get(c.native_key)
-      if(!old||byThread.get(c.thread_id).updated_at<byThread.get(old.thread_id).updated_at)once.set(c.native_key,c)
+      if(!byThread.has(c.thread_id))continue
+      const key=byRef.get(c.native_ref)?.provider+'/'+c.native_key
+      const old=once.get(key)
+      if(!old||byThread.get(c.thread_id).updated_at<byThread.get(old.thread_id).updated_at)once.set(key,c)
     }
     calls=[...once.values()].sort((a,b)=>a.at-b.at)
     const taken=new Map(),steps=new Map() // 子会话 → 调用；会话 → 派出去的活
     const add=(thread,step)=>{if(!steps.has(thread))steps.set(thread,[]);steps.get(thread).push(step)}
     const loose=[]
     for(const c of calls){
-      const from=byThread.get(c.thread_id),out=plain(c.output)
+      const from=byRef.get(c.native_ref)??byThread.get(c.thread_id),out=plain(c.output)
       let kid
       if(c.name===JEV){add(c.thread_id,{call:c,out});continue}
       if(c.name===GPT||c.name===GEM){
@@ -98,21 +105,21 @@ export function flows(db){
     const unlinked=[]
     for(const k of kids)if(!taken.has(k)&&k.origin!=='app'){
       const parent=k.parent_native_id&&byNative.get(k.provider+'/'+k.parent_native_id)
-      const step={call:{id:'k:'+k.thread_id,name:'',at:k.started,status:'done',input:''},out:'',kid:k}
+      const step={call:{native_ref:parent?.id,id:'k:'+k.thread_id,name:'',at:k.started,status:'done',input:''},out:'',kid:k}
       if(parent&&parent!==k)add(parent.thread_id,step);else unlinked.push(step)
       taken.set(k,step.call)
     }
-    for(const r of P(`SELECT u.*,v.thread_id parent,v.reviewer,v.review_thread FROM runs u
-      JOIN reviews v ON v.id=u.review_id ORDER BY u.started_at,u.rowid`).all()){
+    for(const r of P(`SELECT u.*,base.provider initiator,v.thread_id parent,v.reviewer,v.review_thread FROM runs u
+      JOIN reviews v ON v.id=u.review_id JOIN runs base ON base.id=v.run_id ORDER BY u.started_at,u.rowid`).all()){
       const kid=byThread.get(r.review_thread)
-      if(!kid)continue
-      taken.set(kid,true)
+      if(!kid||!byThread.has(r.parent))continue
+      if(!kid.mine)taken.set(kid,true)
       const fix=r.thread_id===r.parent
       add(r.parent,{call:{id:r.id,at:r.started_at,status:r.status},kid:fix?null:kid,
-        review:r,fix,to:fix?byThread.get(r.parent).provider:r.reviewer})
+        review:r,fix,to:fix?r.provider:r.reviewer})
     }
     for(const l of steps.values())l.sort((a,b)=>a.call.at-b.call.at)
-    return {byThread,steps,unlinked,dispatched:new Set([...taken.keys()].map(k=>k.thread_id))}
+    return {byThread,byRef,steps,unlinked,dispatched:new Set([...taken.keys()].map(k=>k.thread_id))}
   }
   const get=()=>{
     const now=P('SELECT max(seq) s FROM events').get().s
@@ -122,12 +129,12 @@ export function flows(db){
   const target=s=>s.to??s.kid?.provider??(s.call.name===JEV?'jev':s.call.name===GPT?'codex':s.call.name===GEM?'antigravity':'claude')
   function shape(g,from,s,seen){
     const {call:c,out,kid}=s,to=target(s)
-    const step={id:c.id,from,to,label:'',createdAt:c.at,ask:null,answer:null,jev:null,childThreadId:kid?.thread_id??null,status:c.status==='error'?'error':'done',steps:[]}
+    const step={id:c.id,from:g.byRef.get(c.native_ref)?.provider??from,to,label:'',createdAt:c.at,ask:null,answer:null,jev:null,childThreadId:kid?.thread_id??null,status:c.status==='error'?'error':'done',steps:[]}
     if(s.review){
       const r=s.review
       step.label=(s.fix?'发回复核意见':'复核')+' · 第 '+r.review_round+' 次'
-      if(s.fix)step.from=r.reviewer
-      step.ask=cut(r.text)
+      step.from=s.fix?r.reviewer:r.initiator??from
+      step.ask=cut(strip(r.text))
       step.answer=cut(r.answer)
       if(c.status==='running')step.status='running'
       if(kid&&r.review_round===1&&!seen.has(kid.thread_id)){
@@ -154,12 +161,12 @@ export function flows(db){
     step.label=tag.join(' · ')
     step.jev=gate(out)
     const task=field(c.input,c.name===GPT||c.name===GEM?'task':'prompt')
-    step.ask=cut(task||strip(kid?.first))
+    step.ask=cut(strip(task||kid?.first))
     const last=kid&&P("SELECT text,created_at FROM items WHERE thread_id=? AND kind='message' AND author=? ORDER BY ord DESC LIMIT 1").get(kid.thread_id,kid.provider)
     const later=/was moved to the background|^Async agent launched/.test(out)
     step.answer=cut(last?.text??(later?null:out.replace(/^(\[[^\n]*\]\n)+/,'').trim()))
     if(kid){
-      const turn=kid.provider==='codex'&&P('SELECT status FROM turns t JOIN natives v ON v.id=t.native_ref WHERE v.thread_id=? ORDER BY t.started_at DESC LIMIT 1').get(kid.thread_id)?.status
+      const turn=kid.provider==='codex'&&P('SELECT status FROM turns t JOIN threads v ON v.current_ref=t.native_ref WHERE v.id=? ORDER BY t.started_at DESC LIMIT 1').get(kid.thread_id)?.status
       const quiet=Date.now()-kid.updated_at
       if(turn==='interrupted')step.status='error'
       else if(turn?turn!=='done'&&quiet<600000:quiet<(last?60000:600000))step.status='running'
