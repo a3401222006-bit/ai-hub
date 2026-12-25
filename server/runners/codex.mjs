@@ -1,13 +1,16 @@
 import path from 'node:path'
 import {execFile} from 'node:child_process'
 import {promisify} from 'node:util'
+import fs from 'node:fs'
+import os from 'node:os'
 import {launch,rpc,childEnv} from '../cli.mjs'
+import * as pool from './rpcpool.mjs'
 import {HubError} from '../snapshot.mjs'
 
 const input=text=>[{type:'text',text}]
 const hello={clientInfo:{name:'ai-hub',title:'AI Hub',version:'0.2.0'}}
 // 外部工具（MCP）不受只读沙箱限制，复核时全关掉；列不出来就不启动
-export async function readOnlyArgs(cmd,cwd){
+async function listOff(cmd,cwd){
   const off=['--disable','plugins']
   const {stdout}=await promisify(execFile)(cmd[0],[...cmd.slice(1),...off,'mcp','list','--json'],{cwd,windowsHide:true,timeout:20000,env:await childEnv()})
   for(const {name} of JSON.parse(stdout)){
@@ -16,54 +19,115 @@ export async function readOnlyArgs(cmd,cwd){
   }
   return process.platform==='win32'?['--enable','prefer_mxc',...off]:off
 }
-export async function run({cmd,cwd,readOnly,nativeId,text,model,effort,onNative,onProc,live}){
-  const p=await launch(cmd,['app-server',...readOnly?await readOnlyArgs(cmd,cwd):[]],cwd)
-  onProc(p)
-  let turn,thread,stopped=false,finish
-  const finished=new Promise(r=>finish=r)
-  const c=rpc(p,{
-    onRequest:()=>({error:{code:-32601,message:'not supported'}}),
-    onNotify(method,m){
-      if(m.threadId&&thread&&m.threadId!==thread)return // 子 agent 的事件
-      if(method==='turn/started'){turn=m.turn.id;if(stopped)halt()}
-      if(method==='item/agentMessage/delta')live.text(m.delta,m.itemId)
-      if(method==='item/started'){
-        const i=m.item
-        if(i.type==='commandExecution')live.tool('运行命令',String(i.command).split('\n')[0].slice(0,160))
-        else if(i.type==='fileChange')live.tool('改文件',(i.changes??[]).map(x=>path.basename(x.path)).join('、'))
-        else if(i.type==='mcpToolCall')live.tool(i.tool??'工具','')
-        else if(i.type==='webSearch')live.tool('搜网页',i.query??'')
-      }
-      if(method==='turn/completed')finish(m.turn.status==='completed'?{status:'done'}:m.turn.status==='interrupted'?{status:'interrupted'}:{status:'error',error:m.turn.error?.message??'GPT 这一轮失败了'})
-    }
-  })
-  const halt=()=>c.call('turn/interrupt',{threadId:thread,turnId:turn}).catch(()=>{})
-  p.exited.then(()=>finish(stopped?{status:'interrupted'}:{status:'error',error:p.errorText()||'Codex 意外退出'}))
+// 列外部工具要跑一次 mcp list，很慢：按 cmd+cwd 缓存，codex 配置文件改过（或超过 30 分钟）就作废；列不出来不缓存
+const cache=new Map()
+const configs=cwd=>[path.join(os.homedir(),'.codex','config.toml'),path.join(cwd,'.codex','config.toml')].map(f=>{try{return fs.statSync(f).mtimeMs}catch{return 0}}).join()
+export function readOnlyArgs(cmd,cwd){
+  const k=JSON.stringify([cmd,cwd]),v=cache.get(k),s=configs(cwd)
+  if(v&&v.s===s&&Date.now()-v.at<1800000)return v.p
+  const p=listOff(cmd,cwd)
+  cache.set(k,{p,s,at:Date.now()})
+  p.catch(()=>{if(cache.get(k)?.p===p)cache.delete(k)})
+  return p
+}
+const IDLE=60000 // 常驻的 app-server 占着会话写入权，用户去桌面版开同一会话会报 active writer；thread/unsubscribe 放不开（2026-12-25 实测），只能缩短空闲时间
+const open=(cmd,args,cwd)=>pool.open('codex',{cmd,args,cwd,idleMs:IDLE,init:async e=>{await e.c.call('initialize',hello);e.c.notify('initialized')}})
+const keyOf=(cmd,args,cwd)=>JSON.stringify([cmd,args,cwd])
+const argsOf=async(cmd,cwd,readOnly)=>['app-server',...readOnly?await readOnlyArgs(cmd,cwd):[]]
+// 取空闲进程：已经载入这个会话的最好，其次是还没载入会话的；会话文件被别处改过的进程不能用
+async function grab(key,want){
+  for(;;){
+    const e=pool.take('codex',x=>x.key!==key?0:want&&x.thread===want?2:!x.thread?1:0)
+    if(!e)return
+    await e.settled
+    if(e.closing)continue // 等的时候进程已经没了
+    if(!e.thread||pool.stamp(e.file)===e.stamp)return e
+    e.kill();await e.p.exited // 退干净了才能重新接这个会话，不然还占着写入权
+  }
+}
+const pending=new Map()
+// 提前备好进程（只握手，不碰会话，不花额度）；失败静默
+export async function warm({cmd,cwd,nativeId,readOnly}){
   try{
-    await c.call('initialize',hello)
-    c.notify('initialized')
+    const args=await argsOf(cmd,cwd,readOnly),key=keyOf(cmd,args,cwd),want=nativeId?.slice(-36)
+    if(pool.has('codex',x=>x.key===key&&(!x.thread||x.thread===want))||pending.has(key))return
+    const p=open(cmd,args,cwd).then(async e=>{await e.ready;return e})
+    pending.set(key,p)
+    try{pool.give(await p)}finally{pending.delete(key)}
+  }catch{}
+}
+export const release=({nativeId})=>pool.drop('codex',e=>e.thread===nativeId?.slice(-36))
+export const close=()=>pool.closeAll('codex')
+
+export async function run({cmd,cwd,readOnly,nativeId,text,model,effort,onNative,onProc,live}){
+  const args=await argsOf(cmd,cwd,readOnly),key=keyOf(cmd,args,cwd),want=nativeId?.slice(-36)
+  let e=await grab(key,want),reused=!!e
+  for(;;){
+    e??=await open(cmd,args,cwd)
+    const t=pool.mkTurn(e,{thread:e.thread,stopped:false})
+    onProc(t.proxy)
+    try{await e.ready;return await begin(e,t,{cwd,readOnly,nativeId,want,text,model,effort,onNative,live})}
+    catch(err){
+      t.end()
+      if(reused&&e.dead&&!t.killed){e=null;reused=false;continue} // 复用的进程中途死了：换新的重来，不把错误甩给用户
+      e.kill()
+      if(/active writer/.test(err.message))throw new HubError(409,'open_elsewhere','这个会话正在 Codex 桌面版里开着，一次只能一边写。先退出 Codex 桌面版，再回来接着聊。')
+      throw err
+    }
+  }
+}
+async function begin(e,t,{cwd,readOnly,nativeId,want,text,model,effort,onNative,live}){
+  let turn,finish
+  const finished=new Promise(r=>finish=r)
+  const halt=()=>e.c.call('turn/interrupt',{threadId:t.thread,turnId:turn}).catch(()=>{})
+  t.exit=()=>finish(t.stopped?{status:'interrupted'}:{status:'error',error:e.p.errorText()||'Codex 意外退出'})
+  t.notify=(method,m)=>{
+    if(m.threadId&&t.thread&&m.threadId!==t.thread)return // 子 agent 的事件
+    if(method==='turn/completed'?turn&&m.turn.id!==turn:m.turnId&&turn&&m.turnId!==turn)return // 上一轮的尾巴
+    if(method==='turn/started'){turn=m.turn.id;if(t.stopped)halt()}
+    if(method==='item/agentMessage/delta')live.text(m.delta,m.itemId)
+    if(method==='item/started'){
+      const i=m.item
+      if(i.type==='commandExecution')live.tool('运行命令',String(i.command).split('\n')[0].slice(0,160))
+      else if(i.type==='fileChange')live.tool('改文件',(i.changes??[]).map(x=>path.basename(x.path)).join('、'))
+      else if(i.type==='mcpToolCall')live.tool(i.tool??'工具','')
+      else if(i.type==='webSearch')live.tool('搜网页',i.query??'')
+    }
+    if(method==='turn/completed')finish(m.turn.status==='completed'?{status:'done'}:m.turn.status==='interrupted'?{status:'interrupted'}:{status:'error',error:m.turn.error?.message??'GPT 这一轮失败了'})
+  }
+  if(!(want&&e.thread===want)){ // 进程里还没有这个会话：接旧的或新建
     const opts={cwd,approvalPolicy:'never',sandbox:readOnly?'read-only':'danger-full-access',...model&&{model}}
-    const r=nativeId?await c.call('thread/resume',{threadId:nativeId.slice(-36),...opts}):await c.call('thread/start',opts)
-    thread=r.thread.id
+    const r=nativeId?await e.c.call('thread/resume',{threadId:want,...opts}):await e.c.call('thread/start',opts)
+    t.thread=e.thread=r.thread.id;e.file=r.thread.path
     if(!nativeId){
       if(!r.thread.path)throw new Error('Codex 没有给出会话文件的位置')
       onNative(path.basename(r.thread.path,'.jsonl'))
     }
-    const s=await c.call('turn/start',{threadId:thread,input:input(text),...model&&{model},...effort&&{effort}})
-    turn??=s.turn.id
-  }catch(e){
-    p.kill()
-    if(/active writer/.test(e.message))throw new HubError(409,'open_elsewhere','这个会话正在 Codex 桌面版里开着，一次只能一边写。先退出 Codex 桌面版，再回来接着聊。')
-    throw e
   }
+  const s=await e.c.call('turn/start',{threadId:t.thread,input:input(text),...model&&{model},...effort&&{effort}})
+  turn??=s.turn.id
   return {
-    async steer(t){try{await c.call('turn/steer',{threadId:thread,expectedTurnId:turn,input:input(t)});return true}catch{return false}},
-    stop(){stopped=true;halt();setTimeout(()=>p.kill(),5000).unref()},
-    kill:p.kill,
-    done:finished.then(async r=>{p.end();setTimeout(()=>p.kill(),3000).unref();await p.exited;return r})
+    async steer(x){try{await e.c.call('turn/steer',{threadId:t.thread,expectedTurnId:turn,input:input(x)});return true}catch{return false}},
+    stop(){
+      t.stopped=true;halt()
+      t.timer??=setTimeout(()=>e.kill(),5000) // 正常收尾了进程可以接着用，5 秒没反应才杀
+      t.timer.unref()
+    },
+    kill:t.proxy.kill,
+    done:finished.then(r=>{
+      clearTimeout(t.timer)
+      if(r.status==='error'||e.dead||e.drop)e.kill()
+      else{e.stamp=pool.stamp(e.file);pool.watch(e,e.file,s=>{e.stamp=s});pool.give(e)}
+      t.end()
+      return r
+    })
   }
 }
 export async function models(cmd,signal){
+  const e=pool.take('codex',x=>x.cmd===JSON.stringify(cmd)?1:0) // 借空闲进程，省一次启动
+  if(e){
+    try{return list(await e.c.call('model/list'))}catch(err){if(!e.dead)throw err}finally{pool.give(e)}
+  }
   const p=await launch(cmd,['app-server'])
   const c=rpc(p,{onRequest:()=>({error:{code:-32601,message:'not supported'}}),onNotify(){}})
   const cancel=()=>{p.end();setTimeout(p.kill,1000).unref()}
@@ -73,7 +137,7 @@ export async function models(cmd,signal){
   try{
     await c.call('initialize',hello)
     c.notify('initialized')
-    return (await c.call('model/list')).data.filter(m=>!m.hidden).map(m=>({id:m.model,name:m.displayName,efforts:m.supportedReasoningEfforts.map(e=>e.reasoningEffort)}))
+    return list(await c.call('model/list'))
   }finally{
     clearTimeout(timer)
     signal?.removeEventListener('abort',cancel)
@@ -83,3 +147,4 @@ export async function models(cmd,signal){
     clearTimeout(fallback)
   }
 }
+const list=r=>r.data.filter(m=>!m.hidden).map(m=>({id:m.model,name:m.displayName,efforts:m.supportedReasoningEfforts.map(e=>e.reasoningEffort)}))
