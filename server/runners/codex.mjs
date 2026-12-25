@@ -21,7 +21,11 @@ async function listOff(cmd,cwd){
 }
 // 列外部工具要跑一次 mcp list，很慢：按 cmd+cwd 缓存，codex 配置文件改过（或超过 30 分钟）就作废；列不出来不缓存
 const cache=new Map()
-const configs=cwd=>[path.join(os.homedir(),'.codex','config.toml'),path.join(cwd,'.codex','config.toml')].map(f=>{try{return fs.statSync(f).mtimeMs}catch{return 0}}).join()
+const configs=cwd=>{
+  const l=[path.join(process.env.CODEX_HOME||path.join(os.homedir(),'.codex'),'config.toml')]
+  for(let d=path.resolve(cwd);;d=path.dirname(d)){l.push(path.join(d,'.codex','config.toml'));if(d===path.dirname(d))break} // 上级文件夹里的配置也算数
+  return l.map(f=>{try{return fs.statSync(f).mtimeMs}catch{return 0}}).join()
+}
 export function readOnlyArgs(cmd,cwd){
   const k=JSON.stringify([cmd,cwd]),v=cache.get(k),s=configs(cwd)
   if(v&&v.s===s&&Date.now()-v.at<1800000)return v.p
@@ -54,7 +58,7 @@ export async function warm({cmd,cwd,nativeId,readOnly,signal}){
     await pool.prewarm('codex',key,()=>open(cmd,args,cwd),signal)
   }catch{}
 }
-export const release=({nativeId})=>pool.drop('codex',e=>e.thread===nativeId?.slice(-36))
+export const release=({nativeId,cwd})=>pool.drop('codex',e=>e.thread&&e.thread===nativeId?.slice(-36)||e.cwd===cwd)
 export const close=()=>pool.closeAll('codex')
 
 export async function run({cmd,cwd,readOnly,nativeId,text,model,effort,onNative,onProc,live}){
@@ -67,7 +71,7 @@ export async function run({cmd,cwd,readOnly,nativeId,text,model,effort,onNative,
     try{await e.ready;return await begin(e,t,{cwd,readOnly,nativeId,want,text,model,effort,onNative,live})}
     catch(err){
       t.end()
-      if(reused&&e.dead&&!t.killed){e=null;reused=false;continue} // 复用的进程中途死了：换新的重来，不把错误甩给用户
+      if(reused&&e.dead&&!t.killed&&!t.heard){e=null;reused=false;continue} // 复用的进程一点动静没有就死了：换新的重来。有过动静就不重发，免得同一件事做两遍
       e.kill()
       if(/active writer/.test(err.message))throw new HubError(409,'open_elsewhere','这个会话正在 Codex 桌面版里开着，一次只能一边写。先退出 Codex 桌面版，再回来接着聊。')
       throw err
@@ -75,11 +79,13 @@ export async function run({cmd,cwd,readOnly,nativeId,text,model,effort,onNative,
   }
 }
 async function begin(e,t,{cwd,readOnly,nativeId,want,text,model,effort,onNative,live}){
-  let turn,finish
+  let turn,finish,early=[]
   const finished=new Promise(r=>finish=r)
   const halt=()=>e.c.call('turn/interrupt',{threadId:t.thread,turnId:turn}).catch(()=>{})
   t.exit=()=>finish(t.stopped?{status:'interrupted'}:{status:'error',error:e.p.errorText()||'Codex 意外退出'})
   t.notify=(method,m)=>{
+    if(/^(turn|item)\//.test(method))t.heard=true
+    if(early&&method==='turn/completed'&&!turn)return early.push(m) // 还不知道这一轮的编号，先记着，免得把上一轮的结束当成这一轮的
     if(m.threadId&&t.thread&&m.threadId!==t.thread)return // 子 agent 的事件
     if(method==='turn/completed'?turn&&m.turn.id!==turn:m.turnId&&turn&&m.turnId!==turn)return // 上一轮的尾巴
     if(method==='turn/started'){turn=m.turn.id;if(t.stopped)halt()}
@@ -104,12 +110,15 @@ async function begin(e,t,{cwd,readOnly,nativeId,want,text,model,effort,onNative,
   }
   const s=await e.c.call('turn/start',{threadId:t.thread,input:input(text),...model&&{model},...effort&&{effort}})
   turn??=s.turn.id
+  const l=early;early=null
+  for(const m of l)t.notify('turn/completed',m)
   e.model=model;e.effort=effort
   return {
     async steer(x){try{await e.c.call('turn/steer',{threadId:t.thread,expectedTurnId:turn,input:input(x)});return true}catch{return false}},
     stop(){
+      if(t.stopped||e.turn!==t)return // 已经停过，或这一轮早完了：别碰后面那一轮
       t.stopped=true;halt()
-      t.timer??=setTimeout(()=>e.kill(),5000) // 正常收尾了进程可以接着用，5 秒没反应才杀
+      t.timer=setTimeout(t.proxy.kill,5000) // 正常收尾了进程可以接着用，5 秒没反应才杀
       t.timer.unref()
     },
     kill:t.proxy.kill,
@@ -125,7 +134,8 @@ async function begin(e,t,{cwd,readOnly,nativeId,want,text,model,effort,onNative,
 export async function models(cmd,signal){
   const e=pool.take('codex',x=>x.cmd===JSON.stringify(cmd)?1:0) // 借空闲进程，省一次启动
   if(e){
-    try{return list(await e.c.call('model/list'))}catch(err){if(!e.dead)throw err}finally{pool.give(e)}
+    const timer=setTimeout(e.kill,30000)
+    try{return list(await e.c.call('model/list'))}catch(err){if(!e.dead)throw err}finally{clearTimeout(timer);pool.give(e)}
   }
   const p=await launch(cmd,['app-server'])
   const c=rpc(p,{onRequest:()=>({error:{code:-32601,message:'not supported'}}),onNotify(){}})

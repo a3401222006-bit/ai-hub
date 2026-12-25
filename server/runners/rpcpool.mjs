@@ -4,7 +4,7 @@
 import fs from 'node:fs'
 import {launch,rpc} from '../cli.mjs'
 
-const MAX=4
+const MAX=3
 const all=new Set()
 const gens={}
 const sleep=ms=>new Promise(r=>setTimeout(r,ms))
@@ -16,7 +16,7 @@ export async function open(kind,{cmd,args,cwd,idleMs,init}){
   const t0=Date.now(),p=await launch(cmd,args,cwd)
   if(process.env.AIHUB_RPC_TRACE)console.error(`[rpc] ${kind} spawn ${Date.now()-t0}ms`)
   const e={kind,cmd:JSON.stringify(cmd),args:JSON.stringify(args),key:JSON.stringify([cmd,args,cwd]),idleMs,p,busy:true,closing:false,dead:false,turn:null,timer:null,idleAt:0,settled:Promise.resolve(),sessions:new Map()}
-  all.add(e)
+  e.cwd=cwd;all.add(e)
   const c=rpc(p,{onRequest:m=>e.turn?.request?.(m)??{error:{code:-32601,message:'not supported'}},onNotify:(m,x)=>e.turn?.notify?.(m,x)})
   e.c={notify:c.notify,call:async(m,x)=>{
     if(e.dead)throw new Error(p.errorText()||'命令行意外退出') // 进程已经死了就别再等一个永远不会来的回复
@@ -75,6 +75,7 @@ export async function adopt(kind,key){
 // 一轮答完（或用完）：放回空闲池，超过上限先关最旧的
 export function give(e){
   if(e.closing)return
+  if(e.drop)return e.kill() // 用着的时候有人要求放开（比如撤回）
   e.turn=null;e.busy=false
   e.idleAt=Date.now()
   clearTimeout(e.timer)
@@ -95,13 +96,18 @@ export function watch(e,file,done){
 export const has=(kind,f)=>[...all].some(e=>e.kind===kind&&!e.closing&&f(e)) // 含正在用的
 export function closeAll(kind){
   gens[kind]=(gens[kind]??0)+1
-  const l=[...all].filter(e=>e.kind===kind)
-  for(const e of l)e.kill()
-  return Promise.all(l.map(e=>e.p.exited)).then(()=>{})
+  const starting=[...warming].filter(([k])=>k.startsWith(kind)).map(([,w])=>w.launched)
+  return Promise.allSettled(starting).then(()=>{ // 正在启动的也等它冒出来再关，不留漏网的
+    const l=[...all].filter(e=>e.kind===kind)
+    for(const e of l)e.kill()
+    return Promise.all(l.map(e=>e.p.exited))
+  }).then(()=>{})
 }
-// 放开占着某个会话的进程；正在跑的等这一轮完了再关
+// 放开占着某个会话（或文件夹）的进程，等空闲的退干净；正在用的等用完再关
 export function drop(kind,has){
-  for(const e of all)if(e.kind===kind&&has(e)){if(e.busy)e.drop=true;else e.kill()}
+  const l=[...all].filter(e=>e.kind===kind&&has(e)),idle=l.filter(e=>!e.busy)
+  for(const e of l)if(e.busy)e.drop=true;else e.kill()
+  return Promise.all(idle.map(e=>e.p.exited))
 }
 // 给 chat 的「进程」：kill 只杀这一轮所在的进程；exited 在这一轮用完进程时就算完
 export function mkTurn(e,extra){

@@ -41,7 +41,7 @@ export async function warm({cmd,cwd,nativeId,desktop,readOnly,signal}){
     }),signal)
   }catch{}
 }
-export const release=({nativeId})=>pool.drop('agy',e=>e.sessions.has(nativeId))
+export const release=({nativeId,cwd})=>pool.drop('agy',e=>e.sessions.has(nativeId)||e.cwd===cwd)
 export const close=()=>pool.closeAll('agy')
 
 export async function run({cmd,cwd,readOnly,reviewId,nativeId,desktop,text,model,onNative,onProc,live}){
@@ -54,7 +54,7 @@ export async function run({cmd,cwd,readOnly,reviewId,nativeId,desktop,text,model
     try{await e.ready;return await begin(e,t,{cwd,readOnly,reviewId,nativeId,desktop,text,model,onNative,live})}
     catch(err){
       t.end()
-      if(reused&&e.dead&&!t.killed){e=null;reused=false;continue} // 复用的进程中途死了：换新的重来
+      if(reused&&e.dead&&!t.killed&&!t.sent){e=null;reused=false;continue} // 复用的进程在发话前就死了：换新的重来
       e.kill()
       throw err
     }
@@ -64,6 +64,7 @@ async function begin(e,t,{cwd,readOnly,reviewId,nativeId,desktop,text,model,onNa
   let ready=false,denied=false,spoke=false,id=nativeId
   t.request=m=>{
     if(m.method!=='session/request_permission')return {error:{code:-32601,message:'not supported'}}
+    if(m.params.sessionId&&m.params.sessionId!==id)return {result:{outcome:{outcome:'cancelled'}}} // 别的会话迟到的请求，一律不批
     denied=true
     const o=m.params.options,yes=readOnly?o.find(x=>/^reject/.test(x.kind)):o.find(x=>x.kind==='allow_once')??o.find(x=>/^allow/.test(x.kind))
     return {result:{outcome:yes?{outcome:'selected',optionId:yes.optionId}:{outcome:'cancelled'}}}
@@ -78,7 +79,7 @@ async function begin(e,t,{cwd,readOnly,reviewId,nativeId,desktop,text,model,onNa
     if(id)await e.c.call('session/load',{sessionId:id,cwd,mcpServers:[]})
     else{
       id=(await e.c.call('session/new',{cwd,mcpServers:[]})).sessionId
-      onNative(id)
+      t.sent=true;onNative(id) // 会话已经建了，再出错就不重来
     }
     e.sessions.set(id,{})
   }
@@ -86,6 +87,7 @@ async function begin(e,t,{cwd,readOnly,reviewId,nativeId,desktop,text,model,onNa
   if(readOnly)await e.c.call('session/set_mode',{sessionId:id,modeId:'plan'}) // 不切的话，它按用户设置直接就写（2026-12-25 实测），每轮都要切；切不成就算启动失败
   if(model&&s.model!==model){await e.c.call('session/set_model',{sessionId:id,modelId:model});s.model=model}
   ready=true
+  t.sent=true
   const ask=x=>e.c.call('session/prompt',{sessionId:id,prompt:[{type:'text',text:x}]})
   const turn=ask(reviewId&&readOnly?text+'\n\n（这里不能运行终端命令，要看文件就用读文件工具。）':text)
     // 只读时权限一被拒，它整轮就结束、一个字不写（2026-12-25 实测），再让它直接写一次
@@ -95,8 +97,9 @@ async function begin(e,t,{cwd,readOnly,reviewId,nativeId,desktop,text,model,onNa
   return {
     steer:()=>false,
     stop(){
+      if(t.stopped||e.turn!==t)return
       t.stopped=true;e.c.notify('session/cancel',{sessionId:id})
-      t.timer??=setTimeout(()=>e.kill(),5000) // 正常收尾了进程可以接着用，5 秒没反应才杀
+      t.timer=setTimeout(t.proxy.kill,5000) // 正常收尾了进程可以接着用，5 秒没反应才杀
       t.timer.unref()
     },
     kill:t.proxy.kill,
@@ -129,9 +132,10 @@ export async function folderOf(cmd,id,desktop,onProc){
     let over
     const released=new Promise(r=>over=r)
     onProc({kill:e.kill,exited:Promise.race([e.p.exited,released]),errorText:()=>e.p.errorText()})
+    const timer=setTimeout(e.kill,30000)
     try{return done(await lookup(e.c,id))}
     catch(err){if(!e.dead)throw err}
-    finally{over();pool.give(e)}
+    finally{clearTimeout(timer);over();pool.give(e)}
   }
   const p=await launch(cmd,a)
   onProc(p)

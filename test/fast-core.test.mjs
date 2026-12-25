@@ -246,6 +246,26 @@ test('增量直播：首个字立即整份发出，之后只发 delta，拼回�
   assert.ok(first.data.active.live.at(-1).text.length>=1)
 })
 
+test('直播里逐条看：密钥的前半截也不漏（含 Bearer 加空格、第一块就是密钥）',async t=>{
+  const token='Zx9'.repeat(12),sk='sk-'+'Qw7'.repeat(10)
+  const ctx=await rig(t,{runner:makeRunner([],{chunks:[sk.slice(0,12),sk.slice(12),' 头是 Bearer ',token.slice(0,15),token.slice(15),' 完了'],})})
+  ctx.fake.gap=60
+  await ctx.req('chats',{provider:'claude',cwd:ctx.cwd,text:'说话',model:'sonnet',effort:'medium'})
+  await waitUntil(()=>ctx.events.some(e=>e.type==='live'&&e.data.active===null))
+  for(const e of ctx.events){const j=JSON.stringify(e.data);assert.ok(!j.includes('Zx9Zx9')&&!j.includes('Qw7Qw7'),j.slice(-200))}
+  assert.match(ctx.db.prepare('SELECT answer FROM runs').get().answer,/完了$/)
+})
+test('收尾写库失败：会话和文件夹都放开，后台不倒，下一句能发',async t=>{
+  const ctx=await rig(t,{runner:makeRunner([],{chunks:['好']})})
+  const real=ctx.chat.db.prepare.bind(ctx.chat.db);let broke=0
+  ctx.chat.db.prepare=q=>/^UPDATE runs SET status=\?,error=\?,after_ref/.test(q)&&!broke++?{run(){throw Object.assign(Error('满了'),{code:'SQLITE_FULL'})}}:real(q)
+  const r=await ctx.req('chats',{provider:'claude',cwd:ctx.cwd,text:'一',model:'sonnet',effort:'medium'})
+  const v=await settle(ctx,r.body.threadId)
+  assert.equal(v.runs[0].status,'error');assert.match(v.runs[0].error,/没存成/)
+  assert.equal(ctx.chat.folders.size,0)
+  assert.equal((await ctx.req('threads/'+r.body.threadId+'/send',{text:'二',model:'sonnet',effort:'medium'})).status,202)
+  await waitUntil(async()=>(await ctx.req('threads/'+r.body.threadId+'/run')).body.runs[0]?.status==='done')
+})
 test('delta 合并：相邻两次 delta 至少隔约 30ms',async t=>{
   const chunks=Array.from({length:150},(_,i)=>'字'+i+' ')
   const ctx=await rig(t,{runner:makeRunner([],{chunks})})
@@ -309,7 +329,7 @@ test('关总管会调各 runner 的 close；撤回前调 release；没有这些�
   const u=await req('runs/'+v.runs[0].id+'/undo',{})
   assert.equal(u.status,200)
   const rel=calls.find(c=>c.what==='release')
-  assert.deepEqual(rel.o,{nativeId:native})
+  assert.deepEqual(rel.o,{nativeId:native,cwd})
   assert.equal(fs.readFileSync(path.join(cwd,'a.txt'),'utf8'),'one\n')
   await chat.close()
   assert.ok(calls.some(c=>c.what==='close'))

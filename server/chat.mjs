@@ -206,6 +206,7 @@ export class Chat{
     if(run){
       if(b.provider&&b.provider!==run.o.provider||b.role!==undefined&&b.role!==run.o.role)
         throw new HubError(409,'switch_busy','等这一轮做完（或先停止）再换。')
+      if(run.cancel&&!run.handle)throw new HubError(409,'stopping','上一句正在停，稍等一下再发。')
       run.skipReview=true
       if(run.status==='finishing')return this.enqueue(run,b,mode==='interrupt') // 答完了、改动后快照还在存，话先排着，存完接着跑
       if(run.status==='starting'&&mode==='interrupt'){run.replaced=true;return this.enqueue(run,b,true)} // 还没启动好，一启动就打断
@@ -321,16 +322,22 @@ export class Chat{
       const e=run.cancel?new HubError(409,'stopped','已停止'):slow?new Error('等了两分钟还没准备好'):err
       if(run.proc){run.proc.kill();await Promise.race([run.proc.exited,new Promise(r=>setTimeout(r,5000).unref())])} // 退干净了再放开文件夹
       if(run.queue.length&&!o.chained)e.message+='\n排队的话没有发出：'+run.queue.map(q=>q.text).join(' / ')
+      this.active.delete(o.threadId);unlock() // 先放开，后面写库就算出错也不会一直锁着
       if(saved)P("UPDATE runs SET status=?,error=?,ended_at=?,sent=0 WHERE id=?").run(run.cancel?'interrupted':'error',e.message,Date.now(),run.id)
       if(o.joined)P('DELETE FROM natives WHERE id=? AND NOT EXISTS(SELECT 1 FROM items WHERE native_ref=natives.id) AND NOT EXISTS(SELECT 1 FROM turns WHERE native_ref=natives.id)').run(o.joined)
-      this.active.delete(o.threadId);unlock()
       this.emit('live',{threadId:o.threadId,active:null});this.emit('run',{threadId:o.threadId})
       throw e.status?e:new HubError(502,'start_failed',NAME[o.provider]+' 没启动成功：'+e.message)
     }finally{clearTimeout(timer)}
     run.status='running'
     if(run.cancel||run.replaced||this.closing)this.halt(run)
     this.push(run)
-    run.finished=this.finish(run,unlock)
+    run.finished=this.finish(run,unlock).catch(e=>{ // 收尾时写库失败（比如磁盘满）：放开会话和文件夹，不能让整个后台退出
+      if(this.active.get(run.threadId)===run){this.active.delete(run.threadId);unlock()}
+      const why='这一轮的结果没存成：'+(e?.code??e?.message??e)
+      try{this.db.prepare("UPDATE runs SET status='error',error=?,ended_at=? WHERE id=? AND status='running'").run(why,Date.now(),run.id)}catch{}
+      console.error(why)
+      this.emit('live',{threadId:run.threadId,active:null});this.emit('run',{threadId:run.threadId})
+    })
     return run
   }
   async finish(run,unlock){
@@ -395,9 +402,22 @@ export class Chat{
     if(run&&!run.o.reviewId){run.queue.length=0;this.halt(run)} // 答完存快照时 halt 只记一笔，不改状态
     return [200,{}]
   }
-  shape(run){return {provider:run.o.provider,role:run.o.role,runId:run.id,startedAt:run.startedAt,status:run.status,model:run.o.model,effort:run.o.effort,pick:run.o.pick,auto:!!run.o.auto,live:run.live,queued:run.queue.map(q=>q.text)}}
+  shape(run){return {provider:run.o.provider,role:run.o.role,runId:run.id,startedAt:run.startedAt,status:run.status,model:run.o.model,effort:run.o.effort,pick:run.o.pick,auto:!!run.o.auto,live:this.shown(run),queued:run.queue.map(q=>q.text)}}
   // 记下客户端手里有的是什么（遮盖后的字），之后的 delta 才接得上
-  mark(run){const b=run.block,l=run.live;run.sent=b&&l[l.length-1]===b?{i:l.length-1,m:mask(b.text)}:null}
+  mark(run){const b=run.block,l=run.live;run.sent=b&&l[l.length-1]===b?{i:l.length-1,m:mask(b.text.slice(0,this.safe(run,b.text)))}:null}
+  shown(run){
+    const l=run.live,b=l[l.length-1]
+    return b&&b===run.block?[...l.slice(0,-1),{...b,text:b.text.slice(0,this.safe(run,b.text))}]:l
+  }
+  // 还在往外吐字时，末尾像密钥开头的词先扣着，认得出来再说；答完了就全给（那时能整个遮住）
+  safe(run,text){
+    if(run.status==='finishing')return text.length
+    let s=text.length
+    for(const lim=Math.max(0,s-256);s>lim&&!/\s/.test(text[s-1]);)s--
+    const tail=text.slice(s),key=process.env.TYPESAFE_API_KEY,h=/\bBearer\s+$/.exec(text.slice(Math.max(0,s-32),s))
+    if(h)return s-h[0].length
+    return tail&&(SECRETISH.test(tail)||key&&tail.length>=4&&key.startsWith(tail))?s:text.length
+  }
   emitLive(run){
     if(this.active.get(run.threadId)!==run)return
     this.mark(run)
@@ -416,11 +436,7 @@ export class Chat{
   sendDelta(run){
     const b=run.block,l=run.live,i=l.length-1
     if(!b||l[i]!==b||run.status==='finishing'||this.active.get(run.threadId)!==run)return false
-    let end=b.text.length,s=end
-    for(const lim=Math.max(0,end-256);s>lim&&!/\s/.test(b.text[s-1]);)s--
-    const tail=b.text.slice(s),key=process.env.TYPESAFE_API_KEY
-    if(tail&&(SECRETISH.test(tail)||key&&tail.length>=4&&key.startsWith(tail)))end=s // 像密钥开头的词先不发，认得出来再说
-    const sent=run.sent?.i===i?run.sent.m:'',m=mask(b.text.slice(0,end))
+    const sent=run.sent?.i===i?run.sent.m:'',m=mask(b.text.slice(0,this.safe(run,b.text)))
     if(sent.startsWith(m))return false
     if(!m.startsWith(sent)){this.pushNow(run);return false} // 后来才认出是密钥：遮盖改了已发的字，整份重发
     this.emit('delta',{threadId:run.threadId,runId:run.id,i,at:sent.length,text:m.slice(sent.length)})
@@ -478,7 +494,7 @@ export class Chat{
     const cwd=this.dir(r.cwd),unlock=this.lock(cwd)
     try{
       // 先放开这个会话占着的常驻进程，免得它缓存着旧文件内容
-      await Promise.allSettled(this.db.prepare("SELECT provider,native_id FROM natives WHERE thread_id=? AND state!='missing'").all(r.thread_id).map(n=>this.runners[n.provider]?.release?.({nativeId:n.native_id})))
+      await Promise.allSettled(this.db.prepare("SELECT provider,native_id FROM natives WHERE thread_id=? AND state!='missing'").all(r.thread_id).map(n=>this.runners[n.provider]?.release?.({nativeId:n.native_id,cwd})))
       const r2=await this.snaps.undo(cwd,r.before_ref,r.after_ref,b.force===true)
       this.db.prepare('UPDATE runs SET undone_at=? WHERE id=?').run(Date.now(),id)
       this.emit('run',{threadId:r.thread_id})
