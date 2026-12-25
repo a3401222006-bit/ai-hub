@@ -75,6 +75,7 @@ test('停止保留队列、遮住密钥，清空检查请求头',async t=>{
   const cleared=(await req('threads/'+id+'/run')).body.runs[0]
   assert.ok(!('unsent' in cleared))
   assert.equal(cleared.error,null)
+  assert.deepEqual((await req(url,{})).body.unsent,[]) // 另一个窗口晚一步，领不到第二遍
 })
 test('出错保留排队的话，只看最新的五小时额度',async t=>{
   const {db,send,finish,id,chat}=await start(t)
@@ -109,4 +110,43 @@ test('还没写入就启动失败，响应带回排队的话',async t=>{
   assert.equal(r.status,502)
   assert.deepEqual(r.body.unsent,['二'])
   assert.equal(db.prepare('SELECT count(*) n FROM runs').get().n,0)
+})
+
+test('排队的那句正在启动时按停止或关后台，它和后面的都能找回',async t=>{
+  for(const how of ['stop','close','given']){
+    const gate=Promise.withResolvers(),first=Promise.withResolvers();let n=0,chat,id
+    const ctx=await rig(t,{runner:{async run({onNative}){
+      if(!n++){onNative('n');return {done:first.promise,stop(){},kill(){},steer:async()=>false}}
+      await gate.promise
+      if(how==='given'){chat.other=()=>{throw Error('磁盘满')};return {done:new Promise(()=>{}),stop(){},kill(){}}}
+      throw Error('没起来')
+    }}})
+    chat=ctx.chat
+    chat.snaps.take=async()=>null
+    const {req,cwd,db}=ctx
+    id=(await req('chats',{cwd,provider:'claude',text:'一',model:'sonnet'})).body.threadId
+    for(const text of ['二','三'])await req('threads/'+id+'/send',{text,mode:'queue'})
+    first.resolve({status:'done'})
+    await waitUntil(()=>n===2)
+    let closing
+    if(how==='stop')await req('threads/'+id+'/stop',{})
+    if(how==='close')closing=chat.close()
+    gate.resolve()
+    if(closing)await closing
+    await waitUntil(()=>!chat.active.has(id))
+    const all=db.prepare('SELECT unsent,sent FROM runs WHERE thread_id=? ORDER BY rowid').all(id)
+    assert.deepEqual(all.flatMap(r=>JSON.parse(r.unsent??'[]')).sort(),how==='given'?['三']:['三','二'],how)
+    if(how==='given')assert.equal(all[1].sent,1) // 已经送到的不能叫人重发
+  }
+})
+test('结果没存成：排队的话还在，换人也退回去',async t=>{
+  const {db,send,finish,id,chat}=await start(t)
+  await send('二')
+  const real=db.prepare.bind(db);let bad=true,backs=0
+  const back=chat.back.bind(chat);chat.back=x=>{backs++;return back(x)}
+  db.prepare=q=>{if(bad&&q.includes('after_ref=?')){bad=false;throw Object.assign(Error('满'),{code:'FULL'})}return real(q)}
+  const r=await finish('error')
+  assert.deepEqual(r.unsent,['二'])
+  assert.equal(r.status,'error')
+  assert.equal(backs,1)
 })

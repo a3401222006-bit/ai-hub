@@ -151,8 +151,10 @@ export function api(db,chat){
         if(!body||typeof body!=='object')return send(400)
         try{
           if(clear){ // 话已经拿回去了，「没有发出」那行也一起收掉
-            const error=P('SELECT error FROM runs WHERE id=?').get(id)?.error?.split('\n').filter(l=>!/^有 \d+ 句.*没有发出$/.test(l)).join('\n')||null
-            P('UPDATE runs SET unsent=NULL,error=? WHERE id=?').run(error,id);return send(200,{})
+            const row=P('SELECT error,unsent FROM runs WHERE id=?').get(id)
+            const error=row?.error?.split('\n').filter(l=>!/^有 \d+ 句.*没有发出$/.test(l)).join('\n')||null
+            P('UPDATE runs SET unsent=NULL,error=? WHERE id=?').run(error,id)
+            return send(200,{unsent:JSON.parse(row?.unsent??'[]')}) // 谁先领到算谁的，两个窗口不会各放一遍
           }
           if(post==='seen')return send(...chat.reviews.seen(id,body.at))
           return send(...await (reviewPost?chat.reviews[post](id,body):post==='create'?chat.create(body):chat[post](id,body)))

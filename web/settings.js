@@ -217,5 +217,5 @@ export function initSettings(api, $, el, changed, show, providers) {
   reload();
   check();
   setInterval(check, 600000);
-  return { reload, optionsChanged: () => editors.forEach(draw => draw()) };
+  return { reload, save, optionsChanged: () => editors.forEach(draw => draw()) };
 }

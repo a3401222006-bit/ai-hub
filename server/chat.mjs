@@ -328,15 +328,16 @@ export class Chat{
     }catch(err){
       const e=run.cancel?new HubError(409,'stopped','已停止'):slow?new Error('等了两分钟还没准备好'):err
       if(run.proc){run.proc.kill();await Promise.race([run.proc.exited,new Promise(r=>setTimeout(r,5000).unref())])} // 退干净了再放开文件夹
-      const own=saved&&o.chained&&!run.cancel?[o.text]:[] // 排队接着跑的这句没人在等回音，它自己没发成也要能找回
-      const lost=missed(run,e.message,[...own,...run.queue.map(q=>q.text)])
+      const given=!!run.handle,rest=run.queue.map(q=>q.text) // 有 handle 就是已经送到了，只是登记没成，不能叫人重发
+      const lost=missed(run,e.message,[...saved&&o.chained&&!given?[o.text]:[],...rest]) // 排队接着跑的这句没人在等回音，它自己没发成也要能找回
       this.active.delete(o.threadId);unlock() // 先放开，后面写库就算出错也不会一直锁着
-      if(saved)P("UPDATE runs SET status=?,error=?,unsent=?,ended_at=?,sent=0 WHERE id=?").run(run.cancel?'interrupted':'error',lost.error,lost.json,Date.now(),run.id)
-      if(o.joined)P('DELETE FROM natives WHERE id=? AND NOT EXISTS(SELECT 1 FROM items WHERE native_ref=natives.id) AND NOT EXISTS(SELECT 1 FROM turns WHERE native_ref=natives.id)').run(o.joined)
-      this.emit('live',{threadId:o.threadId,active:null});this.emit('run',{threadId:o.threadId,ended:saved&&!run.cancel&&run.id})
+      let kept=false // 记下了才算数，没记下就交给等着的人（网页或上一轮）
+      if(saved)try{P("UPDATE runs SET status=?,error=?,unsent=?,ended_at=?,sent=? WHERE id=?").run(run.cancel?'interrupted':'error',lost.error,lost.json,Date.now(),+given,run.id);kept=true}catch(x){console.error('启动失败没记下 '+(x.code??''))}
+      if(o.joined&&!given)try{P('DELETE FROM natives WHERE id=? AND NOT EXISTS(SELECT 1 FROM items WHERE native_ref=natives.id) AND NOT EXISTS(SELECT 1 FROM turns WHERE native_ref=natives.id)').run(o.joined)}catch{}
+      this.emit('live',{threadId:o.threadId,active:null});this.emit('run',{threadId:o.threadId,ended:kept&&!run.cancel&&run.id})
       const failure=e.status?e:new HubError(502,'start_failed',NAME[o.provider]+' 没启动成功：'+e.message)
-      if(saved)failure.saved=true
-      else failure.unsent=lost.words
+      failure.saved=kept;failure.given=given
+      if(!kept)failure.unsent=missed(run,null,rest).words
       throw failure
     }finally{clearTimeout(timer)}
     run.status='running'
@@ -345,7 +346,8 @@ export class Chat{
     run.finished=this.finish(run,unlock).catch(e=>{ // 收尾时写库失败（比如磁盘满）：放开会话和文件夹，不能让整个后台退出
       if(this.active.get(run.threadId)===run){this.active.delete(run.threadId);unlock()}
       const lost=missed(run,'这一轮的结果没存成：'+(e?.code??e?.message??e))
-      try{this.db.prepare("UPDATE runs SET status='error',error=?,unsent=?,ended_at=? WHERE id=? AND status='running'").run(lost.error,lost.json,Date.now(),run.id)}catch{}
+      try{this.db.prepare("UPDATE runs SET status=CASE status WHEN 'running' THEN 'error' ELSE status END,error=?,unsent=?,ended_at=?,sent=? WHERE id=?").run(lost.error,lost.json,Date.now(),+!!run.said,run.id)}catch{}
+      if(!run.said&&run.o.back)try{this.back({...run.o,joined:run.o.joined??run.o.prior?.joined})}catch{}
       console.error('这一轮的结果没存成 '+(e?.code??'')) // 日志里不放对话内容
       this.emit('live',{threadId:run.threadId,active:null});this.emit('run',{threadId:run.threadId,ended:!run.stopped&&run.id})
     })
@@ -355,7 +357,7 @@ export class Chat{
     const {o}=run
     let r
     try{r=await run.handle.done}catch(e){r={status:'error',error:e.message}}
-    const said=r.status==='done'||run.live.some(b=>b.kind!=='user') // 一个字没答就停了：可能根本没收到前情
+    const said=run.said=r.status==='done'||run.live.some(b=>b.kind!=='user') // 一个字没答就停了：可能根本没收到前情
     // 答完了：先告诉界面 status='finishing'（答案都在了，可以当完成显示），不等改动后快照。
     // active 仍在、文件夹仍锁着，直到快照存完；这期间发来的话一律排队。「能否撤回」和改动清单也要等快照存完才写
     run.status='finishing'
@@ -375,7 +377,7 @@ export class Chat{
     this.emit('live',{threadId:run.threadId,active:null})
     this.emit('run',{threadId:run.threadId,ended:!run.stopped&&(!run.queue.length||r.status==='error')&&run.id})
     if(this.quotaTimer)this.quotas([o.provider])
-    const next=run.queue.shift(),rest=run.queue
+    const [next,...rest]=run.queue // 先不取出：下面要是写库失败，兜底那里还找得到
     if(!next)return
     const prior=!said&&o.back?{threadId:o.threadId,joined:o.joined??o.prior?.joined,back:o.back}:null // 前一句没送到，接着的这句也不成就一起退回
     const lost=(why,remaining=rest.map(q=>q.text))=>{
@@ -388,10 +390,12 @@ export class Chat{
     if(this.closing||r.status==='error')return lost()
     const n=this.native(run.threadId)
     if(!n)return lost('会话文件不在了')
-    this.start({threadId:o.threadId,provider:o.provider,cwd:o.cwd,cmd:o.cmd,chained:true,role:o.role,card:said?null:o.card,prior,nativeId:n.native_id,desktop:this.desktop(n),...next},rest).catch(e=>{
+    run.queue=[]
+    const going=this.start({threadId:o.threadId,provider:o.provider,cwd:o.cwd,cmd:o.cmd,chained:true,role:o.role,card:said?null:o.card,prior,nativeId:n.native_id,desktop:this.desktop(n),...next},rest).catch(e=>{
       if(!e.saved)return lost(e.message,e.unsent)
-      if(prior){this.back(prior);this.emit('run',{threadId:run.threadId})} // 那一轮自己记下了错误，这里只管退回原来的 AI
-    })
+      if(prior&&!e.given){this.back(prior);this.emit('run',{threadId:run.threadId})} // 那一轮自己记下了错误，这里只管退回原来的 AI
+    }).catch(e=>console.error('没发出的话没记下 '+(e?.code??''))).then(()=>this.starts.delete(going))
+    this.starts.add(going) // 关后台时也等这几笔写完
   }
   // 没答上来就不算换成，退回原来那家；原厂要是其实记下了，导入时会把它找回来
   back({threadId,joined,back:{ref,role,id,key}}){
@@ -466,9 +470,10 @@ export class Chat{
     // 老轮次也要能找回，直到用户把话放回草稿。
     const runs=this.db.prepare('SELECT * FROM runs WHERE thread_id=? AND (unsent IS NOT NULL OR rowid IN (SELECT rowid FROM runs WHERE thread_id=? ORDER BY started_at DESC,rowid DESC LIMIT 20)) ORDER BY started_at DESC,rowid DESC').all(id,id).map(r=>{
       const changedFiles=JSON.parse(r.changed_files)
-      const q=r.status==='error'&&this.db.prepare('SELECT used_pct,resets_at FROM quotas WHERE provider=? AND pool=? ORDER BY taken_at DESC,rowid DESC LIMIT 1')
-        .get(r.provider,(r.provider==='antigravity'?'gemini':r.provider)+'/300m')
-      return {...r.unsent&&{unsent:JSON.parse(r.unsent)},...q?.used_pct>=99&&q.resets_at>Date.now()&&{quota:{resetsAt:q.resets_at}},id:r.id,provider:r.provider,role:r.role,status:r.status,model:r.model,effort:r.effort,pick:JSON.parse(r.pick),error:r.error,startedAt:r.started_at,endedAt:r.ended_at,changedFiles,undone:!!r.undone_at,
+      const pool=(r.provider==='antigravity'?'gemini':r.provider)+'/'
+      const q=r.status==='error'&&['300m','10080m'].map(w=>this.db.prepare('SELECT used_pct,resets_at FROM quotas WHERE provider=? AND pool=? ORDER BY taken_at DESC,rowid DESC LIMIT 1')
+        .get(r.provider,pool+w)).filter(q=>q?.used_pct>=99&&q.resets_at>Date.now()).sort((a,b)=>b.resets_at-a.resets_at)[0] // 两个都满了，要等晚的那个
+      return {...r.unsent&&{unsent:JSON.parse(r.unsent)},...q&&{quota:{resetsAt:q.resets_at}},id:r.id,provider:r.provider,role:r.role,status:r.status,model:r.model,effort:r.effort,pick:JSON.parse(r.pick),error:r.error,startedAt:r.started_at,endedAt:r.ended_at,changedFiles,undone:!!r.undone_at,
         canUndo:!!(r.after_ref&&!r.undone_at&&changedFiles.length)}
     }).filter(r=>r.status!=='running')
     const latest=this.reviews.latest(id)

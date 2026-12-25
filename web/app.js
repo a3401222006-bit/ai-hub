@@ -62,10 +62,11 @@ async function api(path, body, method = body !== undefined ? 'PATCH' : 'GET') {
   if (!r.ok) throw Object.assign(new Error(data.message || 'HTTP ' + r.status), { status: r.status, error: data.error, files: data.files, unsent: data.unsent });
   return data;
 }
-async function withForce(fn) {
+async function withForce(fn, lost) {
   try { return await fn(false) }
   catch (e) {
     if (e.status === 409 && FORCEABLE.has(e.error)) {
+      if (e.unsent?.length) lost?.(e.unsent); // 重试只带这一句，别的窗口排的话先还回来
       const files = Array.isArray(e.files) && e.files.length ? '\n\n' + e.files.map(f => typeof f === 'string' ? f : f.path || '').filter(Boolean).join('\n') : '';
       if (confirm((e.message || '确定继续？') + files)) return await fn(true);
       return null;
@@ -489,34 +490,30 @@ function renderReview() {
   if (!S.run.active && r?.status === 'done' && !reviewBusy(v) && v?.status !== 'needs_you')
     post(reviewEl, '请别的 AI 复核', 'runs/' + r.id + '/review');
 }
-const restored = new Set();
 function recovery(box, run) {
   if (run.unsent?.length) {
     const row = el('div', 'run-row'), btn = el('button', '', '放回输入框');
     row.append('有 ' + run.unsent.length + ' 句话没发出去', btn);
     box.append(row);
     btn.onclick = async () => {
-      if (!restored.has(run.id)) {
-        $('input').value = [$('input').value, ...run.unsent].filter(Boolean).join('\n\n');
-        saveDraft(); autoGrow(); $('input').focus();
-        restored.add(run.id);
-      }
+      const key = draftKey();
       btn.disabled = true;
       try {
-        await api('/api/runs/' + run.id + '/unsent/clear', {}, 'POST');
+        const { unsent } = await api('/api/runs/' + run.id + '/unsent/clear', {}, 'POST');
+        if (unsent.length) putBack(key, unsent.join('\n\n'));
         delete run.unsent;
         if (S.cur) await loadRun(S.cur, S.token);
-        restored.delete(run.id);
-      } catch { btn.disabled = false; btn.textContent = '已经放回，点这里重试清空' }
+      } catch { btn.disabled = false; setErr('没能放回，请再点一次。') }
     };
   }
   if (run.quota) {
     const row = el('div', 'run-row'), btn = el('button', '', '换一家接着做');
-    const at = new Date(run.quota.resetsAt).toTimeString().slice(0, 5);
+    const at = time(run.quota.resetsAt);
     row.append('额度用完了，大约 ' + at + ' 恢复', btn);
     btn.onclick = () => {
-      const other = PROVIDERS.find(id => id !== run.provider && providerInfo(id)?.ok);
-      if (other) choose('p:' + other);
+      const now = S.thread?.provider, other = PROVIDERS.find(id => id !== run.provider && providerInfo(id)?.ok);
+      if (now && now !== run.provider) setErr('现在就是 ' + NAME[now] + ' 在接着聊，直接发就行。');
+      else if (other) choose('p:' + other);
       else setErr('没找到别家能用的 AI。');
       $('input').focus();
     };
@@ -848,6 +845,11 @@ function giveBack(key, text, msg) {
     const d = S.drafts.get(key) || {}; d.text = d.text ? text + '\n' + d.text : text; if (msg) d.err = msg; S.drafts.set(key, d);
   }
 }
+// 没发出的话接在草稿后面，隔一行
+function putBack(key, text) {
+  if (draftKey() === key) { $('input').value = [$('input').value, text].filter(Boolean).join('\n\n'); saveDraft(); autoGrow(); $('input').focus() }
+  else { const d = S.drafts.get(key) || {}; d.text = [d.text, text].filter(Boolean).join('\n\n'); S.drafts.set(key, d) }
+}
 const dropPending = p => { S.pending = S.pending.filter(x => x !== p); renderPending() };
 // 新会话要等命令行启动才有编号：先切到对话区，画上这句话
 function showCreating() {
@@ -886,7 +888,7 @@ async function send(e) {
   try {
     const changes = { provider, role }; // 每次都写明：别的窗口可能已经换过人
     const res = await withForce(force => isNew ? api('/api/chats', { provider, role, cwd, text, ...choice, ...(force && { force: true }) }, 'POST')
-      : api(`/api/threads/${targetId}/send`, { text, ...changes, ...choice, ...(mode && { mode }), ...(force && { force: true }) }, 'POST'));
+      : api(`/api/threads/${targetId}/send`, { text, ...changes, ...choice, ...(mode && { mode }), ...(force && { force: true }) }, 'POST'), words => putBack(key, words.join('\n\n')));
     if (res == null) failed = { silent: true }; // 确认框里点了取消
     else if (isNew) {
       const d = S.drafts.get('__new__'); if (d) delete d.who;
@@ -1231,7 +1233,7 @@ function connect() {
   es.addEventListener('progress', () => { lazyStatus(); lazyThreads() });
   es.addEventListener('resync', () => { reloadItems(); reloadSettings(); lazyThreads(); lazyStatus(); lazyRefresh(); if (S.cur) loadRun(S.cur, S.token); if (S.flowId) scheduleFlowRefresh() });
   es.addEventListener('settings', reloadSettings);
-  es.addEventListener('quota', lazyStatus);
+  es.addEventListener('quota', () => { lazyStatus(); if (S.cur && S.run?.runs?.[0]?.status === 'error') loadRun(S.cur, S.token) }); // 出错后才查到额度满了，那张卡片也要跟着变
   es.addEventListener('live', e => {
     const { threadId, active } = JSON.parse(e.data);
     setRunning(threadId, !!active);
@@ -1256,7 +1258,7 @@ function connect() {
     resyncing = true;
     loadRun(S.cur, S.token).finally(() => { resyncing = false });
   });
-  es.addEventListener('open', () => { syncInbox(); if (S.cur) loadRun(S.cur, S.token) });
+  es.addEventListener('open', () => { syncInbox(); reloadSettings(); if (S.cur) loadRun(S.cur, S.token) });
   es.addEventListener('run', e => {
     lazyInbox();
     if (S.flowId) scheduleFlowRefresh();
@@ -1426,9 +1428,11 @@ $('q').oninput = later(async () => {
   const q = $('q').value.trim(); S.q = q; if (q.length < 2) { S.results = null; return renderList() }
   const r = await api('/api/search?mine=1&q=' + encodeURIComponent(q)); if (q === S.q) { S.results = r.results; renderList() }
 }, 200);
+let count = ''; // 只去掉自己加的那段，会话名本来就带「(12) 」的不动
 function updateTitle() {
-  const title = document.title.replace(/^\(\d+\) /, '');
-  const next = (itemsToRead.length ? '(' + itemsToRead.length + ') ' : '') + title;
+  const title = document.title.startsWith(count) ? document.title.slice(count.length) : document.title;
+  count = itemsToRead.length ? '(' + itemsToRead.length + ') ' : '';
+  const next = count + title;
   if (document.title !== next) document.title = next;
 }
 new MutationObserver(updateTitle).observe(document.querySelector('title'), { childList: true });
@@ -1447,8 +1451,8 @@ async function notifyEnd(id) {
     if (!item) return;
     const watching = S.cur === item.threadId && !document.hidden && document.hasFocus() &&
       !$('stage').hidden && $('stage').getClientRects().length && !$('inbox').open;
-    const body = notificationBody(item.kind, settings.notify, !!watching, notified.has(id));
-    notified.add(id);
+    const body = notificationBody(item.kind, settings.notify, !!watching, notified.has(id + item.kind));
+    notified.add(id + item.kind); // 做完之后又要你定，还得再说一声
     if (notified.size > 500) notified.delete(notified.values().next().value);
     if (!body) return;
     const n = new Notification(item.title || '新会话', { body, tag: id });
@@ -1501,9 +1505,10 @@ $('stop-all').onclick = async () => {
 };
 window.addEventListener('focus', markSeen);
 document.addEventListener('visibilitychange', markSeen);
-const { reload: reloadSettings, optionsChanged } = initSettings(api, $, el, () => {
+let askingNotify = false;
+const { reload: reloadSettings, save: saveSetting, optionsChanged } = initSettings(api, $, el, () => {
   $('notify').checked = !!settings.notify;
-  $('notify').disabled = false;
+  $('notify').disabled = askingNotify;
   $('input').placeholder = settings.sendKey === 'enter' ? '发消息…（Enter 发送，Shift+Enter 换行）' : '发消息…（Ctrl / ⌘ + Enter 发送，Enter 换行）';
   if (S.newChat) { S.newProvider = curProvider(); renderNewChat() }
   if (draftKey()) { renderModels(); renderRunControls(); autoGrow() }
@@ -1520,15 +1525,15 @@ const toggle = $('notify');
 $('settings').querySelectorAll('section')[1].append(toggle.parentElement, $('notify-error'));
 toggle.onchange = async () => {
   const on = toggle.checked;
-  toggle.disabled = true;
+  toggle.disabled = askingNotify = true;
   $('notify-error').textContent = '';
   try {
     if (on && (!window.Notification || await Notification.requestPermission() !== 'granted'))
       return $('notify-error').textContent = '浏览器没允许通知，请在网站设置里打开通知权限。';
-    await api('/api/settings', { notify: on });
-    settings.notify = on;
-  } catch { $('notify-error').textContent = '没能打开或保存通知设置，请再试一次。' }
-  finally { toggle.checked = !!settings.notify; toggle.disabled = false }
+    await saveSetting('notify', on);
+  } catch { $('notify-error').textContent = '没能打开通知，请再试一次。' }
+  finally {
+    askingNotify = false; toggle.checked = !!settings.notify; toggle.disabled = false }
 };
 renderFilters(); renderStatus(); connect(); loadOptions();
 loadThreads().catch(() => { $('list').replaceChildren(el('p', 'note', '后台没有响应，确认它还开着。')) });
