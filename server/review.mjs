@@ -127,8 +127,8 @@ export class Reviews{
       if(row.kind!=='help'||j.cancel||c.closing)return
       const base=j.returned??run
       if(c.active.has(t)||c.sending?.has(t)||this.waiting.has(t))return
-      if(c.settings.values.autoReview&&c.native(t)?.origin==='app'&&JSON.parse(base.changed_files).length&&this.last(t)?.id===base.id&&!base.undone_at)
-        this.begin(base.id)
+      if(c.settings.values.autoReview&&c.native(t)?.origin==='app'&&[run,base].some(x=>JSON.parse(x.changed_files).length)&&this.last(t)?.id===base.id&&!base.undone_at)
+        try{this.begin(base.id)}catch(e){console.error('帮完忙没能接着复核 '+(e.code??''))}
       else if(['passed','error'].includes(row.status))c.emit('run',{threadId:t,ended:this.last(t)?.id})
     })
   }
@@ -136,7 +136,7 @@ export class Reviews{
     const r=j.row
     if(j.cancel||this.chat.closing)return
     j.current=opts.threadId // 会话还没登记时也要停得到
-    const run=await this.chat.start({pick:null,...opts,job:j,reviewId:r.id,round:r.round})
+    const run=await this.chat.start({pick:null,...opts,job:j,help:r.kind==='help',reviewId:r.id,round:r.round})
     await run.finished
     if(j.cancel)return
     const result=this.sql('SELECT * FROM runs WHERE id=?').get(run.id)
@@ -152,7 +152,13 @@ export class Reviews{
     return result
   }
   async prompt(run,round){
-    let {text,answer,cwd,before_ref:a,after_ref:b}=run
+    let {text,answer,cwd,before_ref:a,after_ref:b}=run,files=JSON.parse(run.changed_files)
+    // 请过帮忙的，提问前那轮的改动也要一起看，原话也用用户那句
+    const first=run.review_id&&this.sql("SELECT u.text,u.before_ref FROM reviews v JOIN runs u ON u.id=v.run_id WHERE v.id=? AND v.kind='help'").get(run.review_id)
+    if(first){
+      text=first.text??text
+      if(first.before_ref&&b){a=first.before_ref;files=await this.chat.snaps.diff(cwd,a,b)}
+    }
     if(text==null||answer==null){
       const rows=this.sql(`SELECT author,text FROM items WHERE thread_id=? AND kind='message'
         AND created_at BETWEEN ? AND ? ORDER BY ord`).all(run.thread_id,run.started_at-2000,run.ended_at+2000)
@@ -160,7 +166,7 @@ export class Reviews{
       answer??=rows.findLast(x=>x.author===this.chat.native(run.thread_id)?.provider)?.text??''
     }
     const diff=a&&b?await this.chat.snaps.patch(cwd,a,b):'快照已过期或没有存成。'
-    return materials({text,answer,files:JSON.parse(run.changed_files),diff,round})
+    return materials({text,answer,files,diff,round})
   }
   async work(j,run){
     const c=this.chat,r=j.row,id=r.thread_id,owner=c.native(id)
@@ -313,7 +319,7 @@ export class Reviews{
   }
   shutdown(){
     for(const id of [...this.waiting.keys()])this.drop(id)
-    for(const id of this.jobs.keys())this.stop(id)
+    for(const j of this.jobs.values()){j.cancel=true;j.controller.abort()} // 不写成「已停止」：不是用户停的，下次打开会写明是总管退出了
   }
   idle(){return Promise.allSettled([...this.jobs.values()].map(j=>j.done))}
   seen(id,at=Date.now()){

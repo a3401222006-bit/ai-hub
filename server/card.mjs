@@ -4,6 +4,7 @@ import {mask} from './mask.mjs'
 const names={claude:'Claude',codex:'GPT',antigravity:'Gemini'}
 export const safe=s=>mask(s).replace(/【(交接卡到此|角色说明到此|帮忙结果到此|材料到此)】/g,'〔$1〕')
 const feedback=text=>text.startsWith('【帮忙结果 · ')?'帮忙结果':text.startsWith('【复核意见 · ')?'复核意见':null
+const words=s=>s.replace(/\s*\[图片\]\s*/g,'\n').trim()||s // 有字就不留「[图片]」，免得和发送时记的原话对不上
 const line=s=>s.replace(/\s+/g,' ').trim()
 export function strip(text){
   let s=(text??'').trim().replace(/^<USER_REQUEST>\s*|\s*<\/USER_REQUEST>[\s\S]*$/g,'').replace(/^\/plan\s+/,'').trim()
@@ -59,7 +60,9 @@ export function card(db,threadId,{to,since=0,upto=null,branch=false}){
     const text=strip(m.text)
     if(!text)continue
     if(m.author==='user'){
-      current={text,provider:m.provider,at,review:feedback(text)}
+      const pic=text.includes('[图片]')
+      if(current?.pic&&current.text==='[图片]'&&!current.answer&&Math.abs(at-current.at)<1000){current.text=words(text);continue} // Claude 把图和字记成几条，其实是一句
+      current={text:words(text),pic,provider:m.provider,at,review:feedback(text)}
       rounds.push(current)
     }else{
       if(!current||current.provider!==m.author){
@@ -107,7 +110,7 @@ export function card(db,threadId,{to,since=0,upto=null,branch=false}){
     if(goal&&!recent.includes(goal))parts.push('最初的目标：'+clip(safe(goal.text),800))
     if(earlier.length)parts.push('更早用户说过的话：',...earlier.map(r=>clip(line(safe(r.text)),80)))
     for(const r of recent){
-      if(r.text)parts.push((r.review||'用户')+'：'+clip(safe(r.text),limit))
+      if(r.text)parts.push((r.review||(r.pic&&r.text!=='[图片]'?'用户（附了图）':'用户'))+'：'+clip(safe(r.text),limit))
       if(r.answer)parts.push((names[r.provider]??'AI')+'：'+clip(safe(r.answer),limit))
     }
     if(last==='interrupted'||last==='error')parts.push(last==='error'?'上一轮中途出错，可能没做完。':'上一轮被用户停下，没做完。')

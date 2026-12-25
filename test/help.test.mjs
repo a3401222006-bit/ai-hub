@@ -191,6 +191,11 @@ test('停止、停止全部、插话和关闭都能停掉正在问或正在发�
       await end('好了')
     }
     await chat.reviews.idle()
+    if(mode==='close'){ // 不是用户停的，下次打开要说明白
+      const r=new Reviews(chat).latest(id)
+      assert.equal(r.status,'error');assert.match(r.note,/总管中途退出/)
+      continue
+    }
     assert.equal(chat.reviews.latest(id).status,'stopped')
     if(mode!=='send')assert.deepEqual(chat.reviews.inbox().items,[])
     assert.equal(chat.active.size,0)
@@ -211,7 +216,7 @@ test('发回改文件才复核新一轮，没请成就复核原来那轮',async 
   for(const fail of [false,true]){
     const {chat,db,start,end,next}=rig(t)
     chat.settings.patch({autoReview:true})
-    chat.snaps.diff=async()=>[...chat.active.values()][0].o.readOnly?[]:[{status:'M',path:'a'}]
+    chat.snaps.diff=async()=>[...chat.active.values()][0]?.o.readOnly?[]:[{status:'M',path:'a'}]
     if(fail)delete chat.cli.antigravity
     const id=await start()
     const first=chat.active.get(id).id
@@ -232,4 +237,30 @@ test('发回改文件才复核新一轮，没请成就复核原来那轮',async 
     await chat.reviews.idle()
     assert.equal(db.prepare("SELECT count(*) n FROM reviews WHERE kind='help'").get().n,1)
   }
+})
+
+test('提问前改过文件、发回后没改：照样复核，而且看得到提问前的改动',async t=>{
+  const {chat,start,end,next}=rig(t)
+  chat.settings.patch({autoReview:true})
+  let n=0;const refs=[]
+  chat.snaps.take=async()=>{refs.push('r'+refs.length);return refs.at(-1)}
+  chat.snaps.diff=async(cwd,a,b)=>{return n++&&a!==refs[0]?[]:[{status:'M',path:'先改的.txt'}]}
+  chat.snaps.patch=async(cwd,a)=>a===refs[0]?'先改的内容':''
+  await start('原话');await end(ask)
+  await next(2);await end('答复')
+  await next(3);await end('没再改')
+  const review=await next(4)
+  assert.match(review.text,/原话[\s\S]*先改的\.txt[\s\S]*先改的内容/)
+  await end('【结论：通过】');await chat.reviews.idle()
+})
+test('图和字分成两条记的，交接卡里当一句，不重复',async t=>{
+  const {db,chat,start,end}=rig(t)
+  const id=await start('修这个报错');await end('好')
+  const ref=chat.native(id).id,at=chat.reviews.last(id).started_at
+  const cols=db.prepare('PRAGMA table_info(items)').all().filter(c=>c.notnull&&c.dflt_value==null&&!c.pk).map(c=>c.name)
+  const add=(ord,author,text)=>{const v={id:uid(),thread_id:id,native_ref:ref,ord,author,text,kind:'message',created_at:at,...Object.fromEntries(cols.filter(c=>!['id','thread_id','native_ref','ord','author','text','kind','created_at'].includes(c)).map(c=>[c,c+ord]))};db.prepare('INSERT INTO items('+Object.keys(v)+') VALUES('+Object.keys(v).map(()=>'?')+')').run(...Object.values(v))}
+  add(1,'user','[图片]');add(2,'user','修这个报错');add(3,'claude','好')
+  const c=card(db,id,{to:'codex'})
+  assert.match(c,/用户（附了图）：修这个报错/)
+  assert.equal(c.split('修这个报错').length,2)
 })

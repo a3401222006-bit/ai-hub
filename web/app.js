@@ -470,14 +470,14 @@ function renderReview() {
     const ai = NAME[v.reviewer] || 'AI', d = el('details', 'run-card');
     const labels = v.kind === 'help' ? {
       reviewing: '正在请 ' + ai + '（' + roles[v.role] + '）帮忙…', fixing: '正在把回答发回去，接着做…',
-      passed: '已请 ' + ai + ' 帮忙，接着做完了', stopped: '已停止请教', error: '没请成，' + (v.note || '请看详情')
+      passed: '已请 ' + ai + ' 帮忙，接着做完了', stopped: '已停止请教', error: (v.opinion ? '对方答了，但没接着做完：' : '没请成：') + (v.note || '请看详情')
     } : { reviewing: ai + ' 正在复核…', fixing: ai + ' 挑出问题，' + (NAME[curProvider()] || '执行者') + ' 正在改',
       passed: /(你选了就这样|已按你的选择修改)。$/.exec(v.note || '')?.[0] || '复核通过', /* 你拍板的不能写成复核通过 */ needs_you: '要你定：' + ((v.note || '').split('\n').at(-1) || '复核有疑问。'),
       stopped: '复核已停', error: '复核出错了' };
     reviewEl.dataset.id = v.id + v.status;
     d.open = !!expanded;
     d.append(el('summary', '', labels[v.status]));
-    if (v.note) d.append(el('p', 'note', v.note));
+    if (v.note && !(v.kind === 'help' && v.status === 'error')) d.append(el('p', 'note', v.note));
     if (v.opinion) d.append(el('pre', '', v.opinion));
     if (v.threadId) {
       const jump = el('button', '', v.kind === 'help' ? '看帮忙会话' : '看复核会话');
@@ -787,8 +787,9 @@ function showPics(list = [], box = $('pics')) {
   }
 }
 function attach(e) {
-  const files = [...(e.clipboardData || e.dataTransfer).files];
-  if (!files.length) return;
+  const data = e.clipboardData || e.dataTransfer, files = [...data.files];
+  // 从表格、网页复制时，剪贴板里字和图都有，要的是字
+  if (!files.length || e.type === 'paste' && (data.getData('text/plain').trim() || !files.some(f => f.type.startsWith('image/')))) return;
   e.preventDefault();
   const other = e.currentTarget === $('first'), key = draftKey();
   if (other && branch.saving || !other && !key) return;
@@ -797,7 +798,7 @@ function attach(e) {
   const box = other ? $('branch-pics') : $('pics');
   const error = msg => { if (other) $('branch-error').textContent = msg; else setErr(msg) };
   for (const file of files) {
-    if (e.type === 'drop' && !file.type.startsWith('image/') && !/\.(png|jpe?g|webp|gif)$/i.test(file.name)) continue;
+    if (!file.type.startsWith('image/') && !/\.(png|jpe?g|webp|gif)$/i.test(file.name)) continue;
     if (list.length >= 6) { error('一次最多贴 6 张图。'); break }
     if (file.size > 10 * 1024 * 1024) { error('每张图最多 10 MB。'); continue }
     const pic = {};
@@ -924,6 +925,7 @@ async function send(e) {
   if (pics.some(p => !p.id)) {
     setErr('图片传好后就发送。');
     await Promise.all(pics.map(p => p.ready));
+    if (key === draftKey()) setErr('');
     if (key === draftKey() && text === $('input').value && pics === S.drafts.get(key)?.pics) return send(e);
     return;
   }
@@ -1076,9 +1078,10 @@ $('branch-form').onsubmit = async e => {
     if (source.carry) {
       const draft = S.drafts.get(source.id);
       if (draft?.text === source.text) S.drafts.delete(source.id);
+      else if (draft) draft.pics = []; // 图已经带过去了，别在原会话再发一遍
+      if (S.cur === source.id) showPics();
       if (S.cur === source.id && $('input').value === source.text) {
         $('input').value = '';
-        showPics();
         renderModels();
       }
     }
