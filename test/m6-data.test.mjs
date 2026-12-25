@@ -110,6 +110,14 @@ test('整卡、增量、分支、补录和标记',t=>{
     INSERT INTO runs(id,thread_id,cwd,status,started_at,ended_at,provider,text,answer) VALUES('r1','t','w','done',8990,9100,'claude','甲
 插话','甲的结论'),('r2','t','w','done',9110,9200,'claude','乙','乙的结论')`)
   assert.match(card(db,'t',{to:'codex'}),/用户：甲\nClaude：甲的结论\n用户：乙\nClaude：乙的结论/)
+  db.exec(`INSERT INTO items(id,thread_id,native_ref,kind,author,tool_name,tool_status,tool_input,tool_output,created_at,ord) VALUES
+    ('f1','t','a','tool','claude','Bash','error','{"command":"npm run 坏的"}','缺少 xx 模块',9002,903),
+    ('f2','t','a','tool','claude','Bash','error','{"command":"后来好了"}','一开始不行',9003,904),
+    ('f3','t','a','tool','claude','Bash','done','{"command":"后来好了"}','行',9004,905)`)
+  assert.match(card(db,'t',{to:'codex'}),/试过但失败的：\nnpm run 坏的 → 缺少 xx 模块/)
+  assert.ok(!card(db,'t',{to:'codex'}).includes('后来好了'))
+  assert.ok(!card(db,'t',{to:'codex',upto:902}).includes('坏的'))
+  db.exec("DELETE FROM items WHERE id IN ('f1','f2','f3')")
   db.exec("DELETE FROM items WHERE id IN ('n1','n2');DELETE FROM runs WHERE id IN ('r1','r2')")
   const delta=card(db,'t',{to:'codex',since:20})
   assert.ok(delta.includes('新要求')&&delta.includes('new.js')&&!delta.includes('旧目标')&&!delta.includes('old.js'))

@@ -34,6 +34,13 @@ function clip(s,n){
   const half=Math.floor((n-4)/2)
   return s.slice(0,half).replace(/[\uD800-\uDBFF]$/,'')+'（省略）'+s.slice(-half).replace(/^[\uDC00-\uDFFF]/,'')
 }
+// 命令原文藏在各家自己的参数格式里
+function command(input){
+  try{
+    const i=JSON.parse(input)
+    return String(Array.isArray(i)?i.at(-1):i.command??i.CommandLine??i.cmd??i.file_path??i.Path??input)
+  }catch{return String(input??'')}
+}
 export function card(db,threadId,{to,since=0,upto=null,branch=false}){
   const P=s=>db.prepare(s)
   const t=P('SELECT title,provider FROM threads t JOIN natives v ON v.id=t.current_ref WHERE t.id=?').get(threadId)
@@ -79,6 +86,12 @@ export function card(db,threadId,{to,since=0,upto=null,branch=false}){
     rounds.push({text,answer:strip(r.answer),provider:r.provider,at:r.started_at,review:text.startsWith('【复核意见 · ')})
   }
   if(!rounds.length&&!files.size)return ''
+  // 最近几轮里失败、后来也没再跑成的命令，免得接手的 AI 重走弯路
+  const failed=P(`SELECT i.tool_name name,i.tool_input input,i.tool_output output FROM items i JOIN natives v ON v.id=i.native_ref
+    WHERE i.thread_id=? AND i.kind='tool' AND i.tool_status IN ('error','failed') AND i.created_at>? AND (? IS NULL OR i.ord<=?) AND (?=0 OR v.provider!=?)
+    AND NOT EXISTS(SELECT 1 FROM items x WHERE x.thread_id=i.thread_id AND x.kind='tool' AND x.ord>i.ord AND x.tool_input=i.tool_input AND x.tool_status IN ('done','completed') AND (? IS NULL OR x.ord<=?))
+    ORDER BY i.ord DESC LIMIT 4`).all(threadId,since,upto,upto,since,to,upto,upto).reverse()
+  const last=upto==null&&P('SELECT status FROM runs WHERE thread_id=? AND sent=1 ORDER BY started_at DESC,rowid DESC LIMIT 1').get(threadId)?.status
   rounds.sort((a,b)=>a.at-b.at)
   const title=line(safe(t.title||'未命名')).replaceAll('】','〕').replaceAll('》','〉').slice(0,100)
   const heading=branch&&to===t.provider?'从《'+title+'》分出':names[t.provider]+' → '+names[to]
@@ -96,6 +109,8 @@ export function card(db,threadId,{to,since=0,upto=null,branch=false}){
       if(r.text)parts.push((r.review?'复核意见':'用户')+'：'+clip(safe(r.text),limit))
       if(r.answer)parts.push((names[r.provider]??'AI')+'：'+clip(safe(r.answer),limit))
     }
+    if(last==='interrupted'||last==='error')parts.push(last==='error'?'上一轮中途出错，可能没做完。':'上一轮被用户停下，没做完。')
+    if(failed.length)parts.push('试过但失败的：',...failed.map(f=>clip(line(safe(command(f.input)||f.name||'工具')),140)+' → '+clip(line(safe(String(f.output??'').slice(-2000))),160)))
     if(paths.length)parts.push('动手前先重新读这些文件：',...paths.map(p=>clip(line(safe(p)),80)))
     return parts.join('\n')
   }
