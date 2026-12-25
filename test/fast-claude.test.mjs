@@ -60,6 +60,7 @@ rl.on('line',line=>{
     }
     return
   }
+  if(t.includes('DIEALWAYS'))process.exit(1)
   if(t.includes('DIEONCE')&&!fs.existsSync(process.env.FAKEC_DIR+'/died')){fs.writeFileSync(process.env.FAKEC_DIR+'/died','1');process.exit(1)}
   out({type:'system',subtype:'init'})
   if(t.includes('SLOW')||t.includes('HOLD')){text('start');busy={msgs:[t],t:setInterval(()=>text('.'),30)};return}
@@ -183,6 +184,20 @@ test('复用的进程收到话就死、没出声：换新进程重发，不报�
   assert.equal(r.status,'done')
   assert.deepEqual(b.blocks,['echo:DIEONCE'])
   assert.equal(starts().length,2)
+})
+test('重开后又死：只重来一次就报错，不会一直重启',async()=>{
+  const a=await turn({text:'一'});await a.handle.done
+  const b=await turn({text:'DIEALWAYS',nativeId:a.id})
+  assert.equal((await b.handle.done).status,'error')
+  assert.equal(starts().length,2)
+})
+test('重开的空当里点停止：不重发，马上结束',async()=>{
+  const a=await turn({text:'一'});await a.handle.done
+  let b;const seen=new Promise(ok=>{let n=0;turn({text:'DIEALWAYS',nativeId:a.id,onProc(p){if(++n===1)p.exited.then(()=>ok())}}).then(x=>b=x)})
+  await seen;b.handle.stop()
+  assert.equal((await b.handle.done).status,'interrupted')
+  assert.equal(logs('user').filter(x=>x.text==='DIEALWAYS').length,1)
+  assert.ok(await until(()=>starts().every(x=>!alive(x.pid))))
 })
 test('只读与可写不共用',async()=>{
   const a=await turn({text:'一'});await a.handle.done

@@ -258,10 +258,10 @@ test('直播里逐条看：密钥的前半截也不漏（含 Bearer 加空格、
 test('收尾写库失败：会话和文件夹都放开，后台不倒，下一句能发',async t=>{
   const ctx=await rig(t,{runner:makeRunner([],{chunks:['好']})})
   const real=ctx.chat.db.prepare.bind(ctx.chat.db);let broke=0
-  ctx.chat.db.prepare=q=>/^UPDATE runs SET status=\?,error=\?,after_ref/.test(q)&&!broke++?{run(){throw Object.assign(Error('满了'),{code:'SQLITE_FULL'})}}:real(q)
+  ctx.chat.db.prepare=q=>/^UPDATE runs SET status=\?,error=\?,after_ref/.test(q)&&!broke++?{run(){ctx.chat.active.values().next().value.queue.push({text:'排着的话'});throw Object.assign(Error('满了'),{code:'SQLITE_FULL'})}}:real(q)
   const r=await ctx.req('chats',{provider:'claude',cwd:ctx.cwd,text:'一',model:'sonnet',effort:'medium'})
   const v=await settle(ctx,r.body.threadId)
-  assert.equal(v.runs[0].status,'error');assert.match(v.runs[0].error,/没存成/)
+  assert.equal(v.runs[0].status,'error');assert.match(v.runs[0].error,/没存成[\s\S]*没有发出：排着的话/)
   assert.equal(ctx.chat.folders.size,0)
   assert.equal((await ctx.req('threads/'+r.body.threadId+'/send',{text:'二',model:'sonnet',effort:'medium'})).status,202)
   await waitUntil(async()=>(await ctx.req('threads/'+r.body.threadId+'/run')).body.runs[0]?.status==='done')

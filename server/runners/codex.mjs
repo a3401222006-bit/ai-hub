@@ -21,8 +21,8 @@ async function listOff(cmd,cwd){
 }
 // 列外部工具要跑一次 mcp list，很慢：按 cmd+cwd 缓存，codex 配置文件改过（或超过 30 分钟）就作废；列不出来不缓存
 const cache=new Map()
-const configs=cwd=>{
-  const l=[path.join(process.env.CODEX_HOME||path.join(os.homedir(),'.codex'),'config.toml')]
+const configs=cwd=>{ // childEnv 会去掉 CODEX_HOME，所以命令行读的总是默认目录
+  const l=[path.join(os.homedir(),'.codex','config.toml')]
   for(let d=path.resolve(cwd);;d=path.dirname(d)){l.push(path.join(d,'.codex','config.toml'));if(d===path.dirname(d))break} // 上级文件夹里的配置也算数
   return l.map(f=>{try{return fs.statSync(f).mtimeMs}catch{return 0}}).join()
 }

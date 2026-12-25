@@ -333,9 +333,9 @@ export class Chat{
     this.push(run)
     run.finished=this.finish(run,unlock).catch(e=>{ // 收尾时写库失败（比如磁盘满）：放开会话和文件夹，不能让整个后台退出
       if(this.active.get(run.threadId)===run){this.active.delete(run.threadId);unlock()}
-      const why='这一轮的结果没存成：'+(e?.code??e?.message??e)
+      const why='这一轮的结果没存成：'+(e?.code??e?.message??e)+(run.queue.length?'\n排队的话没有发出：'+run.queue.map(q=>q.text).join(' / '):'')
       try{this.db.prepare("UPDATE runs SET status='error',error=?,ended_at=? WHERE id=? AND status='running'").run(why,Date.now(),run.id)}catch{}
-      console.error(why)
+      console.error('这一轮的结果没存成 '+(e?.code??'')) // 日志里不放对话内容
       this.emit('live',{threadId:run.threadId,active:null});this.emit('run',{threadId:run.threadId})
     })
     return run

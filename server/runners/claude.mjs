@@ -97,13 +97,13 @@ export async function run(o){
   const id=o.nativeId??randomUUID()
   if(!o.nativeId)onNative(id)
   let e=o.nativeId?await claim(o,id):null
-  const reused=!!e
+  let reused=!!e
   if(!e)e=await spawnEntry(o,id,!!o.nativeId)
   onProc(e.p)
   const sent=[text]
   let result,stopped=false,got=false,over,graceT,stopT
   const done=new Promise(r=>over=r)
-  const end=()=>{clearTimeout(graceT);clearTimeout(stopT);e.turn=null;over()}
+  const end=()=>{clearTimeout(graceT);clearTimeout(stopT);e.turn=null;over?.();over=null}
   const settle=()=>{ // result 之后：插话可能让 CLI 紧接着再开一轮，等一小会儿；没有插话就立刻结束
     clearTimeout(graceT)
     if(sent.length>1&&!stopped)graceT=setTimeout(finishTurn,LIMITS.grace)
@@ -139,7 +139,12 @@ export async function run(o){
     pe.p.exited.then(()=>{
       if(pe.turn!==onMsg)return
       if(reused&&!got&&!stopped){ // 复用的进程在出声前就死了：换新进程重发，不把错误甩给用户
-        spawnEntry(o,id,true).then(n=>{e=n;onProc(n.p);attach();for(const t of sent)n.p.send(user(t))},()=>end())
+        reused=false // 只重来一次
+        spawnEntry(o,id,true).then(n=>{
+          e=n;onProc(n.p)
+          if(stopped){n.p.kill();return n.p.exited.then(end)} // 重开的空当里点了停止：不发了
+          attach();for(const t of sent)n.p.send(user(t))
+        },()=>end())
         return
       }
       end()
@@ -150,11 +155,11 @@ export async function run(o){
   return {
     steer(t){
       if(stopped||e.dead||!e.turn)return false
-      if(result&&!graceT)return false
+      if(result)return false // 已经答完，这句走排队，别赶在关进程前塞进去
       sent.push(t);e.p.send(user(t));return true
     },
     stop(){
-      if(stopped||e.turn!==onMsg)return // 已经停过，或这一轮早完了：别碰后面那一轮
+      if(stopped||over===null||e.turn!==onMsg&&!e.dead)return // 已经停过，或这一轮早完了：别碰后面那一轮
       stopped=true
       if(e.dead)return
       e.p.send({type:'control_request',request_id:randomUUID(),request:{subtype:'interrupt'}})
