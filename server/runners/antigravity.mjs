@@ -21,14 +21,14 @@ const note=(e,id,desktop)=>{
   return pool.watch(e,s.file,x=>{s.stamp=x})
 }
 // 空闲进程里载入过这个会话的最好，其次是任何同配置的（换会话比重启快）；会话文件被别处改过就不能再用这个进程接它
-async function grab(key,id){
+async function grab(key,id,model){
   for(;;){
     const e=pool.take('agy',x=>x.key!==key?0:id&&x.sessions.has(id)?2:1)
     if(!e)return
     await e.settled
     if(e.closing)continue
     const s=id&&e.sessions.get(id)
-    if(!s||pool.stamp(s.file)===s.stamp)return e
+    if(!s||!(s.model&&!model)&&pool.stamp(s.file)===s.stamp)return e // 指定过模型又要用默认的，换新进程
     e.kill();await e.p.exited
   }
 }
@@ -51,7 +51,7 @@ export const close=()=>pool.closeAll('agy')
 
 export async function run({cmd,cwd,readOnly,reviewId,nativeId,desktop,text,model,onNative,onProc,live}){
   const a=readOnly?['acp']:args(desktop),key=keyOf(cmd,a,cwd)
-  let e=await grab(key,nativeId),reused=!!e
+  let e=await grab(key,nativeId,model),reused=!!e
   for(;;){
     e??=await open(cmd,a,cwd)
     const t=pool.mkTurn(e,{stopped:false})

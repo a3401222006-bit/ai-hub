@@ -35,13 +35,14 @@ const open=(cmd,args,cwd)=>pool.open('codex',{cmd,args,cwd,idleMs:IDLE,init:asyn
 const keyOf=(cmd,args,cwd)=>JSON.stringify([cmd,args,cwd])
 const argsOf=async(cmd,cwd,readOnly)=>['app-server',...readOnly?await readOnlyArgs(cmd,cwd):[]]
 // 取空闲进程：已经载入这个会话的最好，其次是还没载入会话的；会话文件被别处改过的进程不能用
-async function grab(key,want){
+async function grab(key,want,o){
   for(;;){
     const e=pool.take('codex',x=>x.key!==key?0:want&&x.thread===want?2:!x.thread?1:0)
     if(!e)return
     await e.settled
     if(e.closing)continue // 等的时候进程已经没了
-    if(!e.thread||pool.stamp(e.file)===e.stamp)return e
+    const back=e.thread&&(e.model&&!o.model||e.effort&&!o.effort) // 指定过模型或强度，现在要用默认：在线切不回去，换新进程
+    if(!e.thread||!back&&pool.stamp(e.file)===e.stamp)return e
     e.kill();await e.p.exited // 退干净了才能重新接这个会话，不然还占着写入权
   }
 }
@@ -61,7 +62,7 @@ export const close=()=>pool.closeAll('codex')
 
 export async function run({cmd,cwd,readOnly,nativeId,text,model,effort,onNative,onProc,live}){
   const args=await argsOf(cmd,cwd,readOnly),key=keyOf(cmd,args,cwd),want=nativeId?.slice(-36)
-  let e=await grab(key,want),reused=!!e
+  let e=await grab(key,want,{model,effort}),reused=!!e
   for(;;){
     e??=await open(cmd,args,cwd)
     const t=pool.mkTurn(e,{thread:e.thread,stopped:false})
@@ -106,6 +107,7 @@ async function begin(e,t,{cwd,readOnly,nativeId,want,text,model,effort,onNative,
   }
   const s=await e.c.call('turn/start',{threadId:t.thread,input:input(text),...model&&{model},...effort&&{effort}})
   turn??=s.turn.id
+  e.model=model;e.effort=effort
   return {
     async steer(x){try{await e.c.call('turn/steer',{threadId:t.thread,expectedTurnId:turn,input:input(x)});return true}catch{return false}},
     stop(){
