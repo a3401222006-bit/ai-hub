@@ -235,6 +235,7 @@ function runCodex() {
       if (text.includes('FINISH')) completeTurn(activeTurnId, 'completed')
       return
     }
+    if (params?.model === 'bad-model') return replyErr(id, 'no such model')
     if (method === 'turn/interrupt') {
       log({ event: 'interrupt' })
       const tid = activeTurnId || params.turnId
@@ -254,6 +255,7 @@ function runCodex() {
         return
       }
 
+      if (text.includes('SILENT')) return // 一个字不答，等人打断
       if (text.includes('CRASH')) {
         setTimeout(() => {
           fs.writeSync(2, 'fake codex crash: boom\n')

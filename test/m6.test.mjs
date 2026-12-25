@@ -153,3 +153,16 @@ test('换 AI 没成以后点按意见改，用的还是原来那轮的角色和�
   const last=(await idle(id)).runs[0]
   assert.deepEqual([last.provider,last.role,last.model],['claude',null,null])
 })
+test('换过去还没答就被打断，接着那句也没成：退回原来的 AI 和角色',async t=>{
+  const {api,raw,say,id,db,idle,row,prompts}=await setup(t)
+  await say(id,{provider:'claude',role:'review',text:'只读着'})
+  const was=row(id)
+  await api('threads/'+id+'/send',{provider:'codex',role:'do',text:'SILENT 一'})
+  await api('threads/'+id+'/send',{mode:'interrupt',model:'bad-model',text:'二'})
+  await idle(id)
+  await waitUntil(async()=>row(id).provider==='claude')
+  assert.deepEqual(row(id),was)
+  assert.deepEqual(db.prepare('SELECT DISTINCT sent FROM runs WHERE thread_id=? AND provider=?').all(id,'codex').map(r=>r.sent),[0])
+  await say(id,{provider:'codex',role:'do',text:'三'})
+  assert.match(prompts().at(-1).text,/^【角色 · 执行】[\s\S]*【交接卡[\s\S]*只读着[\s\S]*三$/)
+})

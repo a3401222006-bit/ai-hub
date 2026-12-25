@@ -22,8 +22,9 @@ export function roleOff(){
 export function roleKey(role){
   return createHash('sha256').update(JSON.stringify([role.name,role.prompt])).digest('hex')
 }
+// 只认它答过的：原厂只记下了用户那句、没回答的，不算它知道前情
 export function sinceFor(db,threadId,nativeId){
-  return db.prepare(`SELECT max(coalesce((SELECT max(created_at) FROM items WHERE thread_id=? AND native_ref=v.id),0),
+  return db.prepare(`SELECT max(coalesce((SELECT max(created_at) FROM items WHERE thread_id=? AND native_ref=v.id AND author!='user'),0),
     coalesce((SELECT max(ended_at) FROM runs WHERE thread_id=? AND provider=v.provider AND sent=1),0)) at
     FROM natives v WHERE v.thread_id=? AND v.id=?`).get(threadId,threadId,threadId,nativeId)?.at??0
 }

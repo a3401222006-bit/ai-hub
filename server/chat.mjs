@@ -275,7 +275,7 @@ export class Chat{
       timer=setTimeout(()=>{slow=true;p.kill()},START_MS)
     }
     const save=()=>{
-      P('INSERT INTO runs(id,thread_id,cwd,status,model,effort,before_ref,started_at,pick,text,review_id,review_round,provider,role) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?)').run(run.id,o.threadId,o.cwd,'running',o.model,o.effort,run.before??null,run.startedAt,o.pick&&JSON.stringify(o.pick),mask(o.text),o.reviewId??null,o.round??null,o.provider,o.role)
+      P('INSERT INTO runs(id,thread_id,cwd,status,model,effort,before_ref,started_at,pick,text,review_id,review_round,provider,role,sent) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,0)').run(run.id,o.threadId,o.cwd,'running',o.model,o.effort,run.before??null,run.startedAt,o.pick&&JSON.stringify(o.pick),mask(o.text),o.reviewId??null,o.round??null,o.provider,o.role)
       saved=true
     }
     const live={
@@ -294,7 +294,7 @@ export class Chat{
       try{run.before=await this.snaps.take(o.cwd)}catch(e){if(!o.force||e.code!=='no_snapshot')throw e}
       if(run.cancel)throw new HubError(409,'stopped','已停止')
       if(!o.fresh)save()
-      const role=o.role&&this.settings.values.roles[o.role],had=o.nativeId&&this.other(o.threadId,o.provider)?.role_key
+      const role=o.role&&this.settings.values.roles[o.role],had=o.prior?o.prior.back.key:o.nativeId&&this.other(o.threadId,o.provider)?.role_key
       const prompt=(role?.prompt.trim()??'')+(role?.readOnly&&o.provider==='antigravity'?'\n这里不能运行终端命令，要看文件就用读文件工具。':'') // 它一碰命令被拒，整轮就白跑
       const key=prompt?roleKey({name:ROLES[o.role],prompt}):null
       const intro=key===(had||null)?'':key?rolePrefix(ROLES[o.role],prompt):roleOff() // 说明只在变了的时候发一次
@@ -302,7 +302,7 @@ export class Chat{
       tx(this.db,()=>{
         const id=this.other(o.threadId,o.provider)?.id
         if(!id)return
-        o.back={...P('SELECT current_ref ref,role FROM threads WHERE id=?').get(o.threadId),id,key:had||null}
+        o.back=o.prior?.back??{...P('SELECT current_ref ref,role FROM threads WHERE id=?').get(o.threadId),id,key:had||null}
         P('UPDATE natives SET role_key=? WHERE id=?').run(key,id)
         P('UPDATE threads SET current_ref=?,role=? WHERE id=?').run(id,o.role,o.threadId)
         event(this.db,o.threadId)
@@ -332,7 +332,7 @@ export class Chat{
       catch(e){after=null;note=[note,'改动后的快照没存成，这一轮不能撤回：'+e.message].filter(Boolean).join('\n')}
     const said=r.status==='done'||run.live.some(b=>b.kind!=='user') // 一个字没答就停了：可能根本没收到前情
     this.db.prepare('UPDATE runs SET status=?,error=?,after_ref=?,changed_files=?,ended_at=?,text=?,answer=?,sent=? WHERE id=?').run(run.stopped?'interrupted':r.status,mask(note),after,JSON.stringify(files),Date.now(),mask(o.text),lastAnswer(run.live),+said,run.id)
-    if(!said&&o.back&&(r.status==='error'||!run.queue.length))this.back(o)
+    if(!said&&o.back&&(r.status==='error'||!run.queue.length))this.back({...o,joined:o.joined??o.prior?.joined})
     if(o.readOnly)this.reviews.changed(run,after,files)
     unlock()
     this.active.delete(run.threadId)
@@ -343,7 +343,9 @@ export class Chat{
     if(this.quotaTimer)this.quotas([o.provider])
     const next=run.queue.shift(),rest=run.queue
     if(!next)return
+    const prior=!said&&o.back?{threadId:o.threadId,joined:o.joined??o.prior?.joined,back:o.back}:null // 前一句没送到，接着的这句也不成就一起退回
     const lost=why=>{
+      if(prior&&r.status!=='error')this.back(prior)
       this.db.prepare('UPDATE runs SET error=? WHERE id=?').run([note,'排队的话没有发出：'+[next,...rest].map(x=>x.text).join(' / '),why].filter(Boolean).join('\n'),run.id)
       this.emit('run',{threadId:run.threadId})
     }
@@ -351,7 +353,7 @@ export class Chat{
     if(this.closing||r.status==='error')return lost()
     const n=this.native(run.threadId)
     if(!n)return lost('会话文件不在了')
-    this.start({threadId:o.threadId,provider:o.provider,cwd:o.cwd,cmd:o.cmd,chained:true,role:o.role,card:said?null:o.card,nativeId:n.native_id,desktop:this.desktop(n),...next},rest).catch(e=>lost(e.message))
+    this.start({threadId:o.threadId,provider:o.provider,cwd:o.cwd,cmd:o.cmd,chained:true,role:o.role,card:said?null:o.card,prior,nativeId:n.native_id,desktop:this.desktop(n),...next},rest).catch(e=>lost(e.message))
   }
   // 没答上来就不算换成，退回原来那家；原厂要是其实记下了，导入时会把它找回来
   back({threadId,joined,back:{ref,role,id,key}}){
