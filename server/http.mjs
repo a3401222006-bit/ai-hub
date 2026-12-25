@@ -141,7 +141,10 @@ export function api(db,chat){
       }
       if(post){
         if(!body||typeof body!=='object')return send(400)
-        try{return send(...await (reviewPost?chat.reviews[post](id,body):post==='create'?chat.create(body):chat[post](id,body)))}
+        try{
+          if(post==='seen')return send(...chat.reviews.seen(id,body.at))
+          return send(...await (reviewPost?chat.reviews[post](id,body):post==='create'?chat.create(body):chat[post](id,body)))
+        }
         catch(e){
           if(!e.code||!e.status)console.error(e)
           return send(e.status??500,{error:e.status?e.code:'failed',message:e.message,files:e.files})

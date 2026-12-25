@@ -7,6 +7,7 @@ import path from 'node:path'
 import {open} from './db.mjs'
 import {api} from './http.mjs'
 import {Chat} from './chat.mjs'
+import {mask} from './mask.mjs'
 
 export async function start({
   port=Number(process.env.AI_HUB_PORT??4777),
@@ -51,8 +52,9 @@ if(import.meta.main){
   const home=process.env.AI_HUB_HOME||path.join(os.homedir(),'.ai-hub')
   const log=label=>logEvent(home,label)
   process.on('uncaughtException',e=>{ // 只记代码和位置，错误原文里可能带着对话内容
-    log('未捕获的错误 '+(e?.code??e?.name??'')+' '+(String(e?.stack).match(/[\w-]+\.mjs:\d+/g)??[]).slice(0,4).join(' < '))
-    console.error(e)
+    const summary=mask('未捕获的错误 '+(e?.code??e?.name??'')+' '+(String(e?.stack).match(/[\w-]+\.mjs:\d+/g)??[]).slice(0,4).join(' < '))
+    log(summary)
+    console.error(summary)
     process.exit(1)
   })
   log('启动')

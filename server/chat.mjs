@@ -145,17 +145,36 @@ export class Chat{
     if(this.active.get(id)?.o.readOnly)throw new HubError(409,'read_only','复核会话只能看。')
     const mode=b.mode??'steer'
     if(!['steer','queue','interrupt'].includes(mode))throw bad('不认识的发送方式')
-    const w=this.reviews?.user(id)
-    return w?this.reviews.after(id,w,()=>this.deliver(id,b,mode)):this.deliver(id,b,mode)
+    this.sending??=new Map()
+    const pending=this.sending.get(id)??new Set()
+    this.sending.set(id,pending)
+    const token={}
+    pending.add(token)
+    const checkStop=()=>{
+      if(token.cancel)throw new HubError(409,'stopped','已停止，这句没有发出。')
+    }
+    try{
+      const w=this.reviews?.user(id)
+      const send=()=>this.deliver(id,b,mode,checkStop)
+      return await (w?this.reviews.after(id,w,send):send())
+    }finally{
+      pending.delete(token)
+      if(!pending.size)this.sending.delete(id)
+    }
   }
-  async deliver(id,b,mode){
+  async deliver(id,b,mode,checkStop){
+    checkStop()
     const run=this.active.get(id)
     if(run){
       run.skipReview=true
       if(run.status==='starting'&&mode==='interrupt'){run.replaced=true;return this.enqueue(run,b,true)} // 还没启动好，一启动就打断
       if(run.status==='stopping'&&mode==='steer'||run.status==='starting')return this.enqueue(run,b)
       if(mode==='interrupt'){this.enqueue(run,b,true);this.halt(run);return [202,{runId:run.id,queued:true}]}
-      if(mode==='steer'&&await run.handle.steer(b.text)){
+      let steered=false
+      if(mode==='steer'){
+        try{steered=await run.handle.steer(b.text)}finally{checkStop()}
+      }
+      if(steered){
         run.o.text+='\n'+b.text
         run.live.push({kind:'user',text:b.text})
         run.block=null
@@ -175,7 +194,8 @@ export class Chat{
         throw new HubError(409,'recently_active','这个会话两分钟内在别处还有动静。两边同时聊会把记录弄乱，确定别处已经停了再继续。')
       if(this.desktop(n))throw new HubError(409,'desktop_session','这是 Antigravity 桌面版的会话。先关掉桌面版再继续，免得两边同时写。')
     }
-    const cwd=await this.cwdOf(n)
+    let cwd
+    try{cwd=await this.cwdOf(n)}finally{checkStop()}
     const r=await this.start({threadId:id,provider:n.provider,cwd,cmd,nativeId:n.native_id,desktop:this.desktop(n),...this.pick(b)})
     this.reviews?.took(id)
     return [202,{runId:r.id}]
@@ -281,6 +301,7 @@ export class Chat{
     this.push(run)
   }
   async stop(id){
+    for(const token of this.sending?.get(id)??[])token.cancel=true
     this.reviews.stop(id)
     const run=this.active.get(id)
     if(run&&!run.o.reviewId){run.queue.length=0;this.halt(run)}
@@ -302,7 +323,9 @@ export class Chat{
       return {id:r.id,status:r.status,model:r.model,effort:r.effort,pick:JSON.parse(r.pick),error:r.error,startedAt:r.started_at,endedAt:r.ended_at,changedFiles,undone:!!r.undone_at,
         canUndo:!!(r.after_ref&&!r.undone_at&&changedFiles.length)}
     }).filter(r=>r.status!=='running')
-    return {review:this.reviews.view(id),canSend:!reason,reason,active:run?this.shape(run):null,runs}
+    const latest=this.reviews.latest(id)
+    const seenAt=Math.max(this.reviews.last(id)?.ended_at??0,latest?.updated_at??0)
+    return {seenAt,review:this.reviews.view(id,latest),canSend:!reason,reason,active:run?this.shape(run):null,runs}
   }
   async undo(id,b){
     const r=this.db.prepare('SELECT * FROM runs WHERE id=?').get(id)
