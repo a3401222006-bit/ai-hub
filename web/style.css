@@ -142,6 +142,11 @@ details.act details>summary{cursor:pointer;overflow-wrap:anywhere}
 .queued{margin:0 0 8px;padding:6px 10px;border-radius:var(--radius);background:var(--side);border:1px solid var(--bd);font-size:13px;color:var(--mu);display:flex;flex-direction:column;gap:2px;overflow-wrap:anywhere}
 .nosend{margin:0;padding:6px 0;color:var(--mu);font-size:14px;text-align:center}
 #compose{background:var(--card);border:1px solid var(--bd);border-radius:var(--radius);padding:8px 10px;display:flex;flex-direction:column;gap:8px}
+.pics{display:flex;flex-wrap:wrap;gap:6px;min-width:0}
+.pics:empty{display:none}
+.pics>div{display:flex;align-items:center;gap:4px;max-width:100%;overflow-wrap:anywhere}
+.pics img{width:50px;height:50px;object-fit:cover;border-radius:6px}
+.pics button{padding:4px 6px}
 #compose:focus-within{border-color:var(--focus)}
 #input{width:100%;border:0;background:none;resize:none;outline:none;max-height:40vh;line-height:1.5;padding:2px 0;min-height:24px}
 .bar{display:flex;align-items:center;gap:6px;flex-wrap:wrap}

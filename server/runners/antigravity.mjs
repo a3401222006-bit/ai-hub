@@ -44,14 +44,17 @@ export async function warm({cmd,cwd,nativeId,desktop,readOnly,signal}){
 export const release=({nativeId,cwd})=>pool.drop('agy',e=>e.sessions.has(nativeId)||e.cwd===cwd)
 export const close=()=>pool.closeAll('agy')
 
-export async function run({cmd,cwd,readOnly,reviewId,nativeId,desktop,text,model,onNative,onProc,live}){
+function prompt(text,images=[]){
+  return images.length?[text,'【图片】',...images.map(p=>p.path),'【图片到此】'].filter(Boolean).join('\n'):text
+}
+export async function run({cmd,cwd,readOnly,reviewId,nativeId,desktop,text,images,model,onNative,onProc,live}){
   const a=readOnly?['acp']:args(desktop),key=keyOf(cmd,a,cwd)
   let e=await grab(key,nativeId,model),reused=!!e
   for(;;){
     e??=await open(cmd,a,cwd)
     const t=pool.mkTurn(e,{stopped:false})
     onProc(t.proxy)
-    try{await e.ready;return await begin(e,t,{cwd,readOnly,reviewId,nativeId,desktop,text,model,onNative,live})}
+    try{await e.ready;return await begin(e,t,{cwd,readOnly,reviewId,nativeId,desktop,text,images,model,onNative,live})}
     catch(err){
       t.end()
       if(reused&&e.dead&&!t.killed&&!t.sent){e=null;reused=false;continue} // 复用的进程在发话前就死了：换新的重来
@@ -60,7 +63,7 @@ export async function run({cmd,cwd,readOnly,reviewId,nativeId,desktop,text,model
     }
   }
 }
-async function begin(e,t,{cwd,readOnly,reviewId,nativeId,desktop,text,model,onNative,live}){
+async function begin(e,t,{cwd,readOnly,reviewId,nativeId,desktop,text,images,model,onNative,live}){
   let ready=false,denied=false,spoke=false,id=nativeId
   t.request=m=>{
     if(m.method!=='session/request_permission')return {error:{code:-32601,message:'not supported'}}
@@ -89,6 +92,7 @@ async function begin(e,t,{cwd,readOnly,reviewId,nativeId,desktop,text,model,onNa
   ready=true
   t.sent=true
   const ask=x=>e.c.call('session/prompt',{sessionId:id,prompt:[{type:'text',text:x}]})
+  text=prompt(text,images)
   const turn=ask(reviewId&&readOnly?text+'\n\n（这里不能运行终端命令，要看文件就用读文件工具。）':text)
     // 只读时权限一被拒，它整轮就结束、一个字不写（2026-12-25 实测），再让它直接写一次
     .then(r=>readOnly&&denied&&!spoke&&!t.stopped?ask('命令不能运行。不要再用工具，按已有材料直接'+(reviewId?'写复核意见和最后一行结论。':'回答。')):r)

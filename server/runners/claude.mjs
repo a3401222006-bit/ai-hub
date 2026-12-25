@@ -4,7 +4,11 @@ import os from 'node:os'
 import path from 'node:path'
 import {launch} from '../cli.mjs'
 
-const user=text=>({type:'user',message:{role:'user',content:[{type:'text',text}]}})
+function user(text,images=[]){
+  const content=images.map(pic=>({type:'image',source:{type:'base64',media_type:pic.type,data:fs.readFileSync(pic.path,'base64')}}))
+  if(text)content.push({type:'text',text})
+  return {type:'user',message:{role:'user',content}}
+}
 const brief=i=>String(i?.command??i?.file_path??i?.pattern??i?.description??i?.query??'').split('\n')[0].slice(0,160)
 
 // 常驻进程：一轮答完（result）后进程留着，下一句直接写进去，省掉命令行启动（钩子、读会话文件）的几秒。
@@ -100,7 +104,7 @@ export async function run(o){
   let reused=!!e
   if(!e)e=await spawnEntry(o,id,!!o.nativeId)
   onProc(e.p)
-  const sent=[text]
+  const sent=[user(text,o.images)]
   let result,stopped=false,got=false,over,graceT,stopT
   const done=new Promise(r=>over=r)
   const end=()=>{clearTimeout(graceT);clearTimeout(stopT);e.turn=null;over?.();over=null}
@@ -143,7 +147,7 @@ export async function run(o){
         spawnEntry(o,id,true).then(n=>{
           e=n;onProc(n.p)
           if(stopped){n.p.kill();return n.p.exited.then(end)} // 重开的空当里点了停止：不发了
-          attach();for(const t of sent)n.p.send(user(t))
+          attach();for(const msg of sent)n.p.send(msg)
         },()=>end())
         return
       }
@@ -151,12 +155,13 @@ export async function run(o){
     })
   }
   attach()
-  e.p.send(user(text))
+  e.p.send(sent[0])
   return {
-    steer(t){
+    steer(t,images){
       if(stopped||e.dead||!e.turn)return false
       if(result)return false // 已经答完，这句走排队，别赶在关进程前塞进去
-      sent.push(t);e.p.send(user(t));return true
+      const msg=user(t,images)
+      sent.push(msg);e.p.send(msg);return true
     },
     stop(){
       if(stopped||over===null||e.turn!==onMsg&&!e.dead)return // 已经停过，或这一轮早完了：别碰后面那一轮
