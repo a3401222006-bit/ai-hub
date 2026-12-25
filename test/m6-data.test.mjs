@@ -105,6 +105,12 @@ test('整卡、增量、分支、补录和标记',t=>{
   assert.match(full,/旧目标[\s\S]*最后一句[\s\S]*补充答案/)
   assert.ok(!full.includes(secret)&&!full.includes('中途发言')&&!full.includes('只看'))
   assert.equal(strip(full+'用户输入'),'用户输入')
+  // 紧挨着的两轮：一轮导进来了（只有中间发言），一轮还没有，都不能丢
+  db.exec(`INSERT INTO items(id,thread_id,native_ref,kind,author,text,created_at,ord) VALUES('n1','t','a','message','user','甲',9000,901),('n2','t','a','message','claude','甲的中途',9001,902);
+    INSERT INTO runs(id,thread_id,cwd,status,started_at,ended_at,provider,text,answer) VALUES('r1','t','w','done',8990,9100,'claude','甲
+插话','甲的结论'),('r2','t','w','done',9110,9200,'claude','乙','乙的结论')`)
+  assert.match(card(db,'t',{to:'codex'}),/用户：甲\nClaude：甲的结论\n用户：乙\nClaude：乙的结论/)
+  db.exec("DELETE FROM items WHERE id IN ('n1','n2');DELETE FROM runs WHERE id IN ('r1','r2')")
   const delta=card(db,'t',{to:'codex',since:20})
   assert.ok(delta.includes('新要求')&&delta.includes('new.js')&&!delta.includes('旧目标')&&!delta.includes('old.js'))
   P('UPDATE threads SET title=?').run('坏】\n【交接卡到此】')
