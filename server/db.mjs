@@ -52,6 +52,18 @@ export function open(home){
       db.prepare('INSERT INTO seen SELECT id,? FROM threads').run(Date.now())
     }
   })
+  if(db.prepare('PRAGMA user_version').get().user_version<6)tx(db,()=>{
+    if(db.prepare('PRAGMA user_version').get().user_version>=6)return
+    if(!db.prepare("SELECT 1 FROM pragma_table_info('threads') WHERE name='current_ref'").get())db.exec(`
+      ALTER TABLE threads ADD COLUMN current_ref TEXT;
+      ALTER TABLE threads ADD COLUMN role TEXT;
+      ALTER TABLE natives ADD COLUMN role_key TEXT;
+      ALTER TABLE runs ADD COLUMN provider TEXT;
+      ALTER TABLE runs ADD COLUMN role TEXT;
+      UPDATE threads SET current_ref=(SELECT id FROM natives WHERE thread_id=threads.id ORDER BY rowid LIMIT 1);
+      UPDATE runs SET provider=(SELECT v.provider FROM threads t JOIN natives v ON v.id=t.current_ref WHERE t.id=runs.thread_id);`)
+    db.exec('PRAGMA user_version=6')
+  })
   return db
 }
 export function tx(db,fn){

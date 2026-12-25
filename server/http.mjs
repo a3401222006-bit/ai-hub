@@ -8,15 +8,22 @@ import {exportThread,readItems} from './export.mjs'
 
 const web=fileURLToPath(new URL('../web/',import.meta.url))
 const types={'.html':'text/html','.js':'text/javascript','.mjs':'text/javascript','.css':'text/css','.svg':'image/svg+xml','.png':'image/png','.ico':'image/x-icon'}
-const threadSQL=`SELECT t.id,title,project,provider,origin,updated_at updatedAt,
+const threadSQL=`SELECT t.id,t.title,t.project,v.provider,v.origin,t.role,t.parent_thread_id parentId,
+  (SELECT title FROM threads WHERE id=t.parent_thread_id) parentTitle,
+  (SELECT json_group_array(provider) FROM (SELECT provider FROM natives WHERE thread_id=t.id ORDER BY rowid)) providers,updated_at updatedAt,
   (SELECT count(*) FROM items WHERE thread_id=t.id AND kind='message') messageCount,
-  pinned,archived,t.tags FROM threads t JOIN natives v ON v.thread_id=t.id`
+  pinned,archived,t.tags FROM threads t JOIN natives v ON v.id=t.current_ref`
 function tags(value){
   if(!Array.isArray(value)||value.some(s=>typeof s!=='string'))return null
   const list=[...new Set(value.map(s=>s.trim()).filter(Boolean))]
   return list.length<=8&&list.every(s=>[...s].length<=20)?list:null
 }
 function boolThread(t){
+  const {parentId,parentTitle}=t
+  t.parent=parentId?{id:parentId,title:parentTitle}:null
+  delete t.parentId
+  delete t.parentTitle
+  t.providers=JSON.parse(t.providers)
   let list
   try{list=tags(JSON.parse(t.tags))}catch{}
   return {...t,tags:list??[],pinned:!!t.pinned,archived:!!t.archived}
@@ -207,7 +214,7 @@ export function api(db,chat){
       const t=P(threadSQL+' WHERE t.id=?').get(id)
       if(!t)return send(404)
       t.context=P(`SELECT context_used used,context_limit "limit" FROM turns
-        WHERE native_ref IN (SELECT id FROM natives WHERE thread_id=?) AND context_used IS NOT NULL
+        WHERE native_ref=(SELECT current_ref FROM threads WHERE id=?) AND context_used IS NOT NULL
         ORDER BY started_at DESC,rowid DESC LIMIT 1`).get(id)??null
       if(action==='export')return exportThread(db,res,boolThread(t),format)
       const num=(key,d)=>q.has(key)?Number(q.get(key)):d
@@ -234,7 +241,7 @@ export function api(db,chat){
       const where=long?'i.n IN (SELECT rowid FROM items_fts WHERE items_fts MATCH ?)':"i.text LIKE ? ESCAPE '\\'"
       const param=long?'"'+term.replaceAll('"','""')+'"':'%'+term.replace(/[%_\\]/g,'\\$&')+'%'
       const results=P(`SELECT i.id itemId,i.thread_id threadId,i.ord,t.title,v.provider,v.origin,i.author,i.text,i.created_at createdAt
-        FROM items i JOIN threads t ON t.id=i.thread_id JOIN natives v ON v.id=i.native_ref
+        FROM items i JOIN threads t ON t.id=i.thread_id JOIN natives v ON v.id=t.current_ref
         WHERE i.kind='message' AND ${where} ${q.get("mine")==="1"?"AND v.origin IN ('app','scheduled')":""} ORDER BY i.created_at DESC LIMIT 50`).all(param)
       const hidden=q.get('mine')==='1'?flow.dispatched():new Set()
       for(const r of results){

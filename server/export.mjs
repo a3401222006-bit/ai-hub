@@ -33,7 +33,7 @@ export async function exportThread(main,res,t,format){
   const md=format==='md'
   res.writeHead(200,{'Content-Type':(md?'text/markdown':'application/json')+'; charset=utf-8','Cache-Control':'no-store'})
   async function* chunks(){
-    yield md?`# ${mask(t.title)}\n\nAI：${names[t.provider]??mask(t.provider)}  \n项目：${mask(t.project)||'无'}  \n导出时间：${date(Date.now())}\n\n`:
+    yield md?`# ${mask(t.title)}\n\nAI：${(t.providers??[t.provider]).map(p=>names[p]??mask(p)).join('、')}  \n项目：${mask(t.project)||'无'}  \n导出时间：${date(Date.now())}\n\n`:
       `{"thread":${json(t)},"items":[`
     let start=1
     while(start<=max&&!res.destroyed){
