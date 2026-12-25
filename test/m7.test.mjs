@@ -72,7 +72,9 @@ test('停止保留队列、遮住密钥，清空检查请求头',async t=>{
   assert.equal((await req(url,{},{})).status,403)
   assert.equal((await req(url,{},{'x-ai-hub':'1',origin:'https://bad.test'})).status,403)
   assert.equal((await req(url,{})).status,200)
-  assert.ok(!('unsent' in (await req('threads/'+id+'/run')).body.runs[0]))
+  const cleared=(await req('threads/'+id+'/run')).body.runs[0]
+  assert.ok(!('unsent' in cleared))
+  assert.equal(cleared.error,null)
 })
 test('出错保留排队的话，只看最新的五小时额度',async t=>{
   const {db,send,finish,id,chat}=await start(t)

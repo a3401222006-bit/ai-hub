@@ -836,7 +836,7 @@ function renderComposer() {
   const blocked = !S.newChat && S.run && S.run.canSend === false;
   $('compose').hidden = blocked; $('nosend').hidden = !blocked;
   if (blocked) $('nosend').textContent = S.run.reason || '这个会话不能继续发消息。';
-  renderRunControls();
+  renderRunControls(); autoGrow(); // 藏着的时候量不出高度，露出来再量一次
 }
 // 发送失败：把话还给输入框（期间新打的字也留着），原因显示出来
 function giveBack(key, text, msg) {
@@ -1517,7 +1517,7 @@ const { reload: reloadSettings, optionsChanged } = initSettings(api, $, el, () =
   enterFlows('settings', null);
 }, () => S.options?.providers || []);
 const toggle = $('notify');
-$('settings').querySelector('section').append(toggle.parentElement, $('notify-error'));
+$('settings').querySelectorAll('section')[1].append(toggle.parentElement, $('notify-error'));
 toggle.onchange = async () => {
   const on = toggle.checked;
   toggle.disabled = true;

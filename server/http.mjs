@@ -150,7 +150,10 @@ export function api(db,chat){
       if(post){
         if(!body||typeof body!=='object')return send(400)
         try{
-          if(clear){P('UPDATE runs SET unsent=NULL WHERE id=?').run(id);return send(200,{})}
+          if(clear){ // 话已经拿回去了，「没有发出」那行也一起收掉
+            const error=P('SELECT error FROM runs WHERE id=?').get(id)?.error?.split('\n').filter(l=>!/^有 \d+ 句.*没有发出$/.test(l)).join('\n')||null
+            P('UPDATE runs SET unsent=NULL,error=? WHERE id=?').run(error,id);return send(200,{})
+          }
           if(post==='seen')return send(...chat.reviews.seen(id,body.at))
           return send(...await (reviewPost?chat.reviews[post](id,body):post==='create'?chat.create(body):chat[post](id,body)))
         }

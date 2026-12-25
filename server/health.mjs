@@ -10,7 +10,7 @@ const providers={
 }
 const item=(id,state,message,fix='',version=null)=>({id,name:providers[id]?.[0]??'Jev',state,version,message,fix})
 async function jev(real){
-  const key=process.env.TYPESAFE_API_KEY,off='自动选档会改由 GPT 判断难度，多等几秒。'
+  const key=process.env.TYPESAFE_API_KEY,off='自动选档会改按本机的规则估难度。'
   if(!key)return item('jev','warn','没设置密钥。'+off,'请先设置环境变量 TYPESAFE_API_KEY。')
   if(!real)return item('jev','ok','已设置密钥')
   try{ // 光有密钥不算数：Jev 按地区限制，要真问一次（约 0.00002 美元）
