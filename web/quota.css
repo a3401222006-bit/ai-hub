@@ -17,3 +17,10 @@
 .q-row small{grid-column:2/-1;color:var(--mu);font-size:12px}
 .q-at{display:block;margin-top:10px;color:var(--mu);font-size:12px}
 @media(max-width:760px){#quota{padding:4px 4px 0;justify-content:center}.q-btn{gap:10px;padding:3px 4px}.q-pill{gap:4px}.q-pill .q-bar{width:24px}.q-pop{right:12px}}
+.top #quota{margin-left:auto;padding:0;justify-content:flex-end}
+@container(max-width:900px){
+ .q-pill .q-name,.q-pill .q-bar{display:none}
+ .q-btn{gap:7px;padding:3px;font-size:12px}
+ .q-pill{gap:3px}
+ .q-pop{right:0}
+}

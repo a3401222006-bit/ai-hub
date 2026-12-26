@@ -1,0 +1,26 @@
+export function compact(n) {
+  if (n < 10000) return n.toLocaleString('zh-CN');
+  const large = n >= 1e8;
+  return Number((n / (large ? 1e8 : 1e4)).toFixed(1)) + (large ? ' 亿' : ' 万');
+}
+export function modelName(name) {
+  if (!name) return '没记模型';
+  if (name === 'codex-auto-review') return '自动审批';
+  return name.replace(/^gpt-/i, 'GPT-').replace(/^(claude|gemini|codex)\b/i, s => s[0].toUpperCase() + s.slice(1))
+    .replace(/-(\d)-(\d)(?!\d)/, '-$1.$2').replace(/-([a-z0-9])/gi, (part, c, i, text) => i === 3 && text.startsWith('GPT-') ? part : ' ' + c.toUpperCase());
+}
+export function ticks(max) {
+  const base = 10 ** Math.floor(Math.log10(Math.max(1, max / 4)));
+  const step = [1, 1.5, 2, 2.5, 3, 4, 5, 10].map(n => Math.ceil(base * n)).find(n => n * 4 >= max);
+  return Array.from({ length: 5 }, (_, i) => i * step);
+}
+export function linePath(segments, start, end) {
+  const at = p => (300 * (p.at - start) / (end - start)).toFixed(2) + ' ' + (100 - p.usedPct);
+  // 只有一个读数的段也补一笔，靠圆头显示成一个点。
+  return segments.map(points => 'M' + at(points[0]) + points.slice(points.length > 1 ? 1 : 0).map(p => 'L' + at(p)).join('')).join('');
+}
+export function dayName(day, now = new Date()) {
+  const [y, m, d] = day.split('-').map(Number), date = new Date(y, m - 1, d);
+  const gap = Math.round((new Date(now.getFullYear(), now.getMonth(), now.getDate()) - date) / 86400000);
+  return (y === now.getFullYear() ? '' : y + '年') + m + '月' + d + '日 ' + (['今天', '昨天'][gap] || '周' + '日一二三四五六'[date.getDay()]);
+}

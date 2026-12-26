@@ -61,6 +61,54 @@ test('看文件头，核对来源、大小、编号和缩略图',async t=>{
   }
 })
 
+test('按编号取出排队的话，图片只给编号，剩余顺序不变',async t=>{
+  const turns=[]
+  const runner={async run(o){
+    if(!o.nativeId)o.onNative('n'+turns.length)
+    const {promise,resolve}=Promise.withResolvers()
+    turns.push({o,resolve})
+    return {done:promise,stop(){resolve({status:'interrupted'})},steer:()=>false}
+  }}
+  const {upload,chat,cwd,req,db}=await rig(t,{runner})
+  chat.snaps.take=async()=>null
+  const put=async()=>(await (await upload(png)).json()).id
+  const a=await put(),b=await put(),c=await put()
+  const {body,status:created}=await req('chats',{cwd,provider:'claude',images:[a],model:'sonnet'})
+  assert.equal(created,202,JSON.stringify(body))
+  const id=body.threadId,send=images=>req('threads/'+id+'/send',{images,mode:'steer'})
+  assert.equal((await send(['../x'])).status,400)
+  assert.ok((await send([b])).body.queued)
+  const run=chat.active.get(id),url='runs/'+run.id+'/queue'
+  const queued=async()=>(await req('threads/'+id+'/run')).body.active.queued
+  const [first]=await queued()
+  assert.ok(first.id)
+  assert.deepEqual(first,{id:first.id,text:'[图片]',editable:true})
+  await chat.send(id,{text:'下一句',mode:'queue'})
+  const [same,next]=await queued()
+  assert.deepEqual(same,first)
+  assert.notEqual(next.id,first.id)
+  assert.equal((await req(url,{id:'missing'})).status,409)
+  assert.deepEqual(await req(url,{id:first.id}),{status:200,body:{text:'',attachments:[b]}})
+  assert.equal((await req(url,{id:first.id})).status,409)
+  assert.deepEqual(await queued(),[next])
+  run.handle.stop=()=>{}
+  await chat.send(id,{text:'先说',mode:'interrupt'})
+  const jump=chat.view(id).active.queued[0]
+  assert.equal(jump.text,'先说')
+  assert.deepEqual(chat.queue(run.id,jump),[200,{text:'先说'}])
+  turns[0].resolve({status:'interrupted'})
+  await run.finished
+  await waitUntil(()=>turns.length===2)
+  assert.equal((await req(url,next)).status,409)
+  assert.equal((await req('runs/'+chat.active.get(id).id+'/queue',next)).status,409)
+  await send([c])
+  const [pending]=await queued(),last=chat.active.get(id)
+  await chat.stop(id)
+  assert.equal((await req('runs/'+last.id+'/queue',pending)).status,409)
+  await last.finished
+  assert.equal(chat.view(id).runs.flatMap(r=>r.unsent??[]).length,1)
+})
+
 test('只发图、插话转排队、接力、找回和清理',async t=>{
   const turns=[]
   const runner={async run(o){

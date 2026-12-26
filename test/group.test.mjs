@@ -137,6 +137,31 @@ test('同家插话，异家排队，打断换人，旧标记和未轮到的点�
   assert.equal(chat.view(id).runs.some(r=>r.unsent),false)
 })
 
+test('隐藏的点名转发即使猜中编号也取不走',async t=>{
+  const {chat,start}=rig(t)
+  const id=await start('@GPT @Claude 一起看')
+  const run=chat.active.get(id)
+  const hidden=run.queue.find(q=>q.relay?.hidden)
+  assert.ok(hidden)
+  hidden.id='secret'
+  assert.deepEqual(chat.view(id).active.queued,[])
+  assert.throws(()=>chat.queue(run.id,{id:hidden.id}),{status:409})
+  assert.ok(run.queue.includes(hidden))
+  await chat.stop(id)
+})
+
+test('群聊里取出排队的话，存盘的那份也跟着少',async t=>{
+  const {chat,db,start}=rig(t)
+  const id=await start()
+  for(const text of ['甲','乙'])await chat.send(id,{text,mode:'queue'})
+  const run=chat.active.get(id),disk=()=>JSON.parse(db.prepare('SELECT unsent FROM runs WHERE id=?').get(run.id).unsent)
+  const left=disk().length,[one]=chat.view(id).active.queued.filter(q=>q.text==='甲')
+  assert.equal(chat.queue(run.id,{id:one.id})[1].text,'甲')
+  assert.equal(disk().length,left-1)
+  assert.ok(!disk().includes('甲'))
+  await chat.stop(id)
+})
+
 for(const action of ['停止','出错','关后台','重启'])test(action+'只找回排队原话，不能重启接力',async t=>{
   const {chat,db,env,start,end,calls,next}=rig(t)
   const id=await start()
@@ -205,7 +230,7 @@ test('7 升到 8，旧会话和原话都保留',t=>{
     db.exec("INSERT INTO threads(id,machine) VALUES('t','m'); INSERT INTO runs(id,thread_id,cwd,status,started_at,unsent) VALUES('r','t','w','done',1,'[\"待发\"]'); ALTER TABLE threads DROP COLUMN grp; ALTER TABLE runs DROP COLUMN relay; PRAGMA user_version=7")
     db.close()
     db=open(env.home)
-    assert.equal(db.prepare('PRAGMA user_version').get().user_version,8)
+    assert.equal(db.prepare('PRAGMA user_version').get().user_version,10)
     assert.equal(db.prepare('SELECT grp FROM threads').get().grp,null)
     const r=db.prepare('SELECT relay,unsent FROM runs').get()
     assert.equal(r.relay,null)

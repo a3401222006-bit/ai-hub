@@ -66,17 +66,8 @@ main{display:flex;flex-direction:column;min-width:0;min-height:0;position:relati
 #branch textarea,.role textarea{background:var(--card);border:1px solid var(--bd);border-radius:var(--radius);padding:8px;resize:vertical;width:100%}
 #branch summary,.intro summary,.role summary{cursor:pointer;overflow-wrap:anywhere}
 #switch,.intro{font-size:13px;color:var(--mu)}
-#switch button,.branch-btn{font-size:13px;color:var(--tx);padding:2px 7px}
+#switch button{font-size:13px;color:var(--tx);padding:2px 7px}
 .msg{position:relative;min-width:0}
-.msg:has(>.branch-btn):not(:has(>.who)){padding-top:28px}
-.msg>.who{padding-right:90px;min-height:24px;overflow-wrap:anywhere}
-.msg.user>.who{padding:0 0 0 90px}
-.msg .branch-btn{position:absolute;right:0;top:-4px;min-height:32px;border:0;background:transparent;color:var(--mu);font-size:12px;opacity:.7}
-.msg.user .branch-btn{right:auto;left:0}
-.msg .branch-btn:hover,.msg .branch-btn:focus-visible{color:var(--tx);opacity:1}
-@media(max-width:760px),(hover:none),(pointer:coarse){
-  .msg .branch-btn{opacity:1}
-}
 #back{display:none}
 #newbox{flex:1;overflow:auto;padding:24px max(18px,calc((100% - 780px)/2))}
 .new-inner{display:flex;flex-direction:column;gap:18px}
@@ -240,3 +231,124 @@ details.act details>summary{cursor:pointer;overflow-wrap:anywhere}
 #mentions button[aria-pressed=true]{border-color:var(--who);box-shadow:inset 0 0 0 1px var(--who)}
 #mention{display:none}
 @media(max-width:760px){#mention:not([hidden]){display:block;min-width:42px}#group-state{flex-basis:100%}}
+
+.row[data-state=needs_you] .live-dot,.row[data-state=error] .live-dot,.row[data-state=done] .live-dot{display:inline-block;animation:none;background:currentColor}
+.row[data-state=needs_you] .live-dot,.row[data-state=error] .live-dot{width:16px;height:16px;text-align:center;font:bold 13px/16px sans-serif;background:var(--focus);color:var(--bg)}
+.row[data-state=error] .live-dot{background:transparent;color:var(--err);box-shadow:inset 0 0 0 1.5px currentColor}
+.row[data-state=done] .t-name{font-weight:700}
+[data-style=terminal] .row[aria-current=true] .live-dot{box-shadow:0 0 0 1px var(--bg)}
+.copy-btn{user-select:none;color:var(--mu);opacity:.72;font:12px var(--f-ui);padding:3px 7px}
+.copy-btn::before{content:attr(data-label)}
+.copy-btn:hover,.copy-btn:focus-visible{opacity:1;color:var(--tx)}
+/* 放在两条消息之间的空档里，不多占高度；平时只有最后一条露着 */
+.code-box{position:relative}
+.code-box>.copy-btn{position:absolute;top:5px;right:5px;background:var(--card);opacity:0}
+.code-box:hover>.copy-btn,.code-box>.copy-btn:focus-visible{opacity:1}
+@media(hover:none){.code-box>.copy-btn{opacity:.8}}
+main{container-type:inline-size}
+.top{display:flex;align-items:center;gap:12px;min-height:48px;padding:6px 12px 6px 18px;border-bottom:1px solid var(--bd)}
+/* 不够宽时依次让位：说明 → 标题；按钮不缩 */
+#head{flex:1;min-width:0;flex-wrap:nowrap;padding:0;border:0;gap:6px}
+#head>*{flex:none;white-space:nowrap}
+#title{flex:0 1 auto;min-width:6.5em;margin:0;overflow:hidden;text-overflow:ellipsis}
+#rename-input{flex:1 1 200px;min-width:0;width:0;margin:0;background:var(--card);border:1px solid var(--bd)}
+#meta{flex:0 1000 auto;min-width:0;margin-right:auto;overflow:hidden;text-overflow:ellipsis}
+#head #members,#parent{flex:0 100 auto;min-width:4em;max-width:180px;overflow:hidden;text-overflow:ellipsis}
+#actions{inset:auto;position-area:bottom span-left;margin:4px 0;min-width:7em;padding:5px;border:1px solid var(--bd);background:var(--card);border-radius:var(--radius)}
+#actions button{display:block;width:100%;text-align:left;border:0}
+.quick{display:flex;align-items:center;flex-wrap:wrap;gap:4px;font-size:13px;color:var(--mu)}
+.quick:not(:empty){margin-top:6px}
+.quick button{font-size:inherit;padding:2px 6px;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.quick [aria-pressed=true]{color:var(--tx);border-color:var(--tx);font-weight:600}
+@container(max-width:900px){
+ .top{gap:8px;padding:6px 8px}
+ #head{gap:4px}
+ #meta{visibility:hidden;width:0}
+ #context i{display:none}
+ #head>button,#context{padding:3px 5px;font-size:12px}
+}
+/* 手机宽：标题和额度一行，按钮放第二行 */
+@container(max-width:560px){
+ .top{position:relative}
+ #head{flex-wrap:wrap}
+ #title,#rename-input{order:-1;flex:1 0 100%;width:auto;padding-right:155px}
+ #meta{display:none}
+ .top #quota{position:absolute;top:8px;right:8px}
+}
+
+.tools{display:flex;align-items:center;flex-wrap:wrap;color:var(--mu);font-size:12px;opacity:0;pointer-events:none}
+.msg>.tools{margin:2px 0 -10px -7px}
+.msg>.tools.right{justify-content:flex-end;margin:2px -7px -10px 0}
+.msg:hover>.tools,.msg:focus-within>.tools,.tools.latest{opacity:1;pointer-events:auto}
+@media(pointer:coarse),(hover:none){.tools{opacity:1;pointer-events:auto}}
+.tools button{display:grid;place-items:center;width:30px;height:28px;min-height:0;padding:0;border:0;background:transparent;color:var(--mu);opacity:1}
+.tools button:hover,.tools button:focus-visible,.tools [aria-pressed=true]{color:var(--tx)}
+.tools .copy-btn::before{content:none}
+.tools [aria-pressed=true] svg{fill:currentColor}
+.tools time{margin:0 5px}
+#pin-list{inset:auto 12px auto auto;top:60px;width:min(340px,92vw);max-height:65dvh;background:var(--card);color:var(--tx);border:1px solid var(--bd);padding:6px}
+#pin-list div{display:flex}
+#pin-list button:first-child{flex:1;text-align:left;overflow-wrap:anywhere}
+#row-menu{inset:auto;margin:0;min-width:11em;padding:5px;background:var(--card);color:var(--tx);border:1px solid var(--bd);border-radius:var(--radius)}
+#row-menu button{display:flex;justify-content:space-between;gap:2em;width:100%;padding:5px 9px;border:0;background:transparent;text-align:left}
+#row-menu button:hover,#row-menu button:focus-visible{background:var(--bg)}
+#row-menu kbd{font:inherit;font-size:.85em;color:var(--mu)}
+#row-menu hr{border:0;border-top:1px solid var(--bd);margin:4px 6px}
+/* 浮着放，出现和消失都不推动正文 */
+main{position:relative}
+#global-actions{position:absolute;z-index:3;top:54px;right:16px;background:var(--bg);border-radius:var(--radius)}
+
+button.fold{width:100%;border:0;padding:4px 0;text-align:left;color:var(--mu);font:inherit}
+.fold span{min-width:0;overflow-wrap:anywhere}
+.fold small{margin-left:auto}
+.fold[aria-expanded=true]::before{transform:rotate(90deg)}
+.fold i{flex:none;width:7px;height:7px;border-radius:50%;background:var(--focus)}
+.flow-list h2{font-size:14px;color:var(--mu);margin:12px 0 0}
+.queue-line{display:flex;align-items:center}
+.queue-line span{flex:1;min-width:0;white-space:pre-wrap}
+#queued{max-height:25vh;overflow:auto}
+#welcome{max-width:480px;margin:clamp(12px,14vh,160px) auto 0;text-align:center}
+#welcome h1{font-size:22px}
+#welcome>button:not(.row){margin:0 4px 16px}
+#notice{overflow-wrap:anywhere}
+#notice button{margin-left:8px}
+#global-actions{max-width:calc(100% - 32px)}
+#latest{white-space:nowrap}
+.flow-older{position:relative;margin:0 0 14px 24px}
+#latest{background:var(--card);border:1px solid var(--bd);box-shadow:0 2px 10px #0005;border-radius:99px;padding:6px 14px}
+
+/* 侧栏也会改变可用宽度，所以按主区决定要不要切标签。 */
+#compare-fields{display:flex;flex-wrap:wrap;gap:8px}
+#compare-fields .check,#compare footer .check{padding:2px;cursor:pointer}
+#compare-fields small{width:100%;color:var(--mu)}
+#compare{container-type:inline-size;flex:1;min-height:0;display:flex;flex-direction:column;gap:10px;padding:12px;overflow:auto;overflow-wrap:anywhere}
+#compare header,#compare footer,#compare nav{display:flex;align-items:center;gap:6px;flex-wrap:wrap}
+#compare h2{flex:1;min-width:0;font-size:1.1rem;margin:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.compare-question{flex:none;max-height:25vh;overflow:auto;background:var(--card);padding:10px;border-radius:var(--radius)}
+.compare-question:not(.expanded) .body{max-height:4.8em;overflow:hidden}
+.compare-question img{max-width:100%;max-height:110px;display:inline-block;margin-right:6px}
+.compare-grid{display:flex;gap:10px;min-height:270px;flex:1}
+.compare-grid section{min-width:0;flex:1;display:flex;flex-direction:column;background:var(--card);border:1px solid var(--bd);border-top:3px solid var(--who);border-radius:var(--radius);padding:10px;gap:5px}
+.compare-grid b{color:var(--who)}
+.compare-grid footer,.compare-who{font-size:13px;color:var(--mu)}
+.compare-who{display:flex;justify-content:space-between;gap:8px}
+.compare-who span{white-space:nowrap;font-variant-numeric:tabular-nums}
+.compare-grid .pick{border-color:var(--who);color:var(--fg)}
+#compare header{border:0;padding:0}
+body:has(#compare:not([hidden])) #global-actions{display:none}
+.compare-question[hidden]{display:none}
+.compare-grid .body{overflow:auto;flex:1;min-height:0;overscroll-behavior:contain;padding:2px 6px 12px 2px}
+.compare-grid footer{border-top:1px solid var(--bd);padding-top:8px}
+.compare-grid footer button{padding:5px 7px;max-width:100%}
+.compare-grid footer label{width:100%;order:1}
+#compare nav{display:none}
+#compare nav button{flex:1;min-width:0;font-size:14px;padding:5px 2px}
+#compare nav button[aria-pressed=true]{border-color:var(--who);color:var(--who)}
+#compare nav button:before{content:"";display:inline-block;border-radius:50%;width:7px;height:7px;background:var(--mu);margin-right:4px}
+#compare nav button[data-state=done]:before{background:var(--who)}
+#compare nav button[data-state=error]:before{background:var(--err)}
+#compare nav button:is([data-state=starting],[data-state=running]):before{background:transparent;outline:2px solid var(--who)}
+@container (width < 736px){
+  #compare nav{display:flex}
+  .compare-grid section:not(.selected){display:none}
+}

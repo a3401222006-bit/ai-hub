@@ -235,7 +235,7 @@ test('迁移旧库、旧会话算看过、重启打断复核',async t=>{
     PRAGMA user_version=4;`)
   db.close()
   db=open(env.home)
-  assert.equal(db.prepare('PRAGMA user_version').get().user_version,8)
+  assert.equal(db.prepare('PRAGMA user_version').get().user_version,10)
   assert.ok(db.prepare('SELECT at FROM seen').get().at>=2)
   db.exec("INSERT INTO reviews(id,thread_id,run_id,status,updated_at) VALUES('v','a','u','fixing',3)")
   const c=new Chat(db,{...env,cli:{claude:[process.execPath]}})

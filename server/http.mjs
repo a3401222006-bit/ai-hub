@@ -6,6 +6,8 @@ import {tx,event} from './db.mjs'
 import {flows} from './flows.mjs'
 import {attachment} from './attach.mjs'
 import {exportThread,readItems} from './export.mjs'
+import {usageApi} from './usage.mjs'
+import {Bark} from './bark.mjs'
 
 const web=fileURLToPath(new URL('../web/',import.meta.url))
 const types={'.html':'text/html','.js':'text/javascript','.mjs':'text/javascript','.css':'text/css','.svg':'image/svg+xml','.png':'image/png','.ico':'image/x-icon'}
@@ -69,10 +71,15 @@ function full(i){
     return {text:i.text,toolInput:str(input),toolOutput:str(output)}
   }finally{fs.closeSync(fd)}
 }
-export function api(db,chat){
+export function api(db,chat,home){
+  const usage=usageApi(db)
   const claims=new Map() // 哪个窗口领走了哪批没发出的话
   const P=sql=>db.prepare(sql)
   const clients=new Map(),flow=flows(db)
+  const bark=chat&&new Bark(home??path.dirname(chat.settings.file),chat.settings,()=>chat.reviews.inbox(true).items,()=>clients.size>0)
+  const phoneTimer=setInterval(()=>{
+    try{bark?.tick().catch(()=>{})}catch{} // 手机通知出了问题，聊天照常用
+  },2000)
   let progress={scanning:true,filesTotal:0,filesDone:0}
   const pruned=()=>Number(P("SELECT value FROM meta WHERE key='events_pruned_to'").get().value)
   const seq=()=>P('SELECT max(seq) s FROM events').get().s??pruned()
@@ -127,13 +134,15 @@ export function api(db,chat){
     const clear=route==='runs'&&id&&action==='unsent'&&extra==='clear'&&pathname.split('/').length===6
     if(extra!==undefined&&!reviewStop&&!clear)return send(404)
     if(!get){
+      const phone=chat&&req.method==='POST'&&!action&&(route==='bark'&&(!id||id==='test')||route==='presence'&&!id)
+      const comparePost=route==='compares'&&(!id&&!action||id&&['stop','retry','pick','seen'].includes(action))
       const reviewPost=clear?'clearUnsent':reviewStop?'stop':route==='runs'&&action==='review'?'begin':
         route==='reviews'&&action==='resolve'?'resolve':route==='threads'&&action==='seen'?'seen':
         route==='stop-all'&&!id?'stopAll':null
-      const post=req.method==='POST'&&chat&&(reviewPost||(
-        route==='chats'&&!id?'create':route==='threads'&&['send','stop','branch','warm','group'].includes(action)?action:route==='runs'&&action==='undo'?'undo':null))
+      const post=req.method==='POST'&&chat&&(comparePost||reviewPost||(
+        route==='chats'&&!id?'create':route==='threads'&&['send','stop','branch','warm','group'].includes(action)?action:route==='runs'&&['undo','queue'].includes(action)?action:null))
       const settings=route==='settings'&&!id&&chat
-      if(!post&&(req.method!=='PATCH'||!settings&&(route!=='threads'||!id||action)))return send(405)
+      if(!phone&&!post&&(req.method!=='PATCH'||!settings&&(route!=='threads'||!id||action)))return send(405)
       const chunks=[]
       let size=0
       for await(const chunk of req){
@@ -142,19 +151,33 @@ export function api(db,chat){
         chunks.push(chunk)
       }
       let body
-      try{body=!size&&(reviewPost||post==='warm')?{}:JSON.parse(Buffer.concat(chunks).toString())}catch(e){
+      try{body=!size&&(phone||comparePost||reviewPost||post==='warm')?{}:JSON.parse(Buffer.concat(chunks).toString())}catch(e){
         if(settings)return send(400,{error:'bad_request',message:'设置内容的格式不对。'})
         throw e
+      }
+      if(phone){
+        if(!body||typeof body!=='object'||Array.isArray(body))return send(400)
+        if(route==='presence'){bark.presence();return send(200)}
+        if(id==='test'){
+          if(!bark.target)return send(400,{message:'先粘贴手机上的 Bark 地址。'})
+          await bark.test()
+        }else{
+          if(!bark.save(body.key))return send(400,{message:'请粘贴 Bark 的完整 HTTPS 地址或密钥。'})
+          emit('settings',{})
+        }
+        return send(200,bark.view())
       }
       if(settings){
         const result=chat.settings.patch(body)
         if(!result)return send(400,{error:'bad_request',message:'设置项或选的值不对，请再检查一下。'})
+        if(bark.enabled!==Boolean(bark.target&&result.settings.bark))bark.reset()
         emit('settings',{})
         return send(200,result)
       }
       if(post){
         if(!body||typeof body!=='object')return send(400)
         try{
+          if(comparePost)return send(...chat.compares.request(id,action,body))
           if(clear){ // 话已经拿回去了，「没有发出」那行也一起收掉
             const had=claims.get(id)
             if(had&&had.key===body.key)return send(200,{unsent:had.unsent}) // 上次的回信没收到，再问一遍还给同一批
@@ -199,6 +222,13 @@ export function api(db,chat){
       flush()
       return thread?send(200,boolThread(thread)):send(404)
     }
+    if(route==='usage'&&!action&&(!id||id==='quota')){
+      const quota=id==='quota',days=q.get('days')??'7',who=q.get('who')??'all'
+      const allowed=quota?['7','30']:['1','7','30','90','0']
+      if(!allowed.includes(days)||!['all','me','ai'].includes(who)||
+        [...q.keys()].some(k=>(k!=='days'&&(quota||k!=='who'))||q.getAll(k).length>1))return send(400)
+      return send(200,await usage.query({quota,days:Number(days),who}))
+    }
     if(route==='inbox'&&!id&&chat)return send(200,chat.reviews.inbox())
     if(route==='events'){
       res.writeHead(200,{'Content-Type':'text/event-stream','Cache-Control':'no-cache'})
@@ -206,6 +236,11 @@ export function api(db,chat){
       clients.set(res,Number(req.headers['last-event-id']??seq())||0)
       res.on('close',()=>clients.delete(res))
       return flush()
+    }
+    if(route==='compares'&&chat&&!action){
+      if(!id)return send(200,{compares:chat.compares.list(q.get('all')==='1')})
+      try{return send(...chat.compares.request(id))}
+      catch(e){if(!e.status)throw e;return send(e.status,{message:e.message})}
     }
     if(route==='state'){
       const sources=P(`SELECT provider,origin,count(*) files,
@@ -219,7 +254,7 @@ export function api(db,chat){
       const mine=q.get('mine')==='1',all=q.get('all')==='1'
       const filter=all?(mine?" AND origin IN ('app','scheduled')":''):" AND origin='app' AND archived=0"
       const hide=mine?flow.dispatched():new Set()
-      return send(200,{threads:P(threadSQL+' WHERE messageCount>0'+filter+' ORDER BY updatedAt DESC').all().filter(t=>!hide.has(t.id)).map(boolThread)})
+      return send(200,{threads:P(threadSQL+" WHERE t.kind!='compare' AND messageCount>0"+filter+' ORDER BY updatedAt DESC').all().filter(t=>!hide.has(t.id)).map(boolThread)})
     }
     if(route==='threads'&&['items','export'].includes(action)){
       const format=q.get('format')
@@ -258,7 +293,7 @@ export function api(db,chat){
       const param=long?'"'+term.replaceAll('"','""')+'"':'%'+term.replace(/[%_\\]/g,'\\$&')+'%'
       const results=P(`SELECT i.id itemId,i.thread_id threadId,i.ord,t.title,v.provider,v.origin,i.author,i.text,i.created_at createdAt
         FROM items i JOIN threads t ON t.id=i.thread_id JOIN natives v ON v.id=t.current_ref
-        WHERE i.kind='message' AND ${where} ${q.get("mine")==="1"?"AND v.origin IN ('app','scheduled')":""} ORDER BY i.created_at DESC LIMIT 50`).all(param)
+        WHERE t.kind!='compare' AND i.kind='message' AND ${where} ${q.get("mine")==="1"?"AND v.origin IN ('app','scheduled')":""} ORDER BY i.created_at DESC LIMIT 50`).all(param)
       const hidden=q.get('mine')==='1'?flow.dispatched():new Set()
       for(const r of results){
         const safe=mask(r.text)
@@ -273,6 +308,7 @@ export function api(db,chat){
       const f=flow.one(id)
       return f?send(200,f):send(404)
     }
+    if(route==='bark'&&!id&&chat)return send(200,bark.view())
     if(route==='settings'&&!id&&chat)return send(200,chat.settings.view())
     if(['options','health'].includes(route)&&req.headers['x-ai-hub']!=='1')return send(403) // 会启动命令行，别的网页带不了这个头
     if(route==='health'&&chat)return send(200,await chat.health(q.get('fresh')==='1'))
@@ -304,6 +340,6 @@ export function api(db,chat){
       for(const res of clients.keys())res.write('event: progress\ndata: '+JSON.stringify(p)+'\n\n')
       flush()
     },
-    stop(){clearInterval(timer);for(const res of clients.keys())res.end()}
+    stop(){clearInterval(timer);clearInterval(phoneTimer);bark?.stop();for(const res of clients.keys())res.end();return usage.stop()}
   }
 }

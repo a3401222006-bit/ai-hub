@@ -1,0 +1,238 @@
+export const busy = m => ['starting', 'running'].includes(m.status);
+export const answerOf = m => m.answer || (m.live?.live || []).filter(b => b.kind === 'text').map(b => b.text).join('\n\n');
+export function otherAnswers(members, provider, names) {
+  const others = members.filter(m => m.provider !== provider && m.status === 'done' && m.answer.trim());
+  if (!others.length) return '';
+  return (others.length === 2 ? '另外两家' : '另一家') + '是这样答的：\n\n' +
+    others.map(m => names[m.provider] + '：\n' + m.answer.trim()).join('\n\n') + '\n\n请取长补短，给我一版更好的。';
+}
+export function elapsed(m, now) {
+  const seconds = Math.max(0, Math.floor(((m.endedAt ?? now) - m.startedAt) / 1000));
+  return seconds < 60 ? seconds + ' 秒' : Math.floor(seconds / 60) + ' 分 ' + seconds % 60 + ' 秒';
+}
+export function comparePage({ $, el, api, NAME, markdown, copyButton, enter, open, putBack, readLocal, storeLocal, reload, renderList, row, time }) {
+  const box = $('compare'), columns = new Map();
+  let page, timer, refreshTimer, painting, loading, again, data;
+  const button = (label, click, icon) => {
+    const b = el('button', '', label);
+    b.type = 'button'; b.onclick = click;
+    if (icon) b.dataset.icon = icon;
+    return b;
+  };
+  function fields(parent, providers, enabled, choose, on) {
+    const b = button('同题对比', () => choose('compare'), 'compare');
+    b.disabled = enabled.length < 2;
+    b.setAttribute('aria-pressed', String(on));
+    parent.append(b);
+    const fields = $('compare-fields');
+    fields.hidden = !on;
+    if (fields.hidden) return;
+    const saved = (readLocal('compare-providers') || providers.join(',')).split(',');
+    fields.replaceChildren();
+    for (const p of providers) {
+      const label = el('label', 'check p-' + p), check = el('input');
+      check.type = 'checkbox'; check.value = p;
+      check.disabled = !enabled.includes(p);
+      check.checked = !check.disabled && saved.includes(p);
+      check.onchange = () => storeLocal('compare-providers', choices().join(','));
+      label.append(check, el('span', 'dot p-' + p), NAME[p]);
+      fields.append(label);
+    }
+    fields.append(el('small', '', '每家各用一份额度；对比时只看不改文件'));
+  }
+  const choices = () => [...$('compare-fields').querySelectorAll(':checked')].map(n => n.value);
+  function entry(t) {
+    const node = row(t, ['同题对比 · ' + time(t.updatedAt)], () => show(t.id));
+    node.classList.remove('p-undefined');
+    node.dataset.compare = '1';
+    node.querySelector('.dot').replaceWith(...t.members.map(m => el('span', 'dot p-' + m.provider)));
+    return { node };
+  }
+  function leave() {
+    clearInterval(timer); clearTimeout(refreshTimer); clearTimeout(painting);
+    page = data = loading = refreshTimer = painting = null;
+    again = false;
+    columns.clear(); box.hidden = true; box.replaceChildren();
+  }
+  function show(id) {
+    enter(id);
+    page = { id };
+    renderList();
+    storeLocal('thread', 'compare.' + id);
+    box.hidden = false;
+    box.textContent = '正在读对比…';
+    timer = setInterval(tick, 1000);
+    refresh();
+  }
+  // 边答边长的字直接接上，不为几个字把三家的全文重取一遍；对不上才重取。
+  function live(threadId, active) {
+    const m = data?.members.find(m => m.threadId === threadId);
+    if (m?.picked) return; // 选中后接着聊的是普通会话，不改这里的回看
+    if (!m || !active || loading) return schedule(threadId);
+    Object.assign(m, { live: active, model: active.model, effort: active.effort, status: active.status === 'starting' ? 'starting' : 'running' });
+    paint();
+  }
+  function delta(d) {
+    const m = data?.members.find(m => m.threadId === d.threadId), b = m?.live?.live[d.i];
+    if (m?.picked) return;
+    if (!b || loading || m.live.runId !== d.runId || b.text.length !== d.at) return schedule(d.threadId);
+    b.text += d.text;
+    paint();
+  }
+  const paint = () => { painting ??= setTimeout(() => { painting = null; draw() }, 80) };
+  // 人真的在看才算看过
+  function seen() {
+    if (!data?.unseen || document.hidden || !document.hasFocus()) return;
+    data.unseen = false;
+    api('/api/compares/' + page.id + '/seen', { at: data.updatedAt }, 'POST').then(reload).catch(() => { });
+  }
+  window.addEventListener('focus', seen);
+  // 读的途中又有更新，就在读完后再取一份。
+  function schedule(threadId) {
+    if (!page || threadId && data && !data.members.some(m => m.threadId === threadId)) return;
+    if (loading) { again = true; return }
+    refreshTimer ??= setTimeout(refresh, 160);
+  }
+  async function refresh() {
+    clearTimeout(refreshTimer); refreshTimer = null;
+    if (!page || loading) return;
+    const current = loading = page;
+    try {
+      const result = await api('/api/compares/' + current.id);
+      if (current !== page) return;
+      data = result;
+      if (!columns.size) build();
+      $('compare-error').textContent = '';
+      draw();
+      seen();
+    } catch (e) {
+      if (current !== page) return;
+      if (!data) box.replaceChildren(button('没读到，点这里重试', refresh));
+      else {
+        $('compare-error').textContent = e.message;
+        setTimeout(schedule, 3000); // 最后一次更新也可能没读到，别停在旧样子
+      }
+    } finally {
+      if (current === page) {
+        loading = null;
+        if (again) { again = false; schedule() }
+      }
+    }
+  }
+  async function act(action, m, b) {
+    const current = page;
+    b.disabled = true;
+    try {
+      const res = await api('/api/compares/' + current.id + '/' + action, m ? { provider: m.provider, threadId: m.threadId } : {}, 'POST');
+      reload();
+      if (page !== current) return;
+      if (action === 'pick') {
+        const words = !m.picked && readLocal('compare-carry') === '1' && otherAnswers(data.members, m.provider, NAME);
+        await open(res.threadId);
+        if (words) putBack(res.threadId, words);
+        if (readLocal('thread') === res.threadId) $('input').focus();
+        return;
+      }
+      schedule();
+    } catch (e) {
+      if (page === current) $('compare-error').textContent = e.message;
+    } finally { b.disabled = false }
+  }
+  function build() {
+    const top = el('header'), stop = button('全部停止', () => act('stop', null, stop), 'stop');
+    stop.id = 'compare-stop'; stop.title = '停掉这次对比里还在答的';
+    const back = button('会话', () => document.body.classList.remove('reading'), 'back');
+    back.className = 'ico';
+    top.append(back, el('h2', '', data.title), stop);
+    const question = el('div', 'compare-question'), text = el('div', 'body');
+    text.append(markdown(data.question));
+    question.append(text);
+    for (const id of data.images) {
+      const img = el('img'); img.src = '/api/attachments/' + id; img.alt = '问题里的图片'; question.append(img);
+    }
+    const toggle = button('展开问题', () => {
+      toggle.textContent = question.classList.toggle('expanded') ? '收起问题' : '展开问题';
+    });
+    question.append(toggle);
+    question.hidden = data.question === data.title && !data.images.length; // 标题已经写全了
+    document.title = '对比：' + data.title + ' · AI 总管';
+    const tabs = el('nav'), grid = el('div', 'compare-grid'), err = el('div', 'bad');
+    err.id = 'compare-error'; err.setAttribute('role', 'alert');
+    box.replaceChildren(top, question, err, tabs, grid);
+    toggle.hidden = text.scrollHeight <= text.clientHeight + 1;
+    data.members.forEach(({ provider: p }, i) => {
+      const tab = button(NAME[p], () => select(i)), col = el('section', 'p-' + p);
+      tab.className = 'p-' + p; tabs.append(tab);
+      col.setAttribute('aria-label', NAME[p] + ' 的回答');
+      const meta = el('div'), clock = el('span'), body = el('div', 'body'), tools = el('div', 'live-tool'), foot = el('footer');
+      body.tabIndex = 0; body.setAttribute('aria-label', NAME[p] + ' 的回答');
+      const line = el('div', 'compare-who'); line.append(meta, clock);
+      col.append(line, tools, body, foot); grid.append(col);
+      columns.set(p, { tab, col, meta, clock, tools, body, foot });
+    });
+    select(0);
+  }
+  function select(i) {
+    if (!data?.members[i]) return;
+    let k = 0;
+    for (const { tab, col } of columns.values()) {
+      col.classList.toggle('selected', k === i);
+      tab.setAttribute('aria-pressed', String(k++ === i));
+    }
+  }
+  function tick() {
+    for (const m of data?.members || []) columns.get(m.provider).clock.textContent = elapsed(m, Date.now());
+  }
+  function footer(m, foot) {
+    const action = (title, route, icon) => {
+      const b = button(title, () => act(route, data.members.find(x => x.provider === m.provider), b), icon);
+      if (route === 'pick') b.className = 'pick';
+      foot.append(b);
+    };
+    foot.replaceChildren();
+    if (busy(m)) action('停止', 'stop', 'stop');
+    else if (m.picked) foot.append(button('打开会话', () => open(m.threadId)));
+    else if (['done', 'interrupted'].includes(m.status) && m.answer.trim()) {
+      action('用这个接着聊', 'pick');
+      const label = el('label', 'check'), check = el('input');
+      check.type = 'checkbox'; check.checked = readLocal('compare-carry') === '1';
+      check.onchange = () => {
+        storeLocal('compare-carry', check.checked ? '1' : '0');
+        box.querySelectorAll('footer input').forEach(n => { n.checked = check.checked });
+      };
+      label.append(check, data.members.length === 3 ? '带上另外两家的回答' : '带上另一家的回答');
+      foot.append(label);
+    }
+    if (!m.picked && ['error', 'interrupted'].includes(m.status)) action('重试', 'retry');
+    if (answerOf(m)) foot.append(copyButton(() => answerOf(data.members.find(x => x.provider === m.provider))));
+    if (!m.picked && m.status !== 'starting' && (m.live?.status !== 'starting') && (m.status !== 'error' || m.endedAt > m.startedAt)) foot.append(button('看完整过程', () => open(m.threadId)));
+  }
+  function draw() {
+    $('compare-stop').hidden = !data.running;
+    for (const m of data.members) {
+      const c = columns.get(m.provider), name = NAME[m.provider];
+      const state = { starting: '正在启动', running: '正在回答', done: '答完了', error: '出了错', interrupted: '已停止' }[m.status];
+      c.tab.dataset.state = m.status;
+      c.tab.setAttribute('aria-label', name + '，' + state);
+      c.meta.replaceChildren(el('b', '', name), ' · ' + [m.model || '默认模型', m.effort, m.picked ? '已选' : state].filter(Boolean).join(' · '));
+      const blocks = m.live?.live || [], answer = answerOf(m);
+      c.tools.textContent = blocks.at(-1)?.kind === 'tool' ? '正在看文件…' : '';
+      const text = [answer, m.error || (!busy(m) && !answer ? '没有收到回答。' : '')];
+      // 不跟着往下滚：对比要从头看起，停在哪就留在哪
+      if (c.text !== JSON.stringify(text)) {
+        c.body.replaceChildren(markdown(answer));
+        if (text[1]) c.body.append(el('p', 'bad', text[1]));
+        c.text = JSON.stringify(text);
+      }
+      const key = [m.threadId, m.status, m.picked, !!answer].join();
+      if (key !== c.key) { footer(m, c.foot); c.key = key }
+    }
+    tick();
+  }
+  document.addEventListener('keydown', e => {
+    if (!page || e.altKey || e.ctrlKey || e.metaKey || e.isComposing || !/^[123]$/.test(e.key) ||
+        e.target.closest('input,textarea,select,[contenteditable],dialog') || !box.querySelector('nav')?.getClientRects().length) return;
+    select(Number(e.key) - 1);
+  });
+  return { show, leave, schedule, live, delta, fields, choices, entry, get id() { return page?.id } };
+}

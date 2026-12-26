@@ -17,7 +17,7 @@ export async function start({
 }={}){
   const db=open(home)
   const chat=new Chat(db,{home,sourceHome,cli,classify})
-  const app=api(db,chat)
+  const app=api(db,chat,home)
   const server=createServer(app.handle)
   server.listen(port,'127.0.0.1')
   try{await once(server,'listening')}catch(e){app.stop();await chat.close();db.close();throw e}
@@ -29,7 +29,7 @@ export async function start({
     async close(){
       await chat.close()
       await worker.terminate()
-      app.stop()
+      await app.stop()
       const closed=once(server,'close')
       server.close()
       server.closeAllConnections()

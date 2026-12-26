@@ -1,4 +1,5 @@
 // 发话、排队、插话、停止、撤回。每轮启动一次原厂命令行，跑完就退。
+import {Compares} from './compare.mjs'
 import {Reviews,lastAnswer} from './review.mjs'
 import {mask} from './mask.mjs'
 import {Settings,ROLES} from './settings.mjs'
@@ -56,6 +57,7 @@ export class Chat{
     this.attachDir=path.join(home,'attachments')
     this.settings=new Settings(home)
     this.reviews=new Reviews(this)
+    this.compares=new Compares(this,check)
     this.health=health(db,cli)
     this.snaps=new Snapshots(path.join(home,'snapshots'),sourceHome)
     db.prepare("UPDATE runs SET status='error',error='总管中途退出了，这一轮没跑完',ended_at=? WHERE status='running'").run(Date.now())
@@ -145,7 +147,11 @@ export class Chat{
   }
   desktop(n){return n.provider==='antigravity'&&/[\\/]\.gemini[\\/]antigravity[\\/]/.test(n.path??'')}
 
+  writable(id){
+    if(this.compares?.hidden(id))throw new HubError(409,'read_only','先在对比里选它，再接着聊。')
+  }
   group(id,b){
+    this.writable(id)
     const old=this.current(id)?.grp
     if(!old)throw bad('只能修改已有的群聊。')
     if(this.active.has(id)||this.sending?.has(id)||this.reviews.jobs.has(id)||this.reviews.waiting.has(id))
@@ -209,6 +215,7 @@ export class Chat{
           .run(threadId,Array.from((b.text||'[图片]').replace(/\s+/g,' ').trim()).slice(0,40).join(''),path.basename(cwd),hostname(),now,now,ref,parent)
         this.db.prepare("INSERT INTO natives(id,thread_id,provider,origin,native_id,machine,cwd,adapter_version,state) VALUES(?,?,?,?,?,?,?,0,'detached')")
           .run(ref,threadId,b.provider,origin,nativeId,hostname(),cwd)
+        if(origin==='compare')this.db.prepare("UPDATE threads SET kind='compare' WHERE id=?").run(threadId)
         if(b.grp)this.db.prepare("UPDATE threads SET kind='group',grp=? WHERE id=?").run(JSON.stringify(b.grp),threadId)
         event(this.db,threadId)
       })
@@ -218,6 +225,7 @@ export class Chat{
 
   async send(id,b){
     check(b,this.attachDir)
+    this.writable(id)
     if(this.active.get(id)?.o.readOnly)throw new HubError(409,'read_only','复核会话只能看。')
     const grp=this.current(id)?.grp
     if(grp)b=route(this,JSON.parse(grp),b)
@@ -299,7 +307,7 @@ export class Chat{
     return [202,{runId:r.id}]
   }
   enqueue(run,b,first){
-    const item={...this.pick(b),...this.turn(b)}
+    const item={id:uid(),...this.pick(b),...this.turn(b)}
     if(first){ // 连着打断两次，只做最后那句
       if(run.queue[0]?.jump)(run.dropped??=[]).push(recover(run.queue.shift()))
       run.queue.unshift({...item,jump:true})
@@ -308,10 +316,21 @@ export class Chat{
     this.push(run)
     return [202,{runId:run.id,queued:true}]
   }
+  queue(id,body){
+    const run=[...this.active.values()].find(r=>r.id===id)
+    const index=run?.queue.findIndex(q=>q.id&&q.id===body?.id&&!q.relay?.hidden&&!q.reviewId&&!run.o.reviewId)
+    if(!(index>=0))throw new HubError(409,'already_sent','这句已经开始发了')
+    // 写库和换队列之间不能让出执行权，写失败时原队列还在。
+    const item=run.queue[index],queue=run.queue.toSpliced(index,1)
+    this.remember(run,queue)
+    run.queue=queue
+    this.pushNow(run)
+    return [200,{text:item.text,...item.images?.length&&{attachments:item.images.map(p=>path.parse(p.path).name)}}]
+  }
   // 后台意外退出时也能领回排队的话。只存遮盖后的用户原话，重开时不会自动启动。
-  remember(run){
+  remember(run,queue=run.queue){
     if(!run.o.grp||!run.saved)return
-    const queue=run.handle?run.queue:[run.o,...run.queue]
+    if(!run.handle)queue=[run.o,...queue]
     const pending=missed(run,null,waitingWords(queue))
     this.db.prepare('UPDATE runs SET unsent=? WHERE id=?').run(pending.json,run.id)
   }
@@ -328,7 +347,7 @@ export class Chat{
     if(this.closing)throw new HubError(503,'closing','总管正在关闭')
     if(this.active.has(o.threadId))throw new HubError(409,'thread_busy','这个会话刚刚已经开始跑了，稍等再发。')
     o.role??=null
-    const unlock=this.lock(o.cwd),P=s=>this.db.prepare(s)
+    const unlock=o.compare?()=>{}:this.lock(o.cwd),P=s=>this.db.prepare(s)
     const run={id:uid(),threadId:o.threadId,o,startedAt:Date.now(),status:'starting',live:[{kind:'user',text:o.text||'[图片]'}],queue,block:null,quit:new AbortController()}
     if(o.tail?.length){
       o.relay.first=run.id
@@ -374,7 +393,7 @@ export class Chat{
       if(!o.auto)run.warm=this.warmUp(o,o.model,o.effort,readOnly,run.quit.signal) // 自动选档要等选完才知道模型；手选的现在就能备
       // 选档、发送前快照、备命令行并行。快照必须在命令行动文件之前存好（撤回靠它），下面 await 完才往下走
       const picking=o.auto?auto(this,o).then(p=>{Object.assign(o,p);run.warm=this.warmUp(o,p.model,p.effort,readOnly,run.quit.signal);this.push(run)}):null
-      const taking=this.snaps.take(o.cwd).then(ref=>{run.before=ref},e=>{if(!o.force||e.code!=='no_snapshot')throw e})
+      const taking=o.compare?null:this.snaps.take(o.cwd).then(ref=>{run.before=ref},e=>{if(!o.force||e.code!=='no_snapshot')throw e})
       const [pk,tk]=await Promise.allSettled([picking,taking])
       for(const x of [pk,tk])if(x.status==='rejected')throw x.reason
       if(run.cancel)await Promise.race([run.warm,new Promise(r=>setTimeout(r,3000))]) // 等预热的进程退干净，再说「已停止」
@@ -382,9 +401,10 @@ export class Chat{
       if(!o.fresh&&!saved)save()
       else if(saved)P('UPDATE runs SET model=?,effort=?,before_ref=?,pick=? WHERE id=?').run(o.model,o.effort,run.before??null,o.pick&&JSON.stringify(o.pick),run.id)
       const had=!o.grp&&o.prior?o.prior.back.key:o.nativeId&&this.other(o.threadId,o.provider)?.role_key
-      const prompt=(role?.prompt.trim()??'')+(role?.readOnly&&o.provider==='antigravity'?'\n这里不能运行终端命令，要看文件就用读文件工具。':'') // 它一碰命令被拒，整轮就白跑
-      const name=o.grp?'群规':ROLES[o.role]??'普通'
-      run.canAsk=!o.grp&&this.settings.values.delegate&&!o.reviewId
+      // Gemini 在只读模式下爱写「实施计划」等人确认（2026-12-27 实测），要说明白；选中后接着聊时会撤掉这段
+      const prompt=o.compare&&o.provider==='antigravity'?'这次只是问答：不要写实施计划，不要生成文档，也不要等确认，直接在回复里把完整答案写出来。这里不能运行终端命令、不能改文件，要看文件就用读文件工具。':(role?.prompt.trim()??'')+(role?.readOnly&&o.provider==='antigravity'?'\n这里不能运行终端命令，要看文件就用读文件工具。':'') // 它一碰命令被拒，整轮就白跑
+      const name=o.grp?'群规':o.compare?'同题对比':ROLES[o.role]??'普通'
+      run.canAsk=!o.compare&&!o.grp&&this.settings.values.delegate&&!o.reviewId
       const hint=run.canAsk?'只有真需要第二意见时，才在最后一个非空行写【请帮忙：'+ROLES.advise+'】一句问题。可请'+Object.values(ROLES).join('、')+'，一次只问一个问题，每句用户消息最多请一次。':''
       const instructions=[prompt,hint,o.grp&&rules(o.grp)].filter(Boolean).join('\n\n')
       // 发回和复核修改沿用原会话的说明，免得下次用户说话又发一遍。
@@ -413,7 +433,7 @@ export class Chat{
       let kept=false // 记下了才算数，没记下就交给等着的人（网页或上一轮）
       if(saved)try{P("UPDATE runs SET status=?,error=?,unsent=?,ended_at=?,sent=? WHERE id=?").run(run.cancel?'interrupted':'error',lost.error,lost.json,Date.now(),+given,run.id);kept=true}catch(x){console.error('启动失败没记下 '+(x.code??''))}
       if(o.joined&&!given)try{P('DELETE FROM natives WHERE id=? AND NOT EXISTS(SELECT 1 FROM items WHERE native_ref=natives.id) AND NOT EXISTS(SELECT 1 FROM turns WHERE native_ref=natives.id)').run(o.joined)}catch{}
-      this.emit('live',{threadId:o.threadId,active:null});this.emit('run',{threadId:o.threadId,ended:kept&&!run.cancel&&run.id})
+      this.emit('live',{threadId:o.threadId,active:null});this.emit('run',{threadId:o.threadId,ended:!o.compare&&kept&&!run.cancel&&run.id})
       const failure=e.status?e:new HubError(502,'start_failed',given?'这句已经发给 '+NAME[o.provider]+' 了，但总管没记下来。先别重发，稍后刷新看看：'+e.message:NAME[o.provider]+' 没启动成功：'+e.message)
       failure.saved=kept;failure.given=given
       if(!kept)failure.unsent=missed(run,null,rest).words
@@ -428,7 +448,8 @@ export class Chat{
       try{this.db.prepare("UPDATE runs SET status=CASE status WHEN 'running' THEN 'error' ELSE status END,error=?,unsent=?,ended_at=?,sent=? WHERE id=?").run(lost.error,lost.json,Date.now(),+!!run.said,run.id)}catch{}
       if(!run.said&&run.o.back)try{this.back({...run.o,joined:run.o.joined??run.o.prior?.joined})}catch{}
       console.error('这一轮的结果没存成 '+(e?.code??'')) // 日志里不放对话内容
-      this.emit('live',{threadId:run.threadId,active:null});this.emit('run',{threadId:run.threadId,ended:!run.stopped&&run.id})
+      this.emit('live',{threadId:run.threadId,active:null});this.emit('run',{threadId:run.threadId,ended:!run.o.compare&&!run.stopped&&run.id})
+      if(run.o.compare)this.compares.ended(run.o.compare)
     })
     return run
   }
@@ -445,7 +466,7 @@ export class Chat{
     let after=null,files=[],note=r.error
     if(run.before)try{after=await this.snaps.take(o.cwd);files=await this.snaps.diff(o.cwd,run.before,after)}
       catch(e){after=null;note=[note,'改动后的快照没存成，这一轮不能撤回：'+e.message].filter(Boolean).join('\n')}
-    const answer=lastAnswer(run.live)
+    const answer=o.compare?mask(run.live.filter(b=>b.kind==='text').map(b=>b.text).join('\n\n')):lastAnswer(run.live)
     if(o.grp&&!this.closing&&!run.stopped&&!run.skipReview&&!run.queue.length&&r.status==='done'){
       const why=relay(this,run,answer)
       if(why)note=[note,why].filter(Boolean).join('\n')
@@ -455,13 +476,14 @@ export class Chat{
     const holding=o.grp&&run.queue.length?missed(run,note).json:initial.json
     this.db.prepare('UPDATE runs SET status=?,error=?,after_ref=?,changed_files=?,ended_at=?,text=?,answer=?,sent=?,unsent=?,relay=? WHERE id=?').run(run.stopped?'interrupted':r.status,initial.error,after,JSON.stringify(files),Date.now(),mask(o.text||'[图片]'),answer,+said,holding,o.relay?JSON.stringify(o.relay):null,run.id)
     if(!said&&o.back&&(o.grp||r.status==='error'||!run.queue.length))this.back({...o,joined:o.joined??o.prior?.joined})
-    if(o.readOnly)this.reviews.changed(run,after,files)
+    if(o.readOnly&&!o.compare)this.reviews.changed(run,after,files)
     unlock()
     this.active.delete(run.threadId)
-    this.reviews?.finished(run,r,files)
+    if(o.compare)this.compares.ended(o.compare)
+    else this.reviews?.finished(run,r,files)
     clearTimeout(run.timer);run.timer=null
     this.emit('live',{threadId:run.threadId,active:null})
-    this.emit('run',{threadId:run.threadId,ended:!run.stopped&&(!run.queue.length||r.status==='error')&&run.id})
+    this.emit('run',{threadId:run.threadId,ended:!run.o.compare&&!run.stopped&&(!run.queue.length||r.status==='error')&&run.id})
     if(this.quotaTimer)this.quotas([o.provider])
     const [next,...rest]=run.queue // 先不取出：下面要是写库失败，兜底那里还找得到
     if(!next)return
@@ -471,7 +493,7 @@ export class Chat{
       if(!this.db.prepare('SELECT unsent FROM runs WHERE id=?').get(run.id)?.unsent)run.dropped=run.cleared=null // 等接力的工夫已经被领走了，别再记一遍
       const pending=missed(run,[note,why].filter(Boolean).join('\n'),[...given?[]:waitingWords([next]),...remaining])
       this.db.prepare('UPDATE runs SET error=?,unsent=? WHERE id=?').run(pending.error,pending.json,run.id)
-      this.emit('run',{threadId:run.threadId,ended:!run.stopped&&run.id})
+      this.emit('run',{threadId:run.threadId,ended:!run.o.compare&&!run.stopped&&run.id})
     }
     // 出错就不接着跑排队的话，免得一连串失败；打断后要接着跑
     if(this.closing||r.status==='error'||o.grp&&r.status!=='done'&&!run.stopped)return lost()
@@ -524,7 +546,7 @@ export class Chat{
     } // 答完存快照时 halt 只记一笔，不改状态
     return [200,{}]
   }
-  shape(run){return {provider:run.o.provider,role:run.o.role,runId:run.id,startedAt:run.startedAt,status:run.status,model:run.o.model,effort:run.o.effort,pick:run.o.pick,auto:!!run.o.auto,live:this.shown(run),relay:run.o.relay,queued:run.queue.filter(q=>!q.relay?.hidden).map(q=>q.text||'[图片]')}}
+  shape(run){return {provider:run.o.provider,role:run.o.role,runId:run.id,startedAt:run.startedAt,status:run.status,model:run.o.model,effort:run.o.effort,pick:run.o.pick,auto:!!run.o.auto,live:this.shown(run),relay:run.o.relay,queued:run.queue.filter(q=>!q.relay?.hidden).map(q=>({id:q.id,text:q.text||'[图片]',editable:!q.reviewId&&!run.o.reviewId}))}}
   // 记下客户端手里有的是什么（遮盖后的字），之后的 delta 才接得上
   mark(run){const b=run.block,l=run.live;run.sent=b&&l[l.length-1]===b?{i:l.length-1,m:mask(b.text.slice(0,this.safe(run,b.text)))}:null}
   shown(run){
@@ -567,8 +589,9 @@ export class Chat{
   }
   view(id){
     const n=this.native(id),run=this.active.get(id)
-    if(!n&&!run&&!this.db.prepare('SELECT 1 FROM threads WHERE id=?').get(id))return null
-    const reason=n?this.reason(n):run?null:'原会话文件已经不在了，只能看。'
+    if(!n&&!run&&!this.compares.idOf(id)&&!this.db.prepare('SELECT 1 FROM threads WHERE id=?').get(id))return null
+    const compareId=this.compares.idOf(id)
+    const reason=this.compares.hidden(id)?'先在对比里选它，再接着聊。':n?this.reason(n):run?null:'原会话文件已经不在了，只能看。'
     // 老轮次也要能找回，直到用户把话放回草稿。
     const runs=this.db.prepare('SELECT * FROM runs WHERE thread_id=? AND (unsent IS NOT NULL OR rowid IN (SELECT rowid FROM runs WHERE thread_id=? ORDER BY started_at DESC,rowid DESC LIMIT 20)) ORDER BY started_at DESC,rowid DESC').all(id,id).map(r=>{
       const changedFiles=JSON.parse(r.changed_files)
@@ -580,7 +603,7 @@ export class Chat{
     }).filter(r=>r.status!=='running')
     const latest=this.reviews.latest(id)
     const seenAt=Math.max(this.reviews.last(id)?.ended_at??0,latest?.updated_at??0)
-    return {seenAt,review:this.reviews.view(id,latest),canSend:!reason,reason,active:run?(this.mark(run),this.shape(run)):null,runs}
+    return {...compareId&&{compareId},seenAt,review:this.reviews.view(id,latest),canSend:!reason,reason,active:run?(this.mark(run),this.shape(run)):null,runs}
   }
   // 提前备好命令行（不发话、不花额度）；备不成也不影响正常发送
   warmUp(o,model,effort,readOnly,signal){

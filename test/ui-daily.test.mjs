@@ -1,0 +1,132 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { encodeDrafts, decodeDrafts, states, canStop, tool } from '../web/ui.js';
+import { afterSend, mergeDraft, mergeRunning, rowIndex, canResume, recent } from '../web/ui.js';
+import { codeBlock, closesFence } from '../web/md.js';
+
+test('按保存时间取最近五十份，和键的遍历顺序无关', () => {
+  const drafts = new Map(Array.from({ length: 51 }, (_, i) => [String(i), { text: '字', savedAt: 51 - i }]));
+  assert.deepEqual(recent(drafts).map(([id]) => id), [...drafts.keys()].slice(0, 50).reverse());
+});
+
+test('发送成功只清用过的选择，保留下一稿和新选的模型', () => {
+  const sent = { who: 'p:codex', picked: true, model: 'm', effort: 'high', text: '原话' };
+  const next = { ...sent, text: '下一句', model: 'other' };
+  assert.deepEqual(afterSend(next, sent, true, false), next);
+  assert.deepEqual(afterSend({ ...sent, text: '下一句' }, sent, true, true), { text: '下一句', model: 'm', effort: 'high', picked: false });
+  assert.equal(afterSend(sent, sent, false, true).picked, true);
+});
+
+test('恢复和退回只加一次原文，已交付时不添空行，暂时缺的模型和强度保留', () => {
+  const next = { text: '下一句', picked: true, model: 'offline', effort: 'high' };
+  assert.deepEqual(mergeDraft(next, '原文'), { ...next, text: '原文\n下一句' });
+  assert.deepEqual(mergeDraft(next, ''), next);
+  assert.equal(mergeDraft(undefined, '原文').text, '原文');
+  assert.equal(next.text, '下一句');
+});
+
+test('运行和停止都以请求发出后的事件为准', () => {
+  assert.deepEqual(mergeRunning(['a', 'c'], new Map([['a', false], ['b', true]])), new Set(['c', 'b']));
+  assert.equal(mergeRunning(['a'], new Map([['a', false]])).size, 0);
+});
+
+test('搜索框空着但已聚焦或已经切走时放弃恢复', () => {
+  assert.equal(canResume(0, '', false, null), true);
+  assert.equal(canResume(0, '', true, null), false);
+  assert.equal(canResume(1, '', false, null), false);
+});
+
+test('同一会话多次命中时从实际打开的那一行走', () => {
+  const rows = ['a', 'b', 'a', 'a'].map(id => ({ dataset: { id } }));
+  assert.equal(rowIndex(rows, rows[2], 'a'), 2);
+  assert.equal(rowIndex(rows, null, 'a'), 0);
+});
+
+test('围栏必须同符号、足够长，末尾只能有空白', () => {
+  for (const line of ['~~~js', '~~', '```', '~~~ ~']) assert.equal(closesFence(line, '~~~'), false);
+  assert.equal(closesFence('  ~~~~~  ', '~~~'), true);
+  assert.deepEqual(codeBlock(['~~~~js', '~~~', '~~~~x', '~~~~~', '之后']), { text: '~~~\n~~~~x', end: 4 });
+});
+
+test('草稿只留文字和选择，图片、报错和空条目不落盘', () => {
+  const draft = { text: '原话', picked: true, model: 'm', effort: 'high', who: 'r:do' };
+  const pics = [];
+  pics.push(pics);
+  const saved = encodeDrafts(new Map([
+    ['a', { ...draft, pics, err: '错误' }], ['b', { text: '', picked: false, model: '旧模型' }],
+    ['c', { text: '', who: 'p:codex' }], ['d', { text: '', picked: true }]
+  ]));
+  assert.deepEqual(JSON.parse(saved).a, draft);
+  assert.deepEqual([...decodeDrafts(saved).keys()], ['a', 'c', 'd']);
+});
+
+test('最近 50 条，坏数据不影响其他草稿', () => {
+  for (const raw of ['{', 'null', '[]', '123', undefined]) assert.equal(decodeDrafts(raw).size, 0);
+  const map = new Map(Array.from({ length: 55 }, (_, i) => ['t' + i, { text: '字' }]));
+  const result = decodeDrafts(encodeDrafts(map));
+  assert.equal(result.size, 50);
+  assert.equal(result.keys().next().value, 't5');
+  const broken = decodeDrafts('{"a":null,"b":{"text":33},"c":{"text":"留着","who":"r:bad","pics":[1]}}');
+  assert.deepEqual([...broken], [['c', { text: '留着' }]]);
+});
+
+test('新会话的群成员和主持人能恢复', () => {
+  const d = { text: '', who: 'group', group: { members: ['claude', 'codex'], host: 'codex' } };
+  assert.deepEqual(decodeDrafts(encodeDrafts(new Map([['__new__', d]]))).get('__new__'), d);
+});
+
+test('左栏按优先级只给一个状态', () => {
+  const items = ['error', 'needs_you', 'done'].map(kind => ({ threadId: 'a', kind }));
+  assert.equal(states(items, ['a']).get('a'), 'running');
+  assert.equal(states(items, []).get('a'), 'needs_you');
+  assert.equal(states(items.filter(i => i.kind !== 'needs_you'), []).get('a'), 'error');
+  assert.equal(states(items.slice(-1), []).get('a'), 'done');
+  assert.equal(states([], []).size, 0);
+});
+
+test('Esc 只在能停止、没有弹层、没有别的输入和草稿时生效', () => {
+  assert.equal(canStop({ visible: true }), true);
+  for (const block of [{ visible: false }, { disabled: true }, { text: ' ' }, { pictures: 1 },
+    { dialog: true }, { popup: true }, { otherInput: true }]) {
+    assert.equal(canStop({ visible: true, ...block }), false);
+  }
+});
+
+test('工具名合并同义词，隐藏内部名', () => {
+  assert.equal(tool('exec_command'), tool('Bash'));
+  assert.equal(tool('apply_patch'), tool('Edit'));
+  assert.equal(tool('mcp__server__read_file'), '其他工具');
+  assert.equal(tool('unknown_tool'), '其他工具');
+  assert.equal(tool('Example'), '其他工具');
+  assert.equal(tool('看天气'), '看天气');
+  assert.equal(tool('mcp__Claude_Browser__navigate'), '用浏览器');
+});
+
+
+import { foldedGroups, flowGroups, hiddenSteps, noticeDelay } from '../web/ui.js';
+
+test('折叠记住项目名，坏记录不会挡住会话', () => {
+  assert.deepEqual([...foldedGroups('["项目一",2,"项目一","置顶"]')], ['项目一', '置顶']);
+  for (const raw of ['', 'null', '{}', '"abc"']) assert.equal(foldedGroups(raw).size, 0);
+});
+
+test('按本地日历分组，跨年仍算最近七天', () => {
+  const days = [3, 2, -3, -4, -5, -40].map(day => ({ updatedAt: +new Date(2026, 0, day) }));
+  const groups = flowGroups(days, +new Date(2026, 0, 3, 12));
+  assert.deepEqual(groups.map(g => [g.label, g.month, g.rows.length]), [
+    ['今天', false, 1], ['昨天', false, 1], ['最近 7 天', false, 1], ['2025年12月', true, 2], ['2025年11月', true, 1]
+  ]);
+});
+
+test('超过八步才收起，展开后追加步骤也全部显示', () => {
+  assert.equal(hiddenSteps(8, false), 0);
+  assert.equal(hiddenSteps(9, false), 4);
+  assert.equal(hiddenSteps(16, true), 0);
+});
+
+test('提示悬停或有焦点时暂停，离开后按原时长消失', () => {
+  assert.equal(noticeDelay(6000, false, false), 6000);
+  assert.equal(noticeDelay(8000, true, false), null);
+  assert.equal(noticeDelay(8000, false, true), null);
+  assert.equal(noticeDelay(8000, false, false), 8000);
+});

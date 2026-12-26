@@ -207,7 +207,7 @@ test('steer 对 claude/codex 返回 steered，对 agy 返回 queued 且之后自
     assert.notEqual(agySteerBody.steered, true)
 
     const midView = (await app.req({ path: `/api/threads/${agyThread}/run` })).json()
-    assert.deepStrictEqual(midView.active.queued, ['WRITE'])
+    assert.deepStrictEqual(midView.active.queued.map(q=>q.text), ['WRITE'])
 
     // 放行第一轮，排队的话应自动发出并执行 WRITE
     writeFile(signalFile, 'go')
@@ -267,7 +267,7 @@ test('interrupt 后状态是 interrupted 且新话接着跑；stop 清空排队'
     assert.equal(q2.status, 202)
 
     const beforeStop = (await app.req({ path: `/api/threads/${t2}/run` })).json()
-    assert.deepStrictEqual(beforeStop.active.queued, ['NEVER_RUN_1', 'NEVER_RUN_2'])
+    assert.deepStrictEqual(beforeStop.active.queued.map(q=>q.text), ['NEVER_RUN_1', 'NEVER_RUN_2'])
 
     const stopRes = await post(app, `/api/threads/${t2}/stop`, {})
     assert.equal(stopRes.status, 200)

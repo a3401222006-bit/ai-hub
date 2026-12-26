@@ -1,0 +1,183 @@
+import fs from 'node:fs'
+import path from 'node:path'
+import {randomUUID} from 'node:crypto'
+import {mask} from './mask.mjs'
+
+export function address(value){
+  if(typeof value!=='string')return null
+  const input=value.trim()
+  if(!input)return null
+  if(/^[\w-]+$/.test(input))return {server:'https://api.day.app',key:input}
+  try{
+    const url=new URL(input)
+    if(url.username||url.password||!/^https?:\/\//i.test(input))return null
+    if(url.protocol!=='https:'&&!(url.protocol==='http:'&&url.hostname==='127.0.0.1'))return null
+    const parts=url.pathname.split('/').filter(Boolean)
+    // Bark 复制的地址在密钥后面还带着示例文字。自建地址可以在密钥前加目录。
+    const index=url.hostname==='api.day.app'?0:parts.length-1
+    const key=decodeURIComponent(parts[index]||'')
+    if(!/^[\w-]+$/.test(key))return null
+    return {server:url.origin+parts.slice(0,index).map(p=>'/'+p).join(''),key}
+  }catch{return null}
+}
+
+async function push(url,payload,signal){
+  const response=await fetch(url,{method:'POST',headers:{'content-type':'application/json'},
+    body:JSON.stringify(payload),redirect:'error',signal})
+  if(!response.ok){
+    await response.body?.cancel()
+    return false
+  }
+  const data=await response.json()
+  return data?.code===200
+}
+
+function quiet(now,{quietFrom:start,quietTo:end}){
+  if(!start||!end||start===end)return false
+  const date=new Date(now)
+  const time=[date.getHours(),date.getMinutes()].map(n=>String(n).padStart(2,'0')).join(':')
+  return start<end?time>=start&&time<end:time>=start||time<end
+}
+function notice(items,summary){
+  const wait=items.some(x=>x.kind==='needs_you')
+  const first=items[0]
+  const who={claude:'Claude',codex:'GPT',antigravity:'Gemini'}[first.provider]||'AI'
+  const action={done:'做完了',error:'没做成',needs_you:'等你处理'}[first.kind]
+  // 对比的标题是从问题里截出来的，不能带到手机上。
+  const title=summary?'有 '+items.length+' 件事等你看':first.compareId?'同题对比出结果了':who+' '+action
+  return {title,body:summary||first.compareId?'':mask(first.title||''),...wait&&{level:'timeSensitive'}}
+}
+
+export class Bark{
+  constructor(home,settings,inbox,online,{now=Date.now,send=push}={}){
+    this.file=path.join(home,'bark.json')
+    this.settings=settings
+    this.inbox=inbox
+    this.online=online
+    this.now=now
+    this.send=send
+    this.activeAt=-Infinity
+    this.pending=new Map()
+    this.retries=[]
+    this.last=null
+    this.controller=new AbortController()
+    try{
+      const {server,key}=JSON.parse(fs.readFileSync(this.file,'utf8'))
+      if(typeof key==='string'&&/^[\w-]+$/.test(key))this.target=address(server+'/'+key)
+    }catch{}
+    this.reset()
+  }
+  view(){
+    const key=this.target?.key
+    return {ready:!!key,tail:key?.length>4?key.slice(-4):'',last:this.last}
+  }
+  save(value){
+    const target=value===''?null:address(value)
+    if(!target&&value!=='')return false
+    if(target){
+      const tmp=this.file+'.'+randomUUID()
+      try{
+        fs.writeFileSync(tmp,JSON.stringify(target),{flag:'wx',mode:0o600})
+        fs.renameSync(tmp,this.file)
+      }finally{fs.rmSync(tmp,{force:true})}
+    }else fs.rmSync(this.file,{force:true})
+    this.controller.abort()
+    this.controller=new AbortController()
+    this.target=target
+    this.last=null
+    this.retries=[]
+    this.reset()
+    return true
+  }
+  presence(){this.activeAt=this.now()}
+  reset(){
+    this.enabled=!!this.target&&this.settings.values.bark
+    this.pending.clear()
+    this.windowStart=null
+    this.sentCount=0
+    // 启动、开启或换手机时，先把已有的记下来。
+    this.known=new Set(this.enabled?this.current().keys():[])
+  }
+  current(){
+    return new Map(this.inbox().map(item=>[JSON.stringify([item.threadId,item.runId,item.kind,item.at]),item]))
+  }
+  async deliver(message,retry=true,test=false){
+    const target=this.target
+    if(!target)return
+    const signal=AbortSignal.any([this.controller.signal,AbortSignal.timeout(5000)])
+    const payload={device_key:target.key,group:'AI 总管',...message}
+    let ok=false
+    try{ok=!!await this.send(target.server+'/push',payload,signal)}catch{}
+    if(target!==this.target||this.controller.signal.aborted)return
+    this.last={at:this.now(),ok,message:ok?'已发出':retry?'没发出去，30 秒后再试一次。':'还是没发出去，请检查地址和网络。'}
+    if(!ok&&retry)this.retries.push({at:this.now()+30000,message,test})
+  }
+  test(){return this.deliver({title:'AI 总管',body:'收到这条通知就可以了。'},true,true)}
+  tick(){
+    const now=this.now(),s=this.settings.values
+    const silent=quiet(now,s)
+    const away=!this.online()||now-this.activeAt>=120000
+    const allowed=s.barkWhen==='always'||away
+    const jobs=[]
+    this.retries=this.retries.filter(r=>{
+      if(!r.test&&!s.bark)return false
+      if(now<r.at)return true
+      if(r.test||allowed&&!silent)jobs.push(this.deliver(r.message,false,r.test))
+      return false
+    })
+    if(!this.enabled)return Promise.all(jobs)
+    const current=this.current()
+    for(const id of this.pending.keys())if(!current.has(id))this.pending.delete(id)
+    for(const id of current.keys())if(!this.known.has(id))this.pending.set(id,{since:now})
+    this.known=new Set(current.keys())
+    const ready=[],held=[]
+    let waiting=0
+    for(const [id,entry] of this.pending){
+      const item=current.get(id)
+      if(now-entry.since<20000){
+        if(s.barkEvents==='all'||item.kind!=='done')waiting++
+        continue
+      }
+      if(!allowed||s.barkEvents==='wait'&&item.kind==='done'){
+        this.pending.delete(id)
+        continue
+      }
+      if(silent){
+        if(item.kind==='needs_you')entry.held=true
+        else this.pending.delete(id)
+        continue
+      }
+      if(entry.held)held.push(id)
+      else ready.push(id)
+    }
+    const dispatch=(ids,summary)=>{
+      const items=ids.map(id=>current.get(id))
+      for(const id of ids)this.pending.delete(id)
+      jobs.push(this.deliver(notice(items,summary)))
+    }
+    if(held.length)dispatch(held,true)
+    // 同一分钟里已经发出去的收不回来，超过三条后把剩下的攒到这一分钟结束。
+    if(this.windowStart!==null&&now-this.windowStart>=60000){
+      if(ready.length&&this.sentCount+ready.length>3){
+        dispatch(ready,true)
+        ready.length=0
+      }
+      this.windowStart=null
+      this.sentCount=0
+    }
+    if(ready.length){
+      this.windowStart??=now
+      if(this.sentCount+ready.length+waiting>3){
+        if(!this.sentCount&&!waiting){
+          dispatch(ready,true)
+          this.sentCount=ready.length
+        }
+      }else{
+        for(const id of ready)dispatch([id],false)
+        this.sentCount+=ready.length
+      }
+    }
+    return Promise.all(jobs)
+  }
+  stop(){this.controller.abort()}
+}

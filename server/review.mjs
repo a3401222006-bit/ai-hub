@@ -106,6 +106,7 @@ export class Reviews{
     const t=run?.thread_id,n=t&&this.chat.native(t)
     if(!n||this.chat.reason(n)||run.status!=='done'||this.last(t).id!==id||this.chat.active.has(t)||this.chat.sending?.has(t)||this.jobs.has(t)||this.waiting.has(t)||this.chat.closing)
       throw conflict('只能复核空闲会话里最后做完的一轮。')
+    if(this.chat.compares?.hidden(t))throw conflict('先在对比里选它，再复核。') // 复核完会让它改文件
     if(run.undone_at)throw conflict('这一轮已经撤回了，不用复核。')
     const reviewId=uid()
     // 自动复核会立刻换掉底部的状态卡，保留没请到的原因。
@@ -332,20 +333,21 @@ export class Reviews{
       ON CONFLICT(thread_id) DO UPDATE SET at=max(seen.at,excluded.at)`).run(Math.min(at,Date.now()),id)
     return [200,{}]
   }
-  inbox(){
-    const items=[]
+  inbox(unreadOnly=false){
+    const items=this.chat.compares.inbox()
     for(const r of this.sql(`SELECT t.id threadId,t.title,n.provider,u.id runId,u.status,u.ended_at,u.answer,u.error,s.at seen,
       v.kind,v.status review,v.updated_at,v.note,v.opinion FROM threads t JOIN natives n ON n.id=t.current_ref
       JOIN runs u ON u.rowid=(SELECT rowid FROM runs WHERE thread_id=t.id ORDER BY started_at DESC,rowid DESC LIMIT 1)
       LEFT JOIN seen s ON s.thread_id=t.id
       LEFT JOIN reviews v ON v.rowid=(SELECT rowid FROM reviews WHERE thread_id=t.id ORDER BY rowid DESC LIMIT 1)
-      WHERE n.origin!='review' AND EXISTS(SELECT 1 FROM runs WHERE thread_id=t.id)`).all()){
+      WHERE t.kind!='compare' AND n.origin!='review' AND EXISTS(SELECT 1 FROM runs WHERE thread_id=t.id)`).all()){
       const {threadId,title,provider}=r
       if(this.chat.active.has(threadId)||busy({status:r.review}))continue
       const current=r.updated_at>=r.ended_at
       const kind=current&&r.kind==='review'&&r.review==='needs_you'?'needs_you':current&&r.review==='error'?'error':r.status
       const at=current?r.updated_at:r.ended_at
-      if(kind!=='needs_you'&&(!['done','error'].includes(kind)||at<=r.seen||current&&r.review==='stopped'))continue
+      if((unreadOnly||kind!=='needs_you')&&at<=r.seen)continue
+      if(kind!=='needs_you'&&(!['done','error'].includes(kind)||current&&r.review==='stopped'))continue
       const text=kind==='done'?r.answer:current?[r.note,r.opinion].filter(Boolean).join('\n'):r.error
       items.push({threadId,runId:r.runId,title,provider,kind,text:(text||'').slice(0,200),at})
     }
