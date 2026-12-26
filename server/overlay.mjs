@@ -27,14 +27,17 @@ export function overlay(db,pending,now=Date.now()){
   // 不是从总管发的，比如 Claude 应用里正在跑的：看记录里最后一条是不是还没说完
   for(const r of P(`SELECT t.id,t.title,n.provider,i.kind,i.author,i.tool_status status,i.created_at at FROM threads t
     JOIN natives n ON n.id=t.current_ref AND n.origin!='review'
-    JOIN items i ON i.rowid=(SELECT rowid FROM items WHERE thread_id=t.id ORDER BY ord DESC LIMIT 1) WHERE t.updated_at>?`).all(now-10*MIN)){
+    JOIN items i ON i.rowid=(SELECT rowid FROM items WHERE thread_id=t.id ORDER BY ord DESC LIMIT 1) WHERE t.updated_at>?
+    AND NOT EXISTS (SELECT 1 FROM runs r WHERE r.rowid=(SELECT rowid FROM runs WHERE thread_id=t.id ORDER BY started_at DESC,rowid DESC LIMIT 1)
+      AND r.status!='running' AND r.ended_at>=i.created_at)`).all(now-10*MIN)){
     if(mine.has(r.id))continue
     const open=r.kind==='tool'&&r.status==='running'
     if(now-r.at<(open?10:2)*MIN&&(open||r.kind!=='message'||r.author==='user'))add(r.id,r.provider,r.title)
   }
   // 正在等别家回话的派活，一等可能十几分钟
   for(const r of P(`SELECT i.thread_id id,i.tool_name name,t.title,n.provider FROM items i JOIN threads t ON t.id=i.thread_id JOIN natives n ON n.id=i.native_ref
-    WHERE i.kind='tool' AND i.tool_name IN (?,?) AND i.created_at>? AND i.tool_status='running'`).all(...Object.keys(ASK),now-30*MIN)){
+    WHERE i.kind='tool' AND i.tool_name IN (?,?) AND i.created_at>? AND i.tool_status='running'
+    AND NOT EXISTS (SELECT 1 FROM items u WHERE u.thread_id=i.thread_id AND u.ord>i.ord AND u.kind='message' AND u.author='user')`).all(...Object.keys(ASK),now-30*MIN)){
     add(r.id,r.provider,r.title)
     add(r.id,ASK[r.name],r.title)
     link(r.provider,ASK[r.name])
@@ -48,19 +51,24 @@ if(import.meta.main){
   let db,pending=[],online=false,asked=0
   const get=(p,done)=>http.get(hub+'api/'+p,done)
   // 挂着这条线，总管才知道有人在看，会每 5 分钟刷新额度
+  let request
   const watch=()=>{
-    const again=()=>{online=false;setTimeout(watch,3000)}
+    const again=()=>{online=false;pending=[];request?.destroy();setTimeout(watch,3000)}
     get('events',r=>{online=r.statusCode===200;r.resume();r.on('close',again)}).on('error',again)
   }
   const inbox=()=>{
+    if(request)return
     asked=Date.now()
-    get('inbox',async r=>{
+    const req=request=get('inbox',async r=>{
+      if(r.statusCode!==200){r.resume();return}
       try{
         let s=''
         for await(const c of r)s+=c
-        pending=JSON.parse(s).items.filter(i=>i.kind!=='done').map(({threadId,title,provider,kind})=>({threadId,title,provider,kind}))
+        if(online&&request===req&&r.complete)pending=JSON.parse(s).items.filter(i=>i.kind!=='done').map(({threadId,title,provider,kind})=>({threadId,title,provider,kind}))
       }catch{}
     }).on('error',()=>{})
+    const timer=setTimeout(()=>req.destroy(),3000)
+    req.once('close',()=>{clearTimeout(timer);request=null})
   }
   watch()
   for await(const _ of readline.createInterface({input:process.stdin})){
