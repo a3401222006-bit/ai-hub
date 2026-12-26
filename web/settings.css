@@ -39,7 +39,7 @@ html[data-font-size=xlarge]{font-size:19px}
 .styles{--selected:var(--focus);display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,max(6.1rem,17%)),1fr));width:100%;gap:.8rem}
 .preference:has(.styles)>div:first-child{flex:0 0 7rem}
 .preference:has(.styles,.role) .choice{flex:1;max-width:none}
-.preference:has(.role){align-items:flex-start}
+.preference:has(.styles,.role){align-items:flex-start}
 #settings dialog{background:var(--bg);color:var(--tx);border:1px solid var(--bd);border-radius:var(--radius);max-width:min(95%,32rem)}
 #settings dialog form{text-align:right;margin-top:1rem}
 #settings th{text-align:left;font-weight:400;padding-right:1rem}

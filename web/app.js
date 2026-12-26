@@ -268,7 +268,7 @@ function renderNewChat() {
     button.onclick = () => choose(who);
     row.append(button);
   }
-  const recent = $('recent'), paths = (S.options.folders || []).slice(0, 4).map(f => f.cwd);
+  const recent = $('recent'), paths = (S.options.folders || []).map(f => f.cwd).filter(p => !/[\\/]g-p-[0-9a-f]+$/.test(p)).slice(0, 4); // ChatGPT 项目的文件夹名是一串编号，不列
   const parts = paths.map(path => path.split(/[\\/]/).filter(Boolean));
   recent.replaceChildren();
   parts.forEach((p, i) => {

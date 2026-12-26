@@ -84,7 +84,7 @@ export function initSettings(api, $, el, changed, show, providers) {
   }
   function highlight() {
     const visible = sections.filter(s => !s.box.hidden);
-    const top = page.getBoundingClientRect().top + 12;
+    const top = page.getBoundingClientRect().top + 90;
     const atEnd = page.scrollTop > 0 && page.scrollTop + page.clientHeight >= page.scrollHeight - 2;
     const active = atEnd ? visible.at(-1) : visible.findLast(s => s.box.getBoundingClientRect().top <= top) || visible[0];
     for (const s of sections) {
@@ -203,9 +203,9 @@ export function initSettings(api, $, el, changed, show, providers) {
     return input;
   }
   const look = section('外观');
-  field(look, 'style', '风格', '选一张小图，马上换风格。', styles);
-  field(look, 'fontSize', '字号', '调整整个界面的字大小。', { small: '小', normal: '标准', large: '大', xlarge: '特大' });
-  field(look, 'density', '间距', '调整消息和列表之间的空隙。', { comfy: '宽松', compact: '紧凑' });
+  field(look, 'style', '风格', '', styles);
+  field(look, 'fontSize', '字号', '', { small: '小', normal: '标准', large: '大', xlarge: '特大' });
+  field(look, 'density', '间距', '', { comfy: '宽松', compact: '紧凑' });
   const chat = section('聊天');
   field(chat, 'sendKey', '按哪个键发送', '', { enter: 'Enter', 'ctrl-enter': 'Ctrl / ⌘ + Enter' });
   field(chat, 'busyMode', 'AI 忙时再发一句', '', { steer: '插话', queue: '排队', interrupt: '打断' });

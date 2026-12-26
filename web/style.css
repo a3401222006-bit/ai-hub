@@ -259,41 +259,32 @@ details.act details>summary{cursor:pointer;overflow-wrap:anywhere}
 .code-box:hover>.copy-btn,.code-box>.copy-btn:focus-visible{opacity:1}
 @media(hover:none){.code-box>.copy-btn{opacity:.8}}
 main{container-type:inline-size}
-.top{display:flex;align-items:center;padding:6px 10px;gap:5px;border-bottom:1px solid var(--bd);min-height:48px}
-#head{flex:1;min-width:0;flex-wrap:nowrap;padding:0;border:0;gap:4px}
-#head button,#meta,#context{min-width:0;overflow:hidden;text-overflow:ellipsis}
-#head button{padding:3px 5px}
-#head #members,#parent{max-width:16%;white-space:nowrap}
-#title,#rename-input{flex:1 1 200px;min-width:min(98px,30%);margin:0}
-#rename-input{width:0;background:var(--card);border:1px solid var(--bd)}
-#actions{inset:48px 12px auto auto;margin:0;padding:5px;border:1px solid var(--bd);background:var(--card);border-radius:var(--radius)}
+.top{display:flex;align-items:center;gap:12px;min-height:48px;padding:6px 12px 6px 18px;border-bottom:1px solid var(--bd)}
+/* 不够宽时依次让位：说明 → 标题；按钮不缩 */
+#head{flex:1;min-width:0;flex-wrap:nowrap;padding:0;border:0;gap:6px}
+#head>*{flex:none;white-space:nowrap}
+#title{flex:0 1 auto;min-width:6.5em;margin:0;overflow:hidden;text-overflow:ellipsis}
+#rename-input{flex:1 1 200px;min-width:0;width:0;margin:0;background:var(--card);border:1px solid var(--bd)}
+#meta{flex:0 1000 auto;min-width:0;margin-right:auto;overflow:hidden;text-overflow:ellipsis}
+#head #members,#parent{flex:0 100 auto;min-width:4em;max-width:180px;overflow:hidden;text-overflow:ellipsis}
+#actions{inset:auto;position-area:bottom span-left;margin:4px 0;min-width:7em;padding:5px;border:1px solid var(--bd);background:var(--card);border-radius:var(--radius)}
 #actions button{display:block;width:100%;text-align:left;border:0}
 .quick{display:flex;align-items:center;flex-wrap:wrap;gap:4px;font-size:13px;color:var(--mu)}
 .quick:not(:empty){margin-top:6px}
 .quick button{font-size:inherit;padding:2px 6px;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .quick [aria-pressed=true]{color:var(--tx);border-color:var(--tx);font-weight:600}
-@container(max-width:950px){
- #meta,#context i{display:none}
- #head #members,#parent{max-width:12%}
- #head>button{padding:3px;font-size:12px}
+@container(max-width:900px){
+ .top{gap:8px;padding:6px 8px}
+ #head{gap:4px}
+ #meta{visibility:hidden;width:0}
+ #context i{display:none}
+ #head>button,#context{padding:3px 5px;font-size:12px}
 }
-@container(max-width:610px){
+/* 手机宽：标题和额度一行，按钮放第二行 */
+@container(max-width:560px){
+ .top{position:relative}
  #head{flex-wrap:wrap}
- #title,#rename-input{flex-basis:calc(100% - 215px)}
- #head #members,#parent{max-width:46%}
- .top{align-items:flex-start;position:relative;padding:6px}
- #head{padding-right:0}
- #quota{position:absolute;right:4px;top:6px}
- #head:after{content:"";order:-1;width:155px}
- #back,#title,#rename-input{order:-2}
- .top{min-height:50px}
-}
-@container(max-width:610px){
- .top{display:grid;grid-template-columns:minmax(0,1fr) auto}
- #head{display:contents}
- #head:after{display:none}
- #quota{position:relative;inset:auto;grid-column:2;grid-row:1}
- #title,#rename-input{grid-column:1;grid-row:1;width:100%;min-width:0}
- #head #members,#head #parent{max-width:100%}
- #head>button,#context{justify-self:start;max-width:100%}
+ #title,#rename-input{order:-1;flex:1 0 100%;width:auto;padding-right:155px}
+ #meta{display:none}
+ .top #quota{position:absolute;top:8px;right:8px}
 }
