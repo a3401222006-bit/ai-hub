@@ -1,4 +1,5 @@
 import { tool, states, canStop, clean, decodeDrafts, mergeDraft, mergeRunning, afterSend, recent, canResume, rowIndex } from '/ui.js';
+import { relativeTime, speechText, quoteText, undoMatch } from '/ui.js';
 import { settings, initSettings, roles } from '/settings.js';
 import { markdown, copyButton, codeBlock, closesFence } from '/md.js';
 import { drawQuota } from '/quota.js';
@@ -325,6 +326,7 @@ function openNewChat() {
   storeLocal('thread', '__new__');
   saveDraft(); saveView();
   leaveFlows(); dropHold();
+  silence();
   ++S.token;
   Object.assign(S, { cur: null, thread: null, items: [], older: false, newer: false, run: null, newChat: true, fromFlow: null });
   document.body.classList.add('reading');
@@ -369,10 +371,168 @@ function userMessage(raw, article) {
     text = text.slice(part[0].length);
   }
 }
-function branchButton(article, id) {
-  const button = el('button', 'branch-btn', '从这里另开');
-  button.onclick = () => startBranch(id);
-  article.prepend(button);
+
+const paths = {
+  复制: 'M9 9h11v11H9z M15 9V4H4v11h5',
+  从这里另开: 'M3 12h6l9-8M13 4h5v5M12 14l6 6M13 20h5v-5',
+  钉住: 'M14 3l7 7-3 .5-3.500 3.500.5 4-2 2-9-9 2-2 4 .5L13.500 6zM8.500 15.500L3 21',
+  朗读: 'M3 9h4l5-5v16l-5-5H3zM16 9q3 3 0 6M19 6q5 6 0 12',
+  引用着问: 'M9 17H3l2-3a7.500 7.500 0 1 1 13-6M21 21h-4.500a4.500 4.500 0 1 1 3.700-2z',
+  改了重发: 'M4 20l1-5L16 4a2.100 2.100 0 0 1 4 4L9 19z',
+  撤回这一轮改的文件: 'M4 4v5h5M4.500 9a8 8 0 1 1-.4 6'
+};
+function icon(label, click, b = el('button')) {
+  b.type = 'button';
+  b.title = label;
+  b.setAttribute('aria-label', label);
+  b.innerHTML = '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round" aria-hidden="true"><path d="' + paths[label] + '"/></svg>';
+  if (click) b.onclick = click;
+  return b;
+}
+function insertText(prefix) {
+  const input = $('input');
+  input.value = prefix + input.value;
+  input.setSelectionRange(prefix.length, prefix.length);
+  input.dispatchEvent(new Event('input', { bubbles: true }));
+  input.focus();
+}
+async function resend(i, text) {
+  const token = S.token;
+  let page = S.items.filter(x => x.ord < i.ord), older = S.older, before = S.items[0].ord;
+  try {
+    let prev = page.findLast(x => x.kind === 'message');
+    while (!prev && older) {
+      const r = await api('/api/threads/' + S.cur + '/items?limit=100&before=' + before);
+      if (token !== S.token) return;
+      if (!r.items.length || r.items[0].ord >= before) throw Error('没读到前面的消息，请再试一次。');
+      before = r.items[0].ord;
+      older = r.hasOlder;
+      prev = r.items.findLast(x => x.kind === 'message');
+    }
+    if (prev) return startBranch(prev.id, false, text);
+    const folders = S.options.folders.filter(f => f.name === S.thread.project);
+    S.newCwd = folders.length === 1 ? folders[0].cwd : '';
+    openNewChat();
+    insertText(text + ($('input').value ? '\n\n' : ''));
+    if (folders.length !== 1) setErr('没法确定原来的文件夹，请先选一下。');
+  } catch (e) { if (token === S.token) setErr(e.message) }
+}
+window.speechSynthesis?.getVoices();
+let reading;
+function silence() {
+  if (!reading) return;
+  reading.title = '朗读';
+  reading.setAttribute('aria-label', reading.title);
+  reading = null;
+  speechSynthesis.cancel();
+}
+window.addEventListener('pagehide', silence);
+function speak(button, text) {
+  const stop = reading === button;
+  silence();
+  if (stop) return;
+  const voices = window.speechSynthesis?.getVoices().filter(v => v.localService) || [];
+  const voice = voices.find(v => /^zh-CN/i.test(v.lang)) || voices.find(v => /^zh/i.test(v.lang)) || voices[0];
+  if (!voice) return setErr('这台电脑没装朗读的声音');
+  const parts = speechText(text).match(/[^。！？\n]{1,150}[。！？]?/gu) || [];
+  reading = button;
+  button.title = '停止朗读';
+  button.setAttribute('aria-label', button.title);
+  function next() {
+    if (reading !== button) return;
+    if (!parts.length) return silence();
+    const u = new SpeechSynthesisUtterance(parts.shift());
+    u.voice = voice;
+    u.lang = voice.lang;
+    u.onend = () => { if (button.utterance === u) next() };
+    u.onerror = () => { if (button.utterance === u && reading === button) silence() };
+    button.utterance = u;
+    speechSynthesis.speak(u);
+  }
+  next();
+}
+function pins() {
+  try {
+    const list = JSON.parse(readLocal('pins:' + S.cur));
+    if (Array.isArray(list)) return list.filter(p => p?.id && Number.isInteger(p.ord));
+  } catch {}
+  return [];
+}
+function togglePin(i) {
+  const list = pins(), index = list.findIndex(p => p.id === i.id);
+  if (index < 0) list.push({ id: i.id, ord: i.ord, text: Array.from(stripReq(i.text)).slice(0, 60).join('') });
+  else list.splice(index, 1);
+  storeLocal('pins:' + S.cur, JSON.stringify(list));
+  renderPins();
+  updateTools();
+}
+function renderPins() {
+  const list = S.thread ? pins() : [], box = $('pin-list');
+  $('pins').hidden = !list.length;
+  $('pins').textContent = '钉住 ' + list.length;
+  box.replaceChildren();
+  if (!list.length) box.hidePopover();
+  for (const p of list) {
+    const row = el('div'), jump = el('button', '', p.text || '查看消息'), remove = el('button', '', '取消钉住');
+    jump.onclick = () => { box.hidePopover(); open(S.cur, p.ord) };
+    remove.onclick = () => togglePin(p);
+    row.append(jump, remove);
+    box.append(row);
+  }
+}
+function messageTools(m, i, text, user, feedback) {
+  const row = el('div', user ? 'tools right' : 'tools');
+  m.append(row);
+  const copy = icon('复制', null, copyButton(text));
+  if (!i) return row.append(copy);
+  const stamp = el('time');
+  stamp.title = new Date(i.createdAt).toLocaleString('zh-CN');
+  row.item = i;
+  const fork = icon('从这里另开', () => startBranch(i.id));
+  if (user) {
+    row.undo = icon('撤回这一轮改的文件', () => confirm('把这一轮改的文件退回去？对话不变。') && undoRun(row.run.id, row.undo)); // 图标小，容易误点
+    row.append(stamp, fork, row.undo);
+    if (!feedback) row.append(icon('改了重发', () => resend(i, text)));
+    row.append(copy);
+  } else {
+    row.pin = icon('钉住', () => togglePin(i));
+    const read = icon('朗读', () => speak(read, text));
+    const quote = icon('引用着问', () => {
+      const sel = getSelection(), body = m.querySelector('.body');
+      const selected = body.contains(sel.anchorNode) && body.contains(sel.focusNode) ? sel.toString() : '';
+      insertText(quoteText(text, selected));
+    });
+    quote.onmousedown = e => e.preventDefault();
+    row.append(copy, fork, row.pin, read, quote, stamp);
+  }
+}
+function updateTimes() {
+  if (document.hidden) return;
+  for (const row of view.box.querySelectorAll('.tools')) {
+    row.querySelector('time').textContent = relativeTime(row.item.createdAt);
+  }
+}
+setInterval(updateTimes, 60000);
+document.addEventListener('visibilitychange', updateTimes);
+function updateTools() {
+  if (!view.box.childElementCount) return;
+  const saved = new Set(pins().map(p => p.id));
+  const users = S.items.filter(i => i.kind === 'message' && i.author === 'user');
+  let last;
+  for (const row of view.box.querySelectorAll('.tools')) {
+    if (row.pin) {
+      row.pin.setAttribute('aria-pressed', String(saved.has(row.item.id)));
+      row.pin.title = saved.has(row.item.id) ? '取消钉住' : '钉住';
+      row.pin.setAttribute('aria-label', row.pin.title);
+      row.classList.remove('latest');
+      last = row;
+    } else {
+      row.run = undoMatch(row.item, users, S.run?.runs || []);
+      row.undo.hidden = !row.run;
+    }
+  }
+  last?.classList.add('latest');
+  updateTimes();
 }
 function toolGroup(items, old) {
   const g = el('details', 'act'), names = []; g.dataset.ord = items[0].ord; g.append(el('summary'));
@@ -394,13 +554,12 @@ function messageNode(i, showWho) {
   const user = i.author === 'user', intro = user && document.createDocumentFragment();
   const text = user ? userMessage(i.text, intro) : i.text || '', feedback = user && reviewAuthor(text);
   const m = el('article', feedback ? 'msg feedback' : `msg ${i.author} p-${i.author}`); m.dataset.ord = i.ord;
-  if (showWho) { const w = el('div', 'who'); w.append(el('b', '', feedback || NAME[i.author] || i.author), ' ' + time(i.createdAt)); m.append(w) }
+  if (showWho) { const w = el('div', 'who'); w.append(el('b', '', feedback || NAME[i.author] || i.author)); m.append(w) }
   const b = el('div', 'body');
   if (user) m.append(intro);
   b.append(markdown(user ? text : stripReq(text))); m.append(b);
   if (user || PROVIDERS.includes(i.author)) {
-    branchButton(m, i.id);
-    m.append(copyButton(text));
+    messageTools(m, i, user ? text : stripReq(text), user, feedback);
   }
   return m;
 }
@@ -444,6 +603,7 @@ function renderItems() {
   if (S.newer) entries.push({ key: 'newer', sig: '', make: moreButton('更新的内容', 'newer') });
   if (!S.items.length && !S.run?.active && !(S.run?.runs?.length)) entries.push({ key: 'empty', sig: '', make: () => ({ node: el('p', 'empty', '这个会话没有内容。') }) });
   reconcile(view.box, entries, view.cache);
+  updateTools();
 }
 function modelNote(run) {
   const name = [run.model || '默认模型', run.effort].filter(Boolean).join(' / ');
@@ -499,7 +659,7 @@ function setMd(rec, text) {
 }
 function userBlock(text) {
   const clean = userMessage(text), a = el('article', reviewAuthor(clean) ? 'msg feedback' : 'msg user p-user'), w = el('div', 'who'), bd = el('div', 'body');
-  w.append(el('b', '', reviewAuthor(clean) || NAME.user)); bd.append(markdown(clean)); a.append(w, bd, copyButton(clean));
+  w.append(el('b', '', reviewAuthor(clean) || NAME.user)); bd.append(markdown(clean)); a.append(w, bd); messageTools(a, null, clean, true);
   return a;
 }
 let lv = { run: null, cache: new Map() }, shownUsers = new Map(), seenFor = null, seenN = 0, seenSet = null, liveFrame = 0;
@@ -675,6 +835,7 @@ function recovery(box, run) {
   }
 }
 function renderRunFoot() {
+  updateTools();
   const m = $('msgs'), end = atEnd();
   runFootEl.replaceChildren();
   renderReview();
@@ -738,6 +899,7 @@ function renderRunFoot() {
 }
 let editing = null;
 function renderHead() {
+  renderPins();
   if (editing && editing !== S.thread?.id) finishName(false);
   $('more').hidden = !S.thread;
   const t = S.thread;
@@ -795,6 +957,7 @@ async function open(id, ord, fromFlow = null, initial = null) {
   $('download').close();
   saveDraft(); saveView();
   leaveFlows(); dropHold();
+  silence();
   const token = ++S.token, cached = ord == null && views.get(id);
   views.delete(id);
   view = cached?.view || newView(); shownUsers = new Map();
@@ -1362,9 +1525,11 @@ function previewBranch() {
   if ($('create').disabled) { $('preview-text').textContent = '请先选一个能用的 AI。'; return }
   if ($('preview').open && branch) showCard($('preview-text'), target(sel.value).provider, branch);
 }
-function startBranch(upto, carry = false) {
+function startBranch(upto, carry = false, edited) {
+  $('branch-title').textContent = edited == null ? '另开会话' : '改了重发';
+  $('edit-note').hidden = edited == null;
   if (!S.thread) return;
-  branch = { id: S.cur, upto, carry, text: carry ? $('input').value : '' };
+  branch = { id: S.cur, upto, carry, text: edited ?? (carry ? $('input').value : '') };
   branch.pics = carry ? [...(S.drafts.get(S.cur)?.pics || [])] : [];
   showPics(branch.pics, $('branch-pics'));
   const sel = $('branch-who');
@@ -1451,14 +1616,14 @@ async function stopRun() {
 }
 async function undoRun(runId, btn) {
   const id = S.cur, token = S.token, label = btn.textContent;
-  setErr(''); btn.disabled = true; btn.textContent = '正在撤回…';
+  setErr(''); btn.disabled = true; if (!btn.querySelector('svg')) btn.textContent = '正在撤回…';
   try {
     const res = await withForce(force => api(`/api/runs/${runId}/undo`, force ? { force: true } : {}, 'POST'));
-    if (res == null) { btn.disabled = false; btn.textContent = label; return }
+    if (res == null) { btn.disabled = false; if (!btn.querySelector('svg')) btn.textContent = label; return }
     if (token === S.token && S.cur === id) await loadRun(id, token);
     if (res.kept?.length && token === S.token) setErr(`已撤回。这 ${res.kept.length} 个文件没有删，因为它们是被忽略的文件，或者之前就在：${res.kept.slice(0, 5).join('、')}${res.kept.length > 5 ? ' 等' : ''}`);
   } catch (e) {
-    btn.disabled = false; btn.textContent = label;
+    btn.disabled = false; if (!btn.querySelector('svg')) btn.textContent = label;
     if (token === S.token) setErr(e.message || '撤回失败。');
   }
 }
@@ -1857,7 +2022,7 @@ document.addEventListener('keydown', e => {
       return;
     }
     if (canStop({
-      dialog: false, popup: actions.matches(':popover-open') || !$('mentions').hidden || !!document.querySelector('.q-pop:not([hidden])'),
+      dialog: false, popup: $('pin-list').matches(':popover-open') || actions.matches(':popover-open') || !$('mentions').hidden || !!document.querySelector('.q-pop:not([hidden])'),
       otherInput: focus !== input && (focus.matches('input,textarea,select') || focus.isContentEditable),
       text: input.value, pictures: S.drafts.get(draftKey())?.pics?.length,
       visible: stop.getClientRects().length > 0, disabled: stop.disabled
@@ -2036,6 +2201,7 @@ const { reload: reloadSettings, optionsChanged } = initSettings(api, $, el, () =
   }
   if (S.quotas) drawQuota($('quota'), S.quotas, settings.lowQuota);
 }, () => {
+  silence();
   ++S.token;
   enterFlows('settings', null);
 }, () => S.options?.providers || []);
@@ -2047,12 +2213,12 @@ async function resume() {
   try {
     resuming = { id };
     const url = '/api/threads/' + id + '/items?limit=100';
-    let data;
+    let data, tries = 0; // 正忙的会话一直有更新，重取三次就打开，后面靠直播补
     do {
       resuming.changed = false;
       data = await api(url);
       if (!canResume(S.token, $('q').value, document.activeElement === $('q'), document.querySelector('dialog[open]')) || data.thread?.id !== id) return;
-    } while (resuming.changed);
+    } while (resuming.changed && ++tries < 3);
     open(id, null, null, data);
   } catch { } finally { resuming = null }
 }
