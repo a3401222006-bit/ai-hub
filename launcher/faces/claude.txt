@@ -1,0 +1,150 @@
+# 设定：安静又有点呆的暖橙小水滴，豆豆眼分得很开，头顶一撮呆毛比脸先泄露心情。
+@离线1
+eye|ink|s2.8|M -10 1 L -5 1
+eye|ink|s2.8|M 5 1 L 10 1
+mouth|ink|s2.6|M -2 7 L 2 7
+still|ink|s2.6|M 0 -9 Q -6 -10 -8 -6
+@用完1
+eye|ink|s2.8|M -10 -3 L -5 2 M -5 -3 L -10 2
+eye|ink|s2.8|M 5 -3 L 10 2 M 10 -3 L 5 2
+mouth|ink|s2.6|M -4 7 L 4 7
+mouth|F2818C|fill|M -0.5 7.5 L 4.500 7.500 Q 5 13 2 13 Q -0.5 13 -0.5 7.5 Z
+still|ink|s2.6|M 0 -9 Q 6 -12 9 -8
+@用完2
+eye|ink|s2.6|M -10 0 Q -7.5 -3 -5 0
+eye|ink|s2.6|M 5 0 Q 7.5 -3 10 0
+mouth|ink|s2.6|M -4 9 Q 0 4 4 9
+brow|ink|s2.4|M -11 -4 L -6 -7 M 6 -7 L 11 -4
+drop|A9DDF5|fill|E -9 4 1.8 2.6
+drop|A9DDF5|fill|E 9 4 1.8 2.6
+@撞1
+eye|ink|s2.8|M -10 -4 L -5 -1 L -10 2
+eye|ink|s2.8|M 10 -4 L 5 -1 L 10 2
+mouth|ink|fill|E 0 7 2.6 2.6
+burst|FFE08A|s2.4|M -4 -9 L -6 -14 M 0 -9 L 0 -15 M 4 -9 L 6 -14
+@撞2
+eye|ink|s2.4|E -7 -1 3.4 3.4
+eye|ink|fill|E -7 -1 1 1
+eye|ink|s2.4|E 7 -1 3.4 3.4
+eye|ink|fill|E 7 -1 1 1
+mouth|ink|s2.6|M -5 8 L -2.500 6 L 0 8 L 2.5 6 L 5 8
+still|ink|s2.6|M 0 -9 L -3 -12 L 3 -13 L 0 -16
+@拖1
+eye|white|fill|E -7 -2 4.4 5
+eye|white|fill|E 7 -2 4.4 5
+pupil|ink|fill|E -7 -2 2.2 2.6
+pupil|ink|fill|E 7 -2 2.2 2.6
+mouth|ink|fill|E 0 8 2.6 3.6
+still|ink|s2.6|M 0 -9 L 0 -15.500
+@等你定1
+eye|ink|fill|E -9 1 2.6 3.600
+eye|ink|fill|E 3 1 2.6 3.6
+mouth|ink|s2.6|M -5 8 Q -2 10 1 7
+float|ink|s2.8|M 6 -9 C 5 -15 13 -14 11.5 -9.5 Q 11 -7.5 9 -7
+float|ink|fill|E 9.5 -2.8 1.500 1.5
+@等你定2
+eye|white|fill|E -7 0 4.6 5
+eye|white|fill|E 7 0 4.6 5
+pupil|ink|fill|E -7 -1.2 2.800 3.2
+pupil|ink|fill|E 7 -1.2 2.8 3.2
+mouth|ink|s2.6|M -2.5 9 Q 0 7.5 2.5 9
+float|ink|s3|M 0 -15 L 0 -10.5
+float|ink|fill|E 0 -6.8 1.5 1.5
+@做完1
+eye|ink|s2.8|M -10.500 1 Q -7.500 -5 -4.500 1
+eye|ink|s2.8|M 4.5 1 Q 7.5 -5 10.5 1
+mouth|ink|fill|M -5 5 L 5 5 Q 4 12.5 0 12.5 Q -4 12.5 -5 5 Z
+cheek|F7A6A0|fill|E -12 5 2.4 1.6
+cheek|F7A6A0|fill|E 12 5 2.4 1.6
+burst|FFE08A|fill|M -8 -14 L -6.8 -11.200 L -4 -10 L -6.8 -8.8 L -8 -6 L -9.2 -8.8 L -12 -10 L -9.2 -11.2 Z
+burst|FFE08A|fill|M 8 -14 L 9.2 -11.2 L 12 -10 L 9.2 -8.8 L 8 -6 L 6.8 -8.8 L 4 -10 L 6.8 -11.2 Z
+@做完2
+eye|ink|s2.8|M -10 0 Q -7.5 3 -5 0
+eye|ink|s2.8|M 5 0 Q 7.5 3 10 0
+mouth|ink|s2.8|M -5 6 Q 0 12 5 6
+cheek|F7A6A0|fill|E -11.5 5 2.4 1.6
+cheek|F7A6A0|fill|E 11.5 5 2.4 1.6
+burst|FF8FA0|fill|M 0 -6.500 C -8 -11 -4 -16.5 0 -12.5 C 4 -16.5 8 -11 0 -6.5 Z
+@说话1
+eye|ink|fill|E -7.5 -2 2.6 3.6
+eye|ink|fill|E 7.5 -2 2.6 3.6
+mouth|ink|fill|E 0 6.5 4 4
+still|ink|s2.6|M 0 -9 Q -1 -14 4 -14
+@说话2
+eye|ink|fill|E -7.5 -1 2.6 3.6
+eye|ink|fill|E 7.5 -1 2.6 3.6
+brow|ink|s2.4|M 5 -8 Q 8 -10 11 -7
+mouth|ink|fill|M -4 5 L 5 4 Q 4 11.5 0 11 Q -3 10.500 -4 5 Z
+float|white|fill|E -9 -10 1.3 1.300
+float|white|fill|E -5 -11.500 1.3 1.3
+float|white|fill|E -1 -12 1.3 1.3
+@倾听1
+eye|ink|fill|E -7.5 -1 3 4.2
+eye|ink|fill|E 7.5 -1 3 4.2
+mouth|ink|s2.6|M -2.5 7 Q 0 9 2.5 7
+still|ink|s2.6|M 0 -9 Q 6 -10 7 -14
+float|white|s2.4|M 13.5 -4 Q 15.5 -1 13.5 2
+@干活1
+eye|ink|fill|E -7.500 0 2.600 2.600
+eye|ink|fill|E 7.5 0 2.6 2.6
+brow|ink|s2.6|M -11 -7 L -5 -4.5 M 5 -4.5 L 11 -7
+mouth|ink|s2.6|M -3 7.5 L 3 7.5
+@干活2
+eye|ink|s2.8|M -10.5 -1 L -5 -1
+eye|ink|s2.8|M 5 -1 L 10.5 -1
+mouth|ink|s2.6|M -4 7 Q -1 9 2 7
+mouth|F2818C|fill|E 3 8.5 2 2.4
+still|ink|s2.6|M 0 -9 Q -5 -11 -5 -15
+drop|A9DDF5|fill|M 11 -12 Q 14 -7 11 -6 Q 8 -7 11 -12 Z
+@干活3
+eye|ink|fill|E -7.5 1 2.6 3.6
+eye|ink|fill|E 7.5 1 2.6 3.6
+mouth|ink|s2.6|M -4 8 Q 0 11.5 4 8
+float|FFE08A|fill|E 0 -10 4 4
+float|FFE08A|s2.4|M -8 -8 L -7 -8 M 8 -8 L 7 -8
+@低额度1
+eye|ink|fill|E -7 1 2.4 3
+eye|ink|fill|E 7 1 2.4 3
+brow|ink|s2.6|M -11 -4 L -5 -7.5 M 5 -7.5 L 11 -4
+mouth|ink|s2.6|M -5 8.5 Q -2.5 5.500 0 8 Q 2.5 10.5 5 7.5
+drop|A9DDF5|fill|M 13 -8 Q 16 -3 13 -2 Q 10 -3 13 -8 Z
+@待机1
+eye|ink|fill|E -7.5 -1 2.6 3.6
+eye|ink|fill|E 7.5 -1 2.6 3.6
+mouth|ink|s2.6|M -3 6 Q 0 9 3 6
+still|ink|s2.6|M 0 -9 Q -2 -14 3 -14.5
+@待机2
+eye|ink|fill|E -7.5 0 1.8 1.8
+eye|ink|fill|E 7.5 0 1.8 1.8
+mouth|ink|s2.6|M -1.500 7 L 1.5 7
+still|ink|s2.6|M 0 -9 Q 1 -13 -3 -14.5
+@待机3
+eye|white|fill|E -7 -1 4.2 4.4
+eye|white|fill|E 7 -1 4.2 4.4
+pupil|ink|fill|E -5.5 -1 2.4 3
+pupil|ink|fill|E 8.5 -1 2.4 3
+mouth|ink|s2.6|M -1 7.5 L 4 7
+still|ink|s2.6|M 0 -9 Q 3 -14 7 -13
+@待机4
+eye|ink|s2.6|M -10.5 -3 L -5 -1.5
+eye|ink|s2.6|M 10.5 -3 L 5 -1.5
+mouth|ink|fill|E 0 7 4 5
+mouth|F2818C|fill|E 0 9.8 2.4 1.800
+drop|A9DDF5|fill|E 12 0 1.6 2.2
+@待机5
+eye|ink|s2.8|M -10 0 Q -7.5 -4 -5 0
+eye|ink|s2.8|M 5 0 Q 7.5 -4 10 0
+mouth|ink|s2.6|E 0 7 1.6 1.6
+rise|white|fill|E 5.5 -8 2 1.600
+rise|white|s2.4|M 7 -8 L 7 -14 L 10.5 -12.5
+@犯困1
+eye|ink|fill|M -10.5 0 L -4.5 0 Q -5 4.5 -7.5 4.5 Q -10 4.5 -10.5 0 Z
+eye|ink|s2.8|M 4.5 2 L 10.5 2
+mouth|ink|fill|E 0 9 1.6 1.4
+still|ink|s2.6|M 0 -9 Q 4 -11 7 -9
+@睡着1
+eye|ink|s2.8|M -10.5 1 Q -7.5 5 -4.5 1
+eye|ink|s2.8|M 4.5 1 Q 7.5 5 10.5 1
+mouth|ink|s2.4|M -1.8 8.5 Q 0 9.8 1.8 8.5
+still|ink|s2.6|M -2 -9 Q -6 -11 -8 -8
+rise|white|s2.4|M 5 -14 L 10 -14 L 5 -8.5 L 10 -8.5
