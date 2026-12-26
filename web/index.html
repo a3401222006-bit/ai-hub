@@ -13,12 +13,14 @@
 <link rel="stylesheet" href="/settings.css">
 <link rel="stylesheet" href="/icons.css">
 <link rel="stylesheet" href="/panel.css">
+<link rel="stylesheet" href="/decisions.css">
 </head>
 <body>
 <aside id="side" aria-label="会话">
   <header><strong>AI 总管</strong><button id="newchat" data-icon="plus" title="新会话（Ctrl+Shift+O）" type="button">新会话</button><button id="settings-btn" class="ico" data-icon="gear" title="设置" type="button">设置</button></header>
   <button id="inbox-btn" data-icon="bell" type="button" hidden aria-haspopup="dialog"></button>
   <button id="flows-btn" data-icon="flow" type="button">AI 之间</button>
+  <button id="decisions-btn" data-icon="decision" type="button">决定</button>
   <label class="search"><span class="vh">搜索会话</span><input id="q" type="search" placeholder="搜索会话和内容（Ctrl+K）" autocomplete="off"></label>
   <div class="filters" id="filters" role="group" aria-label="按 AI 筛选"></div>
   <div class="filters" id="tag-filter" role="group" aria-label="按标签筛选" hidden></div>
@@ -54,6 +56,7 @@
     <button id="panel-toggle" class="ico" data-icon="panel" title="面板（Ctrl+\）" aria-label="面板" aria-controls="panel" aria-expanded="false" type="button"></button>
     <button id="more" class="ico" data-icon="dots" title="更多" aria-label="会话操作" aria-haspopup="menu" aria-expanded="false" popovertarget="actions" hidden></button>
     <div id="actions" popover role="menu">
+    <button role="menuitem" data-icon="decision" id="carry-decisions" type="button">带上决定…</button>
     <button role="menuitem" data-icon="tag" id="tags" aria-haspopup="dialog">标签</button>
     <button role="menuitem" data-icon="export" id="export" aria-haspopup="dialog">导出</button>
     <button role="menuitem" data-icon="pin" id="pin" type="button">置顶</button>
@@ -128,6 +131,7 @@
   </section>
   <section id="compare" hidden aria-label="同题对比"></section>
   <section id="usage" hidden aria-label="用量统计"></section>
+  <section id="decisions" hidden aria-label="决定墙"></section>
   <section id="flows" hidden tabindex="0" aria-label="AI 之间"></section>
   <div id="stage">
     <div id="msgs" tabindex="0" aria-label="会话内容"><div id="welcome" hidden></div></div>
@@ -144,6 +148,8 @@
         <button type="button" id="switch-branch">改成另开会话</button>
         <button type="button" id="cancel-switch">取消</button>
       </div>
+      <div id="decision-hint" class="d-hint" role="status" hidden></div>
+      <div id="decision-carry" class="d-carry" hidden></div>
       <label class="vh" for="input">输入消息</label>
       <div id="pics" class="pics" aria-live="polite"></div>
       <div id="mentions" class="bar" aria-label="点名" hidden></div>

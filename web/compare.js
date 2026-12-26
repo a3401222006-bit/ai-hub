@@ -10,7 +10,7 @@ export function elapsed(m, now) {
   const seconds = Math.max(0, Math.floor(((m.endedAt ?? now) - m.startedAt) / 1000));
   return seconds < 60 ? seconds + ' 秒' : Math.floor(seconds / 60) + ' 分 ' + seconds % 60 + ' 秒';
 }
-export function comparePage({ $, el, api, NAME, markdown, copyButton, enter, open, putBack, readLocal, storeLocal, reload, renderList, row, time }) {
+export function comparePage({ $, el, api, NAME, markdown, copyButton, enter, open, putBack, readLocal, storeLocal, reload, renderList, row, time, onPicked }) {
   const box = $('compare'), columns = new Map();
   let page, timer, refreshTimer, painting, loading, again, data;
   const button = (label, click, icon) => {
@@ -127,9 +127,12 @@ export function comparePage({ $, el, api, NAME, markdown, copyButton, enter, ope
       reload();
       if (page !== current) return;
       if (action === 'pick') {
-        const words = !m.picked && readLocal('compare-carry') === '1' && otherAnswers(data.members, m.provider, NAME);
+        const pickedNow = !m.picked;
+        const pickedInfo = pickedNow && { compareId: current.id, threadId: res.threadId, provider: m.provider, title: data.title, answer: answerOf(m) };
+        const words = pickedNow && readLocal('compare-carry') === '1' && otherAnswers(data.members, m.provider, NAME);
         await open(res.threadId);
         if (words) putBack(res.threadId, words);
+        if (pickedInfo) onPicked?.(pickedInfo);
         if (readLocal('thread') === res.threadId) $('input').focus();
         return;
       }

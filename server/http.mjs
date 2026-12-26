@@ -9,6 +9,7 @@ import {exportThread,readItems} from './export.mjs'
 import {usageApi} from './usage.mjs'
 import {Bark} from './bark.mjs'
 import {panel} from './files.mjs'
+import {decisionsApi} from './decisions.mjs'
 
 const web=fileURLToPath(new URL('../web/',import.meta.url))
 const types={'.html':'text/html','.js':'text/javascript','.mjs':'text/javascript','.css':'text/css','.svg':'image/svg+xml','.png':'image/png','.ico':'image/x-icon'}
@@ -77,7 +78,13 @@ export function api(db,chat,home){
   const files=chat&&panel(db,chat,home)
   const claims=new Map() // 哪个窗口领走了哪批没发出的话
   const P=sql=>db.prepare(sql)
-  const clients=new Map(),flow=flows(db)
+  const clients=new Map(),windows=new Set(),flow=flows(db)
+  let pendingOpen=null // 没有打开着网页窗口时记住 20 秒，下一个窗口连上就打开
+  const emit=(type,data)=>{
+    const msg='event: '+type+'\ndata: '+JSON.stringify(data,(_,v)=>mask(v))+'\n\n'
+    for(const res of clients.keys())res.write(msg)
+  }
+  const decisions=decisionsApi(db,emit)
   const bark=chat&&new Bark(home??path.dirname(chat.settings.file),chat.settings,()=>chat.reviews.inbox(true).items,()=>clients.size>0)
   const phoneTimer=setInterval(()=>{
     try{bark?.tick().catch(()=>{})}catch{} // 手机通知出了问题，聊天照常用
@@ -98,10 +105,6 @@ export function api(db,chat,home){
       }
       clients.set(res,cursor)
     }
-  }
-  const emit=(type,data)=>{
-    const msg='event: '+type+'\ndata: '+JSON.stringify(data,(_,v)=>mask(v))+'\n\n'
-    for(const res of clients.keys())res.write(msg)
   }
   chat?.listen(emit,()=>clients.size>0)
   const timer=setInterval(()=>{for(const res of clients.keys())res.write(': keepalive\n\n')},20000)
@@ -150,6 +153,8 @@ export function api(db,chat,home){
       return files.handle(id,action,q,body,send)
     }
     if(!get){
+      const openPost=req.method==='POST'&&route==='open'&&!id&&!action
+      const decisionWrite=route==='decisions'&&(req.method==='POST'&&(!id&&!action||id&&action==='delete')||req.method==='PATCH'&&id&&!action)
       const phone=chat&&req.method==='POST'&&!action&&(route==='bark'&&(!id||id==='test')||route==='presence'&&!id)
       const comparePost=route==='compares'&&(!id&&!action||id&&['stop','retry','pick','seen'].includes(action))
       const reviewPost=clear?'clearUnsent':reviewStop?'stop':route==='runs'&&action==='review'?'begin':
@@ -158,7 +163,7 @@ export function api(db,chat,home){
       const post=req.method==='POST'&&chat&&(comparePost||reviewPost||(
         route==='chats'&&!id?'create':route==='threads'&&['send','stop','branch','warm','group'].includes(action)?action:route==='runs'&&['undo','queue'].includes(action)?action:null))
       const settings=route==='settings'&&!id&&chat
-      if(!phone&&!post&&(req.method!=='PATCH'||!settings&&(route!=='threads'||!id||action)))return send(405)
+      if(!openPost&&!decisionWrite&&!phone&&!post&&(req.method!=='PATCH'||!settings&&(route!=='threads'||!id||action)))return send(405)
       const chunks=[]
       let size=0
       for await(const chunk of req){
@@ -167,9 +172,31 @@ export function api(db,chat,home){
         chunks.push(chunk)
       }
       let body
-      try{body=!size&&(phone||comparePost||reviewPost||post==='warm')?{}:JSON.parse(Buffer.concat(chunks).toString())}catch(e){
+      try{body=!size&&(phone||comparePost||reviewPost||post==='warm'||decisionWrite&&action==='delete')?{}:JSON.parse(Buffer.concat(chunks).toString())}catch(e){
         if(settings)return send(400,{error:'bad_request',message:'设置内容的格式不对。'})
         throw e
+      }
+      if(openPost){
+        if(!body||typeof body!=='object'||Array.isArray(body)||typeof body.threadId!=='string'||!body.threadId.trim())return send(400,{error:'bad_request',message:'请提供会话编号。'})
+        const threadId=body.threadId.trim()
+        if(!P('SELECT 1 FROM threads WHERE id=?').get(threadId))return send(404,{error:'not_found',message:'找不到这个会话。'})
+        const count=windows.size
+        if(count){
+          pendingOpen=null
+          const msg='event: open\ndata: '+JSON.stringify({threadId})+'\n\n'
+          for(const w of windows)w.write(msg)
+        }else pendingOpen={threadId,until:Date.now()+20000}
+        return send(200,{windows:count})
+      }
+      if(decisionWrite){
+        try{
+          if(req.method==='PATCH')return send(...decisions.patch(id,body))
+          if(action==='delete')return send(...decisions.remove(id))
+          return send(...decisions.create(body))
+        }catch(e){
+          if(!e.status)throw e
+          return send(e.status,{error:e.code,message:e.message})
+        }
       }
       if(phone){
         if(!body||typeof body!=='object'||Array.isArray(body))return send(400)
@@ -246,12 +273,23 @@ export function api(db,chat,home){
       return send(200,await usage.query({quota,days:Number(days),who}))
     }
     if(route==='inbox'&&!id&&chat)return send(200,chat.reviews.inbox())
+    if(route==='decisions'&&!id&&!action){
+      try{return send(...decisions.list(q))}
+      catch(e){if(!e.status)throw e;return send(e.status,{error:e.code,message:e.message})}
+    }
     if(route==='events'){
       res.writeHead(200,{'Content-Type':'text/event-stream','Cache-Control':'no-cache'})
       res.flushHeaders()
+      const ui=q.get('ui')==='1'
       clients.set(res,Number(req.headers['last-event-id']??seq())||0)
-      res.on('close',()=>clients.delete(res))
-      return flush()
+      if(ui)windows.add(res)
+      res.on('close',()=>{clients.delete(res);windows.delete(res)})
+      flush()
+      if(ui&&pendingOpen){
+        const p=pendingOpen;pendingOpen=null
+        if(Date.now()<=p.until)res.write('event: open\ndata: '+JSON.stringify({threadId:p.threadId})+'\n\n')
+      }
+      return
     }
     if(route==='compares'&&chat&&!action){
       if(!id)return send(200,{compares:chat.compares.list(q.get('all')==='1')})
@@ -280,6 +318,7 @@ export function api(db,chat,home){
       }
       const t=P(threadSQL+' WHERE t.id=?').get(id)
       if(!t)return send(404)
+      t.cwd=P('SELECT coalesce(v.cwd,(SELECT cwd FROM natives WHERE thread_id=t.id AND cwd IS NOT NULL ORDER BY rowid LIMIT 1)) cwd FROM threads t JOIN natives v ON v.id=t.current_ref WHERE t.id=?').get(id)?.cwd??null
       t.context=P(`SELECT context_used used,context_limit "limit" FROM turns
         WHERE native_ref=(SELECT current_ref FROM threads WHERE id=?) AND context_used IS NOT NULL
         ORDER BY started_at DESC,rowid DESC LIMIT 1`).get(id)??null
@@ -356,6 +395,6 @@ export function api(db,chat,home){
       for(const res of clients.keys())res.write('event: progress\ndata: '+JSON.stringify(p)+'\n\n')
       flush()
     },
-    stop(){clearInterval(timer);clearInterval(phoneTimer);bark?.stop();for(const res of clients.keys())res.end();return Promise.all([usage.stop(),files?.stop()])}
+    stop(){clearInterval(timer);clearInterval(phoneTimer);bark?.stop();pendingOpen=null;windows.clear();for(const res of clients.keys())res.end();return Promise.all([usage.stop(),files?.stop()])}
   }
 }

@@ -108,6 +108,19 @@ export function open(home){
         BEGIN UPDATE meta SET value=value+1 WHERE key='usage_revision'; END;
       PRAGMA user_version=10;`)
   })
+  if(db.prepare('PRAGMA user_version').get().user_version<11)tx(db,()=>{
+    if(db.prepare('PRAGMA user_version').get().user_version>=11)return
+    db.exec(`
+      CREATE TABLE IF NOT EXISTS decisions(
+        id TEXT PRIMARY KEY, project TEXT, text TEXT NOT NULL, why TEXT NOT NULL DEFAULT '',
+        thread_id TEXT REFERENCES threads(id) ON DELETE SET NULL, item_id TEXT, provider TEXT,
+        state TEXT NOT NULL DEFAULT 'on' CHECK(state IN ('on','replaced','dropped')),
+        replaced_by TEXT REFERENCES decisions(id) ON DELETE SET NULL,
+        created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL);
+      CREATE INDEX IF NOT EXISTS decisions_project ON decisions(project,created_at);
+      CREATE INDEX IF NOT EXISTS decisions_replaced ON decisions(replaced_by) WHERE replaced_by IS NOT NULL;
+      PRAGMA user_version=11;`)
+  })
   // 查询用的索引：不挂 user_version（老版本打开也无妨，缺了只是慢），每次打开只在缺的时候补
   const have=new Set(db.prepare("SELECT name FROM sqlite_master WHERE type='index'").all().map(r=>r.name))
   for(const [name,on] of Object.entries(INDEXES))if(!have.has(name))db.exec(`CREATE INDEX IF NOT EXISTS ${name} ON ${on}`)

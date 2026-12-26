@@ -21,6 +21,7 @@ import * as codex from './runners/codex.mjs'
 import * as antigravity from './runners/antigravity.mjs'
 
 import {pictures,recover,cleanPictures} from './attach.mjs'
+import {decisionText} from './decisions.mjs'
 
 const runners={claude,codex,antigravity}
 const NAME={claude:'Claude',codex:'GPT',antigravity:'Gemini'}
@@ -172,6 +173,7 @@ export class Chat{
   }
   async create(b,cwd=this.dir(b.cwd),parent=null){
     check(b,this.attachDir)
+    b={...b,decisions:decisionText(this.db,b.decisions)}
     if(b.grp!=null)b=route(this,validate(this,b.grp),b)
     if(!b.provider)throw bad('没有选 AI')
     const cmd=this.cmd(b.provider),threadId=uid(),now=Date.now()
@@ -221,10 +223,11 @@ export class Chat{
       })
     }
   }
-  pick(b){return {text:b.text,images:b.images,auto:b.auto===true,pick:null,model:b.auto===true?null:b.model||null,effort:b.auto===true?null:b.effort||null,force:b.force===true}}
+  pick(b){return {text:b.text,images:b.images,...(typeof b.decisions==='string'&&b.decisions&&{decisions:b.decisions}),auto:b.auto===true,pick:null,model:b.auto===true?null:b.model||null,effort:b.auto===true?null:b.effort||null,force:b.force===true}}
 
   async send(id,b){
     check(b,this.attachDir)
+    b={...b,decisions:decisionText(this.db,b.decisions)}
     this.writable(id)
     if(this.active.get(id)?.o.readOnly)throw new HubError(409,'read_only','复核会话只能看。')
     const grp=this.current(id)?.grp
@@ -270,7 +273,7 @@ export class Chat{
       if(mode==='interrupt'){this.enqueue(run,b,true);this.halt(run);return [202,{runId:run.id,queued:true}]}
       let steered=false
       if(mode==='steer'){
-        try{steered=await run.handle.steer(b.text,b.images)}finally{checkStop()}
+        try{steered=await run.handle.steer((b.decisions||'')+b.text,b.images)}finally{checkStop()}
       }
       if(steered){
         if(b.images.length)(run.o.images??=[]).push(...b.images)
@@ -412,7 +415,7 @@ export class Chat{
       const key=o.reviewId&&o.nativeId?had||null:run.canAsk?'help:'+hash:hash||null
       const off=!run.canAsk&&!o.reviewId&&had?.startsWith('help:')?'之前互相请教的说明不再适用。\n':''
       const intro=key===(had||null)?'':key?rolePrefix(name,off+instructions):roleOff()
-      run.handle=await this.runners[o.provider].run({...o,text:intro+(o.card??'')+o.text,readOnly,live,onProc,onNative:id=>{o.fresh(id);if(!saved)save()}})
+      run.handle=await this.runners[o.provider].run({...o,text:intro+(o.card??'')+(o.decisions??'')+o.text,readOnly,live,onProc,onNative:id=>{o.fresh(id);if(!saved)save()}})
       tx(this.db,()=>{
         this.remember(run)
         if(o.grp){o.relay.given=true;P('UPDATE runs SET relay=? WHERE id=?').run(JSON.stringify(o.relay),run.id)} // 真送到了，没答完也要让别家知道说过这句
@@ -546,7 +549,7 @@ export class Chat{
     } // 答完存快照时 halt 只记一笔，不改状态
     return [200,{}]
   }
-  shape(run){return {provider:run.o.provider,role:run.o.role,runId:run.id,startedAt:run.startedAt,status:run.status,model:run.o.model,effort:run.o.effort,pick:run.o.pick,auto:!!run.o.auto,live:this.shown(run),relay:run.o.relay,queued:run.queue.filter(q=>!q.relay?.hidden).map(q=>({id:q.id,text:q.text||'[图片]',editable:!q.reviewId&&!run.o.reviewId}))}}
+  shape(run){return {provider:run.o.provider,role:run.o.role,runId:run.id,startedAt:run.startedAt,status:run.status,model:run.o.model,effort:run.o.effort,pick:run.o.pick,auto:!!run.o.auto,...(run.o.decisions&&{decisions:run.o.decisions}),live:this.shown(run),relay:run.o.relay,queued:run.queue.filter(q=>!q.relay?.hidden).map(q=>({id:q.id,text:q.text||'[图片]',editable:!q.reviewId&&!run.o.reviewId}))}}
   // 记下客户端手里有的是什么（遮盖后的字），之后的 delta 才接得上
   mark(run){const b=run.block,l=run.live;run.sent=b&&l[l.length-1]===b?{i:l.length-1,m:mask(b.text.slice(0,this.safe(run,b.text)))}:null}
   shown(run){
