@@ -7,19 +7,20 @@ html[data-font-size=xlarge]{font-size:19px}
 [data-density=compact] .body p{margin-block:.3em}
 [data-density=compact] .flow-card{gap:4px;padding-block:6px}
 [data-density=compact] details.act{margin-bottom:4px}
-#settings{flex:1;overflow:auto;container-type:inline-size;padding:18px max(14px,calc((100% - 1040px)/2)) 48px}
-#settings:not([hidden]){display:flex;align-items:flex-start;gap:clamp(12px,2vw,30px)}
-#settings nav{position:sticky;top:1rem;flex:none;display:grid;gap:.3rem;padding-top:3.5rem}
-#settings nav button{text-align:left;border-color:var(--bg);color:var(--mu);font-size:.92rem}
-#settings nav [aria-current]{background:var(--card);color:var(--focus);font-weight:600}
+#settings{flex:1;overflow:auto;container-type:inline-size;padding:0 max(16px,calc((100% - 860px)/2)) 48px}
+#settings nav{position:sticky;top:0;z-index:2;display:flex;flex-wrap:wrap;gap:2px;padding:10px 0;margin-bottom:4px;background:var(--bg);border-bottom:1px solid var(--line)}
+#settings nav button{border-color:transparent;background:transparent;color:var(--mu);font-size:13.5px;padding:3px 10px}
+#settings nav button:hover{color:var(--tx);background:var(--hover)}
+#settings nav [aria-current]{background:var(--on);color:var(--tx);font-weight:600}
+#settings section{scroll-margin-top:58px}
+.pref-find{display:flex;padding:14px 0 2px}
 .preferences{flex:1;min-width:0;overflow-wrap:anywhere}
 #settings section{padding-block:1.2rem;border-bottom:1px solid var(--bd)}
 #settings h2{font-size:1.12rem;margin:0 0 .4rem}
 #settings .alert{position:sticky;top:0;z-index:1}
-#settings .flow-head{flex-wrap:wrap}
-#settings .mem-entry{font-size:13.5px;white-space:nowrap;background:var(--card)}
+.page-top .mem-entry{font-size:13.5px;white-space:nowrap;background:var(--card)}
 #settings input:is([type=number],[type=search]){background:var(--card);border:1px solid var(--bd);border-radius:var(--radius);padding:.3rem .6rem;width:6em}
-#settings input[type=search]{margin-left:auto;width:min(55%,20rem);min-width:0}
+#settings input[type=search]{width:100%;min-width:0;padding:7px 12px}
 .preference,.setting{display:flex;align-items:center;justify-content:space-between;gap:1rem;padding-block:.8rem}
 [data-density=compact] :is(.preference,.setting){padding-block:.5rem}
 .choice{display:flex;align-items:center;justify-content:flex-end;gap:.65rem;flex-wrap:wrap;min-width:0;max-width:60%}
@@ -36,7 +37,7 @@ html[data-font-size=xlarge]{font-size:19px}
 .segments{display:flex;flex-wrap:wrap;border-radius:var(--radius);background:var(--side);padding:3px;gap:2px}
 .segments span{display:block;padding:.22rem .65rem;border-radius:var(--radius)}
 .segments label,.styles label{cursor:pointer;font-size:.9rem}
-.segments :checked+span{background:var(--tx);color:var(--bg)}
+.segments :checked+span{background:var(--on);font-weight:600}
 .segments :focus-visible+span,.styles label:has(:focus-visible){outline:2px solid var(--focus);outline-offset:2px}
 .styles{--selected:var(--focus);display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,max(6.1rem,17%)),1fr));width:100%;gap:.8rem}
 .preference:has(.styles)>div:first-child{flex:0 0 7rem}
@@ -47,7 +48,6 @@ html[data-font-size=xlarge]{font-size:19px}
 #settings th{text-align:left;font-weight:400;padding-right:1rem}
 #settings td{white-space:nowrap}
 .preferences>button{margin-top:1.4rem}
-@media(max-width:759px){#settings nav{display:none}}
 @container (max-width:740px){
   .preference,.setting{flex-direction:column;align-items:stretch;gap:.5rem}
   .preference:has(.styles)>div:first-child{flex:auto}
@@ -64,14 +64,11 @@ html[data-font-size=xlarge]{font-size:19px}
 .mini i{height:4px;width:75%;background:var(--claude);border-radius:var(--radius)}
 .mini i+i{width:95%;background:var(--codex)}
 .mini i:last-child{width:60%;background:var(--antigravity)}
-#health-link{margin:8px 14px;color:var(--err);border-color:var(--err-bd)}
-#settings-btn[aria-current]{color:var(--bg);background:var(--tx)}
 .health-row{padding:10px 0;overflow-wrap:anywhere}
 .health-row div,.run-note{color:var(--mu)}
 .run-note{font-size:.9rem;overflow-wrap:anywhere}
 #input::placeholder,#q::placeholder{color:var(--mu);opacity:1}
 
-#settings-btn[aria-current]:hover{background:var(--tx)}
 #settings .health-row code{white-space:pre-wrap;overflow-wrap:anywhere}
 .run-history summary{cursor:pointer}
 .run-history .run-note{margin-top:6px}

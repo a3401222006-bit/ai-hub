@@ -17,45 +17,68 @@
 <link rel="stylesheet" href="/board.css">
 <link rel="stylesheet" href="/schedules.css">
 <link rel="stylesheet" href="/memory.css">
+<link rel="stylesheet" href="/faces.css">
+<link rel="stylesheet" href="/shell.css">
 </head>
 <body>
 <aside id="side" aria-label="会话">
-  <header><strong>AI 总管</strong><button id="newchat" data-icon="plus" title="新会话（Ctrl+Shift+O）" type="button">新会话</button><button id="settings-btn" class="ico" data-icon="gear" title="设置" type="button">设置</button></header>
-  <button id="board-btn" data-icon="board" type="button">状态台</button>
-  <button id="flows-btn" data-icon="flow" type="button">AI 之间</button>
-  <button id="decisions-btn" data-icon="decision" type="button">决定</button>
-  <button id="schedules-btn" data-icon="clock" type="button">定时</button>
-  <label class="search"><span class="vh">搜索会话</span><input id="q" type="search" placeholder="搜索会话和内容（Ctrl+K）" autocomplete="off"></label>
-  <div class="filters" id="filters" role="group" aria-label="按 AI 筛选"></div>
-  <div class="filters" id="tag-filter" role="group" aria-label="按标签筛选" hidden></div>
-  <label class="check"><input id="all" type="checkbox"> 显示定时和已归档</label>
+  <header>
+    <button id="side-toggle" class="ico" data-icon="sidebar" title="收起左栏（Ctrl+B）" aria-label="收起左栏" type="button"></button>
+    <strong>AI 总管</strong>
+    <button id="newchat" data-icon="plus" title="新会话（Ctrl+Shift+O）" type="button">新会话</button>
+  </header>
+  <nav id="nav" aria-label="页面">
+    <button id="board-btn" data-icon="board" title="状态台" type="button">状态台</button>
+    <button id="flows-btn" data-icon="flow" title="AI 之间" type="button">AI 之间</button>
+    <button id="decisions-btn" data-icon="decision" title="决定" type="button">决定</button>
+    <button id="schedules-btn" data-icon="clock" title="定时" type="button">定时</button>
+  </nav>
+  <div class="search">
+    <label><span class="vh">搜索会话</span><input id="q" type="search" placeholder="搜索会话和内容" title="Ctrl+K" autocomplete="off"></label>
+    <button id="filter-btn" class="ico" data-icon="filter" title="筛选" aria-label="筛选" popovertarget="filter-pop" type="button"></button>
+  </div>
+  <div id="filter-pop" popover>
+    <span class="lbl">哪家</span>
+    <div class="filters" id="filters" role="group" aria-label="按 AI 筛选"></div>
+    <div id="tag-box" hidden><span class="lbl">标签</span>
+    <div class="filters" id="tag-filter" role="group" aria-label="按标签筛选"></div></div>
+    <label class="check"><input id="all" type="checkbox"> 显示定时和已归档</label>
+  </div>
+  <div id="filter-now" hidden><span></span><button type="button">清除</button></div>
+  <div id="busy-line" hidden><button id="busy-go" type="button" title="去状态台看"></button><button type="button" id="stop-all" hidden>全停</button></div>
   <nav id="list" aria-label="会话列表"></nav>
-  <button id="health-link" hidden></button>
-  <footer id="status" role="status"></footer>
+  <nav id="rail-live" aria-label="要看的会话"></nav>
+  <div id="status" role="status"></div>
+  <footer id="side-foot">
+    <button id="health-link" type="button" hidden></button>
+    <button id="usage-btn" class="ico" data-icon="chart" title="用量统计" type="button">用量统计</button>
+    <button id="settings-btn" class="ico" data-icon="gear" title="设置" type="button">设置</button>
+  </footer>
 </aside>
 <main id="main">
   <div id="global-actions">
-    <button type="button" id="stop-all" hidden>全部停止</button>
     <span role="status" id="notice"></span>
   </div>
   <div class="top">
   <header id="head" hidden>
     <button id="back" class="ico" data-icon="back" title="回到会话列表" type="button">会话</button>
+    <span id="head-face"></span>
     <h1 id="title"></h1>
     <input id="rename-input" aria-label="会话名" hidden>
-    <button id="members" type="button" hidden aria-haspopup="dialog"></button>
     <span id="meta"></span>
+    <button id="members" type="button" hidden aria-haspopup="dialog"></button>
+    <span class="gap"></span>
     <span id="context" tabindex="0" hidden></span>
-    <button id="parent" hidden></button>
-    <button id="another" class="ico" data-icon="fork" title="另开会话：带上摘要，原来的不变" hidden>另开会话</button>
     <button id="back-compare" class="ico" data-icon="compare" title="回看对比" type="button" hidden>回看对比</button>
     <button id="back-flow" type="button" hidden>回到流程图</button>
-    <button id="open-flow" class="ico" data-icon="flow" title="看这个会话派了哪些活" type="button" hidden>派活</button>
     <button id="pins" data-icon="pinned" title="钉住的消息" popovertarget="pin-list" hidden></button>
     <div id="pin-list" popover></div>
     <button id="panel-toggle" class="ico" data-icon="panel" title="面板（Ctrl+\）" aria-label="面板" aria-controls="panel" aria-expanded="false" type="button"></button>
     <button id="more" class="ico" data-icon="dots" title="更多" aria-label="会话操作" aria-haspopup="menu" aria-expanded="false" popovertarget="actions" hidden></button>
     <div id="actions" popover role="menu">
+    <button role="menuitem" data-icon="back" id="parent" type="button" hidden></button>
+    <button role="menuitem" data-icon="flow" id="open-flow" type="button" hidden>看它派了哪些活</button>
+    <button role="menuitem" data-icon="fork" id="another" title="带上摘要，原来的不变" type="button" hidden>另开会话</button>
     <button role="menuitem" data-icon="decision" id="carry-decisions" type="button">带上决定…</button>
     <button role="menuitem" data-icon="tag" id="tags" aria-haspopup="dialog">标签</button>
     <button role="menuitem" data-icon="export" id="export" aria-haspopup="dialog">导出</button>
@@ -64,6 +87,7 @@
     <button role="menuitem" data-icon="archive" id="archive" type="button">归档</button>
     </div>
   </header>
+  <div id="page-head" hidden></div>
   <div id="quota"></div>
   </div>
   <dialog id="card" aria-label="交接摘要">
@@ -131,7 +155,7 @@
   </section>
   <section id="compare" hidden aria-label="同题对比"></section>
   <section id="usage" hidden aria-label="用量统计"></section>
-  <section id="board" hidden aria-label="工作状态台"></section>
+  <section id="board" hidden aria-label="状态台"></section>
   <section id="decisions" hidden aria-label="决定墙"></section>
   <section id="schedules" hidden aria-label="定时任务"></section>
   <section id="memory" hidden aria-label="记忆和规则"></section>

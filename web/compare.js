@@ -10,7 +10,7 @@ export function elapsed(m, now) {
   const seconds = Math.max(0, Math.floor(((m.endedAt ?? now) - m.startedAt) / 1000));
   return seconds < 60 ? seconds + ' 秒' : Math.floor(seconds / 60) + ' 分 ' + seconds % 60 + ' 秒';
 }
-export function comparePage({ $, el, api, NAME, markdown, copyButton, enter, open, putBack, readLocal, storeLocal, reload, renderList, row, time, onPicked }) {
+export function comparePage({ $, el, api, NAME, markdown, copyButton, enter, open, putBack, readLocal, storeLocal, reload, renderList, row, time, onPicked, pageHead }) {
   const box = $('compare'), columns = new Map();
   let page, timer, refreshTimer, painting, loading, again, data;
   const button = (label, click, icon) => {
@@ -42,10 +42,10 @@ export function comparePage({ $, el, api, NAME, markdown, copyButton, enter, ope
   }
   const choices = () => [...$('compare-fields').querySelectorAll(':checked')].map(n => n.value);
   function entry(t) {
-    const node = row(t, ['同题对比 · ' + time(t.updatedAt)], () => show(t.id));
+    const node = row(t, ['同题对比'], () => show(t.id));
     node.classList.remove('p-undefined');
     node.dataset.compare = '1';
-    node.querySelector('.dot').replaceWith(...t.members.map(m => el('span', 'dot p-' + m.provider)));
+    node.querySelector('.dot').replaceWith(...t.members.map(m => el('span', 'dot drop p-' + m.provider)));
     return { node };
   }
   function leave() {
@@ -142,11 +142,11 @@ export function comparePage({ $, el, api, NAME, markdown, copyButton, enter, ope
     } finally { b.disabled = false }
   }
   function build() {
-    const top = el('header'), stop = button('全部停止', () => act('stop', null, stop), 'stop');
+    const top = el('div', 'page-top'), stop = button('全部停止', () => act('stop', null, stop), 'stop');
     stop.id = 'compare-stop'; stop.title = '停掉这次对比里还在答的';
     const back = button('会话', () => document.body.classList.remove('reading'), 'back');
     back.className = 'ico';
-    top.append(back, el('h2', '', data.title), stop);
+    top.append(back, el('h1', '', data.title), stop); pageHead(top);
     const question = el('div', 'compare-question'), text = el('div', 'body');
     text.append(markdown(data.question));
     question.append(text);

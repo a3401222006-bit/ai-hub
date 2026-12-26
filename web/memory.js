@@ -96,7 +96,7 @@ export function memoryPage({ $, el, api, NAME, markdown, enter, notify, storeLoc
   const openMemGroups = new Set();
 
   /* ---- 顶部 ---- */
-  const top = el('div', 'm-top');
+  const top = el('div', 'page-top');
   const mobBack = el('button', 'mob-back', '会话');
   mobBack.type = 'button';
   mobBack.onclick = () => document.body.classList.remove('reading');

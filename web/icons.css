@@ -1,5 +1,8 @@
 /* 图标用遮罩画，颜色跟着文字走，十种风格都能用；代码改按钮文字也不会把图标冲掉 */
 [data-icon=plus]{--i:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M12 5v14M5 12h14'/%3E%3C/svg%3E")}
+[data-icon=sidebar]{--i:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Crect x='3' y='4' width='18' height='16' rx='2.5'/%3E%3Cpath d='M9.500 4v16'/%3E%3C/svg%3E")}
+[data-icon=filter]{--i:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M4 7h16M7 12h10M10 17h4'/%3E%3C/svg%3E")}
+[data-icon=chart]{--i:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M5 20V11M12 20V4M19 20v-6'/%3E%3C/svg%3E")}
 [data-icon=gear]{--i:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M4 7h9M19 7h1M4 17h1M11 17h9'/%3E%3Ccircle cx='16' cy='7' r='3'/%3E%3Ccircle cx='8' cy='17' r='3'/%3E%3C/svg%3E")}
 [data-icon=bell]{--i:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M6 16V11a6 6 0 0 1 12 0v5l2 2H4zM10 21h4'/%3E%3C/svg%3E")}
 [data-icon=flow]{--i:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Ccircle cx='5' cy='12' r='2.5'/%3E%3Ccircle cx='19' cy='5.500' r='2.5'/%3E%3Ccircle cx='19' cy='18.500' r='2.5'/%3E%3Cpath d='M7.500 11l9-4.500M7.500 13l9 4.500'/%3E%3C/svg%3E")}
@@ -21,18 +24,13 @@
 button[data-icon]:not([hidden]){display:inline-flex;align-items:center;gap:7px}
 .tools button[data-icon]:not([hidden]){justify-content:center;gap:0}
 /* 只剩图标：字还在，读屏和悬停说明照用 */
-button.ico,#head button.ico,#side header button.ico{font-size:0;gap:0;justify-content:center;width:32px;height:32px;min-height:0;padding:0;border-color:transparent;color:var(--mu);flex:none}
+button.ico,#head button.ico,#side button.ico{background:transparent;font-size:0;gap:0;justify-content:center;width:32px;height:32px;min-height:0;padding:0;border-color:transparent;color:var(--mu);flex:none}
 /* 藏起来的文字也算一格，留着空隙会把图标挤偏 */
 button.ico[data-icon]:not([hidden]){gap:0;justify-content:center}
 button.ico::before{width:18px;height:18px}
-button.ico:hover:not(:disabled),button.ico[aria-expanded=true]{color:var(--tx)}
-#side header .ico{margin-left:auto}
+button.ico:hover:not(:disabled),button.ico[aria-expanded=true]{color:var(--tx);background:var(--hover)}
 #pins{color:var(--mu);border-color:transparent;gap:4px}
 #pins:hover{color:var(--tx)}
-#board-btn,#flows-btn{display:flex;border-color:transparent;background:transparent}
-#board-btn:hover,#flows-btn:hover{background:var(--card)}
-#board-btn,#flows-btn{margin-bottom:2px;font-size:14px;font-weight:500}
-#flows-btn{margin-bottom:8px}
 #compose .acts button.ico{width:36px;height:36px;border-radius:min(50%,calc(var(--radius)*9))}
 #compose #send.ico,#compose #send.ico:hover:not(:disabled){color:var(--bg)}
 #compose #stop.ico{color:var(--err);border-color:var(--err)}
@@ -42,7 +40,7 @@ button.ico:hover:not(:disabled),button.ico[aria-expanded=true]{color:var(--tx)}
 /* 点一下要有反应，但不抢戏 */
 button{transition:background-color .12s,color .12s,border-color .12s,opacity .12s,transform .12s}
 button.ico:active:not(:disabled),.tools button:active{transform:scale(.88)}
-.row:active,#flows-btn:active,#board-btn:active{transform:scale(.99)}
+.row:active{transform:scale(.99)}
 .tools{transition:opacity .12s}
 .tools svg{transition:fill .15s}
 .tools .copy-btn[data-label=已复制] svg{display:none}

@@ -1,4 +1,5 @@
 // 决定墙页面、记录/编辑弹窗、划词记决定、轻提示和发送时带上决定
+import { cleanTitle } from './titles.js';
 const clip = (s, n) => {
   const arr = Array.from(s || '');
   return arr.length > n ? arr.slice(0, Math.max(0, n - 1)).join('') + '…' : (s || '');
@@ -68,7 +69,7 @@ export function decisionsFeature({
   let filterProject = '', filterAll = false, searchTimer = null;
 
   /* ---- 1. 决定墙页面 ---- */
-  const top = el('div', 'd-top');
+  const top = el('div', 'page-top');
   const back = el('button', 'mob-back', '会话');
   back.type = 'button';
   back.onclick = () => document.body.classList.remove('reading');
@@ -153,7 +154,7 @@ export function decisionsFeature({
     }
     if (!filterProject) meta.append('·', el('span', '', item.projectName));
     if (item.threadId) {
-      const src = el('button', 'd-src', '来自《' + (item.threadTitle || '未命名') + '》');
+      const src = el('button', 'd-src', '来自《' + cleanTitle(item.threadTitle) + '》');
       src.type = 'button';
       src.title = item.threadTitle || '打开原会话';
       src.onclick = () => open(item.threadId, item.itemOrd ?? null);

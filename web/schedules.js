@@ -179,7 +179,7 @@ export function schedulesFeature({
   }
 
   /* ---- 页面骨架 ---- */
-  const top = el('div', 's-top');
+  const top = el('div', 'page-top');
   const back = el('button', 'mob-back', '会话');
   back.type = 'button';
   back.onclick = () => document.body.classList.remove('reading');

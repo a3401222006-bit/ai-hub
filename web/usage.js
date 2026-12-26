@@ -2,7 +2,7 @@ import { compact, modelName, ticks, linePath, dayName } from './usage-fmt.js';
 import { reading, when } from './quota.js';
 
 export function usagePage({ $, el, api, NAME, PROVIDERS, readLocal, storeLocal, enter }) {
-  const root = $('usage'), head = el('div', 'flow-head'), back = el('button', 'mob-back', '会话');
+  const root = $('usage'), head = el('div', 'page-top'), back = el('button', 'mob-back', '会话');
   back.onclick = () => document.body.classList.remove('reading');
   const status = el('small'), cards = el('div', 'u-cards'), filters = el('div', 'u-row');
   const title = el('h1', '', '用量统计'); title.tabIndex = -1;
@@ -69,7 +69,7 @@ export function usagePage({ $, el, api, NAME, PROVIDERS, readLocal, storeLocal, 
           const bar = el('span', 'q-bar'), fill = el('i');
           fill.style.width = Math.min(100, Math.max(0, q.used)) + '%';
           bar.append(fill);
-          row.append(bar, el('span', '', '已用 ' + q.used + '%'), el('small', '', when(q.resetsAt)));
+          row.append(bar, el('span', '', '剩 ' + (100 - q.used) + '%'), el('small', '', when(q.resetsAt)));
         } else row.append(el('small', '', '还没查到'));
         card.append(row);
       }

@@ -222,7 +222,7 @@ export function flowGroups(flows, now = Date.now()) {
   for (const f of [...flows].sort((a, b) => b.updatedAt - a.updatedAt)) {
     const d = new Date(f.updatedAt);
     const month = d < week;
-    const label = d >= today ? '今天' : d >= yesterday ? '昨天' : !month ? '最近 7 天' : d.getFullYear() + '年' + (d.getMonth() + 1) + '月';
+    const label = !f.updatedAt ? '时间不明' : d >= today ? '今天' : d >= yesterday ? '昨天' : !month ? '最近 7 天' : d.getFullYear() + '年' + (d.getMonth() + 1) + '月';
     if (!groups.has(label)) groups.set(label, { label, month, rows: [] });
     groups.get(label).rows.push(f);
   }

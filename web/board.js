@@ -1,4 +1,5 @@
 // 工作状态台页面：顶上三家状态与 5 小时余量、等你、正在干（含接力链与二次确认停止）、没做成、刚交卷
+import { cleanTitle } from './titles.js';
 
 export function formatElapsed(since, now = Date.now()) {
   if (!since) return '';
@@ -41,11 +42,11 @@ export function boardPage({
   }
 
   /* ---- 页面骨架 ---- */
-  const top = el('div', 'b-top');
+  const top = el('div', 'page-top');
   const back = el('button', 'mob-back', '会话');
   back.type = 'button';
   back.onclick = () => document.body.classList.remove('reading');
-  const heading = el('h1', '', '工作状态台');
+  const heading = el('h1', '', '状态台');
   heading.tabIndex = -1;
   top.append(back, heading);
 
@@ -202,7 +203,7 @@ export function boardPage({
           const head = el('div', 'b-card-head');
           head.append(whoBadge(item.provider));
           const tag = el('span', 'b-tag', item.kind === 'ask' ? (item.outside ? '别的应用在问你' : '在问你') : '要你定');
-          const titleBtn = el('button', 'b-title', item.title || '未命名');
+          const titleBtn = el('button', 'b-title', cleanTitle(item.title));
           titleBtn.type = 'button';
           titleBtn.onclick = () => item.scheduleId ? openSchedule(item.scheduleId) : open(item.threadId);
           const tm = el('time', 'b-time', item.at ? relativeTime(item.at) : '');
@@ -297,7 +298,7 @@ export function boardPage({
     const who = item.compareId ? '同题对比' : (NAME[item.provider] || item.provider || '');
     const act = [item.activity, item.note].filter(Boolean).join(' ');
     const dur = formatElapsed(item.since, now);
-    return [who, item.title || '未命名', act ? '正在' + act : '', dur ? '已用 ' + dur : ''].filter(Boolean).join('，');
+    return [who, cleanTitle(item.title), act ? '正在' + act : '', dur ? '已用 ' + dur : ''].filter(Boolean).join('，');
   }
 
   function renderRunning() {
@@ -317,8 +318,8 @@ export function boardPage({
       const apply = rec => {
         rec.item = item;
         rec.node.className = 'b-run' + (item.compareId ? ' b-cmp' : item.provider ? ' p-' + item.provider : '');
-        rec.titleBtn.textContent = item.title || '未命名';
-        rec.titleBtn.title = item.title || '未命名';
+        rec.titleBtn.textContent = cleanTitle(item.title);
+        rec.titleBtn.title = cleanTitle(item.title);
         const metaParts = [];
         if (item.compareId && item.providers?.length) {
           metaParts.push(item.providers.map(p => NAME[p] || p).join(' / '));
@@ -433,7 +434,7 @@ export function boardPage({
           const card = el('article', 'b-card b-fail' + (item.provider ? ' p-' + item.provider : ''));
           const head = el('div', 'b-card-head');
           head.append(whoBadge(item.provider, item.providers));
-          const title = el('span', 'b-card-title', item.title || '未命名');
+          const title = el('span', 'b-card-title', cleanTitle(item.title));
           const tm = el('time', 'b-time', item.at ? relativeTime(item.at) : '');
           if (item.at) { tm.dataset.at = String(item.at); tm.title = new Date(item.at).toLocaleString('zh-CN') }
           head.append(title, tm);
@@ -467,7 +468,7 @@ export function boardPage({
           card.onclick = () => item.compareId ? openCompare(item.compareId) : open(item.threadId);
           const head = el('div', 'b-card-head');
           head.append(whoBadge(item.provider, item.providers));
-          const title = el('span', 'b-card-title', item.title || '未命名');
+          const title = el('span', 'b-card-title', cleanTitle(item.title));
           const tm = el('time', 'b-time', item.at ? relativeTime(item.at) : '');
           if (item.at) { tm.dataset.at = String(item.at); tm.title = new Date(item.at).toLocaleString('zh-CN') }
           head.append(title, tm);
@@ -566,7 +567,7 @@ export function boardPage({
     isOpen = true;
     root.hidden = false;
     btn.setAttribute('aria-current', 'true');
-    document.title = '工作状态台 · AI 总管';
+    document.title = '状态台 · AI 总管';
     renderProviders();
     heading.focus({ preventScroll: true });
     clearInterval(clockTimer);

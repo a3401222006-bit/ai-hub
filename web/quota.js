@@ -1,4 +1,5 @@
-// 右上角的额度条：平时每家一条 5 小时用量，点开看 5 小时、每周和重置时间。
+// 右上角的余量：平时每家一条 5 小时还剩多少，点开看 5 小时、每周和重置时间。
+import { face } from './faces.js';
 const NAME = { claude: 'Claude', codex: 'GPT', antigravity: 'Gemini' };
 const el = (tag, cls, text) => { const n = document.createElement(tag); if (cls) n.className = cls; if (text != null) n.textContent = text; return n };
 export function when(ms) {
@@ -12,37 +13,42 @@ export function reading(quotas, id, w) {
   const q = quotas.find(q => q.provider === id && q.pool.endsWith('/' + w));
   return q && { ...q, used: q.resetsAt && q.resetsAt <= Date.now() ? 0 : Math.round(q.usedPct), resetsAt: q.resetsAt > Date.now() ? q.resetsAt : null };
 }
+const left = q => Math.max(0, 100 - q.used);
 export function drawQuota(root, quotas, lowQuota = 70) {
-  // 红线固定在 90%，提醒线更高时用双色条同时显示。
-  function level(p) {
-    if (p < 90) return p >= lowQuota ? ' warn' : '';
-    return lowQuota >= 90 && p >= lowQuota ? ' full warn' : ' full';
+  const level = q => q.used >= 90 ? ' full' : q.used >= lowQuota ? ' warn' : '';
+  function bar(q) {
+    const b = el('span', 'q-bar' + level(q)), i = el('i');
+    i.style.width = Math.max(left(q), 3) + '%'; b.append(i); return b;
   }
-  function bar(p) {
-    const b = el('span', 'q-bar' + level(p)), i = el('i'); i.style.width = Math.min(100, Math.max(p, 2)) + '%'; b.append(i); return b;
-  }
+  const num = q => el('span', 'q-num' + level(q), `剩 ${left(q)}%`);
   const open = root.querySelector('.q-pop')?.hidden === false, focused = root.contains(document.activeElement), onUsage = document.activeElement?.classList.contains('q-usage');
   const btn = el('button', 'q-btn'), pop = el('div', 'q-pop'); btn.type = 'button';
-  // 过了重置时间的旧读数不能当真，按 0 显示
+  // 过了重置时间的旧读数不能当真，按没用过显示
   const read = (id, w) => reading(quotas, id, w);
-  const said = [];
+  const said = []; let least;
   for (const id of Object.keys(NAME)) {
-    const h = read(id, '300m'), w = read(id, '10080m'), pill = el('span', 'q-pill p-' + id), top = h ?? w;
-    pill.append(el('span', 'dot p-' + id), el('span', 'q-name', NAME[id]));
-    if (top) pill.append(bar(top.used), el('span', 'q-num' + level(top.used), top.used + '%')); else pill.append(el('span', 'q-num', '…'));
-    btn.append(pill); said.push(`${NAME[id]} ${top ? '已用 ' + top.used + '%' : '还没查到'}`);
-    const card = el('section', 'q-card p-' + id); card.append(el('h3', '', NAME[id]));
+    const h = read(id, '300m'), w = read(id, '10080m'), pill = el('span', 'q-pill p-' + id);
+    // 平时看 5 小时的；每周的更紧就看每周的
+    const top = h && w ? (w.used >= 90 && w.used > h.used ? w : h) : h ?? w;
+    if (top && (!least || top.used > least.used)) least = top;
+    pill.append(el('span', 'dot drop p-' + id)); pill.title = NAME[id];
+    if (top) pill.append(bar(top), num(top)); else pill.append(el('span', 'q-num', '…'));
+    btn.append(pill); said.push(`${NAME[id]} ${top ? '剩 ' + left(top) + '%' : '还没查到'}`);
+    const card = el('section', 'q-card p-' + id), worst = Math.max(h?.used ?? 0, w?.used ?? 0);
+    card.append(face(id, !h && !w ? 'sleepy' : worst >= 100 ? 'out' : worst >= lowQuota ? 'low' : 'idle', { size: 32 }), el('h3', '', NAME[id]));
     for (const [n, q] of [['5 小时', h], ['每周', w]]) {
-      const r = el('div', 'q-row'); r.append(el('span', '', n)); if (q) r.append(bar(q.used), el('b', 'q-num' + level(q.used), `已用 ${q.used}%`), el('small', '', when(q.resetsAt))); else r.append(el('small', '', '还没查到'));
+      const r = el('div', 'q-row'); r.append(el('span', '', n)); if (q) r.append(bar(q), el('b', 'q-num' + level(q), `剩 ${left(q)}%`), el('small', '', when(q.resetsAt))); else r.append(el('small', '', '还没查到'));
       card.append(r);
     }
     pop.append(card);
   }
-  const at = Math.max(0, ...quotas.map(q => q.takenAt)); if (at) pop.append(el('small', 'q-at', '最近一次查询：' + new Date(at).toLocaleTimeString('zh-CN', { hour: '2-digit', minute: '2-digit' })));
+  if (least) { const s = num(least); s.classList.add('q-sum'); btn.append(s) }
+  const foot = el('div', 'q-foot'), at = Math.max(0, ...quotas.map(q => q.takenAt));
+  foot.append(el('small', '', at ? new Date(at).toLocaleTimeString('zh-CN', { hour: '2-digit', minute: '2-digit' }) + ' 查的' : ''));
   const set = on => { pop.hidden = !on; btn.setAttribute('aria-expanded', String(on)) };
   const usage = el('button', 'q-usage', '用量统计');
-  usage.type = 'button'; usage.onclick = () => set(false); pop.append(usage);
-  btn.setAttribute('aria-label', '额度：' + said.join('，')); btn.onclick = () => set(pop.hidden); set(open);
+  usage.type = 'button'; usage.onclick = () => set(false); foot.append(usage); pop.append(foot);
+  btn.setAttribute('aria-label', '还剩多少额度：' + said.join('，')); btn.onclick = () => set(pop.hidden); set(open);
   root.onkeydown = e => { if (e.key === 'Escape' && !pop.hidden && !e.repeat && !e.isComposing && !e.defaultPrevented) { e.preventDefault(); set(false); btn.focus() } };
   root.replaceChildren(btn, pop); if (focused) (open && onUsage ? usage : btn).focus();
 }

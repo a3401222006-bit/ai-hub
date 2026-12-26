@@ -61,7 +61,7 @@ export function initSettings(api, $, el, changed, show, providers, openMemory) {
   const page = $('settings'), error = el('div', 'alert'), controls = [];
   error.setAttribute('role', 'alert');
   error.hidden = true;
-  const back = el('button', 'mob-back', '会话'), head = el('div', 'flow-head');
+  const back = el('button', 'mob-back', '会话'), head = el('div', 'page-top');
   back.onclick = () => document.body.classList.remove('reading');
   head.append(back, el('h1', '', '设置'));
   if (openMemory) {
@@ -76,11 +76,11 @@ export function initSettings(api, $, el, changed, show, providers, openMemory) {
   search.placeholder = '找设置';
   search.setAttribute('aria-label', '找设置');
   nav.setAttribute('aria-label', '设置分类');
-  head.append(search);
+  const find = el('div', 'pref-find'); find.append(search);
   const empty = el('div', '', '没有找到'), all = el('button', '', '全部恢复默认');
   empty.setAttribute('role', 'status');
-  content.append(head, error, empty);
-  page.append(nav, content);
+  content.append(find, error, empty);
+  page.append(head, nav, content);
   const sections = [], editors = [];
   let original = { roles: defaults };
   function section(title) {
@@ -472,7 +472,7 @@ export function initSettings(api, $, el, changed, show, providers, openMemory) {
       const { items } = await api('/api/health' + (fresh ? '?fresh=1' : ''));
       const count = items.filter(i => i.state === 'bad').length;
       $('health-link').hidden = !count;
-      $('health-link').textContent = '自检发现 ' + count + ' 项问题，查看';
+      $('health-link').textContent = count + ' 项要看';
       results.replaceChildren();
       const list = el('details');
       if (items.every(i => i.state === 'ok')) {

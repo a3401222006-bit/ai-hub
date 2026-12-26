@@ -1,15 +1,7 @@
 /* 决定墙、记录弹窗、轻提示和带上决定；只用现有主题变量，十种风格都顺眼 */
 #flows-btn{margin-bottom:2px}
-#decisions-btn{display:flex;margin:0 14px 8px;padding:6px 10px;text-align:left;border-radius:var(--radius);border-color:transparent;background:transparent;font-size:14px;font-weight:500}
-#decisions-btn:hover{background:var(--card)}
-#decisions-btn[aria-current=true]{background:var(--tx);color:var(--bg);border-color:var(--tx)}
-#decisions-btn[aria-current=true]:hover{opacity:.9;background:var(--tx)}
-#decisions-btn:active{transform:scale(.99)}
 
 #decisions{position:relative;flex:1;min-width:0;overflow:auto;overflow-anchor:none;padding:18px max(16px,calc((100% - 1040px)/2)) 48px;container-type:inline-size}
-#decisions h1:focus{outline:none}
-.d-top{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:12px}
-.d-top h1{font-size:20px;font-weight:600;margin:0;margin-right:auto}
 .d-add{background:var(--tx);color:var(--bg);border-color:var(--tx);font-size:13.5px;font-weight:500}
 .d-add:hover:not(:disabled){opacity:.9;background:var(--tx)}
 .d-bar{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:16px}

@@ -113,5 +113,5 @@ button.panel-link,#panel button.panel-link{font:inherit;color:var(--accent);padd
  #panel .panel-files{grid-template-columns:minmax(0,1fr);grid-template-rows:minmax(80px,25%) minmax(0,1fr)}
  .panel-tree{border-right:0;border-bottom:1px solid var(--bd)}
 }
-@media(max-width:760px){body:not(.reading) :is(#panel,#panel-shade){display:none}}
+@media(max-width:759px){body:not(.reading) :is(#panel,#panel-shade){display:none}}
 @media(prefers-reduced-motion:reduce){#panel,#main{transition:none}}
