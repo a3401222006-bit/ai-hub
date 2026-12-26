@@ -1,7 +1,7 @@
 # ai-hub 里程碑 1：只看（规格）
 
 单用户本地软件：把 Claude Code、Codex、Antigravity 的会话放进一个界面看。Node 24，零第三方依赖（node:sqlite、node:http、worker_threads）。
-背景和数据格式：`C:/Users/MADAO/claude-config/projects/ai-hub/` 的 DATA-FORMAT.md、FEATURES.md。
+三家会话文件的格式见 `reference/validate.mjs` 和 `server/adapters/`。
 
 ## 硬规则
 1. 原厂会话文件只读：只能用只读方式打开，任何代码路径都不写、不改名、不删。
@@ -470,7 +470,7 @@ project 存会话的文件夹完整路径（natives.cwd），没有就空（算�
 一页看清三家现在在干什么、哪件事等着你。只放「现在」的事：不放闲着的会话、不放聊天正文、不放日志和技术参数。
 
 ### 后台 `server/activity.mjs`
-- `activity(db,chat,now)`：谁在忙、谁在问谁。查法照搬 `C:/Users/MADAO/ai-hub-overlay/server/overlay.mjs` 的 `overlay()` 和 `detail()` 里的任务部分（那份只读参考，不改）：总管自己发的（runs 在跑）、复核中的、别的应用里正在跑的（看最后一条记录）、正在等别家回话的派活。总管自己在跑的以 `chat.active` 为准（starting / running / finishing 都算；定时和对比也算）。
+- `activity(db,chat,now)`：谁在忙、谁在问谁。查法照搬 悬浮球项目 `server/overlay.mjs` 的 `overlay()` 和 `detail()` 里的任务部分（那份只读参考，不改）：总管自己发的（runs 在跑）、复核中的、别的应用里正在跑的（看最后一条记录）、正在等别家回话的派活。总管自己在跑的以 `chat.active` 为准（starting / running / finishing 都算；定时和对比也算）。
 - `GET /api/board`：
   `{waiting:[…],running:[…],done:[…],failed:[…]}`
   - waiting：`chat.reviews.inbox()` 里 kind=needs_you 的（字段照 inbox），加上「AI 在问你」的：正在跑的会话最后一条是 AskUserQuestion / ask_question 且还没回答（总管发的和别的应用里的都算；后者标 `outside:true`，只能去那边回）。

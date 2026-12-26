@@ -460,7 +460,7 @@ export function boardPage({
           const card = el('article', 'b-card b-fail' + (item.provider ? ' p-' + item.provider : ''));
           const head = el('div', 'b-card-head');
           head.append(whoBadge(item.provider, item.providers));
-          const title = el('span', 'b-card-title', cleanTitle(item.title));
+          const title = el('span', 'b-card-title', cleanTitle(item.compareId ? item.title.replace(/^同题对比：/, '') : item.title)); // 前面已经写了是对比
           const tm = el('time', 'b-time', item.at ? relativeTime(item.at) : '');
           if (item.at) { tm.dataset.at = String(item.at); tm.title = new Date(item.at).toLocaleString('zh-CN') }
           head.append(title, tm);
@@ -495,7 +495,7 @@ export function boardPage({
           card.onclick = () => item.compareId ? openCompare(item.compareId) : open(item.threadId);
           const head = el('div', 'b-card-head');
           head.append(whoBadge(item.provider, item.providers));
-          const title = el('span', 'b-card-title', cleanTitle(item.title));
+          const title = el('span', 'b-card-title', cleanTitle(item.compareId ? item.title.replace(/^同题对比：/, '') : item.title)); // 前面已经写了是对比
           const tm = el('time', 'b-time', item.at ? relativeTime(item.at) : '');
           if (item.at) { tm.dataset.at = String(item.at); tm.title = new Date(item.at).toLocaleString('zh-CN') }
           head.append(title, tm);
