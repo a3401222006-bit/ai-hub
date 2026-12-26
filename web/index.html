@@ -19,6 +19,7 @@
 <link rel="stylesheet" href="/memory.css">
 <link rel="stylesheet" href="/faces.css">
 <link rel="stylesheet" href="/shell.css">
+<link rel="stylesheet" href="/composer.css">
 </head>
 <body>
 <aside id="side" aria-label="会话">
@@ -55,6 +56,7 @@
     <button id="settings-btn" class="ico" data-icon="gear" title="设置" type="button">设置</button>
   </footer>
 </aside>
+<div id="side-shade"></div>
 <main id="main">
   <div id="global-actions">
     <span role="status" id="notice"></span>
@@ -127,20 +129,11 @@
   </dialog>
   <section id="newbox" hidden aria-label="新会话">
     <div class="new-inner">
-      <div class="field">
-        <span class="lbl">选 AI</span>
-        <div id="providers" class="providers" role="group" aria-label="选择 AI"></div>
-        <div id="role-buttons" class="quick"></div>
-        <div id="compare-fields" hidden></div>
-        <div id="new-members" hidden></div>
-        <div id="p-notes" class="p-notes"></div>
-      </div>
-      <div class="field">
-        <label class="lbl" for="cwd">文件夹</label>
-        <input id="cwd" type="text" list="folders" placeholder="选择或输入绝对路径" autocomplete="off">
-        <div id="recent" class="quick"></div>
-        <datalist id="folders"></datalist>
-      </div>
+      <h2 id="hello"></h2>
+      <div id="modes" class="seg" role="group" aria-label="怎么聊"></div>
+      <div id="providers" class="seats" role="group" aria-label="选择 AI"></div>
+      <p id="mode-note"></p>
+      <div id="p-notes" class="p-notes"></div>
     </div>
   </section>
   <section id="settings" hidden tabindex="-1" aria-label="设置">
@@ -182,19 +175,42 @@
       <div id="mentions" class="bar" aria-label="点名" hidden></div>
       <textarea id="input" rows="1" placeholder="发消息…（Enter 发送，Shift+Enter 换行）"></textarea>
       <div class="bar">
-        <button id="mention" type="button" aria-label="点名" hidden>@</button>
-        <select id="who" aria-label="谁来答"></select>
-        <select id="model" aria-label="选择模型"><option value="">默认模型</option></select>
-        <select id="effort" aria-label="选择强度" hidden><option value="">默认强度</option></select>
-        <label class="check" id="cooperate" title="也可以在设置里改"><input type="checkbox" id="auto-review"> 自动复核（所有会话）</label>
+        <button id="mention" type="button" aria-label="点名" title="点名（打 @ 也行）" hidden>@</button>
+        <button id="who-btn" class="pill" type="button" popovertarget="who-pop" aria-haspopup="menu"></button>
+        <button id="model-btn" class="pill" type="button" popovertarget="model-pop" aria-haspopup="menu"></button>
         <span id="group-state" role="status" hidden></span>
-        <div class="acts">
-          <button id="stop" class="ico" data-icon="stop" title="停止（输入框空着时按 Esc）" type="button" hidden>停止</button>
+        <button id="review-on" type="button" title="所有会话改完文件后都会请别家复核，点这里去设置" hidden>复核已开</button>
+        <div hidden>
+          <select id="who" aria-label="谁来答"></select>
+          <select id="model" aria-label="选择模型"><option value="">默认模型</option></select>
+          <select id="effort" aria-label="选择强度" hidden><option value="">默认强度</option></select>
           <select id="mode" aria-label="运行中发送方式" hidden></select>
+          <label id="cooperate"><input type="checkbox" id="auto-review"></label>
+          <input id="pic-file" type="file" accept="image/png,image/jpeg,image/webp,image/gif" multiple>
+        </div>
+        <div class="acts">
+          <button id="mode-btn" class="pill" type="button" popovertarget="mode-pop" aria-haspopup="menu" hidden></button>
+          <button id="add-pic" class="ico" data-icon="image" title="加图片（也可以粘贴或拖进来）" type="button">加图片</button>
+          <button id="stop" class="ico" data-icon="stop" title="停止（输入框空着时按 Esc）" type="button" hidden>停止</button>
           <button id="send" class="ico" data-icon="send" title="发送" type="submit">发送</button>
         </div>
       </div>
     </form>
+    <div id="who-pop" class="pick" popover role="menu" aria-label="谁来答"></div>
+    <div id="model-pop" class="pick" popover role="menu" aria-label="选择模型"></div>
+    <div id="mode-pop" class="pick" popover role="menu" aria-label="忙时怎么发"></div>
+    <div id="tray" hidden>
+      <button id="folder-btn" class="pill" data-icon="folder" type="button" popovertarget="folder-pop"></button>
+      <button id="role-btn" class="pill" data-icon="role" type="button" popovertarget="role-pop"></button>
+      <span id="starters"></span>
+    </div>
+    <div id="folder-pop" class="pick" popover aria-label="选文件夹">
+      <label class="pick-head" for="cwd">在哪个文件夹里干活</label>
+      <input id="cwd" type="text" list="folders" placeholder="粘贴完整路径" autocomplete="off">
+      <datalist id="folders"></datalist>
+      <div id="recent"></div>
+    </div>
+    <div id="role-pop" class="pick" popover role="menu" aria-label="按角色选"></div>
   </div>
 </main>
 <div id="panel-shade" hidden></div>

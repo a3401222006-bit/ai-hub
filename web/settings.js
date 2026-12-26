@@ -322,7 +322,7 @@ export function initSettings(api, $, el, changed, show, providers, openMemory) {
     list.replaceChildren();
     for (const [action, key] of [['发送', settings.sendKey === 'enter' ? 'Enter' : 'Ctrl / ⌘ + Enter'],
       ['换行', settings.sendKey === 'enter' ? 'Shift + Enter' : 'Enter'], ['搜索会话', 'Ctrl / ⌘ + K'],
-      ['新会话', 'Ctrl / ⌘ + Shift + O'], ['切换会话', 'Alt + ↑ / ↓'], ['停止当前任务（输入框为空时）', 'Esc']]) {
+      ['新会话', 'Ctrl / ⌘ + Shift + O'], ['切换会话', 'Alt + ↑ / ↓'], ['换谁来答', 'Alt + 1 / 2 / 3'], ['收放左栏', 'Ctrl / ⌘ + B'], ['停止当前任务（输入框为空时）', 'Esc']]) {
       const tr = el('tr');
       tr.append(el('th', '', action), el('td', '', key));
       list.append(tr);

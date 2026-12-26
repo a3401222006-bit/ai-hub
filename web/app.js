@@ -9,6 +9,7 @@ import { usagePage } from '/usage.js';
 import { sidePanel } from '/panel.js';
 import { filename } from '/filename.js';
 import { face } from '/faces.js';
+import { GOOD_AT, initComposer } from '/composer.js';
 import { cleanTitle, shortTime } from '/titles.js';
 import { decisionsFeature, firstSentence, parseCarriedBlock } from '/decisions.js';
 import { boardPage } from '/board.js';
@@ -404,54 +405,113 @@ function renderNewChat() {
     } else notes.append(el('p', '', '正在检查可用的 AI…'));
     return;
   }
-  const map = new Map((S.options.providers || []).map(p => [p.id, p]));
+  const ok = availableMembers(), kind = comparing() ? 'compare' : selected() === 'group' ? 'group' : 'solo', g = groupInfo();
+  const picked = kind === 'compare' ? compare.choices() : kind === 'group' ? g.members : [curProvider()];
+  const keep = document.activeElement?.dataset?.seat;
+  $('modes').replaceChildren(...[['solo', '单聊'], ['group', '群聊'], ['compare', '同题对比']].map(([key, label]) => {
+    const b = el('button', '', label);
+    b.type = 'button'; b.setAttribute('aria-pressed', String(kind === key));
+    b.disabled = key !== 'solo' && ok.length < 2;
+    if (b.disabled) b.title = '再登录一家就能用';
+    b.onclick = () => { if (kind !== key) choose(key === 'solo' ? 'p:' + S.newProvider : key) };
+    return b;
+  }));
+  $('modes').style.setProperty('--at', ['solo', 'group', 'compare'].indexOf(kind));
   for (const id of PROVIDERS) {
-    const p = map.get(id) || { id, ok: false, message: '不可用' };
-    const b = el('button', 'p-' + id); b.type = 'button';
-    b.append(el('span', 'dot p-' + id), NAME[id] || id);
-    b.disabled = !p.ok;
-    b.setAttribute('aria-pressed', String(p.ok && selected() !== 'group' && !comparing() && S.newProvider === id));
+    const p = providerInfo(id) || { id, ok: false, message: '不可用' }, on = picked.includes(id) && (p.ok || kind === 'group');
+    const seat = el('div', 'seat p-' + id), b = el('button', 'seat-pick'), text = el('span', 'seat-tx');
+    b.type = 'button'; b.dataset.seat = id; b.disabled = !p.ok && !on;
+    b.setAttribute('aria-pressed', String(on));
+    const top = el('span', 'seat-name'); top.append(el('b', '', NAME[id]), el('small', '', p.ok ? leftOf(id) : ''));
+    text.append(top, el('span', 'body', p.ok ? GOOD_AT[id] : '还不能用'));
+    b.append(face(id, !p.ok ? 'off' : on ? 'done' : 'idle', { size: 44, key: id, live: on }), text);
+    b.onclick = () => {
+      if (kind === 'solo') { choose('p:' + id); return $('input').focus() }
+      if (kind === 'compare') compare.toggle(id);
+      else {
+        const members = g.members.includes(id) ? g.members.filter(x => x !== id) : PROVIDERS.filter(x => x === id || g.members.includes(x));
+        S.newGroup = { members, host: members.includes(g.host) ? g.host : members[0] || g.host };
+        remember('__new__'); renderComposer();
+      }
+      renderNewChat();
+    };
+    seat.append(b);
+    if (kind === 'group' && on) {
+      const host = el('button', 'seat-host', g.host === id ? '主持' : '让它主持');
+      host.type = 'button'; host.setAttribute('aria-pressed', String(g.host === id));
+      host.title = '没点名时由主持先答';
+      host.onclick = () => { S.newGroup = { ...g, host: id }; remember('__new__'); renderNewChat(); renderComposer() };
+      seat.append(host);
+    }
     if (!p.ok && p.message) {
       const nid = 'pn-' + id; b.setAttribute('aria-describedby', nid); b.title = p.message;
-      const note = el('p'); note.id = nid; note.append(el('strong', '', (NAME[id] || id) + '：'), p.message);
+      const note = el('p'); note.id = nid; note.append(el('strong', '', NAME[id] + '：'), p.message);
       notes.append(note);
     }
-    b.onclick = () => choose('p:' + id);
-    box.append(b);
+    box.append(seat);
   }
-  const chat = el('button', '', '群聊');
-  chat.type = 'button'; chat.disabled = availableMembers().length < 2;
-  chat.setAttribute('aria-pressed', String(selected() === 'group'));
-  chat.onclick = () => choose('group');
-  box.append(chat);
-  compare.fields(box, PROVIDERS, availableMembers(), choose, comparing());
-  const row = $('role-buttons');
-  row.hidden = comparing();
-  row.replaceChildren('按角色');
-  for (const [key, label] of Object.entries(roles)) {
-    const who = 'r:' + key, id = target(who).provider;
-    const button = el('button', '', label);
-    button.type = 'button';
-    button.disabled = !providerInfo(id)?.ok;
-    button.setAttribute('aria-pressed', String(selected() === who));
-    button.onclick = () => choose(who);
-    row.append(button);
+  if (keep) box.querySelector(`[data-seat="${keep}"]`)?.focus();
+  if (ok.length < PROVIDERS.length) {
+    const again = el('button', '', '重新检查');
+    again.type = 'button'; again.dataset.icon = 'refresh';
+    again.onclick = () => { again.disabled = true; loadOptions(true) };
+    notes.append(again);
   }
-  const recent = $('recent'), paths = (S.options.folders || []).map(f => f.cwd).filter(p => !/[\\/]g-p-[0-9a-f]+$/.test(p)).slice(0, 4); // ChatGPT 项目的文件夹名是一串编号，不列
-  const parts = paths.map(path => path.split(/[\\/]/).filter(Boolean));
-  recent.replaceChildren();
-  parts.forEach((p, i) => {
-    const same = parts.some((q, j) => j !== i && q.at(-1) === p.at(-1));
-    const button = el('button', '', p.slice(same ? -2 : -1).join('/') || paths[i]);
-    button.type = 'button';
-    button.title = paths[i];
-    button.onclick = () => { $('cwd').value = paths[i]; $('cwd').oninput() };
-    recent.append(button);
-  });
-  if (selected() === 'group') groupFields($('new-members'), groupInfo(), g => {
-    S.newGroup = g; remember('__new__'); renderGroup();
-  });
+  $('mode-note').textContent = kind === 'compare' ? picked.length < 2 ? '至少选两家来比。' : '同一个问题各答各的，只看不改文件。每家各用一份额度。'
+    : kind === 'group' ? picked.length < 2 ? '至少选两家。' : NAME[g.host] + ' 先答，需要时会请别家接话。打 @ 可以点名。' : '';
+  // 角色
+  const role = kind === 'solo' && selected().startsWith('r:') ? selected().slice(2) : '';
+  $('role-btn').hidden = kind !== 'solo';
+  $('role-btn').textContent = role ? roles[role] : '角色';
+  $('role-btn').classList.toggle('on', !!role);
+  $('role-pop').replaceChildren(...Object.entries(roles).map(([key, label]) => {
+    const who = 'r:' + key, id = target(who).provider, b = el('button', 'pick-item');
+    b.type = 'button'; b.disabled = !providerInfo(id)?.ok;
+    b.setAttribute('role', 'menuitemradio'); b.setAttribute('aria-checked', String(role === key));
+    b.append(el('span', 'dot drop p-' + id), el('b', '', label), el('span', 'pick-side', NAME[id]));
+    b.onclick = () => { $('role-pop').hidePopover(); choose(role === key ? 'p:' + id : who); $('input').focus() };
+    return b;
+  }));
+  const paths = (S.options.folders || []).map(f => f.cwd).filter(p => !/[\\/]g-p-[0-9a-f]+$/.test(p)).slice(0, 6); // ChatGPT 项目的文件夹名是一串编号，不列
+  $('recent').replaceChildren(...paths.map(path => {
+    const b = el('button', 'pick-item'), text = el('span', 'pick-tx');
+    b.type = 'button';
+    const parts = path.split(/[\\/]/).filter(Boolean), same = paths.filter(p => p.split(/[\\/]/).filter(Boolean).at(-1) === parts.at(-1)).length > 1;
+    text.append(el('b', '', parts.slice(same ? -2 : -1).join('/') || path), el('small', '', path)); b.title = path;
+    b.append(text);
+    b.setAttribute('aria-pressed', String(path.replaceAll('\\', '/').toLowerCase() === $('cwd').value.trim().replaceAll('\\', '/').toLowerCase()));
+    b.onclick = () => { $('cwd').value = path; $('cwd').oninput(); $('folder-pop').hidePopover(); $('input').focus() };
+    return b;
+  }));
+  renderFolder(); renderStarters(kind);
 }
+const leftOf = id => {
+  const all = ['300m', '10080m'].map(w => S.quotas && quotaReading(S.quotas, id, w)).filter(Boolean);
+  return all.length ? '剩 ' + Math.max(0, 100 - Math.max(...all.map(q => q.used >= 90 || q === all[0] ? q.used : 0))) + '%' : '';
+};
+function renderFolder() {
+  const path = $('cwd').value.trim(), name = path.split(/[\\/]/).filter(Boolean).at(-1);
+  $('folder-btn').textContent = name || '选文件夹';
+  $('folder-btn').title = path || '在哪个文件夹里干活';
+}
+const STARTERS = {
+  solo: ['看看这个项目是做什么的', '最近改了什么', '帮我查一个报错：'],
+  group: ['先商量方案，再分工：', '互相挑挑这份方案的毛病：'],
+  compare: ['给我一个方案：', '这段话怎么改更好：']
+};
+// 框空着时给几个开头，点了只填进去，不替人发
+function renderStarters(kind) {
+  $('starters').replaceChildren(...STARTERS[kind].map(text => {
+    const b = el('button', '', text.replace(/：$/, '…'));
+    b.type = 'button';
+    b.onclick = () => { const ta = $('input'); ta.value = text; ta.focus(); ta.oninput() };
+    return b;
+  }));
+}
+const hello = () => {
+  const h = new Date().getHours(), list = h < 5 ? ['还没睡？说说看', '夜里安静，慢慢来'] : h < 11 ? ['早，今天先做哪件？', '早上好，从哪儿开始？'] : h < 18 ? ['想做点什么？', '说来听听'] : ['晚上好，想聊点什么？', '今天还剩哪件没做？'];
+  return list[new Date().getDate() % list.length];
+};
 function openNewChat() {
   if (!memory.confirmLeave()) return;
   storeLocal('thread', '__new__');
@@ -463,9 +523,10 @@ function openNewChat() {
   Object.assign(S, { cur: null, thread: null, items: [], older: false, newer: false, run: null, newChat: true, fromFlow: null });
   document.body.classList.add('reading');
   $('stage').hidden = true; $('newbox').hidden = false; $('latest').hidden = true;
+  $('hello').textContent = hello();
   S.newProvider = curProvider();
-  renderList(); renderHead(); renderNewChat();
   $('cwd').value = S.newCwd;
+  renderList(); renderHead(); renderNewChat();
   decisions.onNewChatCwd($('cwd').value, true);
   setErr(''); restoreDraft(); renderComposer();
   loadOptions();
@@ -1281,17 +1342,19 @@ $('group-save').onclick = async () => {
   } catch (e) { $('group-error').textContent = e.message }
 };
 
-const normalHint = () => settings.sendKey !== 'ctrl-enter' ? '发消息…（Enter 发送，Shift+Enter 换行）' : '发消息…（Ctrl / ⌘ + Enter 发送，Enter 换行）';
+const normalHint = () => (S.newChat ? comparing() ? '想让它们同时答什么？' : '想做什么？' : '接着说…') + (settings.sendKey === 'ctrl-enter' ? '（Ctrl / ⌘ + Enter 发送）' : '');
+const composer = initComposer({ $, el, NAME, leftOf: id => leftOf(id), openSettings: () => $('settings-btn').click() });
 function renderGroup() {
   const g = groupInfo(), act = S.run?.active, head = $('members');
-  $('new-members').hidden = !S.newChat || !g;
   head.hidden = !g || S.newChat;
   $('who').hidden = S.newChat || !!g;
   $('model').hidden = !!g || comparing();
   $('cooperate').hidden = !!g || comparing();
   if (g || comparing()) $('effort').hidden = true;
+  $('tray').hidden = !S.newChat;
   $('mention').hidden = !g;
-  $('input').placeholder = g ? '发给 ' + NAME[g.host] + '（主持），打 @ 可以点别人' : normalHint();
+  composer.sync(g ? g.host : comparing() ? '' : curProvider());
+  $('input').placeholder = g ? '说点什么，' + NAME[g.host] + ' 先答，打 @ 点别人' : normalHint();
   $('group-state').hidden = !g || !act;
   if (!g) { $('mentions').hidden = true; return }
   head.disabled = !!act || reviewBusy(S.run?.review) || S.inflight.has(draftKey());
@@ -1366,11 +1429,6 @@ function fillWho(sel, value) {
   }
   for (const id of PROVIDERS) add(ai, NAME[id], 'p:' + id, id);
   sel.replaceChildren(group, ai);
-  if (sel === $('who') && S.newChat) {
-    const option = new Option('群聊', 'group');
-    option.disabled = availableMembers().length < 2;
-    sel.append(option);
-  }
   sel.value = value;
 }
 function choose(who) {
@@ -1424,8 +1482,8 @@ function showPics(list = [], box = $('pics')) {
       img.alt = '已贴的图片';
       row.append(img);
     } else row.append(el('span', pic.error ? 'bad' : '', pic.error || '正在上传…'));
-    const remove = el('button', '', '删除');
-    remove.type = 'button';
+    const remove = el('button', 'ico', '删除');
+    remove.type = 'button'; remove.dataset.icon = 'close'; remove.title = '删掉这张图';
     remove.onclick = () => { list.splice(list.indexOf(pic), 1); showPics(list, box) };
     row.append(remove);
     box.append(row);
@@ -1461,10 +1519,19 @@ function attach(e) {
   }
   showPics(list, box);
 }
-for (const input of [$('input'), $('first')]) {
-  input.onpaste = input.ondrop = attach;
-}
-document.addEventListener('dragover', e => { if (e.dataTransfer.types.includes('Files')) e.preventDefault() });
+$('input').onpaste = $('compose').ondrop = $('first').onpaste = $('first').ondrop = attach;
+$('add-pic').onclick = () => $('pic-file').click();
+$('pic-file').onchange = e => {
+  attach({ type: 'pick', dataTransfer: { files: [...e.target.files] }, currentTarget: $('input'), preventDefault() { } });
+  e.target.value = ''; $('input').focus();
+};
+let dragTimer;
+document.addEventListener('dragover', e => {
+  if (!e.dataTransfer.types.includes('Files')) return;
+  e.preventDefault();
+  $('compose').classList.add('dropping'); clearTimeout(dragTimer);
+  dragTimer = setTimeout(() => $('compose').classList.remove('dropping'), 180); // 拖着时一直有事件，停了就是离开了
+});
 document.addEventListener('drop', e => { if (e.dataTransfer.types.includes('Files')) e.preventDefault() });
 const later = (fn, ms) => { let t; return (...a) => { clearTimeout(t); t = setTimeout(() => fn(...a)?.catch?.(() => { }), ms) } };
 // 上一轮自动带出的选项不占草稿名额。
@@ -1541,6 +1608,7 @@ function renderEfforts(wantEffort) {
   ef.replaceChildren(el('option', '', '默认强度')); ef.firstChild.value = '';
   for (const x of list) { const o = el('option', '', x); o.value = x; ef.append(o) }
   ef.value = list.includes(prev) ? prev : '';
+  composer.sync();
 }
 function renderRunControls() {
   const run = !S.newChat && S.run?.active || null, act = run?.status === 'finishing' && !run.queued?.length ? null : run, stop = $('stop'), mode = $('mode'), qbox = $('queued');
@@ -1678,7 +1746,7 @@ async function send(e) {
   const choice = grp ? {} : model === 'auto' ? { auto: true } : { model, effort };
   const isNew = S.newChat, targetId = S.cur, token = S.token;
   const cwd = isNew ? $('cwd').value.trim() : '';
-  if (isNew && !cwd) { setErr('请先选择或填写文件夹路径。'); $('cwd').focus(); return }
+  if (isNew && !cwd) { setErr('先选一个文件夹。'); $('folder-pop').showPopover({ source: $('folder-btn') }); $('cwd').focus(); return }
   if (!isNew && (!targetId || !S.thread)) return;
   const decisionIds = providers ? [] : decisions.getCarried(key);
   const pendingAsk = !isNew ? decisions.checkPendingAsk(S.items) : null;
@@ -1912,6 +1980,7 @@ const currentProject = () => {
   return S.thread?.cwd || (folders.length === 1 ? folders[0].cwd : '');
 };
 const compare = comparePage({ $, el, api, NAME, markdown, copyButton, open, putBack, readLocal, storeLocal, row, time, pageHead,
+  PROVIDERS, enabled: availableMembers,
   enter: id => enterFlows('compare', id), renderList, reload: () => { lazyThreads(); lazyInbox() },
   onPicked: ({ compareId, threadId, provider, title, answer }) => {
     const pickText = firstSentence(answer || title);
@@ -2259,17 +2328,13 @@ function drawContext(ctx) {
   box.title = exact;
   box.setAttribute('aria-label', '上下文 ' + exact);
   box.style.color = '';
-  if (!limit) {
-    box.textContent = '上下文 ' + (used >= 10000 ? (used / 10000).toFixed(1) + ' 万' : used.toLocaleString());
-    return;
-  }
-  const pct = used / limit * 100;
-  box.textContent = '上下文 ' + Math.round(pct) + '%';
-  box.style.color = pct >= 90 ? 'var(--err)' : pct >= 70 ? 'var(--jev)' : '';
-  const track = el('i'), fill = el('b');
-  fill.style.width = Math.min(100, pct) + '%';
-  track.append(fill);
-  box.append(track);
+  const short = used >= 10000 ? (used / 10000).toFixed(1) + ' 万' : used.toLocaleString();
+  if (!limit) { box.append(el('span', '', '上下文 ' + short)); return }
+  const pct = Math.min(100, used / limit * 100), ring = el('i');
+  box.style.color = pct >= 90 ? 'var(--err)' : pct >= 75 ? 'var(--jev)' : '';
+  box.title = `上下文用了 ${Math.round(pct)}%（${exact}）`;
+  ring.style.setProperty('--p', pct + '%');
+  box.append(ring, el('span', '', Math.round(pct) + '%'));
 }
 
 $('tags').onclick = () => {
@@ -2384,6 +2449,12 @@ document.addEventListener('keydown', e => {
     if (railed()) showSide(true);
     q.focus(); q.select(); return;
   }
+  if (e.altKey && !mod && !e.shiftKey && /^Digit[123]$/.test(e.code) && !document.querySelector('dialog[open]') && !$('foot').hidden && !$('compose').hidden) {
+    const id = PROVIDERS[e.code.at(-1) - 1];
+    e.preventDefault();
+    if (!groupInfo() && !comparing() && !$('who').disabled && providerInfo(id)?.ok) { choose('p:' + id); $('input').focus() }
+    return;
+  }
   if (mod && !e.altKey && !e.shiftKey && key === 'b' && !focus.isContentEditable) { e.preventDefault(); $('side-toggle').click(); return }
   if (mod && !e.altKey && e.shiftKey && key === 'o') {
     e.preventDefault(); openNewChat(); return;
@@ -2463,6 +2534,16 @@ $('open-flow').onclick = () => S.cur && openFlow(S.cur);
 window.addEventListener('resize', later(checkClamps, 150));
 $('compose').onsubmit = send;
 $('stop').onclick = stopRun;
+/* 选人卡的眼神：鼠标到哪张，哪张看过来；打字时选中的低头看输入框 */
+$('providers').onpointermove = e => {
+  const seat = e.target.closest('.seat'), at = seat?.querySelector('.face').getBoundingClientRect(); if (!at) return;
+  const dx = e.clientX - at.x - at.width / 2, dy = e.clientY - at.y - at.height / 2, far = Math.hypot(dx, dy) || 1, n = Math.min(1, far / 40);
+  seat.style.setProperty('--lx', (dx / far * n * 1.8).toFixed(2) + 'px'); seat.style.setProperty('--ly', (dy / far * n * 1.8).toFixed(2) + 'px');
+};
+$('providers').onpointerout = e => {
+  const seat = e.target.closest('.seat');
+  if (seat && !seat.contains(e.relatedTarget)) { seat.style.removeProperty('--lx'); seat.style.removeProperty('--ly') }
+};
 $('input').oninput = () => { mentionMenu(); autoGrow(); saveDraft(); setErr(''); if ($('input').value) warm() };
 $('input').onkeydown = e => {
   if (e.defaultPrevented || e.isComposing || e.keyCode === 229 || mentionKey(e)) return;
@@ -2480,8 +2561,9 @@ function pick() {
   saveDraft(); remember(key);
 }
 $('model').onchange = () => { renderEfforts(''); pick(); warm() };
-$('effort').onchange = () => { pick(); warm() };
-$('cwd').oninput = () => { S.newCwd = $('cwd').value; setErr(''); decisions.onNewChatCwd($('cwd').value) };
+$('effort').onchange = () => { pick(); composer.sync(); warm() };
+$('cwd').onkeydown = e => { if (e.key === 'Enter' && !e.isComposing) { e.preventDefault(); $('folder-pop').hidePopover(); $('input').focus() } };
+$('cwd').oninput = () => { S.newCwd = $('cwd').value; renderFolder(); setErr(''); decisions.onNewChatCwd($('cwd').value) };
 $('pin').onclick = () => patch({ pinned: !S.thread.pinned });
 $('archive').onclick = () => archive(S.thread);
 const actions = $('actions'), moreBtn = $('more'), nameInput = $('rename-input');
@@ -2550,7 +2632,9 @@ function rowMenuAt(node, cx, cy) {
   rowMenu.style.left = Math.max(4, Math.min(x, innerWidth - rowMenu.offsetWidth - 4)) + 'px';
   rowMenu.style.top = Math.max(4, Math.min(y, innerHeight - rowMenu.offsetHeight - 4)) + 'px';
   rowMenu.querySelector('button').focus();
+  document.querySelector('.row.menu-on')?.classList.remove('menu-on'); node.classList.add('menu-on');
 }
+rowMenu.addEventListener('toggle', e => { if (e.newState === 'closed') document.querySelector('.row.menu-on')?.classList.remove('menu-on') });
 $('list').addEventListener('scroll', () => rowMenu.matches(':popover-open') && rowMenu.hidePopover());
 function finishName(save) {
   const title = nameInput.value.trim(), valid = editing === S.cur;

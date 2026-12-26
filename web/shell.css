@@ -5,10 +5,11 @@
 --line:color-mix(in srgb,var(--bd) 70%,transparent);
 --btn:var(--hover);--btn-bd:transparent;
 --pill:min(99px,calc(var(--radius)*99));
---lift:0 8px 28px rgb(0 0 0/.28)}
+--float:color-mix(in srgb,var(--card) 95%,var(--tx));
+--lift:0 10px 32px rgb(0 0 0/.42)}
 /* 浅色和直角的风格，次要按钮留一条淡边，不然看不出能点 */
 :root:is([data-style=claude-light],[data-style=day],[data-style=terminal],[data-style=chart]){--btn-bd:var(--line)}
-:root:is([data-style=claude-light],[data-style=day]){--lift:0 8px 28px rgb(0 0 0/.14)}
+:root:is([data-style=claude-light],[data-style=day]){--float:var(--card);--lift:0 8px 28px rgb(0 0 0/.16)}
 
 @media(pointer:fine){
 *::-webkit-scrollbar{width:10px;height:10px}
@@ -36,6 +37,10 @@ select option{background:var(--card);color:var(--tx)}
 #side header strong{font-size:15px;margin-right:auto;white-space:nowrap}
 #newchat{font-size:13px;font-weight:500;padding:5px 12px 5px 9px}
 #nav{display:grid;grid-template-columns:1fr 1fr;gap:4px;padding:2px 12px 10px;flex:none}
+#list h2{white-space:nowrap}
+#list h2 .fold{min-width:0;max-width:100%}
+.row.menu-on:not([aria-current=true]){background:var(--on)}
+#side-shade{display:none}
 #nav button{background:transparent;border-color:transparent;border-radius:var(--radius);font-size:13.5px;padding:6px 10px;text-align:left;white-space:nowrap;min-width:0}
 #nav button::before{color:var(--mu);background:currentColor}
 #nav button:hover{background:var(--hover)}
@@ -47,7 +52,7 @@ select option{background:var(--card);color:var(--tx)}
 #q:focus{background:var(--card)}
 #filter-btn{position:relative}
 #filter-btn.on::after{content:"";position:absolute;top:5px;right:5px;width:7px;height:7px;border-radius:50%;background:var(--accent)}
-#filter-pop{inset:auto;position-area:bottom span-right;position-try-fallbacks:flip-inline;margin:6px 0;width:264px;max-height:60dvh;overflow:auto;padding:12px 14px;background:var(--card);border:1px solid var(--bd);border-radius:max(var(--radius),0px);box-shadow:var(--lift)}
+#filter-pop{inset:auto;position-area:bottom span-right;position-try-fallbacks:flip-inline;margin:6px 0;width:264px;max-height:60dvh;overflow:auto;padding:12px 14px;background:var(--float);border:1px solid var(--bd);border-radius:max(var(--radius),0px);box-shadow:var(--lift)}
 .filters{display:flex;gap:4px;flex-wrap:wrap;margin:6px 0 12px}
 .filters button{font-size:13px;padding:2px 10px;overflow-wrap:anywhere;max-width:100%}
 .filters button[aria-pressed=true]{background:var(--tx);color:var(--bg)}
@@ -120,6 +125,7 @@ body:not(.rail) :is(.b-badge,.b-dot){display:none}
  /* 中等宽度点开时盖在内容上，不挤正文 */
  body.side-over #side{position:absolute;inset:0 auto 0 0;z-index:25;width:288px;box-shadow:var(--lift)}
  body.side-over main{grid-column:2}
+ body.side-over #side-shade{display:block;position:absolute;inset:0;z-index:24;background:rgb(0 0 0/.32)}
 }
 .rail-item{position:relative;display:grid;place-items:center;width:36px;height:36px;padding:0;background:transparent}
 .rail-item .drop{width:13px;height:13px}
@@ -134,8 +140,6 @@ body:not(.rail) :is(.b-badge,.b-dot){display:none}
 #head-face{display:flex}
 #head-face .face+.face{margin-left:-8px}
 #title,.page-top h1{flex:0 1 auto;min-width:0;margin:0;font-size:15.5px;font-weight:600;line-height:1.4;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-#title{min-width:150px}
-#title:not(:empty){min-width:min(150px,max-content)}
 h1:focus{outline:none}
 #rename-input{flex:1 1 200px;min-width:0;width:0;background:var(--card);border:1px solid var(--bd);border-radius:var(--radius);padding:4px 9px}
 #rename-input:not([hidden])~#meta{display:none}
@@ -143,6 +147,8 @@ h1:focus{outline:none}
 #meta:empty{display:none}
 .gap{flex:1 1 0!important;min-width:0}
 #head button{font-size:13px}
+#context{display:flex;align-items:center;gap:6px;font-size:12.5px;color:var(--mu)}
+#context i{width:16px;height:16px;border-radius:50%;background:conic-gradient(currentColor var(--p),var(--on) 0);-webkit-mask:radial-gradient(circle,transparent 5.2px,#000 5.8px);mask:radial-gradient(circle,transparent 5.2px,#000 5.8px)}
 #head #members{max-width:200px;min-height:0;overflow:hidden;text-overflow:ellipsis}
 .page-top{flex:1;min-width:0;display:flex;align-items:center;gap:8px}
 .page-top h1{margin-right:auto}
@@ -154,7 +160,7 @@ h1:focus{outline:none}
 #notice{display:block;pointer-events:auto;overflow-wrap:anywhere;background:var(--card);border:1px solid var(--bd);border-radius:max(var(--radius),0px);box-shadow:var(--lift);padding:8px 14px}
 #notice:empty{padding:0;border:0;box-shadow:none}
 #notice button{margin-left:10px;font-size:13px}
-#actions,#row-menu{box-shadow:var(--lift)}
+#actions,#row-menu{background:var(--float);box-shadow:var(--lift)}
 #actions button,#row-menu button{background:transparent;border-color:transparent;border-radius:var(--radius)}
 #actions button:hover,#actions button:focus-visible,#row-menu button:hover,#row-menu button:focus-visible{background:var(--hover)}
 #actions{max-width:280px}
@@ -172,10 +178,9 @@ h1:focus{outline:none}
  .top{padding:0 8px;gap:6px}
  .r-time,.row-more{display:block}
 }
-@container(max-width:480px){#context{display:none}#title:not(:empty){min-width:90px}}
+@container(max-width:480px){#context span,#context:not(:has(i)){display:none}}
 @container(max-width:640px){
  #meta,.page-top small{display:none}
- #context i{display:none}
  .page-top button[data-icon=plus]:not(.ico){font-size:0;gap:0;padding:8px}
  .page-top .mob-back{font-size:0;width:36px;padding:0}
 }

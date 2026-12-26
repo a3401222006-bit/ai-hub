@@ -25,7 +25,7 @@ export function drawQuota(root, quotas, lowQuota = 70) {
   const btn = el('button', 'q-btn'), pop = el('div', 'q-pop'); btn.type = 'button';
   // 过了重置时间的旧读数不能当真，按没用过显示
   const read = (id, w) => reading(quotas, id, w);
-  const said = []; let least;
+  const said = []; let least, best;
   for (const id of Object.keys(NAME)) {
     const h = read(id, '300m'), w = read(id, '10080m'), pill = el('span', 'q-pill p-' + id);
     // 平时看 5 小时的；每周的更紧就看每周的
@@ -33,7 +33,7 @@ export function drawQuota(root, quotas, lowQuota = 70) {
     if (top && (!least || top.used > least.used)) least = top;
     pill.append(el('span', 'dot drop p-' + id)); pill.title = NAME[id];
     if (top) pill.append(bar(top), num(top)); else pill.append(el('span', 'q-num', '…'));
-    btn.append(pill); said.push(`${NAME[id]} ${top ? '剩 ' + left(top) + '%' : '还没查到'}`);
+    btn.append(pill); if (top && top === least) best = pill; said.push(`${NAME[id]} ${top ? '剩 ' + left(top) + '%' : '还没查到'}`);
     const card = el('section', 'q-card p-' + id), worst = Math.max(h?.used ?? 0, w?.used ?? 0);
     card.append(face(id, !h && !w ? 'sleepy' : worst >= 100 ? 'out' : worst >= lowQuota ? 'low' : 'idle', { size: 32 }), el('h3', '', NAME[id]));
     for (const [n, q] of [['5 小时', h], ['每周', w]]) {
@@ -42,6 +42,7 @@ export function drawQuota(root, quotas, lowQuota = 70) {
     }
     pop.append(card);
   }
+  best?.classList.add('q-least'); // 地方小时只留最紧的那家，免得看错是谁的
   if (least) { const s = num(least); s.classList.add('q-sum'); btn.append(s) }
   const foot = el('div', 'q-foot'), at = Math.max(0, ...quotas.map(q => q.takenAt));
   foot.append(el('small', '', at ? new Date(at).toLocaleTimeString('zh-CN', { hour: '2-digit', minute: '2-digit' }) + ' 查的' : ''));

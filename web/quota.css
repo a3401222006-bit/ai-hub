@@ -9,7 +9,7 @@
 .q-num{font-variant-numeric:tabular-nums}
 .q-num.warn{color:var(--jev)}.q-num.full{color:var(--err)}
 .q-sum{display:none}
-.q-pop{position:absolute;top:calc(100% + 8px);right:0;z-index:20;width:min(340px,calc(100vw - 24px));background:var(--card);border:1px solid var(--bd);border-radius:max(var(--radius),0px);padding:14px 16px;box-shadow:var(--lift)}
+.q-pop{position:absolute;top:calc(100% + 8px);right:0;z-index:20;width:min(340px,calc(100vw - 24px));background:var(--float);border:1px solid var(--bd);border-radius:max(var(--radius),0px);padding:14px 16px;box-shadow:var(--lift)}
 .q-card{display:grid;grid-template-columns:32px minmax(0,1fr);gap:0 12px}
 .q-card+.q-card{margin-top:12px;padding-top:12px;border-top:1px solid var(--line)}
 .q-card .face{grid-row:1/9;margin-top:2px}
@@ -23,6 +23,6 @@
 .q-usage{font-size:13px}
 @container(max-width:900px){
  .q-btn{gap:3px}
- .q-pill .q-bar,.q-pill .q-num{display:none}
+ .q-pill:not(.q-least),.q-pill .q-bar,.q-pill .q-num{display:none}
  .q-sum{display:inline;margin-left:5px}
 }

@@ -10,7 +10,7 @@ export function elapsed(m, now) {
   const seconds = Math.max(0, Math.floor(((m.endedAt ?? now) - m.startedAt) / 1000));
   return seconds < 60 ? seconds + ' 秒' : Math.floor(seconds / 60) + ' 分 ' + seconds % 60 + ' 秒';
 }
-export function comparePage({ $, el, api, NAME, markdown, copyButton, enter, open, putBack, readLocal, storeLocal, reload, renderList, row, time, onPicked, pageHead }) {
+export function comparePage({ $, el, api, NAME, markdown, copyButton, enter, open, putBack, readLocal, storeLocal, reload, renderList, row, time, onPicked, pageHead, PROVIDERS, enabled }) {
   const box = $('compare'), columns = new Map();
   let page, timer, refreshTimer, painting, loading, again, data;
   const button = (label, click, icon) => {
@@ -19,28 +19,17 @@ export function comparePage({ $, el, api, NAME, markdown, copyButton, enter, ope
     if (icon) b.dataset.icon = icon;
     return b;
   };
-  function fields(parent, providers, enabled, choose, on) {
-    const b = button('同题对比', () => choose('compare'), 'compare');
-    b.disabled = enabled.length < 2;
-    b.setAttribute('aria-pressed', String(on));
-    parent.append(b);
-    const fields = $('compare-fields');
-    fields.hidden = !on;
-    if (fields.hidden) return;
-    const saved = (readLocal('compare-providers') || providers.join(',')).split(',');
-    fields.replaceChildren();
-    for (const p of providers) {
-      const label = el('label', 'check p-' + p), check = el('input');
-      check.type = 'checkbox'; check.value = p;
-      check.disabled = !enabled.includes(p);
-      check.checked = !check.disabled && saved.includes(p);
-      check.onchange = () => storeLocal('compare-providers', choices().join(','));
-      label.append(check, el('span', 'dot p-' + p), NAME[p]);
-      fields.append(label);
-    }
-    fields.append(el('small', '', '每家各用一份额度；对比时只看不改文件'));
+  let chosen;
+  // 选哪几家来比：记在本机，用不了的那家不算
+  function choices() {
+    chosen ??= (readLocal('compare-providers') || PROVIDERS.join(',')).split(',');
+    return enabled().filter(p => chosen.includes(p));
   }
-  const choices = () => [...$('compare-fields').querySelectorAll(':checked')].map(n => n.value);
+  function toggle(p) {
+    const now = choices();
+    chosen = now.includes(p) ? now.filter(x => x !== p) : [...now, p];
+    storeLocal('compare-providers', chosen.join(','));
+  }
   function entry(t) {
     const node = row(t, ['同题对比'], () => show(t.id));
     node.classList.remove('p-undefined');
@@ -237,5 +226,5 @@ export function comparePage({ $, el, api, NAME, markdown, copyButton, enter, ope
         e.target.closest('input,textarea,select,[contenteditable],dialog') || !box.querySelector('nav')?.getClientRects().length) return;
     select(Number(e.key) - 1);
   });
-  return { show, leave, schedule, live, delta, fields, choices, entry, get id() { return page?.id } };
+  return { show, leave, schedule, live, delta, toggle, choices, entry, get id() { return page?.id } };
 }
