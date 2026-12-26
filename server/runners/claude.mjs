@@ -4,12 +4,16 @@ import os from 'node:os'
 import path from 'node:path'
 import {launch} from '../cli.mjs'
 
-const user=text=>({type:'user',message:{role:'user',content:[{type:'text',text}]}})
+function user(text,images=[]){
+  const content=images.map(pic=>({type:'image',source:{type:'base64',media_type:pic.type,data:fs.readFileSync(pic.path,'base64')}}))
+  if(text)content.push({type:'text',text})
+  return {type:'user',message:{role:'user',content}}
+}
 const brief=i=>String(i?.command??i?.file_path??i?.pattern??i?.description??i?.query??'').split('\n')[0].slice(0,160)
 
 // 常驻进程：一轮答完（result）后进程留着，下一句直接写进去，省掉命令行启动（钩子、读会话文件）的几秒。
 // 只读和可写绝不共用；cmd、cwd、权限、effort 不同不复用；会话文件被别处写过不复用。
-export const LIMITS={idleMs:5*60e3,max:4,grace:800,stopMs:5000,modelMs:3000}
+export const LIMITS={idleMs:5*60e3,max:3,grace:1500,stopMs:5000,modelMs:3000}
 const all=new Set()  // 所有活着的进程（忙的和空闲的）
 const idle=new Set() // 空闲的，按放入顺序，最旧的在前
 
@@ -51,6 +55,7 @@ function park(e){ // 放进空闲池
 const same=(e,o,id)=>!e.dead&&e.nativeId===id&&e.cmd===JSON.stringify(o.cmd)&&e.cwd===o.cwd&&e.readOnly===!!o.readOnly&&e.effort===o.effort
 // 取一个能用的空闲进程；同一会话有但不能用的，关掉（免得两个进程写同一个文件）
 async function claim(o,id){
+  await spawning.get(id) // 正在备的那个等它备好，别再开第二个
   for(const e of [...idle]){
     if(e.dead||e.nativeId!==id)continue
     idle.delete(e);clearTimeout(e.timer)
@@ -70,15 +75,22 @@ async function claim(o,id){
   }
 }
 
+const spawning=new Map()
+let gen=0
 export async function warm(o){
   try{
-    if(!o.nativeId||[...idle].some(e=>same(e,o,o.nativeId)&&e.model===o.model))return
-    const e=await spawnEntry(o,o.nativeId,true)
-    park(e)
+    if(!o.nativeId||[...idle].some(e=>same(e,o,o.nativeId)&&e.model===o.model)||spawning.has(o.nativeId))return
+    const g=gen,p=spawnEntry(o,o.nativeId,true).then(e=>g!==gen||o.signal?.aborted?e.p.kill():park(e),()=>{}) // 备的时候总管要关或用户点了停止，就不留.finally(()=>spawning.delete(o.nativeId))
+    spawning.set(o.nativeId,p);await p
   }catch{}
 }
-export function release({nativeId}){for(const e of all)if(e.nativeId===nativeId&&idle.has(e)){idle.delete(e);e.p.kill()}}
+export async function release({nativeId,cwd}){
+  await Promise.allSettled(spawning.values())
+  await Promise.all([...idle].filter(e=>e.nativeId===nativeId||e.cwd===cwd).map(e=>{idle.delete(e);e.p.kill();return e.p.exited}))
+}
 export async function close(){
+  gen++
+  await Promise.allSettled(spawning.values())
   const ps=[...all].map(e=>(e.p.kill(),e.p.exited))
   idle.clear()
   await Promise.all(ps)
@@ -89,13 +101,13 @@ export async function run(o){
   const id=o.nativeId??randomUUID()
   if(!o.nativeId)onNative(id)
   let e=o.nativeId?await claim(o,id):null
-  const reused=!!e
+  let reused=!!e
   if(!e)e=await spawnEntry(o,id,!!o.nativeId)
   onProc(e.p)
-  const sent=[text]
+  const sent=[user(text,o.images)]
   let result,stopped=false,got=false,over,graceT,stopT
   const done=new Promise(r=>over=r)
-  const end=()=>{clearTimeout(graceT);clearTimeout(stopT);e.turn=null;over()}
+  const end=()=>{clearTimeout(graceT);clearTimeout(stopT);e.turn=null;over?.();over=null}
   const settle=()=>{ // result 之后：插话可能让 CLI 紧接着再开一轮，等一小会儿；没有插话就立刻结束
     clearTimeout(graceT)
     if(sent.length>1&&!stopped)graceT=setTimeout(finishTurn,LIMITS.grace)
@@ -103,7 +115,8 @@ export async function run(o){
   }
   const finishTurn=()=>{
     clearTimeout(graceT)
-    if(!e.dead&&(!result?.is_error||stopped)&&result){e.turned=true;park(e)} // 出错的进程不留（停止造成的除外）
+    if(!e.dead&&(!result?.is_error||stopped)&&result&&sent.length===1){ // 插过话的不留：分不清后面还会不会有它的回答，留着会串进下一句
+      e.turned=true;park(e)} // 出错的进程不留（停止造成的除外）
     else e.p.kill()
     end()
   }
@@ -130,25 +143,32 @@ export async function run(o){
     pe.p.exited.then(()=>{
       if(pe.turn!==onMsg)return
       if(reused&&!got&&!stopped){ // 复用的进程在出声前就死了：换新进程重发，不把错误甩给用户
-        spawnEntry(o,id,true).then(n=>{e=n;onProc(n.p);attach();for(const t of sent)n.p.send(user(t))},()=>end())
+        reused=false // 只重来一次
+        spawnEntry(o,id,true).then(n=>{
+          e=n;onProc(n.p)
+          if(stopped){n.p.kill();return n.p.exited.then(end)} // 重开的空当里点了停止：不发了
+          attach();for(const msg of sent)n.p.send(msg)
+        },()=>end())
         return
       }
       end()
     })
   }
   attach()
-  e.p.send(user(text))
+  e.p.send(sent[0])
   return {
-    steer(t){
+    steer(t,images){
       if(stopped||e.dead||!e.turn)return false
-      if(result&&!graceT)return false
-      sent.push(t);e.p.send(user(t));return true
+      if(result)return false // 已经答完，这句走排队，别赶在关进程前塞进去
+      const msg=user(t,images)
+      sent.push(msg);e.p.send(msg);return true
     },
     stop(){
+      if(stopped||over===null||e.turn!==onMsg&&!e.dead)return // 已经停过，或这一轮早完了：别碰后面那一轮
       stopped=true
-      if(!e.turn||e.dead)return // 这一轮其实已经结束了
+      if(e.dead)return
       e.p.send({type:'control_request',request_id:randomUUID(),request:{subtype:'interrupt'}})
-      stopT=setTimeout(()=>e.p.kill(),LIMITS.stopMs);stopT.unref()
+      stopT=setTimeout(()=>{if(e.turn===onMsg)e.p.kill()},LIMITS.stopMs);stopT.unref()
     },
     kill:()=>e.p.kill(),
     done:done.then(()=>stopped?{status:'interrupted'}:!result||result.is_error

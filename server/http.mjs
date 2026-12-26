@@ -4,12 +4,12 @@ import {fileURLToPath} from 'node:url'
 import {mask} from './mask.mjs'
 import {tx,event} from './db.mjs'
 import {flows} from './flows.mjs'
-import {overlay} from './overlay.mjs'
+import {attachment} from './attach.mjs'
 import {exportThread,readItems} from './export.mjs'
 
 const web=fileURLToPath(new URL('../web/',import.meta.url))
 const types={'.html':'text/html','.js':'text/javascript','.mjs':'text/javascript','.css':'text/css','.svg':'image/svg+xml','.png':'image/png','.ico':'image/x-icon'}
-const threadSQL=`SELECT t.id,t.title,t.project,v.provider,v.origin,t.role,t.parent_thread_id parentId,
+const threadSQL=`SELECT t.id,t.grp,t.title,t.project,v.provider,v.origin,t.role,t.parent_thread_id parentId,
   (SELECT title FROM threads WHERE id=t.parent_thread_id) parentTitle,
   (SELECT json_group_array(provider) FROM (SELECT provider FROM natives WHERE thread_id=t.id ORDER BY rowid)) providers,updated_at updatedAt,
   (SELECT count(*) FROM items WHERE thread_id=t.id AND kind='message') messageCount,
@@ -24,6 +24,8 @@ function boolThread(t){
   t.parent=parentId?{id:parentId,title:parentTitle}:null
   delete t.parentId
   delete t.parentTitle
+  if(t.grp)t.grp=JSON.parse(t.grp)
+  else delete t.grp
   t.providers=JSON.parse(t.providers)
   let list
   try{list=tags(JSON.parse(t.tags))}catch{}
@@ -68,6 +70,7 @@ function full(i){
   }finally{fs.closeSync(fd)}
 }
 export function api(db,chat){
+  const claims=new Map() // 哪个窗口领走了哪批没发出的话
   const P=sql=>db.prepare(sql)
   const clients=new Map(),flow=flows(db)
   let progress={scanning:true,filesTotal:0,filesDone:0}
@@ -119,14 +122,16 @@ export function api(db,chat){
       }catch{return send(404)}
     }
     if(['cross-site','same-site'].includes(req.headers['sec-fetch-site']))return send(403) // 别的网页连查询也不给，免得被拿来反复启动命令行
+    if(route==='attachments'&&chat&&action===undefined)return attachment(req,res,send,chat.attachDir,id)
     const reviewStop=route==='threads'&&id&&action==='review'&&extra==='stop'&&pathname.split('/').length===6
-    if(extra!==undefined&&!reviewStop)return send(404)
+    const clear=route==='runs'&&id&&action==='unsent'&&extra==='clear'&&pathname.split('/').length===6
+    if(extra!==undefined&&!reviewStop&&!clear)return send(404)
     if(!get){
-      const reviewPost=reviewStop?'stop':route==='runs'&&action==='review'?'begin':
+      const reviewPost=clear?'clearUnsent':reviewStop?'stop':route==='runs'&&action==='review'?'begin':
         route==='reviews'&&action==='resolve'?'resolve':route==='threads'&&action==='seen'?'seen':
         route==='stop-all'&&!id?'stopAll':null
       const post=req.method==='POST'&&chat&&(reviewPost||(
-        route==='chats'&&!id?'create':route==='threads'&&['send','stop','branch'].includes(action)?action:route==='runs'&&action==='undo'?'undo':null))
+        route==='chats'&&!id?'create':route==='threads'&&['send','stop','branch','warm','group'].includes(action)?action:route==='runs'&&action==='undo'?'undo':null))
       const settings=route==='settings'&&!id&&chat
       if(!post&&(req.method!=='PATCH'||!settings&&(route!=='threads'||!id||action)))return send(405)
       const chunks=[]
@@ -137,7 +142,7 @@ export function api(db,chat){
         chunks.push(chunk)
       }
       let body
-      try{body=!size&&reviewPost?{}:JSON.parse(Buffer.concat(chunks).toString())}catch(e){
+      try{body=!size&&(reviewPost||post==='warm')?{}:JSON.parse(Buffer.concat(chunks).toString())}catch(e){
         if(settings)return send(400,{error:'bad_request',message:'设置内容的格式不对。'})
         throw e
       }
@@ -150,12 +155,22 @@ export function api(db,chat){
       if(post){
         if(!body||typeof body!=='object')return send(400)
         try{
+          if(clear){ // 话已经拿回去了，「没有发出」那行也一起收掉
+            const had=claims.get(id)
+            if(had&&had.key===body.key)return send(200,{unsent:had.unsent}) // 上次的回信没收到，再问一遍还给同一批
+            const row=P('SELECT error,unsent FROM runs WHERE id=?').get(id)
+            const error=row?.error?.split('\n').filter(l=>!/^有 \d+ 句.*没有发出$/.test(l)).join('\n')||null
+            P('UPDATE runs SET unsent=NULL,error=? WHERE id=?').run(error,id)
+            const unsent=JSON.parse(row?.unsent??'[]')
+            if(body.key&&unsent.length){claims.set(id,{key:body.key,unsent});if(claims.size>50)claims.delete(claims.keys().next().value)}
+            return send(200,{unsent}) // 谁先领到算谁的，两个窗口不会各放一遍
+          }
           if(post==='seen')return send(...chat.reviews.seen(id,body.at))
           return send(...await (reviewPost?chat.reviews[post](id,body):post==='create'?chat.create(body):chat[post](id,body)))
         }
         catch(e){
           if(!e.code||!e.status)console.error(e)
-          return send(e.status??500,{error:e.status?e.code:'failed',message:e.message,files:e.files})
+          return send(e.status??500,{error:e.status?e.code:'failed',message:e.message,files:e.files,unsent:e.unsent,given:e.given||undefined})
         }
       }
       if(!body||!Object.keys(body).length)return send(400)
@@ -184,7 +199,6 @@ export function api(db,chat){
       flush()
       return thread?send(200,boolThread(thread)):send(404)
     }
-    if(route==='overlay'&&!id&&chat)return send(200,overlay(chat))
     if(route==='inbox'&&!id&&chat)return send(200,chat.reviews.inbox())
     if(route==='events'){
       res.writeHead(200,{'Content-Type':'text/event-stream','Cache-Control':'no-cache'})

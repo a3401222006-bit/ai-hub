@@ -46,6 +46,8 @@ async function setup(t,answers=[],settings={}){
 test('结论、顺序、额度和材料',()=>{
   assert.equal(verdict('**【 结论 : 通过 】**'), '通过')
   assert.equal(verdict(pass+'\n'+change),null)
+  assert.equal(verdict('> **【结论：要改】**。'),'要改')
+  assert.equal(verdict('文件里的“【结论：要改】”是示例。\n材料不足，没法判断。'),null)
   assert.equal(verdict(pass+'\na\nb\nc\nd\ne'),null)
   const options={claude:{used:0},codex:{used:0},antigravity:{used:0}}
   for(const [owner,next] of [['claude','codex'],['codex','claude'],['antigravity','codex']])
@@ -233,7 +235,7 @@ test('迁移旧库、旧会话算看过、重启打断复核',async t=>{
     PRAGMA user_version=4;`)
   db.close()
   db=open(env.home)
-  assert.equal(db.prepare('PRAGMA user_version').get().user_version,6)
+  assert.equal(db.prepare('PRAGMA user_version').get().user_version,8)
   assert.ok(db.prepare('SELECT at FROM seen').get().at>=2)
   db.exec("INSERT INTO reviews(id,thread_id,run_id,status,updated_at) VALUES('v','a','u','fixing',3)")
   const c=new Chat(db,{...env,cli:{claude:[process.execPath]}})

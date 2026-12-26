@@ -364,6 +364,15 @@ test('agy：folderOf 借空闲进程并缓存，找不到不缓存',async()=>{
   assert.equal(await agy.folderOf(cmd,'other',false,()=>{}),null,'没有空闲进程时自己起一个，用完退出')
   await until(()=>c.pids().every(p=>!alive(p)),'临时进程退出')
 })
+for(const kind of ['codex','agy'])test(kind+'：预热还没好就发话，直接接手，不另开进程',async()=>{
+  const c=ctx(),w=mods[kind].warm({cmd:cmdOf(kind,c),cwd:c.cwd})
+  await until(()=>c.pids().length,'预热的进程起来')
+  const a=await ask(kind,c,{text:'a'});assert.equal((await finish(a)).status,'done')
+  await w
+  assert.equal(c.pids().length,1)
+  const b=await ask(kind,c,{text:'b',nativeId:a.id});assert.equal((await finish(b)).status,'done')
+  assert.equal(c.pids().length,1)
+})
 test('agy：steer 不支持',async()=>{
   const c=ctx()
   const a=await ask('agy',c,{text:'a'});await finish(a)

@@ -9,7 +9,7 @@ const args=desktop=>['acp','--dangerously-skip-permissions',...desktop?['--app-d
 const IDLE=300000
 const keyOf=(cmd,a,cwd)=>JSON.stringify([cmd,a,cwd])
 // 冷启动（约 3.5 秒）发生在第一次 session/list、load 或 new；握手后先 list 一次，后面的 load/new 就是几十毫秒（2026-12-25 实测）
-const open=(cmd,a,cwd,warmUp)=>pool.open('agy',{cmd,args:a,cwd,idleMs:IDLE,init:async e=>{await e.c.call('initialize',init);if(warmUp)await e.c.call('session/list',{})}})
+const open=(cmd,a,cwd,warmUp,then)=>pool.open('agy',{cmd,args:a,cwd,idleMs:IDLE,init:async e=>{await e.c.call('initialize',init);if(warmUp)await e.c.call('session/list',{});await then?.(e)}})
 // 会话文件：用来看我们上一轮之后有没有被别处写过
 const fileOf=(id,desktop)=>{
   const dirs=(desktop?['antigravity','antigravity-cli']:['antigravity-cli','antigravity']).map(d=>path.join(os.homedir(),'.gemini',d,'brain',id,'.system_generated','logs','transcript_full.jsonl'))
@@ -24,7 +24,7 @@ const note=(e,id,desktop)=>{
 async function grab(key,id,model){
   for(;;){
     const e=pool.take('agy',x=>x.key!==key?0:id&&x.sessions.has(id)?2:1)
-    if(!e)return
+    if(!e)return pool.adopt('agy',key)
     await e.settled
     if(e.closing)continue
     const s=id&&e.sessions.get(id)
@@ -32,43 +32,42 @@ async function grab(key,id,model){
     e.kill();await e.p.exited
   }
 }
-const pending=new Map()
-export async function warm({cmd,cwd,nativeId,desktop,readOnly}){
+export async function warm({cmd,cwd,nativeId,desktop,readOnly,signal}){
   try{
     const a=readOnly?['acp']:args(desktop),key=keyOf(cmd,a,cwd)
-    if(pool.has('agy',x=>x.key===key&&(!nativeId||x.sessions.has(nativeId)))||pending.has(key))return
-    const p=open(cmd,a,cwd,true).then(async e=>{await e.ready;return e})
-    pending.set(key,p)
-    try{
-      const e=await p
+    if(pool.has('agy',x=>x.key===key&&(!nativeId||x.sessions.has(nativeId))))return
+    await pool.prewarm('agy',key,()=>open(cmd,a,cwd,true,async e=>{
       if(nativeId)try{await e.c.call('session/load',{sessionId:nativeId,cwd,mcpServers:[]});e.sessions.set(nativeId,{});note(e,nativeId,desktop)}catch{}
-      pool.give(e)
-    }finally{pending.delete(key)}
+    }),signal)
   }catch{}
 }
-export const release=({nativeId})=>pool.drop('agy',e=>e.sessions.has(nativeId))
+export const release=({nativeId,cwd})=>pool.drop('agy',e=>e.sessions.has(nativeId)||e.cwd===cwd)
 export const close=()=>pool.closeAll('agy')
 
-export async function run({cmd,cwd,readOnly,reviewId,nativeId,desktop,text,model,onNative,onProc,live}){
+function prompt(text,images=[]){
+  return images.length?[text,'【图片】',...images.map(p=>p.path),'【图片到此】'].filter(Boolean).join('\n'):text
+}
+export async function run({cmd,cwd,readOnly,reviewId,help,nativeId,desktop,text,images,model,onNative,onProc,live}){
   const a=readOnly?['acp']:args(desktop),key=keyOf(cmd,a,cwd)
   let e=await grab(key,nativeId,model),reused=!!e
   for(;;){
     e??=await open(cmd,a,cwd)
     const t=pool.mkTurn(e,{stopped:false})
     onProc(t.proxy)
-    try{await e.ready;return await begin(e,t,{cwd,readOnly,reviewId,nativeId,desktop,text,model,onNative,live})}
+    try{await e.ready;return await begin(e,t,{cwd,readOnly,reviewId,help,nativeId,desktop,text,images,model,onNative,live})}
     catch(err){
       t.end()
-      if(reused&&e.dead&&!t.killed){e=null;reused=false;continue} // 复用的进程中途死了：换新的重来
+      if(reused&&e.dead&&!t.killed&&!t.sent){e=null;reused=false;continue} // 复用的进程在发话前就死了：换新的重来
       e.kill()
       throw err
     }
   }
 }
-async function begin(e,t,{cwd,readOnly,reviewId,nativeId,desktop,text,model,onNative,live}){
+async function begin(e,t,{cwd,readOnly,reviewId,help,nativeId,desktop,text,images,model,onNative,live}){
   let ready=false,denied=false,spoke=false,id=nativeId
   t.request=m=>{
     if(m.method!=='session/request_permission')return {error:{code:-32601,message:'not supported'}}
+    if(m.params.sessionId&&m.params.sessionId!==id)return {result:{outcome:{outcome:'cancelled'}}} // 别的会话迟到的请求，一律不批
     denied=true
     const o=m.params.options,yes=readOnly?o.find(x=>/^reject/.test(x.kind)):o.find(x=>x.kind==='allow_once')??o.find(x=>/^allow/.test(x.kind))
     return {result:{outcome:yes?{outcome:'selected',optionId:yes.optionId}:{outcome:'cancelled'}}}
@@ -83,7 +82,7 @@ async function begin(e,t,{cwd,readOnly,reviewId,nativeId,desktop,text,model,onNa
     if(id)await e.c.call('session/load',{sessionId:id,cwd,mcpServers:[]})
     else{
       id=(await e.c.call('session/new',{cwd,mcpServers:[]})).sessionId
-      onNative(id)
+      t.sent=true;onNative(id) // 会话已经建了，再出错就不重来
     }
     e.sessions.set(id,{})
   }
@@ -91,17 +90,20 @@ async function begin(e,t,{cwd,readOnly,reviewId,nativeId,desktop,text,model,onNa
   if(readOnly)await e.c.call('session/set_mode',{sessionId:id,modeId:'plan'}) // 不切的话，它按用户设置直接就写（2026-12-25 实测），每轮都要切；切不成就算启动失败
   if(model&&s.model!==model){await e.c.call('session/set_model',{sessionId:id,modelId:model});s.model=model}
   ready=true
+  t.sent=true
   const ask=x=>e.c.call('session/prompt',{sessionId:id,prompt:[{type:'text',text:x}]})
+  text=prompt(text,images)
   const turn=ask(reviewId&&readOnly?text+'\n\n（这里不能运行终端命令，要看文件就用读文件工具。）':text)
     // 只读时权限一被拒，它整轮就结束、一个字不写（2026-12-25 实测），再让它直接写一次
-    .then(r=>readOnly&&denied&&!spoke&&!t.stopped?ask('命令不能运行。不要再用工具，按已有材料直接'+(reviewId?'写复核意见和最后一行结论。':'回答。')):r)
+    .then(r=>readOnly&&denied&&!spoke&&!t.stopped?ask('命令不能运行。不要再用工具，按已有材料直接'+(reviewId&&!help?'写复核意见和最后一行结论。':'回答。')):r)
     .then(r=>t.stopped||r.stopReason==='cancelled'?{status:'interrupted'}:r.stopReason==='end_turn'?{status:'done'}:{status:'error',error:'Gemini 提前停了：'+r.stopReason},
       err=>t.stopped?{status:'interrupted'}:{status:'error',error:err.message})
   return {
     steer:()=>false,
     stop(){
+      if(t.stopped||e.turn!==t)return
       t.stopped=true;e.c.notify('session/cancel',{sessionId:id})
-      t.timer??=setTimeout(()=>e.kill(),5000) // 正常收尾了进程可以接着用，5 秒没反应才杀
+      t.timer=setTimeout(t.proxy.kill,5000) // 正常收尾了进程可以接着用，5 秒没反应才杀
       t.timer.unref()
     },
     kill:t.proxy.kill,
@@ -134,9 +136,10 @@ export async function folderOf(cmd,id,desktop,onProc){
     let over
     const released=new Promise(r=>over=r)
     onProc({kill:e.kill,exited:Promise.race([e.p.exited,released]),errorText:()=>e.p.errorText()})
+    const timer=setTimeout(e.kill,30000)
     try{return done(await lookup(e.c,id))}
     catch(err){if(!e.dead)throw err}
-    finally{over();pool.give(e)}
+    finally{clearTimeout(timer);over();pool.give(e)}
   }
   const p=await launch(cmd,a)
   onProc(p)

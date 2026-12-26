@@ -26,8 +26,3 @@ if ($LASTEXITCODE) { throw 'csc failed' }
 $s = (New-Object -ComObject WScript.Shell).CreateShortcut((Join-Path ([Environment]::GetFolderPath('Desktop')) "$name.lnk"))
 $s.TargetPath = $exe; $s.WorkingDirectory = $root; $s.IconLocation = "$exe,0"; $s.Save()
 Write-Output $exe
-
-$overlay = Join-Path $root ($name + [char]0x60AC + [char]0x6D6E + [char]0x7A97 + '.exe')
-& "$env:WINDIR\Microsoft.NET\Framework64\v4.0.30319\csc.exe" /nologo /optimize+ /platform:x64 /langversion:5 /codepage:65001 /target:winexe "/win32icon:$ico" /r:System.Windows.Forms.dll /r:System.Drawing.dll /r:System.Web.Extensions.dll "/out:$overlay" (Join-Path $PSScriptRoot 'overlay.cs')
-if ($LASTEXITCODE) { throw 'overlay csc failed' }
-Write-Output $overlay

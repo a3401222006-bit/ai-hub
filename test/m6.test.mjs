@@ -43,7 +43,7 @@ test('换 AI 带整卡，换回来续原会话、只带增量卡',async t=>{
   const back=prompts().at(-1)
   assert.ok(back.text.includes('第二句')&&back.text.includes('第三句'))
   assert.match(back.text,/就问用户\n用户：第二句\n/) // 它自己答过的第一句不重复给（假命令行会把整段复述一遍，不能直接查有没有）
-  assert.ok(starts().at(-1).args.includes('--resume')&&starts().at(-1).args.includes(first))
+  assert.ok(natives(id).some(n=>n.native_id===first)&&starts().filter(s=>s.args.includes('--resume')).every(s=>s.args.includes(first))) // 常驻进程还在就不另起；另起也只能接回原来那条
   assert.equal(natives(id).length,2)
   await say(id,{provider:'claude',text:'第五句'})
   assert.equal(prompts().at(-1).text,'第五句')
@@ -99,7 +99,7 @@ test('正在跑时不能换，排队的话沿用角色',async t=>{
   await api('threads/'+id+'/send',{text:'打断的',mode:'interrupt'})
   await waitUntil(()=>prompts().some(p=>p.text==='排队的'),{timeoutMs:20000})
   await idle(id)
-  assert.ok(starts().slice(-2).every(s=>s.args.includes('Read,Grep,Glob')))
+  assert.ok(starts().at(-1).args.includes('Read,Grep,Glob'))
 })
 test('另开会话：原会话不动，标题不带卡，有来处',async t=>{
   const {api,raw,idle,id,prompts,row,natives}=await setup(t)
@@ -162,6 +162,7 @@ test('换过去还没答就被打断，接着那句也没成：退回原来的 A
   await idle(id)
   await waitUntil(async()=>row(id).provider==='claude')
   assert.deepEqual(row(id),was)
+  assert.deepEqual(JSON.parse(db.prepare('SELECT unsent FROM runs WHERE thread_id=? AND unsent IS NOT NULL').get(id).unsent),['二'])
   assert.deepEqual(db.prepare('SELECT DISTINCT sent FROM runs WHERE thread_id=? AND provider=?').all(id,'codex').map(r=>r.sent),[0])
   await say(id,{provider:'codex',role:'do',text:'三'})
   assert.match(prompts().at(-1).text,/^【角色 · 执行】[\s\S]*【交接卡[\s\S]*只读着[\s\S]*三$/)

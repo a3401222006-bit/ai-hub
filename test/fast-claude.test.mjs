@@ -60,6 +60,7 @@ rl.on('line',line=>{
     }
     return
   }
+  if(t.includes('DIEALWAYS'))process.exit(1)
   if(t.includes('DIEONCE')&&!fs.existsSync(process.env.FAKEC_DIR+'/died')){fs.writeFileSync(process.env.FAKEC_DIR+'/died','1');process.exit(1)}
   out({type:'system',subtype:'init'})
   if(t.includes('SLOW')||t.includes('HOLD')){text('start');busy={msgs:[t],t:setInterval(()=>text('.'),30)};return}
@@ -118,7 +119,7 @@ test('插话：轮中插话并入同一轮，只有一个 result',async()=>{
   assert.ok(a.blocks.join('').includes('[steer:补充 FINISH]'))
   const b=await turn({text:'下一句',nativeId:a.id});await b.handle.done
   assert.deepEqual(b.blocks,['echo:下一句']) // 没有串进上一轮的尾巴
-  assert.equal(starts().length,1)
+  assert.equal(starts().length,2) // 插过话的进程不留：分不清后面还有没有它的回答
 })
 test('插话被 CLI 单独开成第二轮：done 要等到第二个 result，回答不漏、不算到下一轮',async()=>{
   const a=await turn({text:'HOLD'})
@@ -129,7 +130,7 @@ test('插话被 CLI 单独开成第二轮：done 要等到第二个 result，回
   assert.ok(a.blocks.join('').includes('second-turn'),'第二轮的回答要在这一轮里')
   const b=await turn({text:'下一句',nativeId:a.id});await b.handle.done
   assert.deepEqual(b.blocks,['echo:下一句'])
-  assert.equal(starts().length,1)
+  assert.equal(starts().length,2) // 插过话的进程不留：分不清后面还有没有它的回答
 })
 test('result 之后 steer 返回 false',async()=>{
   const a=await turn({text:'一'});await a.handle.done
@@ -142,6 +143,23 @@ test('停止：interrupt 后进程正常给 result 就留着复用，下一句�
   const b=await turn({text:'接着',nativeId:a.id});assert.equal((await b.handle.done).status,'done')
   assert.deepEqual(b.blocks,['echo:接着'])
   assert.equal(starts().length,1)
+})
+test('停了又停：旧的那次停止不会在期限后杀掉下一轮',async()=>{
+  claude.LIMITS.stopMs=600
+  const a=await turn({text:'HOLD'});await until(()=>a.blocks.length)
+  a.handle.stop();a.handle.stop()
+  assert.equal((await a.handle.done).status,'interrupted')
+  const b=await turn({text:'HOLD',nativeId:a.id});await until(()=>b.blocks.length)
+  a.handle.stop()
+  await new Promise(r=>setTimeout(r,900))
+  assert.equal(starts().length,1);b.handle.stop()
+  assert.equal((await b.handle.done).status,'interrupted')
+})
+test('备到一半就关：不留进程',async()=>{
+  const a=await turn({text:'一'});await a.handle.done;await claude.close()
+  const w=claude.warm({cmd:[process.execPath,fake],cwd:work,nativeId:a.id})
+  await claude.close();await w
+  assert.ok(await until(()=>starts().every(x=>{try{process.kill(x.pid,0);return false}catch{return true}})),"有残留进程")
 })
 test('停止：不响应就在期限后 kill，下一句起新进程',async()=>{
   process.env.FAKEC_NOINTR='1';claude.LIMITS.stopMs=300
@@ -166,6 +184,20 @@ test('复用的进程收到话就死、没出声：换新进程重发，不报�
   assert.equal(r.status,'done')
   assert.deepEqual(b.blocks,['echo:DIEONCE'])
   assert.equal(starts().length,2)
+})
+test('重开后又死：只重来一次就报错，不会一直重启',async()=>{
+  const a=await turn({text:'一'});await a.handle.done
+  const b=await turn({text:'DIEALWAYS',nativeId:a.id})
+  assert.equal((await b.handle.done).status,'error')
+  assert.equal(starts().length,2)
+})
+test('重开的空当里点停止：不重发，马上结束',async()=>{
+  const a=await turn({text:'一'});await a.handle.done
+  let b;const seen=new Promise(ok=>{let n=0;turn({text:'DIEALWAYS',nativeId:a.id,onProc(p){if(++n===1)p.exited.then(()=>ok())}}).then(x=>b=x)})
+  await seen;b.handle.stop()
+  assert.equal((await b.handle.done).status,'interrupted')
+  assert.equal(logs('user').filter(x=>x.text==='DIEALWAYS').length,1)
+  assert.ok(await until(()=>starts().every(x=>!alive(x.pid))))
 })
 test('只读与可写不共用',async()=>{
   const a=await turn({text:'一'});await a.handle.done

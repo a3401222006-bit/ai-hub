@@ -59,13 +59,14 @@ async function api(path, body, method = body !== undefined ? 'PATCH' : 'GET') {
   const opts = method === 'GET' ? { headers: { 'x-ai-hub': '1' } } : { method, headers: { 'x-ai-hub': '1', ...(body !== undefined ? { 'content-type': 'application/json' } : {}) }, ...(body !== undefined ? { body: JSON.stringify(body) } : {}) };
   const r = await fetch(path, opts);
   const data = await r.json().catch(() => ({}));
-  if (!r.ok) throw Object.assign(new Error(data.message || 'HTTP ' + r.status), { status: r.status, error: data.error, files: data.files });
+  if (!r.ok) throw Object.assign(new Error(data.message || 'HTTP ' + r.status), { status: r.status, error: data.error, files: data.files, unsent: data.unsent, given: data.given });
   return data;
 }
-async function withForce(fn) {
+async function withForce(fn, lost) {
   try { return await fn(false) }
   catch (e) {
     if (e.status === 409 && FORCEABLE.has(e.error)) {
+      if (e.unsent?.length) lost?.(e.unsent); // 重试只带这一句，别的窗口排的话先还回来
       const files = Array.isArray(e.files) && e.files.length ? '\n\n' + e.files.map(f => typeof f === 'string' ? f : f.path || '').filter(Boolean).join('\n') : '';
       if (confirm((e.message || '确定继续？') + files)) return await fn(true);
       return null;
@@ -115,7 +116,7 @@ function renderList() {
     for (const k of keys) {
       entries.push({ key: 'h:' + k, sig: k, make: () => ({ node: el('h2', '', k) }) });
       for (const t of groups.get(k)) {
-        entries.push({ key: 'r:' + t.id, sig: [t.title, t.provider, t.tags, t.origin, t.archived, t.updatedAt].join('\0'), make: () => ({ node: row(t, [[NAME[t.provider] || t.provider, FROM[t.origin], t.archived && '已归档', time(t.updatedAt)].filter(Boolean).join(' · ')], () => open(t.id)) }) });
+        entries.push({ key: 'r:' + t.id, sig: [t.title, t.provider, t.grp?.members, t.tags, t.origin, t.archived, t.updatedAt].join('\0'), make: () => ({ node: row(t, [[t.grp ? t.grp.members.map(id => NAME[id]).join(' / ') : NAME[t.provider] || t.provider, FROM[t.origin], t.archived && '已归档', time(t.updatedAt)].filter(Boolean).join(' · ')], () => open(t.id)) }) });
       }
     }
     if (!shown.length) { const msg = S.scanning ? '正在读取会话…' : '没有会话。'; entries.push({ key: 'note', sig: msg, make: () => ({ node: el('p', 'note', msg) }) }) }
@@ -211,7 +212,7 @@ function renderNewChat() {
     const b = el('button', 'p-' + id); b.type = 'button';
     b.append(el('span', 'dot p-' + id), NAME[id] || id);
     b.disabled = !p.ok;
-    b.setAttribute('aria-pressed', String(p.ok && S.newProvider === id));
+    b.setAttribute('aria-pressed', String(p.ok && selected() !== 'group' && S.newProvider === id));
     if (!p.ok && p.message) {
       const nid = 'pn-' + id; b.setAttribute('aria-describedby', nid); b.title = p.message;
       const note = el('p'); note.id = nid; note.append(el('strong', '', (NAME[id] || id) + '：'), p.message);
@@ -220,6 +221,12 @@ function renderNewChat() {
     b.onclick = () => choose('p:' + id);
     box.append(b);
   }
+  const chat = el('button', '', '群聊');
+  chat.type = 'button'; chat.disabled = availableMembers().length < 2;
+  chat.setAttribute('aria-pressed', String(selected() === 'group'));
+  chat.onclick = () => choose('group');
+  box.append(chat);
+  if (selected() === 'group') groupFields($('new-members'), groupInfo(), g => { S.newGroup = g; renderGroup() });
 }
 function openNewChat() {
   saveDraft(); saveView();
@@ -258,7 +265,7 @@ function userMessage(raw, article) {
     if (!part || !part[3].startsWith(part[1])) return text;
     if (article) {
       const info = el('details', 'intro'), name = part[2];
-      const label = part[1] === '角色' ? (name === '无' ? '取消了角色' : '角色：' + name) : name.startsWith('从《') ?
+      const label = part[1] === '角色' ? (name === '无' ? '取消了角色' : name === '群规' ? '群规' : '角色：' + name) : name.startsWith('从《') ?
         name + '来 · 看摘要' : '换成 ' + name.split('→').pop().trim() + ' 接着答 · 看摘要';
       info.append(el('summary', '', label), el('pre', '', part[0].trim()));
       article.append(info);
@@ -305,7 +312,17 @@ function renderItems() {
     if (i.kind === 'tool' || i.kind === 'thinking') { (group ??= []).push(i); continue }
     flush();
     if (i.kind === 'message') {
-      const showWho = prev !== i.author || i.author === 'user';
+      if (S.thread?.grp && i.author === 'user' && i.text) {
+        const call = /^【群里 · (Claude|GPT|Gemini) 叫你】\n[\s\S]*\n【交代到此】/.exec(userMessage(i.text));
+        if (call) {
+          const to = i.provider || S.items.find(x => x.ord > i.ord && PROVIDERS.includes(x.author))?.author;
+          const label = call[1] + ' 叫了 ' + (NAME[to] || '群成员');
+          entries.push({ key: 'relay' + i.id, sig: label, make: () => ({ node: el('div', 'relay-note', label) }) });
+          prev = null; continue;
+        }
+        if (/^\s*(?:<USER_REQUEST>\s*)?(?:【角色 · [^】]*】[\s\S]*?【角色说明到此】\s*)?【交接卡 · 多人续答 · /.test(i.text)) continue;
+      }
+      const showWho = !!S.thread?.grp || prev !== i.author || i.author === 'user';
       entries.push({ key: 'm' + i.id, sig: [i.ord, i.author, showWho, i.createdAt, i.text].join('\0'), make: () => ({ node: messageNode(i, showWho) }) });
       prev = i.author;
     } else {
@@ -385,6 +402,9 @@ function renderLive() {
   if (lv.run !== act.runId) lv = { run: act.runId, cache: new Map() };
   const prov = act.provider || S.thread?.provider || '', seen = seenOf(), entries = [];
   let prev = null, hasText = false; shownUsers = new Map();
+  if (act.relay?.from && !seen.has(prov + '\0' + act.live.find(b => b.kind === 'text')?.text?.trim())) {
+    entries.push({ key: 'relay', sig: act.runId, make: () => ({ node: el('div', 'relay-note', NAME[act.relay.from] + ' 叫了 ' + NAME[prov]) }) });
+  }
   (act.live || []).forEach((b, i) => {
     if (b.kind === 'user') {
       const norm = stripReq(b.text).trim();
@@ -412,7 +432,7 @@ function renderLive() {
   // 话都已经在记录里了，剩下的工具行也一起撤
   if (held && !entries.some(e => e.key[0] === 'u' || e.key[0] === 't')) { dropHold(); liveEl.replaceChildren(); lv.cache.clear(); renderPending(); return }
   if (!held) {
-    const state = act.status === 'stopping' ? '正在停止…' : !hasText ? (act.status === 'starting' ? (act.auto && !act.pick ? '正在判断难度…' : '正在启动…') : '正在处理…') : '';
+    const state = act.status === 'finishing' ? '正在存改动…' : act.status === 'stopping' ? '正在停止…' : !hasText ? (act.status === 'starting' ? (act.auto && !act.pick ? '正在判断难度…' : '正在启动…') : '正在处理…') : '';
     if (state) entries.push({ key: 'state', sig: state, make: () => ({ node: el('p', 'live-state', state) }) });
     if ('model' in act || act.pick) { const note = modelNote(act); entries.push({ key: 'note', sig: note.textContent, make: () => ({ node: note }) }) }
   }
@@ -439,6 +459,8 @@ function renderPending() {
   runFootEl.hidden = reviewEl.hidden = !!starting; // 旧的一轮小结先藏起来，免得夹在新话和回答之间
 }
 function reviewAuthor(text) {
+  const help = /^【帮忙结果 · (GPT|Claude|Gemini) · ([^】]+)】/.exec(text);
+  if (help) return help[1] + '（' + help[2] + '）的回答';
   const m = /^【复核意见 · (GPT|Claude|Gemini) · 第 [12] 次】/.exec(text);
   return m && m[1] + ' 的复核意见';
 }
@@ -465,21 +487,24 @@ function renderReview() {
   };
   if (v) {
     const ai = NAME[v.reviewer] || 'AI', d = el('details', 'run-card');
-    const labels = { reviewing: ai + ' 正在复核…', fixing: ai + ' 挑出问题，' + (NAME[curProvider()] || '执行者') + ' 正在改',
+    const labels = v.kind === 'help' ? {
+      reviewing: '正在请 ' + ai + '（' + roles[v.role] + '）帮忙…', fixing: '正在把回答发回去，接着做…',
+      passed: '已请 ' + ai + ' 帮忙，接着做完了', stopped: '已停止请教', error: (v.opinion ? '对方答了，但没接着做完：' : '没请成：') + (v.note || '请看详情')
+    } : { reviewing: ai + ' 正在复核…', fixing: ai + ' 挑出问题，' + (NAME[curProvider()] || '执行者') + ' 正在改',
       passed: /(你选了就这样|已按你的选择修改)。$/.exec(v.note || '')?.[0] || '复核通过', /* 你拍板的不能写成复核通过 */ needs_you: '要你定：' + ((v.note || '').split('\n').at(-1) || '复核有疑问。'),
       stopped: '复核已停', error: '复核出错了' };
     reviewEl.dataset.id = v.id + v.status;
     d.open = !!expanded;
     d.append(el('summary', '', labels[v.status]));
-    if (v.note) d.append(el('p', 'note', v.note));
+    if (v.note && !(v.kind === 'help' && v.status === 'error')) d.append(el('p', 'note', v.note));
     if (v.opinion) d.append(el('pre', '', v.opinion));
     if (v.threadId) {
-      const jump = el('button', '', '看复核会话');
+      const jump = el('button', '', v.kind === 'help' ? '看帮忙会话' : '看复核会话');
       jump.onclick = () => open(v.threadId, null, id);
       d.append(jump);
     }
     reviewEl.append(d);
-    if (v.status === 'needs_you') {
+    if (v.kind !== 'help' && v.status === 'needs_you') {
       const actions = el('div', 'review-actions');
       post(actions, '就这样', 'reviews/' + v.id + '/resolve', { action: 'accept' });
       if (v.opinion) post(actions, '让它按意见改', 'reviews/' + v.id + '/resolve', { action: 'fix' });
@@ -488,6 +513,37 @@ function renderReview() {
   }
   if (!S.run.active && r?.status === 'done' && !reviewBusy(v) && v?.status !== 'needs_you')
     post(reviewEl, '请别的 AI 复核', 'runs/' + r.id + '/review');
+}
+const claim = Math.random().toString(36).slice(2); // 这个窗口的记号，回信丢了能再领同一批
+function recovery(box, run) {
+  if (run.unsent?.length) {
+    const row = el('div', 'run-row'), btn = el('button', '', '放回输入框');
+    row.append('有 ' + run.unsent.length + ' 句话没发出去', btn);
+    box.append(row);
+    btn.onclick = async () => {
+      const key = draftKey();
+      btn.disabled = true;
+      try {
+        const { unsent } = await api('/api/runs/' + run.id + '/unsent/clear', { key: claim }, 'POST');
+        if (unsent.length) putBack(key, unsent.join('\n\n'));
+        delete run.unsent;
+        if (S.cur) await loadRun(S.cur, S.token);
+      } catch { btn.disabled = false; setErr('没能放回，请再点一次。') }
+    };
+  }
+  if (run.quota) {
+    const row = el('div', 'run-row'), btn = el('button', '', '换一家接着做');
+    const at = time(run.quota.resetsAt);
+    row.append('额度用完了，大约 ' + at + ' 恢复', btn);
+    btn.onclick = () => {
+      const now = S.thread?.provider, other = PROVIDERS.find(id => id !== run.provider && providerInfo(id)?.ok);
+      if (now && now !== run.provider) setErr('现在就是 ' + NAME[now] + ' 在接着聊，直接发就行。');
+      else if (other) choose('p:' + other);
+      else setErr('没找到别家能用的 AI。');
+      $('input').focus();
+    };
+    box.append(row);
+  }
 }
 function renderRunFoot() {
   const m = $('msgs'), end = atEnd();
@@ -515,8 +571,9 @@ function renderRunFoot() {
         btn.onclick = () => undoRun(run.id, btn);
         line.append(btn);
       }
-      history.append(line);
+      history.append(line); recovery(history, run);
     }
+    history.open = earlier.some(run => run.unsent?.length);
     card.append(history);
   }
   if (r.status === 'error') card.append(el('p', 'bad', r.error || '这一轮出错了。'));
@@ -524,6 +581,7 @@ function renderRunFoot() {
     if (r.status === 'interrupted') card.append(el('p', 'run-note', '已停止'));
     if (r.error) card.append(el('p', 'bad', r.error));
   }
+  recovery(card, r);
   if (files.length || r.canUndo || r.undone) {
     const rrow = el('div', 'run-row');
     if (files.length) {
@@ -591,7 +649,7 @@ async function loadRun(id, token) {
     const draft = S.drafts.get(id);
     if (S.thread && last && !last.pick && !last.auto && !draft?.picked && !draft?.who &&
         !pendingSwitch() && (!last.provider || last.provider === curProvider())) {
-      S.drafts.set(id, { text: $('input').value, picked: true, model: last.model || '', effort: last.effort || '' });
+      S.drafts.set(id, { ...draft, text: $('input').value, picked: true, model: last.model || '', effort: last.effort || '' });
       renderModels();
     }
     renderComposer(); renderLive(); renderRunFoot();
@@ -636,7 +694,7 @@ async function more(dir) {
 // 消息顺序整体变过，手上的旧顺序号作废
 let itemsVersion = 0; // 重排前发出的分页和增量请求，回来就丢掉
 function setThread(thread) {
-  const changed = thread.provider !== S.thread?.provider || thread.role !== S.thread?.role;
+  const changed = JSON.stringify(thread.grp) !== JSON.stringify(S.thread?.grp) || thread.provider !== S.thread?.provider || thread.role !== S.thread?.role;
   S.thread = thread; renderHead();
   if (changed) { renderModels(); renderComposer() } // 下拉必须和实际要发给谁一致；没换人就别重建，免得正点着就收起来
 }
@@ -671,13 +729,131 @@ const draftKey = () => S.newChat ? '__new__' : S.cur;
 const currentWho = () => S.thread?.role ? 'r:' + S.thread.role : 'p:' + (S.newChat ? S.newProvider : S.thread?.provider || '');
 const selected = () => S.drafts.get(draftKey())?.who || currentWho();
 function target(who) {
+  if (who === 'group') return { provider: groupInfo()?.host, role: null };
   const role = who.startsWith('r:') ? who.slice(2) : null;
   if (S.thread && who === currentWho()) return { role, provider: S.thread.provider }; // 设置里后来改了角色配的 AI，不能连带改掉旧会话
   return { role, provider: role ? settings.roles[role].provider : who.slice(2) };
 }
 const curProvider = () => target(selected()).provider;
-const pendingSwitch = () => !S.newChat && (selected() !== currentWho() || curProvider() !== S.thread?.provider);
+const pendingSwitch = () => !groupInfo() && !S.newChat && (selected() !== currentWho() || curProvider() !== S.thread?.provider);
 const providerInfo = id => S.options?.providers?.find(p => p.id === id);
+function availableMembers() {
+  return PROVIDERS.filter(id => providerInfo(id)?.ok);
+}
+function groupInfo() {
+  return S.newChat ? selected() === 'group' && S.newGroup : S.thread?.grp;
+}
+function groupFields(box, initial, change) {
+  box.replaceChildren();
+  const fields = el('div', 'group-fields'), host = el('select'), label = el('label', '', '主持人');
+  const checks = [];
+  function update() {
+    const members = checks.filter(c => c.checked).map(c => c.value);
+    const wanted = host.value || initial.host;
+    host.replaceChildren(...members.map(id => new Option(NAME[id], id)));
+    if (members.includes(wanted)) host.value = wanted;
+    change({ members, host: host.value });
+  }
+  for (const id of PROVIDERS) {
+    const check = el('input'), row = el('label', 'p-' + id);
+    check.type = 'checkbox'; check.value = id; check.checked = initial.members.includes(id);
+    check.disabled = !check.checked && !providerInfo(id)?.ok;
+    check.onchange = update;
+    checks.push(check); row.append(check, NAME[id]); fields.append(row);
+  }
+  host.onchange = update;
+  label.append(host); fields.append(label); box.append(fields); update();
+}
+
+let editingGroup, editingId;
+$('members').onclick = () => {
+  editingId = S.cur;
+  $('group-error').textContent = '';
+  groupFields($('edit-members'), S.thread.grp, g => {
+    editingGroup = g; $('group-save').disabled = g.members.length < 2;
+  });
+  $('group-edit').showModal();
+};
+$('group-cancel').onclick = () => $('group-edit').close();
+$('group-save').onclick = async () => {
+  try {
+    const id = editingId, { grp } = await api('/api/threads/' + id + '/group', editingGroup, 'POST');
+    $('group-edit').close();
+    if (id === S.cur && S.thread) setThread({ ...S.thread, grp });
+    lazyThreads();
+  } catch (e) { $('group-error').textContent = e.message }
+};
+
+const normalHint = () => settings.sendKey !== 'ctrl-enter' ? '发消息…（Enter 发送，Shift+Enter 换行）' : '发消息…（Ctrl / ⌘ + Enter 发送，Enter 换行）';
+function renderGroup() {
+  const g = groupInfo(), act = S.run?.active, head = $('members');
+  $('new-members').hidden = !S.newChat || !g;
+  head.hidden = !g || S.newChat;
+  $('who').hidden = !!g && !S.newChat;
+  $('model').hidden = $('cooperate').hidden = !!g;
+  if (g) $('effort').hidden = true;
+  $('mention').hidden = !g;
+  $('input').placeholder = g ? '发给 ' + NAME[g.host] + '（主持），打 @ 可以点别人' : normalHint();
+  $('group-state').hidden = !g || !act;
+  if (!g) { $('mentions').hidden = true; return }
+  head.disabled = !!act || reviewBusy(S.run?.review) || S.inflight.has(draftKey());
+  if (S.newChat) return;
+  head.replaceChildren();
+  for (const id of [g.host, ...g.members.filter(x => x !== g.host)]) {
+    if (!id) continue;
+    if (head.childNodes.length) head.append(' · ');
+    const label = NAME[id] + (id === g.host ? '（主持）' : '');
+    head.append(act?.provider === id ? el('b', 'p-' + id, '● ' + label) : label);
+  }
+  if (act) $('group-state').textContent = NAME[act.provider] + ' 正在答' + (act.relay?.n ? '（接力 ' + act.relay.n + '/3）' : '');
+}
+
+let mentionIndex = 0, mentionStart = 0;
+function mentionMenu() {
+  const ta = $('input'), menu = $('mentions'), g = groupInfo();
+  const match = g && /(?<![\w./-])@([a-z]*)$/i.exec(ta.value.slice(0, ta.selectionStart));
+  menu.replaceChildren(); menu.hidden = true;
+  if (!match) return;
+  const caret = ta.selectionStart;
+  mentionIndex = 0; mentionStart = match.index;
+  for (const id of g.members) {
+    if (!NAME[id].toLowerCase().startsWith(match[1].toLowerCase())) continue;
+    const button = el('button', 'p-' + id, NAME[id]);
+    button.type = 'button';
+    button.setAttribute('aria-pressed', String(!menu.childElementCount));
+    button.onclick = () => {
+      if (ta.selectionStart !== caret) return mentionMenu(); // 光标挪走了，别盖掉中间的字
+      ta.setRangeText('@' + NAME[id] + ' ', mentionStart, ta.selectionEnd, 'end');
+      menu.hidden = true; ta.focus(); saveDraft(); autoGrow();
+    };
+    menu.append(button);
+  }
+  menu.hidden = !menu.childElementCount;
+}
+function mentionKey(e) {
+  const menu = $('mentions'), list = menu.children;
+  if (menu.hidden || !list.length) return false;
+  if (e.key === 'Escape') menu.hidden = true;
+  else if (e.key === 'Enter' && !e.shiftKey && !e.ctrlKey && !e.metaKey) list[mentionIndex].click();
+  else if (['ArrowDown', 'ArrowUp'].includes(e.key)) {
+    list[mentionIndex].setAttribute('aria-pressed', 'false');
+    mentionIndex = (mentionIndex + (e.key === 'ArrowDown' ? 1 : -1) + list.length) % list.length;
+    list[mentionIndex].setAttribute('aria-pressed', 'true');
+  } else return false;
+  e.preventDefault(); return true;
+}
+$('mention').onclick = () => {
+  const ta = $('input');
+  ta.setRangeText(/[\w./-]$/.test(ta.value.slice(0, ta.selectionStart)) ? ' @' : '@', ta.selectionStart, ta.selectionEnd, 'end');
+  ta.focus(); saveDraft(); mentionMenu();
+};
+$('input').onclick = mentionMenu;
+$('input').onkeyup = e => { if (['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(e.key)) mentionMenu() };
+$('input').onblur = e => {
+  if (!$('mentions').contains(e.relatedTarget)) $('mentions').hidden = true;
+};
+$('mentions').onmousedown = e => e.preventDefault();
+
 function fillWho(sel, value) {
   const group = el('optgroup'), ai = el('optgroup');
   group.label = '角色'; ai.label = 'AI';
@@ -692,12 +868,20 @@ function fillWho(sel, value) {
   }
   for (const id of PROVIDERS) add(ai, NAME[id], 'p:' + id, id);
   sel.replaceChildren(group, ai);
+  if (sel === $('who') && S.newChat) {
+    const option = new Option('群聊', 'group');
+    option.disabled = availableMembers().length < 2;
+    sel.append(option);
+  }
   sel.value = value;
 }
 function choose(who) {
-  const { provider } = target(who);
-  if (S.newChat) S.newProvider = provider;
-  S.drafts.set(draftKey(), { text: $('input').value, who, picked: false });
+  if (S.newChat && who === 'group' && !S.newGroup) {
+    const members = availableMembers();
+    S.newGroup = { members, host: members.includes('claude') ? 'claude' : members[0] };
+  }
+  if (S.newChat) S.newProvider = who === 'group' ? S.newGroup.host : target(who).provider;
+  S.drafts.set(draftKey(), { ...S.drafts.get(draftKey()), text: $('input').value, who, picked: false });
   if (S.newChat) renderNewChat();
   renderModels(); renderComposer(); warm();
 }
@@ -705,7 +889,7 @@ const warmAt = new Map();
 // 换了答的人或模型：提前把命令行备好（失败不用管，同一会话同一选择 60 秒内只叫一次）
 function warm() {
   const id = S.cur;
-  if (S.newChat || !id || !S.thread || !S.options || S.run?.canSend === false || S.run?.active) return;
+  if (groupInfo() || S.newChat || !id || !S.thread || !S.options || S.run?.canSend === false || S.run?.active) return;
   const { provider, role } = target(selected()); if (!providerInfo(provider)?.ok) return;
   const model = $('model').value, effort = $('effort').hidden ? '' : $('effort').value;
   const body = { provider, role: role || undefined, model: model && model !== 'auto' ? model : undefined, effort: effort || undefined };
@@ -721,7 +905,8 @@ function renderSwitch() {
   $('send').disabled = sending;
   $('who').disabled = busy || sending || !S.options;
   $('who').title = busy ? '等这一轮做完再换' : '';
-  $('switch').hidden = !S.thread || curProvider() === S.thread.provider;
+  renderGroup();
+  $('switch').hidden = !!groupInfo() || !S.thread || curProvider() === S.thread.provider;
   $('switch-note').textContent = '下一句起由 ' + NAME[curProvider()] + ' 接着答，会带上前面的摘要。';
 }
 function autoGrow() {
@@ -730,6 +915,58 @@ function autoGrow() {
   ta.style.height = Math.min(ta.scrollHeight, max) + 'px';
   ta.style.overflowY = ta.scrollHeight > max ? 'auto' : 'hidden';
 }
+function showPics(list = [], box = $('pics')) {
+  box.replaceChildren();
+  for (const pic of list) {
+    const row = el('div');
+    if (pic.id) {
+      const img = el('img');
+      img.src = '/api/attachments/' + pic.id;
+      img.alt = '已贴的图片';
+      row.append(img);
+    } else row.append(el('span', pic.error ? 'bad' : '', pic.error || '正在上传…'));
+    const remove = el('button', '', '删除');
+    remove.type = 'button';
+    remove.onclick = () => { list.splice(list.indexOf(pic), 1); showPics(list, box) };
+    row.append(remove);
+    box.append(row);
+  }
+}
+function attach(e) {
+  const data = e.clipboardData || e.dataTransfer, files = [...data.files];
+  // 从表格、网页复制时，剪贴板里字和图都有，要的是字
+  if (!files.length || e.type === 'paste' && (data.getData('text/plain').trim() || !files.some(f => f.type.startsWith('image/')))) return;
+  e.preventDefault();
+  const other = e.currentTarget === $('first'), key = draftKey();
+  if (other && branch.saving || !other && !key) return;
+  if (!other) saveDraft();
+  const owner = other ? branch : S.drafts.get(key), list = owner.pics ??= [];
+  const box = other ? $('branch-pics') : $('pics');
+  const error = msg => { if (other) $('branch-error').textContent = msg; else setErr(msg) };
+  for (const file of files) {
+    if (!file.type.startsWith('image/') && !/\.(png|jpe?g|webp|gif)$/i.test(file.name)) continue;
+    if (list.length >= 6) { error('一次最多贴 6 张图。'); break }
+    if (file.size > 10 * 1024 * 1024) { error('每张图最多 10 MB。'); continue }
+    const pic = {};
+    list.push(pic);
+    pic.ready = fetch('/api/attachments', { method: 'POST', headers: { 'x-ai-hub': '1' }, body: file })
+      .then(async r => {
+        const data = await r.json();
+        if (r.ok) pic.id = data.id;
+        else pic.error = data.message || '上传失败，请删掉再贴。';
+      }).catch(() => { pic.error = '没传上去，请删掉再贴。' }).finally(() => {
+        // 上传时可能已经切到别的会话，别把图画到另一份草稿里。
+        if (branch?.pics.includes(pic)) showPics(branch.pics, $('branch-pics'));
+        if (list === S.drafts.get(draftKey())?.pics) showPics(list);
+      });
+  }
+  showPics(list, box);
+}
+for (const input of [$('input'), $('first')]) {
+  input.onpaste = input.ondrop = attach;
+}
+document.addEventListener('dragover', e => { if (e.dataTransfer.types.includes('Files')) e.preventDefault() });
+document.addEventListener('drop', e => { if (e.dataTransfer.types.includes('Files')) e.preventDefault() });
 function saveDraft() {
   const k = draftKey(); if (!k) return;
   const draft = S.drafts.get(k) || {};
@@ -743,6 +980,7 @@ function saveDraft() {
 function restoreDraft() {
   const d = S.drafts.get(draftKey()) || {};
   if (d.err) { setErr(d.err); delete d.err } // 离开时发送失败的原因，回来补上
+  showPics(d.pics);
   $('input').value = d.text || '';
   autoGrow();
   renderModels();
@@ -764,13 +1002,13 @@ function renderEfforts(wantEffort) {
   const prev = wantEffort || '';
   const m = providerInfo(pId)?.models?.find(x => x.id === mId);
   const list = mId && m?.efforts?.length ? m.efforts : [];
-  ef.hidden = !list.length;
+  ef.hidden = !!groupInfo() || !list.length;
   ef.replaceChildren(el('option', '', '默认强度')); ef.firstChild.value = '';
   for (const x of list) { const o = el('option', '', x); o.value = x; ef.append(o) }
   ef.value = list.includes(prev) ? prev : '';
 }
 function renderRunControls() {
-  const act = !S.newChat && S.run?.active || null, stop = $('stop'), mode = $('mode'), qbox = $('queued');
+  const run = !S.newChat && S.run?.active || null, act = run?.status === 'finishing' && !run.queued?.length ? null : run, stop = $('stop'), mode = $('mode'), qbox = $('queued');
   stop.hidden = !act && !reviewBusy(S.run?.review); mode.hidden = !act;
   if (!act) { stop.disabled = false; stop.textContent = '停止' }
   if (act) {
@@ -795,12 +1033,14 @@ function renderRunControls() {
 }
 function renderComposer() {
   const show = S.newChat || !!S.thread;
+  $('members').hidden = !S.thread?.grp;
+  $('mentions').hidden = true;
   $('foot').hidden = !show;
-  if (!show) return;
+  if (!show) { $('members').hidden = true; return }
   const blocked = !S.newChat && S.run && S.run.canSend === false;
   $('compose').hidden = blocked; $('nosend').hidden = !blocked;
   if (blocked) $('nosend').textContent = S.run.reason || '这个会话不能继续发消息。';
-  renderRunControls();
+  renderRunControls(); autoGrow(); // 藏着的时候量不出高度，露出来再量一次
 }
 // 发送失败：把话还给输入框（期间新打的字也留着），原因显示出来
 function giveBack(key, text, msg) {
@@ -811,6 +1051,11 @@ function giveBack(key, text, msg) {
   } else {
     const d = S.drafts.get(key) || {}; d.text = d.text ? text + '\n' + d.text : text; if (msg) d.err = msg; S.drafts.set(key, d);
   }
+}
+// 没发出的话接在草稿后面，隔一行
+function putBack(key, text) {
+  if (draftKey() === key) { $('input').value = [$('input').value, text].filter(Boolean).join('\n\n'); saveDraft(); autoGrow(); $('input').focus() }
+  else { const d = S.drafts.get(key) || {}; d.text = [d.text, text].filter(Boolean).join('\n\n'); S.drafts.set(key, d) }
 }
 const dropPending = p => { S.pending = S.pending.filter(x => x !== p); renderPending() };
 // 新会话要等命令行启动才有编号：先切到对话区，画上这句话
@@ -823,34 +1068,48 @@ async function send(e) {
   const key = draftKey();
   if (!key || S.inflight.has(key)) return;
   const text = $('input').value;
-  if (!text.trim()) return;
+  const pics = S.drafts.get(key)?.pics || [];
+  if (pics.some(p => p.error)) return setErr('请先删掉没传上去的图。');
+  if (pics.some(p => !p.id)) {
+    setErr('图片传好后就发送。');
+    await Promise.all(pics.map(p => p.ready));
+    if (key === draftKey()) setErr('');
+    if (key === draftKey() && text === $('input').value && pics === S.drafts.get(key)?.pics) return send(e);
+    return;
+  }
+  if (!text.trim() && !pics.length) return;
+  const images = pics.map(p => p.id);
   setErr('');
   const { provider, role } = target(selected());
   if (!S.options) return setErr(S.optErr || '正在检查可用的 AI，请稍等。');
-  if (!providerInfo(provider)?.ok) return setErr('请先选一个能用的 AI。');
+  const grp = groupInfo();
+  if (grp && (grp.members.length < 2 || !grp.members.includes(grp.host))) return setErr('群聊至少选两家，并从中选主持人。');
+  if (!grp && !providerInfo(provider)?.ok) return setErr('请先选一个能用的 AI。');
   if ((S.run?.active || reviewBusy(S.run?.review)) && pendingSwitch()) return setErr('等这一轮做完再换。');
   const model = $('model').value || undefined;
   const effort = !$('effort').hidden && $('effort').value ? $('effort').value : undefined;
   const picked = S.drafts.get(draftKey())?.picked;
-  const choice = model === 'auto' ? { auto: true } : { model, effort };
+  const choice = grp ? {} : model === 'auto' ? { auto: true } : { model, effort };
   const isNew = S.newChat, targetId = S.cur, token = S.token;
   const cwd = isNew ? $('cwd').value.trim() : '';
   if (isNew && !cwd) { setErr('请先选择或填写文件夹路径。'); $('cwd').focus(); return }
   if (!isNew && (!targetId || !S.thread)) return;
   const mode = !isNew && !$('mode').hidden && $('mode').value ? $('mode').value : undefined;
   // 先上屏：画上这句、清空输入框、显示「正在启动…」，不等后台（它要等命令行起来才回）
-  const p = { id: 'p' + ++pendId, key, text, ord: S.items.at(-1)?.ord ?? 0, base: shownUsers.get(text.trim()) || 0 };
+  const p = { id: 'p' + ++pendId, key, text: text || '[图片]', ord: S.items.at(-1)?.ord ?? 0, base: shownUsers.get((text || '[图片]').trim()) || 0 };
   S.inflight.add(key); S.pending.push(p);
+  $('mentions').hidden = true;
   $('input').value = ''; autoGrow();
-  const d0 = S.drafts.get(key); if (d0) d0.text = '';
+  const d0 = S.drafts.get(key); if (d0) { d0.text = ''; d0.pics = [] }
+  showPics();
   if (isNew) showCreating();
   renderSwitch(); renderPending();
   $('msgs').scrollTop = $('msgs').scrollHeight;
   let failed = null;
   try {
-    const changes = { provider, role }; // 每次都写明：别的窗口可能已经换过人
-    const res = await withForce(force => isNew ? api('/api/chats', { provider, role, cwd, text, ...choice, ...(force && { force: true }) }, 'POST')
-      : api(`/api/threads/${targetId}/send`, { text, ...changes, ...choice, ...(mode && { mode }), ...(force && { force: true }) }, 'POST'));
+    const changes = grp ? {} : { provider, role }; // 每次都写明：别的窗口可能已经换过人
+    const res = await withForce(force => isNew ? api('/api/chats', { ...(grp ? { grp } : changes), cwd, text, images, ...choice, ...(force && { force: true }) }, 'POST')
+      : api(`/api/threads/${targetId}/send`, { text, images, ...changes, ...choice, ...(mode && { mode }), ...(force && { force: true }) }, 'POST'), words => putBack(key, words.join('\n\n')));
     if (res == null) failed = { silent: true }; // 确认框里点了取消
     else if (isNew) {
       const d = S.drafts.get('__new__'); if (d) delete d.who;
@@ -872,11 +1131,17 @@ async function send(e) {
         if (S.pending.includes(p)) { await refresh().catch(() => { }); dropPending(p) } // 这一轮已经结束的话，等记录里出现
       }
     }
-  } catch (err) { failed = { message: err?.message || '发送失败。' } }
+  } catch (err) { failed = { given: err?.given, unsent: err?.unsent, message: err?.message || '发送失败。' } }
   S.inflight.delete(key);
   if (failed) {
     dropPending(p);
-    giveBack(key, text, failed.message);
+    if (!failed.given && pics.length) {
+      const d = S.drafts.get(key) || {};
+      d.pics = pics.concat(d.pics || []);
+      S.drafts.set(key, d);
+      if (draftKey() === key) showPics(d.pics);
+    }
+    giveBack(key, [...(failed.given ? [] : [text]), ...(failed.unsent || [])].join('\n\n'), failed.message);
     if (isNew && token === S.token && S.newChat) { $('stage').hidden = true; $('newbox').hidden = false }
   }
   renderSwitch();
@@ -911,6 +1176,8 @@ function previewBranch() {
 function startBranch(upto, carry = false) {
   if (!S.thread) return;
   branch = { id: S.cur, upto, carry, text: carry ? $('input').value : '' };
+  branch.pics = carry ? [...(S.drafts.get(S.cur)?.pics || [])] : [];
+  showPics(branch.pics, $('branch-pics'));
   const sel = $('branch-who');
   fillWho(sel, carry ? selected() : currentWho());
   if (!carry && sel.selectedOptions[0]?.disabled) sel.value = 'p:' + S.options?.providers?.find(p => p.ok)?.id;
@@ -930,13 +1197,20 @@ $('branch-form').onsubmit = async e => {
   e.preventDefault();
   const source = branch, sel = $('branch-who'), text = $('first').value, token = S.token;
   if (source.saving || !sel.value || sel.selectedOptions[0].disabled) return;
-  if (!text.trim()) {
+  if (source.pics.some(p => p.error)) return $('branch-error').textContent = '请先删掉没传上去的图。';
+  if (source.pics.some(p => !p.id)) {
+    $('branch-error').textContent = '图片传好后就发送。';
+    await Promise.all(source.pics.map(p => p.ready));
+    if (branch === source && $('branch').open) $('branch-form').requestSubmit();
+    return;
+  }
+  if (!text.trim() && !source.pics.length) {
     $('branch-error').textContent = '请先写第一句。';
     $('first').focus();
     return;
   }
   const { provider, role } = target(sel.value);
-  const body = { provider, text, upto: source.upto };
+  const body = { provider, text, images: source.pics.map(p => p.id), upto: source.upto };
   if (role) body.role = role;
   const config = settings.roles[role];
   if (config?.model) {
@@ -954,8 +1228,13 @@ $('branch-form').onsubmit = async e => {
     if (!res) return;
     if (source.carry) {
       const draft = S.drafts.get(source.id);
-      if (draft?.text === source.text) S.drafts.delete(source.id);
-      if (S.cur === source.id && $('input').value === source.text) {
+      // 只收走真的带过去的字和图，删掉没带的、改写过的都留在原会话
+      const same = text === source.text;
+      if (draft?.pics) draft.pics = draft.pics.filter(p => !source.pics.includes(p));
+      if (draft && same && draft.text === source.text) draft.text = '';
+      if (draft && !draft.text && !draft.pics?.length) S.drafts.delete(source.id);
+      if (S.cur === source.id) showPics();
+      if (S.cur === source.id && same && $('input').value === source.text) {
         $('input').value = '';
         renderModels();
       }
@@ -963,6 +1242,7 @@ $('branch-form').onsubmit = async e => {
     setRunning(res.threadId, true); lazyThreads();
     if (token === S.token && branch === source) { $('branch').close(); open(res.threadId) }
   } catch (err) {
+    if (err.unsent?.length) $('first').value += '\n\n' + err.unsent.join('\n\n');
     $('branch-error').textContent = err.message || '没能另开会话，请再试一次。';
   } finally {
     source.saving = sel.disabled = $('first').disabled = $('create').disabled = $('cancel-branch').disabled = false;
@@ -1194,7 +1474,7 @@ function connect() {
   es.addEventListener('progress', () => { lazyStatus(); lazyThreads() });
   es.addEventListener('resync', () => { reloadItems(); reloadSettings(); lazyThreads(); lazyStatus(); lazyRefresh(); if (S.cur) loadRun(S.cur, S.token); if (S.flowId) scheduleFlowRefresh() });
   es.addEventListener('settings', reloadSettings);
-  es.addEventListener('quota', lazyStatus);
+  es.addEventListener('quota', () => { lazyStatus(); if (S.cur && S.run?.runs?.[0]?.status === 'error') loadRun(S.cur, S.token) }); // 出错后才查到额度满了，那张卡片也要跟着变
   es.addEventListener('live', e => {
     const { threadId, active } = JSON.parse(e.data);
     setRunning(threadId, !!active);
@@ -1219,11 +1499,12 @@ function connect() {
     resyncing = true;
     loadRun(S.cur, S.token).finally(() => { resyncing = false });
   });
-  es.addEventListener('open', () => { syncInbox(); if (S.cur) loadRun(S.cur, S.token) });
+  es.addEventListener('open', () => { syncInbox(); reloadSettings(); if (S.cur) loadRun(S.cur, S.token) });
   es.addEventListener('run', e => {
     lazyInbox();
     if (S.flowId) scheduleFlowRefresh();
-    const { threadId } = JSON.parse(e.data);
+    const { threadId, ended } = JSON.parse(e.data);
+    if (ended) notifyEnd(ended);
     lazyThreads();
     if (threadId === S.cur && !S.newChat) { loadRun(threadId, S.token); lazyRefresh() }
     else api(`/api/threads/${threadId}/run`).then(r => setRunning(threadId, !!r.active)).catch(() => { });
@@ -1359,8 +1640,9 @@ $('open-flow').onclick = () => S.cur && openFlow(S.cur);
 window.addEventListener('resize', later(checkClamps, 150));
 $('compose').onsubmit = send;
 $('stop').onclick = stopRun;
-$('input').oninput = () => { autoGrow(); saveDraft(); setErr(''); if ($('input').value) warm() };
+$('input').oninput = () => { mentionMenu(); autoGrow(); saveDraft(); setErr(''); if ($('input').value) warm() };
 $('input').onkeydown = e => {
+  if (!e.isComposing && e.keyCode !== 229 && mentionKey(e)) return;
   if (e.key === 'Enter' && !e.shiftKey) {
     if (e.isComposing || e.keyCode === 229) return;
     if (settings.sendKey === 'ctrl-enter' && !e.ctrlKey && !e.metaKey) return;
@@ -1388,6 +1670,37 @@ $('q').oninput = later(async () => {
   const q = $('q').value.trim(); S.q = q; if (q.length < 2) { S.results = null; return renderList() }
   const r = await api('/api/search?mine=1&q=' + encodeURIComponent(q)); if (q === S.q) { S.results = r.results; renderList() }
 }, 200);
+let count = ''; // 只去掉自己加的那段，会话名本来就带「(12) 」的不动
+function updateTitle() {
+  const title = document.title.startsWith(count) ? document.title.slice(count.length) : document.title;
+  count = itemsToRead.length ? '(' + itemsToRead.length + ') ' : '';
+  const next = count + title;
+  if (document.title !== next) document.title = next;
+}
+new MutationObserver(updateTitle).observe(document.querySelector('title'), { childList: true });
+
+function notificationBody(kind, enabled, watching, seen) {
+  if (!enabled || watching || seen) return;
+  return { done: '做完了', error: '出错了', needs_you: '等你来定' }[kind];
+}
+// 只有实时结束事件会叫这里，重连时只刷新待处理数。
+const notified = new Set();
+async function notifyEnd(id) {
+  if (!settings.notify || window.Notification?.permission !== 'granted') return;
+  try {
+    const { items } = await api('/api/inbox');
+    const item = items.find(i => i.runId === id);
+    if (!item) return;
+    const watching = S.cur === item.threadId && !document.hidden && document.hasFocus() &&
+      !$('stage').hidden && $('stage').getClientRects().length && !$('inbox').open;
+    const body = notificationBody(item.kind, settings.notify, !!watching, notified.has(id + item.kind));
+    notified.add(id + item.kind); // 做完之后又要你定，还得再说一声
+    if (notified.size > 500) notified.delete(notified.values().next().value);
+    if (!body) return;
+    const n = new Notification(item.title || '新会话', { body, tag: id });
+    n.onclick = () => { window.focus(); n.close(); $('inbox').close(); open(item.threadId) };
+  } catch { }
+}
 let inboxVersion = 0, itemsToRead = [];
 const lazyInbox = later(syncInbox, 100);
 async function syncInbox() {
@@ -1395,7 +1708,7 @@ async function syncInbox() {
   try {
     const { items, running } = await api('/api/inbox');
     if (version !== inboxVersion) return;
-    itemsToRead = items;
+    itemsToRead = items; updateTitle();
     $('stop-all').hidden = !running.length;
     $('inbox-btn').hidden = !items.length;
     $('inbox-btn').textContent = '等你处理 · ' + items.length;
@@ -1434,8 +1747,11 @@ $('stop-all').onclick = async () => {
 };
 window.addEventListener('focus', markSeen);
 document.addEventListener('visibilitychange', markSeen);
-const { reload: reloadSettings, optionsChanged } = initSettings(api, $, el, () => {
-  $('input').placeholder = settings.sendKey === 'enter' ? '发消息…（Enter 发送，Shift+Enter 换行）' : '发消息…（Ctrl / ⌘ + Enter 发送，Enter 换行）';
+let askingNotify = false;
+const { reload: reloadSettings, save: saveSetting, optionsChanged } = initSettings(api, $, el, () => {
+  $('notify').checked = !!settings.notify;
+  $('notify').disabled = askingNotify;
+  $('input').placeholder = normalHint();
   if (S.newChat) { S.newProvider = curProvider(); renderNewChat() }
   if (draftKey()) { renderModels(); renderRunControls(); autoGrow() }
   if ($('branch').open && !branch.saving) {
@@ -1447,5 +1763,19 @@ const { reload: reloadSettings, optionsChanged } = initSettings(api, $, el, () =
   ++S.token;
   enterFlows('settings', null);
 }, () => S.options?.providers || []);
+const toggle = $('notify');
+$('settings').querySelectorAll('section')[1].append(toggle.parentElement, $('notify-error'));
+toggle.onchange = async () => {
+  const on = toggle.checked;
+  toggle.disabled = askingNotify = true;
+  $('notify-error').textContent = '';
+  try {
+    if (on && (!window.Notification || await Notification.requestPermission() !== 'granted'))
+      return $('notify-error').textContent = '浏览器没允许通知，请在网站设置里打开通知权限。';
+    await saveSetting('notify', on);
+  } catch { $('notify-error').textContent = '没能打开通知，请再试一次。' }
+  finally {
+    askingNotify = false; toggle.checked = !!settings.notify; toggle.disabled = false }
+};
 renderFilters(); renderStatus(); connect(); loadOptions();
 loadThreads().catch(() => { $('list').replaceChildren(el('p', 'note', '后台没有响应，确认它还开着。')) });

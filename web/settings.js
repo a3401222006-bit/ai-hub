@@ -48,7 +48,7 @@ export function initSettings(api, $, el, changed, show, providers) {
         input.value = settings[key];
         return;
       }
-      const value = ['autoPick', 'autoReview'].includes(key) ? input.value === 'true' : choices ? input.value : input.valueAsNumber;
+      const value = ['autoPick', 'autoReview', 'delegate'].includes(key) ? input.value === 'true' : choices ? input.value : input.valueAsNumber;
       save(key, value);
     };
     controls.set(key, input);
@@ -73,8 +73,10 @@ export function initSettings(api, $, el, changed, show, providers) {
   field(chat, 'sendKey', '发送键', { enter: 'Enter', 'ctrl-enter': 'Ctrl / ⌘ + Enter' });
   field(chat, 'busyMode', '忙时发送', { steer: '插话', queue: '排队', interrupt: '打断' });
   field(chat, 'autoPick', '默认自动选模型和强度', { true: '开', false: '关' });
-  chat.append(el('p', 'note', '自动选择时，会把这句话发给 Jev 判断难度，Jev 连不上时改由 GPT 判断，多等几秒。里面的密码和密钥会先遮掉。'));
+  chat.append(el('p', 'note', '自动选择时，会把这句话发给 Jev 判断难度，Jev 连不上时按本机的规则估，不用等。里面的密码和密钥会先遮掉。'));
   const team = section('协作');
+  field(team, 'delegate', 'AI 可以互相请教', { false: '关', true: '开' });
+  team.append(el('p', 'note', '默认关。打开后会多用一点额度，被请的 AI 只能看，不能改。'));
   field(team, 'autoReview', '自动复核', { false: '关', true: '开' });
   field(team, 'reviewer', '谁来复核', { auto: '自动', claude: 'Claude', codex: 'GPT', antigravity: 'Gemini' });
   team.append(el('p', 'note', '做完改了文件，就请另一家看这一轮。会发给它你的原话、最后的回答和改动，密钥会先遮住。'));
@@ -217,5 +219,5 @@ export function initSettings(api, $, el, changed, show, providers) {
   reload();
   check();
   setInterval(check, 600000);
-  return { reload, optionsChanged: () => editors.forEach(draw => draw()) };
+  return { reload, save, optionsChanged: () => editors.forEach(draw => draw()) };
 }
