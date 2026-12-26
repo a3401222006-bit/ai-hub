@@ -91,8 +91,9 @@ test('打开前被换成别的文件，拒绝读取和覆盖',async t=>{
   const {hash}= (await req('file?path=race.txt')).json()
   const openFile=fs.promises.open
   let swap=false
+  const real=fs.realpathSync.native(target)
   t.mock.method(fs.promises,'open',async function(file,...args){
-    if(swap&&file===target){
+    if(swap&&file===real){
       swap=false
       fs.renameSync(target,target+'.old')
       fs.writeFileSync(target,'换过了')

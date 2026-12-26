@@ -37,16 +37,32 @@ async function inspect(file){
   if(await fs.realpath(file)!==file)throw forbidden()
   return info
 }
+// Windows 的短名（RUNNER~1 这种）换成全名，只换名字、不跟着联接走
+export async function fullName(dir){
+  dir=path.resolve(dir)
+  if(!win||!/~\d/.test(dir))return dir
+  let cur=path.parse(dir).root
+  for(const part of dir.slice(cur.length).split(path.sep).filter(Boolean)){
+    let next=path.join(cur,part)
+    if(/~\d/.test(part)){
+      const real=await fs.realpath(next)
+      if(path.dirname(real).toLowerCase()!==cur.toLowerCase()||(await stat(next)).isSymbolicLink())throw forbidden()
+      next=real
+    }
+    cur=next
+  }
+  return cur
+}
 async function folder(cwd,protectedDirs){
   if(!cwd||!path.isAbsolute(cwd))throw new HubError(404,'no_folder','这个会话没有可用的文件夹。')
   if(win&&!/^[a-z]:[\\/]/i.test(cwd))throw forbidden()
   if((await stat(cwd)).isSymbolicLink())throw forbidden()
   const root=await fs.realpath(cwd)
   // 会话里的目录也可能被换成联接，不能把指向的新地方直接当作项目。
-  const expected=path.resolve(cwd)
+  const expected=await fullName(cwd)
   if(win?root.toLowerCase()!==expected.toLowerCase():root!==expected)throw forbidden()
   if(root===path.parse(root).root||!((await stat(root)).isDirectory()))throw forbidden()
-  const blocked=protectedDirs.map(d=>path.resolve(d).toLowerCase())
+  const blocked=await Promise.all(protectedDirs.map(async d=>(await fullName(d).catch(()=>path.resolve(d))).toLowerCase()))
   // ChatGPT 的「项目」就放在 .codex 下面，那里是用户自己的文件夹；其余原厂文件夹不开。
   const parts=root.split(path.sep),own=parts.findIndex(x=>/^\.chatgpt-projects$/i.test(x))
   if(parts.some((x,i)=>nativeDir.test(x)&&!(i===own-1&&parts.length>own+1)))throw forbidden()
@@ -74,7 +90,7 @@ async function folder(cwd,protectedDirs){
     }catch(e){await fd.close();throw e}
   }
   await check()
-  return {root,check,open}
+  return {root,given:path.resolve(cwd),check,open} // given：会话里记的写法，可能带短名
 }
 
 async function list(dir,box,changed){
@@ -357,14 +373,17 @@ async function input(i){
     return o.message.content.find(b=>b.id===i.native_key)?.input
   }finally{await fd.close()}
 }
-function tools(map,i,x,root){
+function tools(map,i,x,{root,given}){
   const files=i.tool_name==='FileChange'?x.changes??x:[x]
   const entries=Array.isArray(files)?files.map(c=>[c?.path,c]):Object.entries(files)
   for(const [key,c] of entries){
     if(!c||typeof c!=='object')continue
     let file=c.file_path??c.path??key
     if(typeof file!=='string')continue
-    if(path.isAbsolute(file))file=path.relative(root,file)
+    if(path.isAbsolute(file)){
+      const short=path.relative(given,file)
+      file=short&&!short.startsWith('..')&&!path.isAbsolute(short)?short:path.relative(root,file)
+    }
     try{file=relative(file)}catch{continue}
     const d=map.get(file)??delta(file)
     map.set(file,d)
@@ -440,7 +459,7 @@ function history(db,chat,id,box,preview){
   const diffArgs=['diff-tree','-r','--no-renames','--no-ext-diff','--no-textconv']
   function rounds(){
     const runs=P('SELECT * FROM runs WHERE thread_id=? AND ended_at IS NOT NULL ORDER BY started_at DESC LIMIT 30').all(id)
-      .filter(r=>path.resolve(r.cwd)===box.root||process.platform==='win32'&&path.resolve(r.cwd).toLowerCase()===box.root.toLowerCase())
+      .filter(r=>[box.root,box.given].some(d=>path.resolve(r.cwd)===d||process.platform==='win32'&&path.resolve(r.cwd).toLowerCase()===d.toLowerCase()))
     const turns=P(`SELECT t.id,v.provider,t.started_at at,t.ended_at endedAt,
       (SELECT text FROM items WHERE thread_id=v.thread_id AND turn_id=t.id AND kind='message' AND author=v.provider ORDER BY ord DESC LIMIT 1) answer
       FROM turns t JOIN natives v ON v.id=t.native_ref WHERE v.thread_id=?
@@ -496,7 +515,7 @@ function history(db,chat,id,box,preview){
         for(const i of records){
           try{
             const x=await input(i)
-            if(x)tools(a.details,i,x,box.root)
+            if(x)tools(a.details,i,x,box)
           }catch{}
         }
       }

@@ -1,5 +1,6 @@
 // 记忆和规则：把三家开工前会读的全局规则、项目规则和记忆集中在一页里看清、改得动。
 // 只碰现查名单里的文件，别的一律不给读写。
+import {fullName} from './files.mjs'
 import fs from 'node:fs/promises'
 import {constants} from 'node:fs'
 import path from 'node:path'
@@ -277,7 +278,7 @@ export function memoryApi(db,{home,sourceHome=os.homedir(),emit=()=>{}}={}){
         if(!s.isDirectory())continue
         const real=await fs.realpath(cwd)
         if(real===path.parse(real).root)continue
-        const exp=path.resolve(cwd)
+        const exp=await fullName(cwd)
         if(WIN?real.toLowerCase()!==exp.toLowerCase():real!==exp){rejectedProjects.push(cwd);continue}
         recent.push({cwd,real,name:projectName(cwd)})
       }catch{}

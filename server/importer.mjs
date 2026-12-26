@@ -195,8 +195,8 @@ if(parentPort&&workerData?.sourceHome){
     for(const [dir] of roots){
       const file=path.join(workerData.sourceHome,dir)
       if(watches.has(file))continue
-      try{
-        const watch=fs.watch(file,{recursive:true},()=>{
+      try{ // 路径里有 RUNNER~1 这种短名时，直接监听会让整个 Node 崩掉，先换成全名
+        const watch=fs.watch(fs.realpathSync.native(file),{recursive:true},()=>{
           clearTimeout(timer)
           timer=setTimeout(run,300)
         })
