@@ -20,7 +20,7 @@ const cells = l => l.trim().replace(/^\||\|$/g, '').split('|').map(c => c.trim()
 export function copyButton(text) {
   const b = el('button');
   b.type = 'button'; b.className = 'copy-btn';
-  const label = value => { b.dataset.label = value; b.setAttribute('aria-label', value) };
+  const label = value => { b.dataset.label = b.title = value; b.setAttribute('aria-label', value) };
   label('复制');
   let timer;
   b.onclick = async e => {

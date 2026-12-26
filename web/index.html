@@ -45,6 +45,8 @@
     <button id="another" hidden>另开会话</button>
     <button id="back-flow" type="button" hidden>回到流程图</button>
     <button id="open-flow" type="button" hidden>派活</button>
+    <button id="pins" popovertarget="pin-list" hidden></button>
+    <div id="pin-list" popover></div>
     <button id="more" aria-label="会话操作" aria-haspopup="menu" aria-expanded="false" popovertarget="actions" hidden>&ctdot;</button>
     <div id="actions" popover role="menu">
     <button role="menuitem" id="tags" aria-haspopup="dialog">标签</button>
@@ -62,7 +64,7 @@
   </dialog>
   <dialog id="branch" aria-label="另开会话">
     <form id="branch-form" class="field">
-      <strong>另开会话</strong>
+      <strong id="branch-title">另开会话</strong><small id="edit-note" hidden>会另开一个会话，原来的不变</small>
       <label>谁来答 <select id="branch-who"></select></label>
       <label class="field">第一句<textarea id="first" rows="4"></textarea></label>
       <div id="branch-pics" class="pics" aria-live="polite"></div>

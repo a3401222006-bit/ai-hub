@@ -144,3 +144,29 @@ export function decodeDrafts(raw) {
   } catch { }
   return new Map();
 }
+
+export function relativeTime(at, now = Date.now()) {
+  const mins = Math.floor((now - at) / 60000);
+  if (mins < 1) return '刚刚';
+  if (mins < 60) return mins + '分钟前';
+  const d = new Date(at), today = new Date(now);
+  const clock = d.toTimeString().slice(0, 5);
+  return d.toDateString() === today.toDateString() ? clock : d.toLocaleDateString('zh-CN') + ' ' + clock;
+}
+export function speechText(text) {
+  return text.replace(/^ *(\x60{3,}|~{3,})[^\n]*\n[\s\S]*?(?:^ *\1[ \t]*$|(?![\s\S]))/gm, '')
+    .replace(/!?\[([^\]]*)\]\([^)]*\)/g, '$1').replace(/(?:https?|file):\/\/[^\s，。]+/g, '')
+    .replace(/^ *[-+>] +|[*#_\x60~|]/gm, '').trim();
+}
+export function quoteText(text, selected = '') {
+  return (selected.trim() || Array.from(text).slice(0, 200).join('')).replace(/^/gm, '> ') + '\n\n';
+}
+export function mergeDraft(prefix, draft) {
+  return prefix + draft;
+}
+export function undoMatch(item, users, runs) {
+  const close = (u, r) => Math.abs(u.createdAt - r.startedAt) <= 2000;
+  const matches = runs.filter(r => close(item, r));
+  const run = matches[0];
+  if (matches.length === 1 && run.canUndo && !run.undone && users.filter(u => close(u, run)).length === 1) return run;
+}
