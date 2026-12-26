@@ -16,7 +16,7 @@ function record(n,s,line,put,clear){
   const p=o.payload||{},m=o.message
   const stamp=o.timestamp??o.created_at??p.timestamp
   const at=typeof stamp==='number'?stamp:Date.parse(stamp)
-  const good=Number.isFinite(at)&&Math.abs(at)<=8640000000000000
+  const good=at>=1577836800000&&at<=Date.now()+86400000 // 2020 年以前和未来的都是坏时间
   function add(key,model,input,cache,output){
     if(key==null||!good)return
     put.run(String(key),n.id,at,typeof model==='string'?model:null,s.effort??null,count(input),count(cache),count(output))
@@ -41,7 +41,8 @@ function record(n,s,line,put,clear){
       s.effort=typeof p.effort==='string'?p.effort:null
       return
     }
-    if(o.type==='token_usage_record'&&typeof p.response_id==='string'&&p.response_id&&good&&Number.isFinite(p.usage?.input_tokens)){
+    if(o.type==='token_usage_record'&&typeof p.response_id==='string'&&p.response_id&&good&&Number.isSafeInteger(p.usage?.input_tokens)&&
+        p.usage.input_tokens>=count(p.usage.cached_input_tokens)){
       // 新格式可能在下一批才出现，之前暂记的旧读数整批撤掉。
       if(!s.modern)clear.run(n.id)
       s.modern=true
@@ -233,8 +234,7 @@ function reader(db){
     // 整次汇总看同一时刻的库，补旧记录时不会读到一半新一半旧
     db.exec('BEGIN')
     try{
-      const {version,done,total}=db.prepare(`SELECT (SELECT value FROM meta WHERE key='usage_revision')
-          ||'/'||count(cwd)||'/'||count(parent_native_id)||'/'||count(*) FILTER(WHERE origin='app') version,
+      const {version,done,total}=db.prepare(`SELECT (SELECT value FROM meta WHERE key='usage_revision') version,
         count(*) FILTER(WHERE state='active') total,
         count(*) FILTER(WHERE state='active' AND usage_offset=read_offset AND usage_state IS NOT NULL) done
         FROM natives`).get()

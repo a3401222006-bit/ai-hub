@@ -148,6 +148,9 @@ test('接口校验和缓存更新',async t=>{
   const db=open(env.home)
   try{scan(db,env.sourceHome)}finally{db.close()}
   assert.equal((await get('?days=7&who=me')).json().totals.replies,2)
+  const db2=open(env.home)
+  try{db2.exec("UPDATE natives SET cwd='C:\\换了\\新项目'")}finally{db2.close()}
+  assert.equal((await get('?days=7&who=me')).json().projects[0].name,'新项目')
   assert.equal((await get('/quota?days=30')).status,200)
 })
 
@@ -156,7 +159,9 @@ test('格式怪的行跳过，不清掉已有读数，后面的照常算',t=>{
   const f=writeLines(codexPath(sourceHome,'odd.jsonl'),[event('session_meta',{}),old])
   run()
   assert.equal(rows().length,1)
-  const lines=[event('token_usage_record',{response_id:'empty',usage:{}}),{...modern('far'),timestamp:9e15},
+  const lines=[event('token_usage_record',{response_id:'empty',usage:{}}),
+    event('token_usage_record',{response_id:'minus',usage:{input_tokens:-1,cached_input_tokens:50,output_tokens:1}}),
+    {...modern('ancient'),timestamp:-8e15},{...modern('far'),timestamp:9e15},
     {...modern('strange'),timestamp:{toString:null}},event('turn_context',{model:{a:1}}),null,7]
   fs.appendFileSync(f,lines.map(x=>JSON.stringify(x)).join('\n')+'\n')
   run()

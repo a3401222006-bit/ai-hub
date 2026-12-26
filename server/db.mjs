@@ -102,6 +102,10 @@ export function open(home){
       CREATE INDEX IF NOT EXISTS usage_native ON usage(native_ref,at);
       CREATE INDEX IF NOT EXISTS quotas_time ON quotas(taken_at);
       INSERT OR IGNORE INTO meta VALUES('usage_revision','0');
+      -- 会话换了文件夹或来源，统计的归属也要重算
+      CREATE TRIGGER IF NOT EXISTS usage_owner AFTER UPDATE OF cwd,parent_native_id,origin ON natives
+        WHEN old.cwd IS NOT new.cwd OR old.parent_native_id IS NOT new.parent_native_id OR old.origin IS NOT new.origin
+        BEGIN UPDATE meta SET value=value+1 WHERE key='usage_revision'; END;
       PRAGMA user_version=10;`)
   })
   // 查询用的索引：不挂 user_version（老版本打开也无妨，缺了只是慢），每次打开只在缺的时候补

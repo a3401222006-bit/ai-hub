@@ -22,6 +22,8 @@ button[data-icon]:not([hidden]){display:inline-flex;align-items:center;gap:7px}
 .tools button[data-icon]:not([hidden]){justify-content:center;gap:0}
 /* 只剩图标：字还在，读屏和悬停说明照用 */
 button.ico,#head button.ico,#side header button.ico{font-size:0;gap:0;justify-content:center;width:32px;height:32px;min-height:0;padding:0;border-color:transparent;color:var(--mu);flex:none}
+/* 藏起来的文字也算一格，留着空隙会把图标挤偏 */
+button.ico[data-icon]:not([hidden]){gap:0;justify-content:center}
 button.ico::before{width:18px;height:18px}
 button.ico:hover:not(:disabled),button.ico[aria-expanded=true]{color:var(--tx)}
 #side header .ico{margin-left:auto}
