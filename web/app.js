@@ -18,6 +18,7 @@ import { schedulesFeature } from '/schedules.js';
 import { memoryPage } from '/memory.js';
 import { commandPalette } from '/palette.js';
 import { arrivals } from '/arrivals.js';
+import * as desktop from '/desktop.js';
 const $ = id => document.getElementById(id);
 const NAME = { claude: 'Claude', codex: 'GPT', antigravity: 'Gemini', jev: 'Jev', user: '你', peer: '别的会话', system: '系统' };
 const JEV = { pass: 'Jev 放行', check: 'Jev 要人看', fail: 'Jev 判没交出结果', none: 'Jev 没跑' };
@@ -1602,6 +1603,8 @@ function attach(e) {
   // 从表格、网页复制时，剪贴板里字和图都有，要的是字
   if (!files.length || e.type === 'paste' && (data.getData('text/plain').trim() || !files.some(f => f.type.startsWith('image/')))) return;
   e.preventDefault();
+  const plain = files.filter(f => !f.type.startsWith('image/') && !/\.(png|jpe?g|webp|gif)$/i.test(f.name));
+  if (desktop.inApp && plain.length && e.currentTarget !== $('first')) desktop.drop(plain);
   const other = e.currentTarget === $('first'), key = draftKey();
   if (other && branch.saving || !other && !key) return;
   if (!other) saveDraft();
@@ -2362,6 +2365,7 @@ function connect() {
   es.addEventListener('progress', () => { lazyStatus(); lazyThreads(); board.schedule() });
   es.addEventListener('resync', () => { compare.schedule(); board.schedule(); schedules.onUpdate(); reloadItems(); reloadSettings(); lazyThreads(); lazyStatus(); lazyRefresh(); if (S.cur) loadRun(S.cur, S.token); if (S.flowId) scheduleFlowRefresh() });
   es.addEventListener('settings', reloadSettings);
+  desktop.on('resume', () => es.dispatchEvent(new Event('resync'))); // 电脑睡醒，中间可能漏了更新
   es.addEventListener('quota', () => { lazyStatus(); if (S.cur && S.run?.runs?.[0]?.status === 'error') loadRun(S.cur, S.token) }); // 出错后才查到额度满了，那张卡片也要跟着变
   es.addEventListener('live', e => {
     const { threadId, active } = JSON.parse(e.data);
@@ -2557,6 +2561,7 @@ document.addEventListener('keydown', e => {
     e.preventDefault();
     palette.show(); return;
   }
+  if (desktop.inApp && mod && !e.altKey && !e.shiftKey && key === 'f') { e.preventDefault(); desktop.ask('find'); return }
   if (e.altKey && !mod && !e.shiftKey && /^Digit[123]$/.test(e.code) && !document.querySelector('dialog[open]') && !$('foot').hidden && !$('compose').hidden) {
     const id = PROVIDERS[e.code.at(-1) - 1];
     e.preventDefault();
@@ -2918,6 +2923,21 @@ function renderWelcome() {
   reconcile(box, entries, welcomeCache);
   box.hidden = false;
 }
+// 在自己的窗口里才有的
+if (desktop.inApp) {
+  desktop.followTheme();
+  $('dictate').hidden = $('browse').hidden = false;
+  $('dictate').onclick = () => { $('input').focus(); desktop.ask('dictate') };
+  $('browse').onclick = () => { $('folder-pop').hidePopover(); desktop.ask('folder', { path: $('cwd').value.trim() }) };
+  $('in-terminal').onclick = () => { actions.hidePopover(); desktop.ask('terminal', { cwd: currentProject() || '' }) };
+  actions.addEventListener('beforetoggle', () => { $('in-terminal').hidden = !currentProject() });
+  desktop.on('folder', ({ path }) => { if (!S.newChat) return; $('cwd').value = path; $('cwd').oninput(); $('input').focus() });
+  desktop.on('paths', ({ paths }) => {
+    const ta = $('input'); if (!ta.getClientRects().length || ta.disabled) return;
+    ta.setRangeText(desktop.quotePaths(paths), ta.selectionStart, ta.selectionEnd, 'end'); ta.oninput(); ta.focus();
+  });
+  desktop.on('new', () => openNewChat());
+}
 async function resume() {
   const id = readLocal('thread');
   if (S.token || document.activeElement === $('q')) return;
@@ -2943,6 +2963,7 @@ async function resume() {
   } catch { } finally { resuming = null }
 }
 S.resuming = true;
+desktop.ask('ready');
 resume().finally(() => { S.resuming = false; renderWelcome() }); findLost().catch(() => { });
 renderFilters(); renderStatus(); connect(); loadOptions();
 loadThreads().catch(() => { $('list').replaceChildren(el('p', 'note', '后台没有响应，确认它还开着。')) });

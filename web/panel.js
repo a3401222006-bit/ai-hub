@@ -1,4 +1,5 @@
 import { tokens, csv, references, locationOf, products, changedWords } from './code.js'
+import { inApp, ask } from './desktop.js'
 
 export function sidePanel({ $, el, api, NAME, markdown, undoRun, readLocal, storeLocal, running, folder, quote }) {
   const root = $('panel'), toggle = $('panel-toggle'), shade = $('panel-shade'), main = $('main')
@@ -423,6 +424,7 @@ export function sidePanel({ $, el, api, NAME, markdown, undoRun, readLocal, stor
         catch { copy.textContent = '请手动复制：'+path }
       })
       const reveal = button('在资源管理器里显示', () => {
+        if (inApp) { menu.hidePopover(); ask('reveal',{path:/^([a-z]:|[\\/]{2})/i.test(path)?path:[folder(),path].filter(Boolean).join('\\')}); return }
         menu.replaceChildren(hint('在资源管理器地址栏粘贴这个路径：'))
         const address = field('文件路径')
         address.value = [folder(),path].filter(Boolean).join('\\').replaceAll('/','\\')

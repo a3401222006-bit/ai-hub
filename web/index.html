@@ -88,6 +88,7 @@
     <button role="menuitem" data-icon="tag" id="tags" aria-haspopup="dialog">标签</button>
     <button role="menuitem" data-icon="export" id="export" aria-haspopup="dialog">导出</button>
     <button role="menuitem" data-icon="pin" id="pin" type="button">置顶</button>
+    <button role="menuitem" data-icon="terminal" id="in-terminal" type="button" hidden>在终端里打开</button>
     <button role="menuitem" data-icon="edit" id="rename" type="button">改名</button>
     <button role="menuitem" data-icon="archive" id="archive" type="button">归档</button>
     </div>
@@ -193,6 +194,7 @@
         </div>
         <div class="acts">
           <button id="mode-btn" class="pill" type="button" popovertarget="mode-pop" aria-haspopup="menu" hidden></button>
+          <button id="dictate" class="ico" data-icon="mic" title="说话输入（Win+H）" type="button" hidden>说话输入</button>
           <button id="add-pic" class="ico" data-icon="image" title="加图片（也可以粘贴或拖进来）" type="button">加图片</button>
           <button id="stop" class="ico" data-icon="stop" title="停止（输入框空着时按 Esc）" type="button" hidden>停止</button>
           <button id="send" class="ico" data-icon="send" title="发送" type="submit">发送</button>
@@ -211,6 +213,7 @@
       <label class="pick-head" for="cwd">在哪个文件夹里干活</label>
       <input id="cwd" type="text" list="folders" placeholder="粘贴完整路径" autocomplete="off">
       <datalist id="folders"></datalist>
+      <button id="browse" data-icon="folder" type="button" hidden>浏览…</button>
       <div id="recent"></div>
     </div>
     <div id="role-pop" class="pick" popover role="menu" aria-label="按角色选"></div>

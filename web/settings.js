@@ -4,6 +4,8 @@ export const styles = {
   terminal: '终端', rack: '机架', chart: '夜图', day: '白昼'
 };
 const root = globalThis.document?.documentElement.dataset || {};
+import { inApp, ask, on } from './desktop.js';
+let appPrefs;
 export const roles = { decide: '拍板', do: '执行', advise: '军师', review: '复核' };
 const defaults = {
   decide: { provider: 'claude', model: 'opus', effort: '', readOnly: false, prompt: '你负责拍板：先弄清目标，再给一个明确的决定和理由，说明放弃了什么。涉及钱、目标、内容取舍的问用户。' },
@@ -332,6 +334,21 @@ export function initSettings(api, $, el, changed, show, providers, openMemory) {
   const shortcuts = el('div', 'preference');
   shortcuts.append(keys);
   chat.append(shortcuts);
+  // 自己的窗口才有的两项；存在这台电脑上，不跟别的设置一起
+  if (inApp) {
+    const app = section('软件');
+    for (const [key, title, note] of [['autostart', '开机时自动开', '开机后先藏在右下角托盘里，定时任务就不会漏跑。'],
+      ['closeExits', '点关闭就关掉窗口', '不留托盘图标。正在干的活和定时任务照常跑。']]) {
+      const row = el('div', 'preference'), copy = el('div'), right = el('div', 'choice'), sw = el('input');
+      row.dataset.title = title;
+      copy.append(el('strong', '', title), el('div', 'explain', note));
+      sw.type = 'checkbox'; sw.setAttribute('role', 'switch'); sw.setAttribute('aria-label', title);
+      sw.onchange = () => ask('prefs', { [key]: sw.checked });
+      (appPrefs ??= {})[key] = sw;
+      right.append(sw); row.append(copy, right); app.append(row);
+    }
+    on('prefs', p => { for (const key in appPrefs) appPrefs[key].checked = !!p[key] });
+  }
   const models = section('模型和额度');
   field(models, 'autoPick', '新的一句怎么选模型', '', { true: '按难度自动', false: '用各家默认' });
   field(models, 'lowQuota', '额度用到多少提醒', '到这条线，额度条变黄，自动选的档降一档，也不再自动请这一家帮忙。');

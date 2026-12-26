@@ -1,47 +1,427 @@
-// 双击打开「AI 总管」：后台没开就拉起来（没有黑窗口），再用 Edge 的应用窗口显示。
+// 「AI 总管」的窗口：拉起后台，用系统自带的 WebView2 显示界面，管托盘、标题栏颜色、通知和几件网页做不到的事。
+// 后台（node）是独立的：关窗口、窗口崩了都不影响正在干的活和定时任务；托盘里点「退出」才一起停。
 using System;
+using System.Collections.Generic;
 using System.Diagnostics;
+using System.Drawing;
 using System.IO;
 using System.Net;
+using System.Reflection;
+using System.Runtime.CompilerServices;
+using System.Runtime.InteropServices;
+using System.Security.Cryptography;
+using System.Text;
 using System.Threading;
+using System.Threading.Tasks;
+using System.Web.Script.Serialization;
 using System.Windows.Forms;
+using Microsoft.Web.WebView2.Core;
+using Microsoft.Web.WebView2.WinForms;
+using Microsoft.Win32;
+
+[assembly: AssemblyTitle("AI 总管")]
+[assembly: AssemblyProduct("AI 总管")]
+[assembly: AssemblyVersion("1.0.0.0")]
+
+static class Native {
+  [DllImport("dwmapi.dll")] public static extern int DwmSetWindowAttribute(IntPtr h, int attr, ref int v, int size);
+  [DllImport("user32.dll")] public static extern bool AllowSetForegroundWindow(int pid);
+  [DllImport("user32.dll")] public static extern bool SetForegroundWindow(IntPtr h);
+  [DllImport("user32.dll")] public static extern IntPtr GetForegroundWindow();
+  [DllImport("user32.dll")] public static extern uint GetDpiForSystem();
+  [StructLayout(LayoutKind.Sequential)] public struct RECT { public int L, T, R, B; }
+  [DllImport("user32.dll", SetLastError = true)] public static extern uint SendInput(uint n, INPUT[] inputs, int size);
+  [StructLayout(LayoutKind.Sequential)] public struct INPUT { public uint type; public KEYBDINPUT ki; public long pad; }
+  [StructLayout(LayoutKind.Sequential)] public struct KEYBDINPUT { public ushort vk, scan; public uint flags, time; public IntPtr extra; }
+  static INPUT Key(ushort vk, bool up) { var i = new INPUT(); i.type = 1; i.ki.vk = vk; i.ki.flags = up ? 2u : 0u; return i; }
+  // 系统自带的语音输入条
+  public static void WinH() {
+    var k = new[] { Key(0x5B, false), Key(0x48, false), Key(0x48, true), Key(0x5B, true) };
+    SendInput((uint)k.Length, k, Marshal.SizeOf(typeof(INPUT)));
+  }
+  static void Set(IntPtr h, int attr, int v) { try { DwmSetWindowAttribute(h, attr, ref v, 4); } catch { } }
+  static int Bgr(Color c) { return c.R | c.G << 8 | c.B << 16; }
+  public static bool Dark(Color c) { return c.R * 299 + c.G * 587 + c.B * 114 < 128000; }
+  public static void Paint(IntPtr h, Color c) {
+    Set(h, 20, Dark(c) ? 1 : 0); Set(h, 35, Bgr(c)); Set(h, 36, Bgr(c)); // 名字左栏里就有，标题栏上不再写一遍
+  }
+  public static void Round(IntPtr h) { Set(h, 33, 2); }
+}
+
+class Backend {
+  readonly string url, root, log;
+  public Backend(string url, string root, string home) { this.url = url; this.root = root; log = Path.Combine(home, "server.log"); }
+  public string Log { get { return log; } }
+  public string Ask(string path, string method, int timeout) {
+    var r = (HttpWebRequest)WebRequest.Create(url + path);
+    r.Proxy = null; r.Timeout = timeout; r.ReadWriteTimeout = timeout; r.Method = method; r.Headers["x-ai-hub"] = "1"; r.ContentLength = 0;
+    using (var res = r.GetResponse()) using (var s = new StreamReader(res.GetResponseStream(), Encoding.UTF8)) return s.ReadToEnd();
+  }
+  public bool Up() { try { Ask("api/state", "GET", 2000); return true; } catch { return false; } }
+  public void Start() {
+    string main = Path.Combine(root, "server", "main.mjs"), own = Path.Combine(root, "runtime", "node.exe");
+    if (!File.Exists(main)) throw new Exception("找不到 server\\main.mjs。这个程序要留在它自己的文件夹里，桌面上放快捷方式。");
+    Directory.CreateDirectory(Path.GetDirectoryName(log));
+    string node = File.Exists(own) ? "\"" + own + "\"" : "node";
+    var p = new ProcessStartInfo("cmd.exe", "/d /s /c \"" + node + " --no-warnings \"" + main + "\" > \"" + log + "\" 2>&1\"");
+    p.UseShellExecute = false; p.CreateNoWindow = true; p.WorkingDirectory = root;
+    Process.Start(p).Dispose();
+  }
+  // 没开就拉起来，最多等 20 秒
+  public void Ensure() {
+    if (Up()) return;
+    Start();
+    for (int i = 0; i < 100; i++) { Thread.Sleep(200); if (Up()) return; }
+    throw new Exception("后台没有启动成功。");
+  }
+  // 正在干的活有几件；问不到算 -1
+  public int Busy() {
+    try {
+      var d = new JavaScriptSerializer { MaxJsonLength = int.MaxValue }.Deserialize<Dictionary<string, object>>(Ask("api/inbox", "GET", 3000));
+      var l = d["running"] as System.Collections.ICollection; return l == null ? 0 : l.Count;
+    } catch { return -1; }
+  }
+}
+
+// 记在 ~/.ai-hub/shell.json：窗口位置、标题栏颜色、关窗口怎么办
+class Prefs {
+  public int X, Y, W = 1280, H = 860; public bool Placed, Max, CloseExits, Hinted, Moved; public double Zoom = 1; public string Bg = "#1f1e1d";
+  static readonly JavaScriptSerializer json = new JavaScriptSerializer();
+  static string At(string home) { return Path.Combine(home, "shell.json"); }
+  public static Prefs Load(string home) { try { return json.Deserialize<Prefs>(File.ReadAllText(At(home))) ?? new Prefs(); } catch { return new Prefs(); } }
+  public void Save(string home) {
+    try { string f = At(home), t = f + ".tmp"; Directory.CreateDirectory(home); File.WriteAllText(t, json.Serialize(this)); if (File.Exists(f)) File.Replace(t, f, null); else File.Move(t, f); } catch { }
+  }
+}
+
+class MenuLook : ToolStripProfessionalRenderer {
+  readonly Color bg, fg, on, line;
+  static Color Mix(Color a, Color b, double k) { return Color.FromArgb((int)(a.R + (b.R - a.R) * k), (int)(a.G + (b.G - a.G) * k), (int)(a.B + (b.B - a.B) * k)); }
+  public MenuLook(Color back) { fg = Native.Dark(back) ? Color.FromArgb(236, 235, 230) : Color.FromArgb(34, 33, 30); bg = Mix(back, fg, .06); on = Mix(back, fg, .16); line = Mix(back, fg, .2); RoundedEdges = false; }
+  protected override void OnRenderToolStripBackground(ToolStripRenderEventArgs e) { e.Graphics.Clear(bg); }
+  protected override void OnRenderToolStripBorder(ToolStripRenderEventArgs e) { }
+  protected override void OnRenderImageMargin(ToolStripRenderEventArgs e) { }
+  protected override void OnRenderMenuItemBackground(ToolStripItemRenderEventArgs e) {
+    if (!e.Item.Selected || !e.Item.Enabled) return;
+    var r = new Rectangle(5, 1, e.Item.Width - 10, e.Item.Height - 2);
+    using (var b = new SolidBrush(on)) using (var p = new System.Drawing.Drawing2D.GraphicsPath()) {
+      int d = 10; p.AddArc(r.X, r.Y, d, d, 180, 90); p.AddArc(r.Right - d, r.Y, d, d, 270, 90); p.AddArc(r.Right - d, r.Bottom - d, d, d, 0, 90); p.AddArc(r.X, r.Bottom - d, d, d, 90, 90); p.CloseFigure();
+      e.Graphics.SmoothingMode = System.Drawing.Drawing2D.SmoothingMode.AntiAlias; e.Graphics.FillPath(b, p);
+    }
+  }
+  protected override void OnRenderItemText(ToolStripItemTextRenderEventArgs e) { e.TextColor = e.Item.Enabled ? fg : Mix(fg, bg, .4); base.OnRenderItemText(e); }
+  protected override void OnRenderItemCheck(ToolStripItemImageRenderEventArgs e) { TextRenderer.DrawText(e.Graphics, "✓", e.Item.Font, e.ImageRectangle, fg, TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPadding); }
+  protected override void OnRenderSeparator(ToolStripSeparatorRenderEventArgs e) { using (var p = new Pen(line)) e.Graphics.DrawLine(p, 12, e.Item.Height / 2, e.Item.Width - 12, e.Item.Height / 2); }
+}
+
+class Shell : Form {
+  const string RunKey = @"Software\Microsoft\Windows\CurrentVersion\Run", RunName = "AI Hub";
+  readonly string url, home, root; readonly Backend back; readonly Prefs prefs;
+  readonly JavaScriptSerializer json = new JavaScriptSerializer();
+  readonly NotifyIcon tray = new NotifyIcon(); readonly ContextMenuStrip menu = new ContextMenuStrip();
+  readonly System.Windows.Forms.Timer watch = new System.Windows.Forms.Timer();
+  readonly Queue<DateTime> crashes = new Queue<DateTime>();
+  WebView2 web; CoreWebView2Environment env; CoreWebView2Notification last; Label note; Action afterTip;
+  bool quitting, startHidden, picking, checking, ready; int misses, revived; ToolStripMenuItem state, auto, closeExits;
+
+  public Shell(string url, string home, string root, bool hidden) {
+    this.url = url; this.home = home; this.root = root; startHidden = hidden;
+    prefs = Prefs.Load(home); back = new Backend(url, root, home);
+    Text = "AI 总管"; AutoScaleMode = AutoScaleMode.Dpi; MinimumSize = new Size(420, 420);
+    using (var s = Assembly.GetExecutingAssembly().GetManifestResourceStream("app.ico")) if (s != null) Icon = new Icon(s);
+    BackColor = Back(); Place(); BuildTray();
+    note = new Label { Dock = DockStyle.Fill, TextAlign = ContentAlignment.MiddleCenter, Font = new Font("Microsoft YaHei UI", 11f), ForeColor = Native.Dark(BackColor) ? Color.Gainsboro : Color.DimGray };
+    Controls.Add(note);
+    watch.Interval = 15000; watch.Tick += delegate { Watch(); };
+    SystemEvents.PowerModeChanged += Power;
+    var force = Handle; // 藏着启动也要先有句柄，别的实例才叫得醒
+    Boot();
+  }
+  Color Back() { try { return ColorTranslator.FromHtml(prefs.Bg); } catch { return Color.FromArgb(31, 30, 29); } }
+  // 上次的位置还看得见才用（副屏拔了就回主屏）
+  void Place() {
+    StartPosition = FormStartPosition.Manual;
+    var r = new Rectangle(prefs.X, prefs.Y, prefs.W, prefs.H); bool seen = false;
+    foreach (var s in Screen.AllScreens) { var i = Rectangle.Intersect(s.WorkingArea, new Rectangle(r.X + 40, r.Y, Math.Max(1, r.Width - 80), 40)); if (i.Width > 80 && i.Height > 20) seen = true; }
+    if (!prefs.Placed || !seen) {
+      var a = Screen.PrimaryScreen.WorkingArea; float k = Native.GetDpiForSystem() / 96f;
+      int w = Math.Min((int)(1280 * k), a.Width * 92 / 100), h = Math.Min((int)(860 * k), a.Height * 92 / 100);
+      r = new Rectangle(a.X + (a.Width - w) / 2, a.Y + (a.Height - h) / 2, w, h);
+    }
+    Bounds = r; if (prefs.Max) WindowState = FormWindowState.Maximized;
+  }
+  protected override void SetVisibleCore(bool v) { if (startHidden) { startHidden = false; v = false; } base.SetVisibleCore(v); }
+  // 拖到缩放不一样的屏上，按系统给的大小走
+  protected override void WndProc(ref System.Windows.Forms.Message m) {
+    if (m.Msg == 0x02E0 && WindowState == FormWindowState.Normal) { var r = (Native.RECT)Marshal.PtrToStructure(m.LParam, typeof(Native.RECT)); Bounds = Rectangle.FromLTRB(r.L, r.T, r.R, r.B); m.Result = IntPtr.Zero; return; }
+    base.WndProc(ref m);
+  }
+  protected override void OnHandleCreated(EventArgs e) { base.OnHandleCreated(e); Native.Paint(Handle, BackColor); }
+  protected override void OnActivated(EventArgs e) { base.OnActivated(e); if (web != null && web.Visible) web.Focus(); } // 从托盘回来能直接打中文
+
+  /* ---- 启动：后台和窗口同时准备 ---- */
+  async void Boot() {
+    try {
+      note.Text = "";
+      var server = Task.Run((Action)back.Ensure);
+      if (web == null) await MakeWeb();
+      if (await Task.WhenAny(server, Task.Delay(1500)) != server) note.Text = "正在准备…";
+      await server;
+      web.CoreWebView2.Navigate(url);
+      misses = 0; watch.Start();
+    } catch (Exception e) {
+      note.Text = e.Message + "\n\n日志在 " + back.Log + "\n点这里再试一次";
+      note.Cursor = Cursors.Hand; note.Click -= Again; note.Click += Again;
+    }
+  }
+  void Again(object s, EventArgs e) { note.Click -= Again; note.Cursor = Cursors.Default; Boot(); }
+
+  async Task MakeWeb() {
+    string data = Path.Combine(home, "webview2");
+    BringOver(data);
+    env = await CoreWebView2Environment.CreateAsync(null, data, new CoreWebView2EnvironmentOptions("--proxy-bypass-list=127.0.0.1;localhost"));
+    var w = new WebView2 { Dock = DockStyle.Fill, Visible = false, DefaultBackgroundColor = BackColor };
+    Controls.Add(w); web = w;
+    await w.EnsureCoreWebView2Async(env);
+    var c = w.CoreWebView2; var s = c.Settings;
+    s.AreHostObjectsAllowed = false; s.IsStatusBarEnabled = false; s.AreBrowserAcceleratorKeysEnabled = false; s.IsSwipeNavigationEnabled = false;
+    s.IsPasswordAutosaveEnabled = false; s.IsGeneralAutofillEnabled = false; s.AreDevToolsEnabled = File.Exists(Path.Combine(home, "devtools"));
+    w.ZoomFactor = prefs.Zoom >= .5 && prefs.Zoom <= 3 ? prefs.Zoom : 1;
+    w.ZoomFactorChanged += delegate { prefs.Zoom = w.ZoomFactor; };
+    string origin = url.TrimEnd('/');
+    await c.Profile.SetPermissionStateAsync(CoreWebView2PermissionKind.Notifications, origin, CoreWebView2PermissionState.Allow);
+    await c.Profile.SetPermissionStateAsync(CoreWebView2PermissionKind.ClipboardRead, origin, CoreWebView2PermissionState.Allow);
+    c.WebMessageReceived += Message;
+    c.NavigationStarting += (o, e) => { if (!Ours(e.Uri)) { e.Cancel = true; Outside(e.Uri); } };
+    c.NewWindowRequested += (o, e) => { e.Handled = true; if (e.IsUserInitiated) Outside(e.Uri); };
+    c.DOMContentLoaded += delegate { Reveal(); };
+    c.ContextMenuRequested += Trim;
+    c.NotificationReceived += (o, e) => { e.Handled = true; last = e.Notification; var n = last; Tip(n.Title, n.Body, delegate { try { n.ReportClicked(); } catch { } }); try { n.ReportShown(); } catch { } };
+    c.ProcessFailed += Failed;
+  }
+  void Reveal() { if (web == null || web.Visible) return; web.Visible = true; note.Visible = false; if (Form.ActiveForm == this) web.Focus(); }
+  bool Ours(string u) { return u != null && u.StartsWith(url, StringComparison.OrdinalIgnoreCase); }
+  static void Outside(string u) {
+    Uri x; if (!Uri.TryCreate(u, UriKind.Absolute, out x) || x.Scheme != "http" && x.Scheme != "https") return;
+    try { Process.Start(new ProcessStartInfo(x.AbsoluteUri) { UseShellExecute = true }); } catch { }
+  }
+  // 以前的窗口借的是 Edge，草稿、钉住的东西记在它的资料夹里；头一次打开时抄过来，旧的不动
+  void BringOver(string data) {
+    string from = Path.Combine(home, "window", "Default", "Local Storage", "leveldb"), to = Path.Combine(data, "EBWebView", "Default", "Local Storage", "leveldb");
+    if (prefs.Moved || Directory.Exists(to) || !Directory.Exists(from)) return;
+    while (true) {
+      try {
+        using (File.Open(Path.Combine(from, "LOCK"), FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None)) { }
+        string half = to + ".part"; if (Directory.Exists(half)) Directory.Delete(half, true);
+        Directory.CreateDirectory(half);
+        foreach (var f in Directory.GetFiles(from)) if (Path.GetFileName(f) != "LOCK") File.Copy(f, Path.Combine(half, Path.GetFileName(f)));
+        Directory.Move(half, to); prefs.Moved = true; prefs.Save(home); return;
+      } catch (IOException) {
+        if (MessageBox.Show("旧的「AI 总管」窗口还开着。先把它关掉再点「重试」，草稿和钉住的会话就能一起搬过来。\n\n点「取消」就先不打开。", "AI 总管", MessageBoxButtons.RetryCancel, MessageBoxIcon.Information) != DialogResult.Retry) Environment.Exit(0);
+      } catch (UnauthorizedAccessException) { return; }
+    }
+  }
+  void Trim(object o, CoreWebView2ContextMenuRequestedEventArgs e) {
+    var keep = new HashSet<string> { "undo", "redo", "cut", "copy", "paste", "pasteAndMatchStyle", "selectAll", "copyImage", "saveImageAs", "copyLinkLocation", "emoji", "spellcheck" };
+    var t = e.ContextMenuTarget; bool plain = !t.IsEditable && !t.HasSelection && !t.HasLinkUri && t.Kind != CoreWebView2ContextMenuTargetKind.Image;
+    for (int i = e.MenuItems.Count - 1; i >= 0; i--) {
+      var m = e.MenuItems[i];
+      if (plain || m.Kind != CoreWebView2ContextMenuItemKind.Separator && !keep.Contains(m.Name)) e.MenuItems.RemoveAt(i);
+    }
+    for (int i = e.MenuItems.Count - 1; i >= 0; i--) // 删剩的分隔线
+      if (e.MenuItems[i].Kind == CoreWebView2ContextMenuItemKind.Separator && (i == 0 || i == e.MenuItems.Count - 1 || e.MenuItems[i - 1].Kind == CoreWebView2ContextMenuItemKind.Separator)) e.MenuItems.RemoveAt(i);
+    if (e.MenuItems.Count == 0) e.Handled = true;
+  }
+  // 界面进程崩了自己重来；一分钟崩三次就停下说清楚
+  void Failed(object o, CoreWebView2ProcessFailedEventArgs e) {
+    var k = e.ProcessFailedKind;
+    if (k != CoreWebView2ProcessFailedKind.BrowserProcessExited && k != CoreWebView2ProcessFailedKind.RenderProcessExited && k != CoreWebView2ProcessFailedKind.RenderProcessUnresponsive) return;
+    crashes.Enqueue(DateTime.Now); while (crashes.Count > 0 && DateTime.Now - crashes.Peek() > TimeSpan.FromMinutes(1)) crashes.Dequeue();
+    bool give = crashes.Count > 3;
+    BeginInvoke((Action)delegate {
+      if (k == CoreWebView2ProcessFailedKind.BrowserProcessExited || give) {
+        if (web != null) { Controls.Remove(web); web.Dispose(); web = null; } note.Visible = true;
+        if (!give) { Boot(); return; }
+        note.Text = "界面连着崩了几次，先停一下。正在干的活不受影响。\n\n点这里再试一次"; note.Cursor = Cursors.Hand; note.Click -= Again; note.Click += Again;
+      } else web.CoreWebView2.Reload();
+    });
+  }
+
+  /* ---- 界面叫窗口做的事：只认这几样，都不接受命令 ---- */
+  static string Str(Dictionary<string, object> m, string k) { object v; return m.TryGetValue(k, out v) ? v as string ?? "" : ""; }
+  void Say(object o) { if (web != null && web.CoreWebView2 != null) try { web.CoreWebView2.PostWebMessageAsJson(json.Serialize(o)); } catch { } }
+  void Message(object o, CoreWebView2WebMessageReceivedEventArgs e) {
+    if (!Ours(e.Source)) return;
+    Dictionary<string, object> m; try { m = json.Deserialize<Dictionary<string, object>>(e.WebMessageAsJson); } catch { return; }
+    if (m == null) return;
+    switch (Str(m, "cmd")) {
+      case "ready": ready = true; Tell(); break;
+      case "theme": Theme(Str(m, "bg")); break;
+      case "folder": var at = Str(m, "path"); BeginInvoke((Action)delegate { Pick(at); }); break;
+      case "terminal": Terminal(Str(m, "cwd")); break;
+      case "reveal":
+        var file1 = Str(m, "path").Replace('/', '\\');
+        if (file1.IndexOf('"') < 0 && (File.Exists(file1) || Directory.Exists(file1))) try { Process.Start("explorer.exe", "/select,\"" + Path.GetFullPath(file1) + "\""); } catch { }
+        break;
+      case "dictate": if (Native.GetForegroundWindow() == Handle) { web.Focus(); Native.WinH(); } break;
+      case "find": var f = web.CoreWebView2.Find.StartAsync(env.CreateFindOptions()); break;
+      case "drop":
+        var paths = new List<string>();
+        foreach (var x in e.AdditionalObjects) { var file = x as CoreWebView2File; if (file != null && !string.IsNullOrEmpty(file.Path)) paths.Add(file.Path); }
+        if (paths.Count > 0) Say(new { @event = "paths", paths = paths });
+        break;
+      case "prefs":
+        object v; if (m.TryGetValue("autostart", out v) && v is bool) AutoStart((bool)v);
+        if (m.TryGetValue("closeExits", out v) && v is bool) { prefs.CloseExits = (bool)v; prefs.Save(home); }
+        Tell(); break;
+    }
+  }
+  void Tell() { Say(new { @event = "prefs", autostart = AutoStarts(), closeExits = prefs.CloseExits }); }
+  void Theme(string bg) {
+    if (!System.Text.RegularExpressions.Regex.IsMatch(bg, "^#[0-9a-fA-F]{6}$")) return;
+    prefs.Bg = bg; BackColor = Back(); if (web != null) web.DefaultBackgroundColor = BackColor; Native.Paint(Handle, BackColor); menu.Renderer = new MenuLook(BackColor); prefs.Save(home);
+  }
+  void Pick(string at) {
+    if (picking) return; picking = true;
+    try {
+      var p = FolderPicker.Ask(Handle, Directory.Exists(at) ? at : "");
+      if (p != null) Say(new { @event = "folder", path = p });
+    } finally { picking = false; }
+  }
+  static void Terminal(string cwd) {
+    if (!Directory.Exists(cwd)) cwd = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
+    foreach (var t in new[] { new[] { "wt.exe", "-d ." }, new[] { "powershell.exe", "-NoLogo" } }) // 路径走工作目录，不拼进命令行
+      try { Process.Start(new ProcessStartInfo(t[0], t[1]) { WorkingDirectory = cwd, UseShellExecute = true }); return; } catch { }
+  }
+
+  /* ---- 托盘 ---- */
+  void BuildTray() {
+    tray.Icon = Icon == null ? SystemIcons.Application : new Icon(Icon, SystemInformation.SmallIconSize); tray.Text = Text;
+    menu.Font = new Font("Microsoft YaHei UI", 9.5f); menu.Renderer = new MenuLook(BackColor); menu.Padding = new Padding(0, 5, 0, 5);
+    state = Item("都闲着", null); state.Enabled = false;
+    Item("打开", delegate { Up(); }); Item("新会话", delegate { Up(); Say(new { @event = "new" }); });
+    menu.Items.Add(new ToolStripSeparator());
+    auto = Item("开机时自动开（先藏在这里）", delegate { AutoStart(!AutoStarts()); Tell(); });
+    closeExits = Item("点关闭就退出窗口", delegate { prefs.CloseExits = !prefs.CloseExits; prefs.Save(home); Tell(); });
+    Item("重新载入界面", delegate { if (web != null && web.CoreWebView2 != null) web.CoreWebView2.Reload(); });
+    menu.Items.Add(new ToolStripSeparator());
+    Item("全部退出", delegate { Quit(); });
+    menu.Opening += (o, e) => { auto.Checked = AutoStarts(); closeExits.Checked = prefs.CloseExits; Native.Round(menu.Handle); Count(); };
+    tray.ContextMenuStrip = menu; tray.MouseClick += (o, e) => { if (e.Button == MouseButtons.Left) Up(); };
+    tray.BalloonTipClicked += delegate { Up(); if (afterTip != null) afterTip(); afterTip = null; };
+    tray.Visible = true;
+  }
+  ToolStripMenuItem Item(string text, EventHandler click) { var i = new ToolStripMenuItem(text, null, click); i.Padding = new Padding(4, 5, 4, 5); menu.Items.Add(i); return i; }
+  async void Count() { int n = await Task.Run((Func<int>)back.Busy); if (!IsDisposed) state.Text = n > 0 ? "在忙 " + n + " 件" : n == 0 ? "都闲着" : "后台没开"; }
+  void Tip(string title, string body, Action click) { afterTip = click; tray.ShowBalloonTip(8000, string.IsNullOrEmpty(title) ? "AI 总管" : title, string.IsNullOrEmpty(body) ? " " : body, ToolTipIcon.None); }
+  static string Exe { get { return Application.ExecutablePath; } }
+  static bool AutoStarts() { using (var k = Registry.CurrentUser.OpenSubKey(RunKey)) { var v = k == null ? null : k.GetValue(RunName) as string; return v != null && v.IndexOf(Exe, StringComparison.OrdinalIgnoreCase) >= 0; } }
+  static void AutoStart(bool on) { try { using (var k = Registry.CurrentUser.CreateSubKey(RunKey)) if (on) k.SetValue(RunName, "\"" + Exe + "\" --tray"); else k.DeleteValue(RunName, false); } catch { } }
+  public void Up() {
+    if (IsDisposed) return;
+    if (!Visible) Show(); if (WindowState == FormWindowState.Minimized) WindowState = prefs.Max ? FormWindowState.Maximized : FormWindowState.Normal;
+    Activate(); Native.SetForegroundWindow(Handle); Memory(false);
+  }
+  void Memory(bool low) { try { if (web != null && web.CoreWebView2 != null) web.CoreWebView2.MemoryUsageTargetLevel = low ? CoreWebView2MemoryUsageTargetLevel.Low : CoreWebView2MemoryUsageTargetLevel.Normal; } catch { } }
+  void Remember() {
+    if (!Visible || WindowState == FormWindowState.Minimized) return;
+    prefs.Max = WindowState == FormWindowState.Maximized; var r = prefs.Max ? RestoreBounds : Bounds;
+    prefs.X = r.X; prefs.Y = r.Y; prefs.W = r.Width; prefs.H = r.Height; prefs.Placed = true;
+  }
+  protected override void OnResizeEnd(EventArgs e) { base.OnResizeEnd(e); Remember(); prefs.Save(home); }
+  protected override void OnFormClosing(FormClosingEventArgs e) {
+    Remember(); prefs.Save(home);
+    if (!quitting && e.CloseReason == CloseReason.UserClosing && !prefs.CloseExits) {
+      e.Cancel = true; Hide(); Memory(true);
+      if (!prefs.Hinted) { prefs.Hinted = true; prefs.Save(home); Tip("AI 总管收到托盘里了", "活和定时照常跑。右键这个图标可以改，或者全部退出。", null); }
+      return;
+    }
+    tray.Visible = false; SystemEvents.PowerModeChanged -= Power; base.OnFormClosing(e);
+  }
+  // 连后台一起停；有活在干先问
+  async void Quit() {
+    int n = await Task.Run((Func<int>)back.Busy);
+    if (n > 0) { Up(); if (MessageBox.Show(this, "还有 " + n + " 件活在干，退出会让它们停下。\n定时任务也要等下次打开才会跑。", "全部退出？", MessageBoxButtons.OKCancel, MessageBoxIcon.Warning, MessageBoxDefaultButton.Button2) != DialogResult.OK) return; }
+    watch.Stop(); quitting = true; Hide(); tray.Visible = false;
+    await Task.Run((Action)delegate { try { back.Ask("api/quit", "POST", 5000); } catch { } for (int i = 0; i < 50 && back.Up(); i++) Thread.Sleep(100); });
+    Close();
+  }
+  // 后台不见了就拉起来，十分钟内最多三次
+  async void Watch() {
+    if (checking || quitting) return; checking = true;
+    try {
+      if (await Task.Run((Func<bool>)back.Up)) { misses = 0; if (revived > 0 && ++idle > 40) revived = idle = 0; return; }
+      if (++misses < 2 || revived >= 3) return;
+      misses = 0; revived++; await Task.Run((Action)delegate { try { back.Ensure(); } catch { } });
+    } finally { checking = false; }
+  }
+  int idle;
+  void Power(object o, PowerModeChangedEventArgs e) { if (e.Mode == PowerModes.Resume) BeginInvoke((Action)delegate { if (ready) Say(new { @event = "resume" }); }); }
+}
+
+// 系统的选文件夹窗口（.NET 自带的那个是老式树状的）
+static class FolderPicker {
+  [ComImport, Guid("DC1C5A9C-E88A-4dde-A5A1-60F82A20AEF7")] class Dialog { }
+  [ComImport, Guid("42f85136-db7e-439c-85f1-e4075d135fc8"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+  interface IFileDialog {
+    [PreserveSig] int Show(IntPtr owner); void SetFileTypes(); void SetFileTypeIndex(); void GetFileTypeIndex(); void Advise(); void Unadvise();
+    void SetOptions(uint o); void GetOptions(out uint o); void SetDefaultFolder(IShellItem i); void SetFolder(IShellItem i); void GetFolder(); void GetCurrentSelection(); void SetFileName(); void GetFileName();
+    void SetTitle([MarshalAs(UnmanagedType.LPWStr)] string t); void SetOkButtonLabel([MarshalAs(UnmanagedType.LPWStr)] string t); void SetFileNameLabel(); void GetResult(out IShellItem i);
+  }
+  [ComImport, Guid("43826D1E-E718-42EE-BC55-A1E261C37BFE"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+  interface IShellItem { void BindToHandler(); void GetParent(); void GetDisplayName(uint kind, [MarshalAs(UnmanagedType.LPWStr)] out string name); }
+  [DllImport("shell32.dll", CharSet = CharSet.Unicode, PreserveSig = false)] static extern void SHCreateItemFromParsingName(string path, IntPtr bind, ref Guid id, out IShellItem item);
+  public static string Ask(IntPtr owner, string at) {
+    var d = (IFileDialog)new Dialog();
+    try {
+      uint o; d.GetOptions(out o); d.SetOptions(o | 0x20 | 0x40); d.SetTitle("在哪个文件夹里干活"); d.SetOkButtonLabel("就用这个");
+      if (at != "") try { var id = typeof(IShellItem).GUID; IShellItem i; SHCreateItemFromParsingName(at.Replace('/', '\\'), IntPtr.Zero, ref id, out i); d.SetFolder(i); } catch { }
+      if (d.Show(owner) != 0) return null;
+      IShellItem r; string p; d.GetResult(out r); r.GetDisplayName(0x80058000, out p); return p;
+    } finally { Marshal.FinalReleaseComObject(d); }
+  }
+}
 
 static class Launcher {
-  const string Url = "http://127.0.0.1:4777/";
-  static bool Up() {
-    try {
-      var r = (HttpWebRequest)WebRequest.Create(Url + "api/state");
-      r.Proxy = null; r.Timeout = 2000;
-      using (r.GetResponse()) return true;
-    } catch { return false; }
-  }
-  static string Find(params string[] files) {
-    foreach (var f in files) if (File.Exists(f)) return f;
-    return null;
-  }
+  static string root = AppDomain.CurrentDomain.BaseDirectory;
   static void Fail(string m) { MessageBox.Show(m, "AI 总管", MessageBoxButtons.OK, MessageBoxIcon.Error); }
+  static string Arg(string[] a, string name, string other) { int i = Array.IndexOf(a, name); return i >= 0 && i + 1 < a.Length ? a[i + 1] : other; }
 
   [STAThread]
   static int Main(string[] args) {
-    string root = AppDomain.CurrentDomain.BaseDirectory;
-    string home = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), ".ai-hub");
-    string log = Path.Combine(home, "server.log");
-    if (!Up()) {
-      string main = Path.Combine(root, "server", "main.mjs");
-      if (!File.Exists(main)) { Fail("找不到 server\\main.mjs。这个程序要留在 ai-hub 文件夹里，桌面上放快捷方式。"); return 1; }
-      Directory.CreateDirectory(home);
-      var p = new ProcessStartInfo("cmd.exe", "/d /s /c \"node --no-warnings \"" + main + "\" > \"" + log + "\" 2>&1\"");
-      p.UseShellExecute = false; p.CreateNoWindow = true; p.WorkingDirectory = root;
-      Process.Start(p);
-      int i = 0;
-      while (!Up()) { if (++i > 60) { Fail("后台没有启动成功。日志在：\n" + log); return 1; } Thread.Sleep(250); }
+    AppDomain.CurrentDomain.AssemblyResolve += (o, e) => {
+      string f = Path.Combine(root, "launcher", "webview2", new AssemblyName(e.Name).Name + ".dll");
+      return File.Exists(f) ? Assembly.LoadFrom(f) : null;
+    };
+    string url = Arg(args, "--url", "http://127.0.0.1:4777/");
+    string home = Arg(args, "--home", Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), ".ai-hub"));
+    if (Array.IndexOf(args, "--no-window") >= 0) {
+      try { new Backend(url, root, home).Ensure(); return 0; } catch (Exception e) { Fail(e.Message); return 1; }
     }
-    if (args.Length > 0 && args[0] == "--no-window") return 0;
-    string pf = Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles), pf86 = Environment.GetFolderPath(Environment.SpecialFolder.ProgramFilesX86);
-    string edge = Find(Path.Combine(pf86, @"Microsoft\Edge\Application\msedge.exe"), Path.Combine(pf, @"Microsoft\Edge\Application\msedge.exe"));
-    if (edge == null) { Process.Start(new ProcessStartInfo(Url) { UseShellExecute = true }); return 0; }
-    // 单独的用户目录：任务栏自成一组，记得住窗口大小，不和平时的 Edge 混；Edge 会自动登录并同步插件进来，所以关掉插件和同步
-    Process.Start(new ProcessStartInfo(edge, "--app=" + Url + " --user-data-dir=\"" + Path.Combine(home, "window") + "\" --disable-extensions --disable-sync --no-first-run --no-default-browser-check --window-size=1280,860") { UseShellExecute = false });
+    string key; using (var h = SHA256.Create()) key = "AIHub." + BitConverter.ToString(h.ComputeHash(Encoding.UTF8.GetBytes(home.ToLowerInvariant())), 0, 6).Replace("-", "");
+    bool first; using (var one = new Mutex(true, "Local\\" + key, out first)) using (var call = new EventWaitHandle(false, EventResetMode.AutoReset, "Local\\" + key + ".show")) {
+      if (!first) { Native.AllowSetForegroundWindow(-1); call.Set(); return 0; } // 已经开着，叫它出来
+      Application.EnableVisualStyles(); Application.SetCompatibleTextRenderingDefault(false);
+      string v = null; try { v = Runtime(); } catch { }
+      if (v == null) return Plain(url, home);
+      Window(url, home, Array.IndexOf(args, "--tray") >= 0, call);
+      GC.KeepAlive(one); return 0;
+    }
+  }
+  [MethodImpl(MethodImplOptions.NoInlining)]
+  static string Runtime() { CoreWebView2Environment.SetLoaderDllFolderPath(Path.Combine(root, "launcher", "webview2")); return CoreWebView2Environment.GetAvailableBrowserVersionString(); }
+  [MethodImpl(MethodImplOptions.NoInlining)]
+  static void Window(string url, string home, bool hidden, EventWaitHandle call) {
+    var f = new Shell(url, home, root, hidden);
+    var t = new Thread((ThreadStart)delegate { while (call.WaitOne()) try { f.BeginInvoke((Action)f.Up); } catch { return; } }); t.IsBackground = true; t.Start();
+    if (!hidden) f.Show();
+    f.FormClosed += delegate { Application.ExitThread(); };
+    Application.Run();
+  }
+  // 系统里没有 WebView2（很少见）：退回用浏览器打开
+  static int Plain(string url, string home) {
+    try { new Backend(url, root, home).Ensure(); } catch (Exception e) { Fail(e.Message); return 1; }
+    Process.Start(new ProcessStartInfo(url) { UseShellExecute = true });
     return 0;
   }
 }

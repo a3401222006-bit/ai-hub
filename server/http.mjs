@@ -123,6 +123,12 @@ export function api(db,chat,home){
     if(!get&&(req.headers['x-ai-hub']!=='1'||('origin' in req.headers&&req.headers.origin!=='http://'+host)))return send(403)
     const {pathname,searchParams:q}=new URL(req.url,'http://'+host)
     const [,prefix,route,id,action,extra]=pathname.split('/')
+    if(prefix==='api'&&route==='quit'&&!get){ // 托盘里点「全部退出」；测试里没有接收的人，等于没有这个口
+      const on=process.listenerCount('SIGTERM')>0
+      send(on?200:404,{})
+      if(on)setImmediate(()=>process.emit('SIGTERM','SIGTERM'))
+      return
+    }
     if(prefix!=='api'){
       if(!get)return send(405)
       const name=decodeURIComponent(pathname.slice(1))||'index.html'
