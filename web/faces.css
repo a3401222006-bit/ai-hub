@@ -1,0 +1,13 @@
+.face{--ink:color-mix(in srgb,var(--who) 30%,#14100e);flex:none;overflow:visible}
+.face .f-body{fill:var(--who)}
+.face .f-shine{fill:#fff;opacity:.38}
+.face .f-draw{transform:scale(.94)}
+.face .f-draw>*{transform-box:fill-box;transform-origin:center}
+@media(prefers-reduced-motion:no-preference){
+.face.live .f-eye,.face.live .f-pupil{animation:f-blink 4.6s infinite}
+.face.live .f-float,.face.live .f-rise{animation:f-float 2.4s ease-in-out infinite}
+.face.live .f-mouth{animation:f-talk 1.6s ease-in-out infinite}
+@keyframes f-blink{0%,93%,100%{transform:none}96.5%{transform:scaleY(.12)}}
+@keyframes f-float{50%{transform:translateY(-1.6px)}}
+@keyframes f-talk{50%{transform:scaleY(.82)}}
+}
