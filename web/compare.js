@@ -110,7 +110,7 @@ export function comparePage({ $, el, api, NAME, markdown, copyButton, enter, ope
       if (!data) box.replaceChildren(button('没读到，点这里重试', refresh));
       else {
         $('compare-error').textContent = e.message;
-        refreshTimer = setTimeout(refresh, 3000); // 最后一次更新也可能没读到，别停在旧样子
+        setTimeout(schedule, 3000); // 最后一次更新也可能没读到，别停在旧样子
       }
     } finally {
       if (current === page) {
