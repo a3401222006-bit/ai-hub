@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.Drawing;
@@ -795,6 +795,13 @@ class Overlay : Board {
         var toggle=menu.Items.Add("",null,delegate { prefs.animate=!prefs.animate; Save(); RefreshMotion(); });
         menu.Items.Add("退出",null,delegate { Close(); });
         menu.Opening+=delegate { if(!demo) Dismiss(); roll.Checked=water.free; toggle.Text=prefs.animate?"关掉动画":"打开动画"; show.Text=demo?"停止演示":"看演示"; };
+        // 水滴不抢焦点，菜单就收不到「点了别处」，要自己把它放到前台，再盯着鼠标。
+        var away=new Timer{Interval=30};
+        menu.Opened+=delegate { Native.SetForegroundWindow(menu.Handle); away.Start(); };
+        menu.Closed+=delegate { away.Stop(); };
+        away.Tick+=delegate {
+            if((Native.GetAsyncKeyState(1)<0 || Native.GetAsyncKeyState(2)<0) && !menu.Bounds.Contains(Cursor.Position)) menu.Close();
+        };
         ContextMenuStrip=menu;
     }
     protected override void OnShown(EventArgs e) {
