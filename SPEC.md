@@ -433,3 +433,35 @@ Claude、Gemini 各出方案后合并（2026-12-26）。群聊就是一条普通
 - **和对话互动**：在代码、文字、对比里选中几行，旁边出小按钮「问 AI」：把 `文件:行号` 和选中内容引用进输入框，光标放后面，不自动发。网页预览里点「指一处」，鼠标移到哪描框，点一下把那个元素（标签、文字、选择器、文件）引用进输入框。
 - 颜色按哪家改的走；十种风格都要顺眼；读屏能用（页签、树用正确的角色，方向键能走）；切会话时旧请求作废。
 - 代码着色自己写：注释、字符串、数字、关键字四类，支持 js/ts/json/css/html/py/c/cpp/java/go/rust/sh/ps1/sql/yaml/toml/matlab 够用就行，一万行不卡（只画看得见的行）。
+
+## 里程碑 15：决定墙，和从外面打开会话
+
+### 从外面打开（给桌面水滴用）
+`POST /api/open {threadId}`：会话不存在 404；给所有打开着的窗口发 SSE `open {threadId}`，返回 `{windows:n}`（现在连着的、带 `ui=1` 的 events 连接数；网页的 EventSource 改成 `/api/events?ui=1`，水滴助手那条不带，不算窗口）。没有窗口时记住 20 秒，下一个窗口连上时发给它一次。网页收到就打开那条会话。
+
+### 决定墙：定过的事不用再翻聊天
+**什么算决定**：用户自己点「记成决定」的；同题对比里选定了一家的；用户回答了 AI 提问的。后两种只**提示**「要不要记下来」，点了才记。不用 AI 扫聊天，不自动记。
+
+库 v11，新表：
+```sql
+CREATE TABLE decisions(id TEXT PRIMARY KEY, project TEXT, text TEXT NOT NULL, why TEXT NOT NULL DEFAULT '',
+  thread_id TEXT REFERENCES threads(id) ON DELETE SET NULL, item_id TEXT, provider TEXT,
+  state TEXT NOT NULL DEFAULT 'on' CHECK(state IN ('on','replaced','dropped')),
+  replaced_by TEXT REFERENCES decisions(id) ON DELETE SET NULL, created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL);
+```
+project 存会话的文件夹完整路径（natives.cwd），没有就空（算「通用」）。item_id 只记不设外键（消息会重排重导）。
+接口（写操作都走现有的 `x-ai-hub` 和 Origin 检查）：
+- `GET /api/decisions?project=&q=&all=0|1`：`{items:[{id,project,projectName,text,why,threadId,threadTitle,itemId,provider,state,replacedBy,replaces,createdAt,updatedAt}],projects:[{project,name,count}]}`，新的在前；默认只给有效的；q 在 text、why 里找。最多 500 条。
+- `POST /api/decisions {threadId?,itemId?,project?,text,why?,replaces?}`：text 1–500 字，why ≤1000 字。带 threadId 时项目从会话取。带 replaces 时一个事务里把旧条改成 replaced 并指过来（旧条必须是有效的，否则 409）。
+- `PATCH /api/decisions/:id {text?,why?,state?,project?}`：state 只能在 on 和 dropped 之间改；被替代的那条不能直接改回来（要先作废新的）。
+- `POST /api/decisions/:id/delete {}`：真删；被它替代的旧条恢复成有效。
+改动后 SSE `decisions {}`。
+- **带上决定**：`POST /api/chats` 和 `/send` 的正文可带 `decisions:[id…]`（最多 20 条，合计 ≤6000 字，超了 400）。做法跟现有「交接摘要」一样：作为给 AI 看的前情放在这一轮前面，写成「这个项目已经定下的事（用户定的，照着来；觉得不合适先说，不要自己改）：1. … 理由：…」；聊天里用户的消息仍只显示他自己写的话，下面有一行小字「带上了 n 条决定」，点开能看是哪几条。看清楚现有 card / given / stripReq 怎么保证「给 AI 的」和「显示的」分开，照同一条路走。
+
+### 界面（web/decisions.js、web/decisions.css）
+- 入口：左栏「AI 之间」下面加一项「决定」（图标按同一套画法）。打开后占主区（和用量页一样的接法，手机上能返回）。
+- 页面：顶上搜索框 + 项目选择（全部 / 通用 / 各项目，默认当前会话的项目）+「写一条」。下面是卡片墙（宽时两三列，窄时一列；按时间排，不用真的瀑布流）：决定（大字）、理由（小字，没有就不占位）、底下一行「哪天 · 哪家 · 来自《会话》」点了跳到那句话。悬停出现按钮：改、换成新的（写新条，旧条折到新条下面「以前是：…」划掉）、作废、删除（确认）。作废和被替代的默认不显示，勾「看以前的」才出现，变灰划掉。
+- 记：消息的操作按钮里加「记成决定」；选中消息里的文字时旁边出小按钮「记成决定」（沿用面板「问 AI」的样子）。点了弹出小框：决定（预填选中的文字；整条消息时预填第一句）、理由（空）、「替代哪一条」（可选，下拉选本项目有效的）。Enter 存、Esc 关。
+- 轻提示：同题对比选定之后、用户回答 AI 的提问之后，在输入框上方出一条细条「定了：<选的内容>　记成决定 / 不用」，8 秒没理就自己消失，鼠标在上面时不消失；同一件事只提示一次；设置「聊天」里可以关（`decisionHint`，默认开）。
+- 用：新会话页，选好文件夹后如果这个项目有有效的决定，输入框上方出现一个没勾上的小勾选「带上这个项目的 n 条决定」，点数字能挑哪几条。会话里在「⋯」菜单里有「带上决定…」（下一句带）。
+- 十种风格都顺眼、键盘和读屏能用、空的时候说明怎么记。文字用大白话。
