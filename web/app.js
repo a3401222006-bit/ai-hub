@@ -8,7 +8,8 @@ import { drawQuota, reading as quotaReading } from '/quota.js';
 import { usagePage } from '/usage.js';
 import { sidePanel } from '/panel.js';
 import { filename } from '/filename.js';
-import { face } from '/faces.js';
+import * as steps from '/steps.js';
+import { face, setMood } from '/faces.js';
 import { GOOD_AT, initComposer } from '/composer.js';
 import { cleanTitle, shortTime } from '/titles.js';
 import { decisionsFeature, firstSentence, parseCarriedBlock } from '/decisions.js';
@@ -159,7 +160,9 @@ function row(t, sub, onclick) {
   b.title = [title, [NAME[t.provider], t.project, time(t.updatedAt)].filter(Boolean).join(' · ')].filter(Boolean).join('\n');
   const name = el('b'), dot = el('span', 'live-dot'), more = el('span', 'row-more');
   dot.setAttribute('role', 'img'); more.setAttribute('aria-hidden', 'true'); more.dataset.icon = 'dots';
-  name.append(el('span', 'dot drop p-' + t.provider), el('span', 'vh', NAME[t.provider] ? NAME[t.provider] + '，' : ''),
+  const mark = t.grp ? el('span', 'trio') : el('span', 'dot drop p-' + t.provider); // 群聊是几颗叠着的小点
+  if (t.grp) mark.append(...t.grp.members.map(p => el('i', 'p-' + p)));
+  name.append(mark, el('span', 'vh', t.grp ? '群聊，' : ''), el('span', 'vh', NAME[t.provider] ? NAME[t.provider] + '，' : ''),
     el('span', 't-name', title), dot, el('span', 'r-time', shortTime(t.updatedAt)), more);
   b.append(name);
   if (t.tags?.length) b.append(el('span', 'tags', t.tags.map(tag => '#' + tag).join(' ')));
@@ -437,7 +440,7 @@ function renderNewChat() {
     };
     seat.append(b);
     if (kind === 'group' && on) {
-      const host = el('button', 'seat-host', g.host === id ? '主持' : '让它主持');
+      const host = el('button', 'seat-host', g.host === id ? '主持' : '设为主持');
       host.type = 'button'; host.setAttribute('aria-pressed', String(g.host === id));
       host.title = '没点名时由主持先答';
       host.onclick = () => { S.newGroup = { ...g, host: id }; remember('__new__'); renderNewChat(); renderComposer() };
@@ -458,7 +461,7 @@ function renderNewChat() {
     notes.append(again);
   }
   $('mode-note').textContent = kind === 'compare' ? picked.length < 2 ? '至少选两家来比。' : '同一个问题各答各的，只看不改文件。每家各用一份额度。'
-    : kind === 'group' ? picked.length < 2 ? '至少选两家。' : NAME[g.host] + ' 先答，需要时会请别家接话。打 @ 可以点名。' : '';
+    : kind === 'group' ? picked.length < 2 ? '至少选两家。' : '' : '';
   // 角色
   const role = kind === 'solo' && selected().startsWith('r:') ? selected().slice(2) : '';
   $('role-btn').hidden = kind !== 'solo';
@@ -495,14 +498,14 @@ function renderFolder() {
   $('folder-btn').title = path || '在哪个文件夹里干活';
 }
 const STARTERS = {
-  solo: ['看看这个项目是做什么的', '最近改了什么', '帮我查一个报错：'],
-  group: ['先商量方案，再分工：', '互相挑挑这份方案的毛病：'],
+  solo: ['这个项目是做什么的', '最近改了什么', '帮我查个报错：'],
+  group: ['商量好方案再分工：', '互相挑挑毛病：'],
   compare: ['给我一个方案：', '这段话怎么改更好：']
 };
 // 框空着时给几个开头，点了只填进去，不替人发
 function renderStarters(kind) {
   $('starters').replaceChildren(...STARTERS[kind].map(text => {
-    const b = el('button', '', text.replace(/：$/, '…'));
+    const b = el('button', '', text.replace(/：$/, ''));
     b.type = 'button';
     b.onclick = () => { const ta = $('input'); ta.value = text; ta.focus(); ta.oninput() };
     return b;
@@ -534,9 +537,10 @@ function openNewChat() {
 }
 
 /* ---- 对话 ---- */
-const toolFailed = i => /error|fail/i.test(i.toolStatus || '');
 function toolNode(i) {
-  const d = el('details'), bad = toolFailed(i), s = el('summary', bad ? 'bad' : '', (i.kind === 'thinking' ? '思考' : tool(i.toolName)) + (bad ? '（出错）' : ''));
+  const d = el('details', 'step k-' + (i.kind === 'thinking' ? 'think' : steps.kindOf(i.toolName))), bad = steps.failed(i), s = el('summary', bad ? 'bad' : '');
+  s.append(el('b', '', steps.stepLabel(i)), el('span', '', i.kind === 'thinking' ? '' : steps.noteOf(i)));
+  if (bad) s.append(el('i', '', '没成'));
   d.append(s);
   if (i.kind === 'tool' && tool(i.toolName) === '其他工具') d.append(el('div', 'note', i.toolName));
   d.ontoggle = () => {
@@ -729,7 +733,10 @@ function messageTools(m, i, text, user, feedback) {
       insertText(quoteText(text, selected));
     });
     quote.onmousedown = e => e.preventDefault();
-    row.append(copy, fork, row.pin, read, quote, decide, stamp);
+    const more = el('button', 'more-tools'); more.type = 'button'; more.dataset.icon = 'dots'; more.title = '更多'; more.setAttribute('aria-label', '更多'); more.setAttribute('aria-expanded', 'false');
+    more.onclick = () => more.setAttribute('aria-expanded', String(row.classList.toggle('all')));
+    for (const b of [fork, row.pin, read]) b.classList.add('extra');
+    row.append(copy, quote, decide, more, fork, row.pin, read, stamp);
   }
 }
 function updateTimes() {
@@ -762,30 +769,69 @@ function updateTools() {
   last?.classList.add('latest');
   updateTimes();
 }
-function toolGroup(items, old) {
-  const g = el('details', 'act'), names = []; g.dataset.ord = items[0].ord; g.append(el('summary'));
-  for (const i of items) { names.push(i.kind === 'thinking' ? '思考' : tool(i.toolName)); g.append(toolNode(i)) }
-  const c = new Map(); for (const n of names) c.set(n, (c.get(n) || 0) + 1);
-  g.firstChild.textContent = [...c].map(([n, k]) => k > 1 ? `${n} ×${k}` : n).join('、');
-  if (items.some(toolFailed)) {
-    g.firstChild.append('（有出错）');
-    g.firstChild.classList.add('bad');
+// 一段过程一条胶囊：合着时说人话，点开是时间轴；old 是重画前的，用户展开着的别合上
+function toolGroup(items, old, now = '') {
+  const g = el('details', 'act'), { text, bad } = steps.summary(items), top = el('summary');
+  if (items[0].ord) g.dataset.ord = items[0].ord;
+  top.append(el('span', 'act-text', now || text));
+  if (now) g.classList.add('now');
+  if (now && items.length > 1) top.append(el('span', 'act-n', '第 ' + items.length + ' 步'));
+  if (bad) top.append(el('span', 'act-bad', bad + ' 步没成'));
+  const line = el('div', 'steps');
+  g.append(top, line);
+  const fill = () => { if (!line.firstChild) line.append(...items.map(toolNode)) }; // 点开才画，长会话不用先造几千个节点
+  g.ontoggle = () => g.open && fill();
+  const why = !now && steps.lastError(items);
+  if (old?.open) {
+    fill(); g.open = true;
+    const was = old.querySelectorAll('.steps > details');
+    [...line.children].forEach((d, k) => { if (was[k]?.open) d.open = true });
   }
-  if (old) { // 组里多了一条工具记录要重画，用户展开着的别合上
-    g.open = old.open;
-    const was = old.querySelectorAll(':scope > details');
-    g.querySelectorAll(':scope > details').forEach((d, k) => { if (was[k]?.open) d.open = true });
-  }
-  return g;
+  if (!why) return g;
+  const box = el('div', 'act-box');
+  box.append(g, el('p', 'act-why', why));
+  return box;
 }
-function messageNode(i, showWho) {
+// 谁在说：脸 + 名字 + 型号
+function headNode(who, model, mood = 'idle', key = '') {
+  const w = el('div', 'head p-' + who);
+  if (PROVIDERS.includes(who)) w.append(face(who, mood, { size: 28, key }));
+  w.append(el('b', '', NAME[who] || who));
+  if (model) w.append(el('small', '', modelName(model)));
+  return w;
+}
+const { modelName } = steps;
+// 接话、换人：一条从左边那家的颜色过渡到右边那家的细线
+function relayNode(from, to, text, fresh) {
+  const n = el('div', 'relay-note' + (fresh ? ' fresh' : '')), mid = el('span');
+  n.style.setProperty('--a', `var(--${from})`); n.style.setProperty('--b', to ? `var(--${to})` : 'var(--mu)');
+  if (PROVIDERS.includes(from)) mid.append(face(from, 'write', { size: 24, key: text }));
+  mid.append(el('span', '', text));
+  if (PROVIDERS.includes(to)) mid.append(face(to, 'listen', { size: 24, key: text }));
+  n.append(mid);
+  return n;
+}
+const idOf = name => PROVIDERS.find(p => NAME[p] === name);
+function messageNode(i) {
   const user = i.author === 'user', intro = user && document.createDocumentFragment(), after = user && document.createDocumentFragment();
   const text = user ? userMessage(i.text, intro, after) : i.text || '', feedback = user && reviewAuthor(text);
   const m = el('article', feedback ? 'msg feedback' : `msg ${i.author} p-${i.author}`); m.dataset.ord = i.ord;
-  if (showWho) { const w = el('div', 'who'); w.append(el('b', '', feedback || NAME[i.author] || i.author)); m.append(w) }
+  if (feedback) { const w = el('div', 'who'); w.append(el('b', '', feedback)); m.append(w) }
+  else if (user) m.append(el('span', 'vh', '你说：'));
   const b = el('div', 'body');
   if (user) m.append(intro);
+  if (user && /^This session is being continued from a previous conversation/.test(text)) { // 原厂压缩上下文时自动塞的，不是你说的
+    const d = el('details', 'intro packed'); d.dataset.ord = i.ord;
+    d.append(el('summary', '', '前面的内容压缩过，从这里接着聊 · 看摘要'), markdown(text));
+    return d;
+  }
   b.append(markdown(user ? text : stripReq(text))); panel.link(b); m.append(b);
+  if (user && !feedback && (text.length > 900 || text.split('\n').length > 18)) { // 贴进来的长文先收着
+    b.classList.add('fold');
+    const more = el('button', 'fold-btn', '展开全文'); more.type = 'button';
+    more.onclick = () => { more.textContent = b.classList.toggle('fold') ? '展开全文' : '收起' };
+    m.append(more);
+  }
   if (user && after.childNodes.length) m.append(after);
   if (user || PROVIDERS.includes(i.author)) {
     messageTools(m, i, user ? text : stripReq(text), user, feedback);
@@ -793,17 +839,26 @@ function messageNode(i, showWho) {
   return m;
 }
 const moreButton = (text, dir) => () => { const b = el('button', '', text); b.type = 'button'; b.onclick = () => more(dir); return { node: b } };
+const openAct = old => old && (old.node.matches('.act') ? old.node : old.node.querySelector('.act'));
+function emptyNode() {
+  const p = el('div', 'empty');
+  if (PROVIDERS.includes(S.thread?.provider)) p.append(face(S.thread.provider, 'sleep', { size: 56, live: true }));
+  p.append(el('p', '', '这个会话还没有内容。'));
+  return p;
+}
 // 按 key 增量更新：没变的消息不重画（不重新解析 markdown，选中和展开都留着）
 function renderItems() {
   mount();
   const entries = []; let group = null, prev = null;
   const flush = () => {
     if (!group) return; const items = group; group = null;
-    entries.push({ key: 'g' + items[0].id, sig: items.map(i => [i.ord, i.kind, i.toolName, i.toolStatus, i.truncated, i.text?.length, i.toolInput?.length, i.toolOutput?.length].join(':')).join('|'), make: old => ({ node: toolGroup(items, old?.node) }) });
+    entries.push({ key: 'g' + items[0].id, sig: items.map(i => [i.ord, i.kind, i.toolName, i.toolStatus, i.truncated, i.text?.length, i.toolInput?.length, i.toolOutput?.length].join(':')).join('|'), make: old => ({ node: toolGroup(items, openAct(old)) }) });
   };
+  // 一家开始说话（或开始动手）时挂一次头
+  const head = i => { if (steps.needHead(prev, i)) entries.push({ key: 'h' + i.id, sig: i.author + i.model, make: () => ({ node: headNode(i.author, i.model, 'idle', i.id) }) }); prev = i };
   if (S.older) entries.push({ key: 'older', sig: '', make: moreButton('更早的内容', 'older') });
   for (const i of S.items) {
-    if (i.kind === 'tool' || i.kind === 'thinking') { (group ??= []).push(i); continue }
+    if (i.kind === 'tool' || i.kind === 'thinking') { if (!group && i.author !== 'user') head(i); else if (group) prev = i; (group ??= []).push(i); continue }
     flush();
     if (i.kind === 'message') {
       if (S.thread?.grp && i.author === 'user' && i.text) {
@@ -811,14 +866,13 @@ function renderItems() {
         if (call) {
           const to = i.provider || S.items.find(x => x.ord > i.ord && PROVIDERS.includes(x.author))?.author;
           const label = call[1] + ' 叫了 ' + (NAME[to] || '群成员');
-          entries.push({ key: 'relay' + i.id, sig: label, make: () => ({ node: el('div', 'relay-note', label) }) });
+          entries.push({ key: 'relay' + i.id, sig: label, make: () => ({ node: relayNode(idOf(call[1]), to, label) }) });
           prev = null; continue;
         }
         if (/^\s*(?:<USER_REQUEST>\s*)?(?:【角色 · [^】]*】[\s\S]*?【角色说明到此】\s*)?【交接卡 · 多人续答 · /.test(i.text)) continue;
       }
-      const showWho = !!S.thread?.grp || prev !== i.author || i.author === 'user';
-      entries.push({ key: 'm' + i.id, sig: [i.ord, i.author, showWho, i.createdAt, i.text].join('\0'), make: () => ({ node: messageNode(i, showWho) }) });
-      prev = i.author;
+      if (i.author === 'user') prev = null; else head(i);
+      entries.push({ key: 'm' + i.id, sig: [i.ord, i.author, i.createdAt, i.text].join('\0'), make: () => ({ node: messageNode(i) }) });
     } else {
       entries.push({ key: 'o' + i.id, sig: [i.ord, i.kind, i.text].join('\0'), make: () => {
         const d = el('details', 'act'); d.dataset.ord = i.ord; d.append(el('summary', '', i.kind === 'unknown' ? '不认识的记录：' + i.text : '系统提示'));
@@ -830,15 +884,35 @@ function renderItems() {
   }
   flush();
   if (S.newer) entries.push({ key: 'newer', sig: '', make: moreButton('更新的内容', 'newer') });
-  if (!S.items.length && !S.run?.active && !(S.run?.runs?.length)) entries.push({ key: 'empty', sig: '', make: () => ({ node: el('p', 'empty', '这个会话没有内容。') }) });
+  if (!S.items.length && !S.run?.active && !(S.run?.runs?.length)) entries.push({ key: 'empty', sig: '', make: () => ({ node: emptyNode() }) });
   reconcile(view.box, entries, view.cache);
+  headMoods(S.run?.active);
   updateTools();
 }
+// 只有正在答的那张脸会动，别的都静着
+function headMoods(act) {
+  const heads = [...$('msgs').querySelectorAll('.head')], last = heads.pop();
+  for (const h of heads) h.firstChild.classList?.remove('live');
+  const f = last?.querySelector('.face'), who = PROVIDERS.find(p => last?.classList.contains('p-' + p));
+  if (!f) return;
+  const run = S.run?.runs?.[0], block = act?.live?.at(-1);
+  const mood = act ? block?.kind === 'text' ? 'write' : 'think' : run?.provider === who && run.status === 'error' ? 'error' : run?.provider === who && Date.now() - (run.endedAt || 0) < 600000 ? 'done' : 'idle';
+  f.classList.toggle('live', !!act);
+  const from = act || (run?.provider === who ? run : null);
+  if (from) { // 型号、想多深写在名字旁边；为什么选这一档，悬停看
+    const effort = EFFORT[from.effort] || from.effort, text = [from.model && modelName(from.model), effort].filter(Boolean).join(' · ');
+    let tag = last.querySelector('small');
+    if (!tag && text) last.append(tag = el('small'));
+    if (tag && text) { if (tag.textContent !== text) tag.textContent = text; tag.title = from.pick?.reason || '' }
+  }
+  setMood(f, who, mood, act?.runId || '');
+}
+const EFFORT = { low: '低', medium: '中', high: '高', xhigh: '很高', max: '最高' };
 function modelNote(run) {
-  const name = [run.model || '默认模型', run.effort].filter(Boolean).join(' / ');
+  const name = [run.model ? modelName(run.model) : '默认模型', EFFORT[run.effort] || run.effort].filter(Boolean).join(' · ');
   const show = S.thread?.providers?.length > 1 || run.role || S.thread?.role || S.run?.runs?.some(r => r.role);
   const prefix = show ? [NAME[run.provider], roles[run.role]].filter(Boolean).join(' · ') : '';
-  return el('p', 'run-note', (prefix ? prefix + ' · ' : '') + '用了 ' + name + (run.pick?.reason ? ' · ' + run.pick.reason : ''));
+  return el('p', 'run-note', (prefix ? prefix + ' · ' : '') + name + (run.pick?.reason ? ' · ' + run.pick.reason : ''));
 }
 /* ---- 直播：只更新变的那一块 ---- */
 // 按空行（围栏外）把 markdown 切成段：写完的段内容不再变，渲染一次就留着；切法不影响渲染结果（空行本来就会断开段落和列表）
@@ -888,7 +962,8 @@ function setMd(rec, text) {
 }
 function userBlock(text, carried) {
   const clean = userMessage(text), a = el('article', reviewAuthor(clean) ? 'msg feedback' : 'msg user p-user'), w = el('div', 'who'), bd = el('div', 'body');
-  w.append(el('b', '', reviewAuthor(clean) || NAME.user)); bd.append(markdown(clean)); a.append(w, bd);
+  if (reviewAuthor(clean)) { w.append(el('b', '', reviewAuthor(clean))); a.append(w) } else a.append(el('span', 'vh', '你说：'));
+  bd.append(markdown(clean)); a.append(bd);
   const extra = carried && carriedNode(carried);
   if (extra) a.append(extra);
   messageTools(a, null, clean, true);
@@ -919,47 +994,53 @@ function renderLive() {
   const m = $('msgs'), end = atEnd();
   let act = !S.newChat && !S.newer && S.run?.active || null, held = false;
   if (!act && S.hold && S.hold.id === S.cur && !S.newChat && !S.newer) { act = S.hold.act; held = true }
-  if (!act) { liveEl.replaceChildren(); lv = { run: null, cache: new Map() }; shownUsers = new Map(); renderPending(); return }
+  if (!act) { headMoods(null); liveEl.replaceChildren(); lv = { run: null, cache: new Map() }; shownUsers = new Map(); renderPending(); return }
   if (lv.run !== act.runId) lv = { run: act.runId, cache: new Map() };
   const prov = act.provider || S.thread?.provider || '', seen = seenOf(), entries = [];
-  let prev = null, hasText = false; shownUsers = new Map();
+  const past = S.items.findLast(i => i.kind === 'message' || i.kind === 'tool'); // 前半截已经落库、头也挂过了，就接着写
+  let headed = !!past && past.author === prov && past.createdAt >= act.startedAt, hasText = false, group = null; shownUsers = new Map();
+  const head = () => { if (headed) return; headed = true; entries.push({ key: 'h', sig: prov + (act.model || ''), make: () => ({ node: headNode(prov, act.model, 'think', act.runId) }) }) };
+  const flush = last => {
+    if (!group) return;
+    const g = group; group = null; head();
+    const now = last && !held ? steps.doing(g.list.at(-1).text) : '';
+    entries.push({ key: 'l' + g.at, sig: g.list.length + now + g.list.at(-1).text, make: old => ({ node: toolGroup(g.list.map(steps.fromLive), openAct(old), now) }) });
+  };
   if (act.relay?.from && !seen.has(prov + '\0' + act.live.find(b => b.kind === 'text')?.text?.trim())) {
-    entries.push({ key: 'relay', sig: act.runId, make: () => ({ node: el('div', 'relay-note', NAME[act.relay.from] + ' 叫了 ' + NAME[prov]) }) });
+    entries.push({ key: 'relay', sig: act.runId, make: () => ({ node: relayNode(act.relay.from, prov, NAME[act.relay.from] + ' 叫了 ' + NAME[prov], true) }) });
   }
   (act.live || []).forEach((b, i) => {
+    if (b.kind !== 'tool') flush();
     if (b.kind === 'user') {
       const norm = stripReq(b.text).trim();
       if (!norm || seen.has('user\0' + norm)) return;
       shownUsers.set(norm, (shownUsers.get(norm) || 0) + 1);
       const carried = i === 0 ? act.decisions : '';
-      entries.push({ key: 'u' + i, sig: b.text + '\0' + carried, make: () => ({ node: userBlock(b.text, carried) }) }); prev = 'user';
+      entries.push({ key: 'u' + i, sig: b.text + '\0' + carried, make: () => ({ node: userBlock(b.text, carried) }) }); headed = false;
     } else if (b.kind === 'text') {
       const norm = (b.text || '').trim();
       if (!norm) return;
       hasText = true;
-      if (seen.has(prov + '\0' + norm)) return;
-      const who = prev !== prov;
-      entries.push({ key: 't' + i, struct: who, sig: b.text, update: r => setMd(r, b.text), make: () => {
+      if (seen.has(prov + '\0' + norm)) { for (let k = entries.length; k--;) if (entries[k].key[0] === 'l') entries.splice(k, 1); return } // 这句已经进了记录，它前面的步骤也在记录里
+      head();
+      entries.push({ key: 't' + i, sig: b.text, update: r => setMd(r, b.text), make: () => {
         const a = el('article', `msg ${prov} p-${prov}`), bd = el('div', 'body');
-        if (who) { const w = el('div', 'who'); w.append(el('b', '', NAME[prov] || prov)); a.append(w) }
         a.append(bd);
         const r = { node: a, body: bd, segs: [] }; setMd(r, b.text); return r;
       } });
-      prev = prov;
-    } else if (b.kind === 'tool') {
-      const text = (b.text || '工具').replace(/^[^：]+/, tool);
-      entries.push({ key: 'l' + i, sig: text, make: () => ({ node: el('div', 'live-tool', text) }) }); prev = null;
-    }
+    } else if (b.kind === 'tool') (group ??= { at: i, list: [] }).list.push(b);
   });
+  flush(true);
   // 话都已经在记录里了，剩下的工具行也一起撤
   if (held && !entries.some(e => e.key[0] === 'u' || e.key[0] === 't')) { dropHold(); liveEl.replaceChildren(); lv.cache.clear(); renderPending(); return }
   if (!held) {
     const state = act.status === 'finishing' ? '正在存改动…' : act.status === 'stopping' ? '正在停止…' : !hasText ? (act.status === 'starting' ? (act.auto && !act.pick ? '正在判断难度…' : '正在启动…') : '正在处理…') : '';
+    if (state) head();
     if (state) entries.push({ key: 'state', sig: state, make: () => ({ node: el('p', 'live-state', state) }) });
-    if ('model' in act || act.pick) { const note = modelNote(act); entries.push({ key: 'note', sig: note.textContent, make: () => ({ node: note }) }) }
   }
   m.querySelector('.empty')?.remove();
   reconcile(liveEl, entries, lv.cache);
+  headMoods(held ? null : act);
   renderPending();
   if (end) m.scrollTop = m.scrollHeight;
 }
@@ -1008,7 +1089,7 @@ function renderReview() {
     box.append(b);
   };
   if (v) {
-    const ai = NAME[v.reviewer] || 'AI', d = el('details', 'run-card');
+    const ai = NAME[v.reviewer] || 'AI', d = el('details', 'run-card team');
     const labels = v.kind === 'help' ? {
       reviewing: '正在请 ' + ai + '（' + roles[v.role] + '）帮忙…', fixing: '正在把回答发回去，接着做…',
       passed: '已请 ' + ai + ' 帮忙，接着做完了', stopped: '已停止请教', error: (v.opinion ? '对方答了，但没接着做完：' : '没请成：') + (v.note || '请看详情')
@@ -1017,20 +1098,26 @@ function renderReview() {
       stopped: '复核已停', error: '复核出错了' };
     reviewEl.dataset.id = v.id + v.status;
     d.open = !!expanded;
-    d.append(el('summary', '', labels[v.status]));
-    if (v.note && !(v.kind === 'help' && v.status === 'error')) d.append(el('p', 'note', v.note));
+    const top = el('summary'), pair = el('span', 'pair'), busy = reviewBusy(v), from = v.kind === 'help' || v.status === 'fixing' ? curProvider() : v.reviewer, to = from === v.reviewer ? curProvider() : v.reviewer;
+    const mood = p => busy && p === (v.status === 'fixing' ? curProvider() : v.reviewer) ? 'think' : v.status === 'needs_you' && p === v.reviewer ? 'wait' : v.status === 'passed' ? 'done' : v.status === 'error' ? 'error' : 'listen';
+    for (const p of [from, to]) if (PROVIDERS.includes(p)) pair.append(face(p, mood(p), { size: 28, key: v.id, live: busy && mood(p) === 'think' }));
+    top.append(pair, el('span', '', labels[v.status]));
+    d.append(top);
+    if (v.note && !labels[v.status].endsWith(v.note) && !(v.kind === 'help' && v.status === 'error')) d.append(el('p', 'note', v.note));
     if (v.opinion) d.append(el('pre', '', v.opinion));
     if (v.threadId) {
       const jump = el('button', '', v.kind === 'help' ? '看帮忙会话' : '看复核会话');
       jump.onclick = () => open(v.threadId, null, id);
       d.append(jump);
     }
-    reviewEl.append(d);
+    const card = el('div', 'team-card');
+    card.append(d);
+    reviewEl.append(card);
     if (v.kind !== 'help' && v.status === 'needs_you') {
-      const actions = el('div', 'review-actions');
+      const actions = el('div', 'review-actions ask');
       post(actions, '就这样', 'reviews/' + v.id + '/resolve', { action: 'accept' });
       if (v.opinion) post(actions, '让它按意见改', 'reviews/' + v.id + '/resolve', { action: 'fix' });
-      reviewEl.append(actions);
+      card.append(actions);
     }
   }
   if (!S.run.active && r?.status === 'done' && !reviewBusy(v) && v?.status !== 'needs_you')
@@ -1077,7 +1164,6 @@ function renderRunFoot() {
   const r = S.run.runs[0], files = r.changedFiles || [];
   if (S.run.runs.length === 1 && !('model' in r) && !r.pick && !files.length && !r.canUndo && !r.undone && r.status !== 'error' && r.status !== 'interrupted') return;
   const card = el('div', 'run-card');
-  if ('model' in r || r.pick) card.append(modelNote(r));
   const earlier = S.run.runs.slice(1);
   if (earlier.length) {
     const history = el('details', 'run-history');
@@ -1102,7 +1188,8 @@ function renderRunFoot() {
     history.open = earlier.some(run => run.unsent?.length);
     card.append(history);
   }
-  if (r.status === 'error') card.append(el('p', 'bad', r.error || '这一轮出错了。'));
+  if (r.status === 'error') card.classList.add('wrong');
+  if (r.status === 'error' && !r.quota) card.append(el('p', 'bad', r.error || '这一轮出错了。'));
   else { // 停止或正常结束的，也可能有没发出去的话要告诉用户
     if (r.status === 'interrupted') card.append(el('p', 'run-note', '已停止'));
     if (r.error) card.append(el('p', 'bad', r.error));
@@ -1366,6 +1453,7 @@ function renderGroup() {
     const label = NAME[id] + (id === g.host ? '（主持）' : '');
     head.append(act?.provider === id ? el('b', 'p-' + id, '● ' + label) : label);
   }
+  head.dataset.n = g.members.length + ' 位';
   if (act) $('group-state').textContent = NAME[act.provider] + ' 正在答' + (act.relay?.n ? '（接力 ' + act.relay.n + '/3）' : '');
 }
 
@@ -2735,8 +2823,11 @@ function markSeen() {
     document.hidden || !document.hasFocus() || $('stage').hidden || !$('stage').getClientRects().length) return;
   api('/api/threads/' + id + '/seen', { at: S.run.seenAt }, 'POST').then(lazyInbox).catch(() => {});
 }
+let armed = 0;
 $('stop-all').onclick = async () => {
-  const btn = $('stop-all');
+  const btn = $('stop-all'), calm = () => { clearTimeout(armed); armed = 0; btn.textContent = '全停' };
+  if (!armed) { btn.textContent = '确认全停？'; armed = setTimeout(calm, 3000); return } // 挨着状态条，容易误点
+  calm();
   btn.disabled = true;
   try {
     const { stopped } = await api('/api/stop-all', {}, 'POST');

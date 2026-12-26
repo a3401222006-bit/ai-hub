@@ -472,7 +472,7 @@ export function initSettings(api, $, el, changed, show, providers, openMemory) {
       const { items } = await api('/api/health' + (fresh ? '?fresh=1' : ''));
       const count = items.filter(i => i.state === 'bad').length;
       $('health-link').hidden = !count;
-      $('health-link').textContent = count + ' 项要看';
+      $('health-link').textContent = '自检 ' + count + ' 项';
       results.replaceChildren();
       const list = el('details');
       if (items.every(i => i.state === 'ok')) {

@@ -190,3 +190,6 @@ h1:focus{outline:none}
 @media(prefers-reduced-motion:reduce){#busy-go i,.live-dot,.rail-item i{animation:none!important}}
 .more-hits{display:block;margin:0 0 6px 27px;background:transparent;border-color:transparent;color:var(--mu);font-size:12.5px;padding:2px 8px}
 .more-hits:hover{color:var(--tx)}
+.trio{display:inline-flex;flex:none;width:8px;margin-right:6px;flex-wrap:wrap;gap:1px;justify-content:center}
+.trio i{width:4.5px;height:4.5px;margin:0 -.5px;border-radius:50%;background:var(--who)}
+#list{-webkit-mask:linear-gradient(#000 calc(100% - 22px),transparent);mask:linear-gradient(#000 calc(100% - 22px),transparent)}

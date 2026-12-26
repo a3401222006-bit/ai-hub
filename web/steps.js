@@ -1,0 +1,96 @@
+import { tool } from './ui.js';
+
+// 把一串工具记录说成人话。界面上：一段过程一条胶囊，点开是时间轴。
+export const failed = i => /error|fail/i.test(i.toolStatus || '');
+const KINDS = [
+  ['ask', /ask_gpt|ask_gemini|ask_jev|^(Agent|Task|spawn_agent|wait_agent|CollabAgentToolCall|SubAgentActivity|SubagentHandback)$/i],
+  ['plan', /^(TodoWrite|Task(Create|Update|List|Output|Stop)|update_(plan|focus|steps)|EnterPlanMode|ExitPlanMode|ToolSearch|Skill)$|ccd_turn/i],
+  ['browser', /browser|chrome|浏览器/i],
+  ['web', /web_?(search|fetch)|search_web|read_url|网页/i],
+  ['run', /bash|shell|command|exec|terminal|write_stdin|运行命令/i],
+  ['edit', /edit|write|patch|replace|filechange|改文件|写文件/i],
+  ['read', /^(read|view|image)|read_file|读文件|看图片|看文件|看代码/i],
+  ['look', /grep|glob|list|search|find|目录|搜索|找文件/i]
+];
+export const kindOf = name => KINDS.find(([, re]) => re.test(name || ''))?.[0] || 'other';
+const base = p => String(p).replace(/[\\/]+$/, '').split(/[\\/]/).at(-1) || String(p);
+const clip = (s, n = 60) => { const a = Array.from(String(s).replace(/\s+/g, ' ').trim()); return a.length > n ? a.slice(0, n - 1).join('') + '…' : a.join('') };
+
+// 命令开头的「先进某文件夹」对人没有信息
+const cmd = s => String(s).replace(/^\s*(?:cd|Set-Location)\s+(?:"[^"]*"|'[^']*'|[^\s;&]+)\s*(?:;|&&)\s*/i, '');
+function input(raw) {
+  try { const v = JSON.parse(raw); return v && typeof v === 'object' ? v : { text: String(v) } } catch { }
+  // 太长被截断的记录不是完整 JSON，按字段名把开头捞出来
+  const m = /"(file_path|TargetFile|AbsolutePath|path|command|CommandLine|cmd|query|url|pattern|description|prompt|task|intention)"\s*:\s*"((?:[^"\\]|\\.)*)/.exec(raw || '');
+  if (!m) return {};
+  try { return { [m[1]]: JSON.parse('"' + m[2] + '"') } } catch { return { [m[1]]: m[2] } }
+}
+const FILE = ['file_path', 'TargetFile', 'AbsolutePath', 'notebook_path', 'path'];
+export function filesOf(i) {
+  const o = input(i.toolInput);
+  const list = Array.isArray(o) ? o : Array.isArray(o.changes) ? o.changes : [o];
+  return list.map(x => FILE.map(k => x?.[k]).find(v => typeof v === 'string' && v)).filter(Boolean);
+}
+// 这一步对着什么：文件名、命令开头、搜的词
+export function noteOf(i) {
+  const kind = kindOf(i.toolName), o = input(i.toolInput);
+  if (kind === 'edit' || kind === 'read') { const f = filesOf(i); if (f.length) return f.slice(0, 3).map(base).join('、') + (f.length > 3 ? ` 等 ${f.length} 个` : '') }
+  if (Array.isArray(o)) return clip(kind === 'run' ? cmd(o.at(-1) ?? '') : '', 160);
+  const v = ['description', 'command', 'CommandLine', 'cmd', 'pattern', 'query', 'url', 'intention', 'action', 'task', 'prompt', 'path', 'DirectoryPath'].map(k => o[k]).find(v => typeof v === 'string' && v.trim());
+  return v ? clip(kind === 'run' ? cmd(v) : v, 160) : '';
+}
+const VERB = { read: '读', edit: '改', run: '跑', look: '搜', web: '查网页', browser: '浏览器', plan: '理计划' };
+export const stepLabel = i => i.kind === 'thinking' ? '想' : VERB[kindOf(i.toolName)] || tool(i.toolName);
+
+export function summary(items) {
+  const files = { read: new Set(), edit: new Set() }, n = {}, others = [];
+  let think = 0;
+  for (const i of items) {
+    if (i.kind === 'thinking') { think++; continue }
+    const k = kindOf(i.toolName);
+    n[k] = (n[k] || 0) + 1;
+    if (files[k]) { const f = filesOf(i); f.length ? f.forEach(x => files[k].add(x.replaceAll('\\', '/').toLowerCase())) : files[k].add('?' + n[k]) }
+    if (k === 'ask' || k === 'other') others.push(tool(i.toolName));
+  }
+  for (const f of files.edit) files.read.delete(f); // 改之前总要先读，不必说两遍
+  const file = (k, verb) => {
+    if (!files[k].size) return '';
+    const only = files[k].size === 1 && items.filter(i => kindOf(i.toolName) === k).flatMap(filesOf)[0];
+    return only ? `${verb}了 ${base(only)}` : `${verb}了 ${files[k].size} 个文件`;
+  };
+  const parts = [
+    file('edit', '改'), file('read', '读'),
+    n.run && `跑了 ${n.run} 条命令`, n.look && `搜了 ${n.look} 次`, n.web && `查了 ${n.web} 次网页`, n.browser && '用了浏览器',
+    ...[...new Set(others)]
+  ].filter(Boolean);
+  if (!parts.length) parts.push(n.plan ? '理了理计划' : think ? '想了一会儿' : '做了点事');
+  const bad = items.filter(failed).length;
+  return { text: parts.slice(0, 4).join('，') + (parts.length > 4 ? '等' : ''), bad };
+}
+// 最后一步就没成，才把原因露出来；中间错了又绕过去的，只记个数
+export function lastError(items) {
+  const last = items.filter(i => i.kind !== 'thinking').at(-1);
+  if (!last || !failed(last)) return '';
+  const line = String(last.toolOutput || '').split(/\r?\n/).map(s => s.trim()).filter(s => s && !/^(exit code|<\/?\w+>?$)/i.test(s))[0];
+  return clip((line || '').replace(/^<\w+>|<\/\w+>$/g, ''), 110);
+}
+
+// 直播里的一步：「工具名：说明」→ 正在做什么
+export function doing(text) {
+  const m = /^([^：]+)(?:：([\s\S]*))?$/.exec(text || '') || [], name = m[1] || '', note = (m[2] || '').trim(), kind = kindOf(name);
+  if (kind === 'run') return /\b(vitest|jest|pytest|node --test|(npm|pnpm|yarn)( run)? test|cargo test|go test)\b/.test(note) ? '在跑测试' : /\bgit (commit|push)\b/.test(note) ? '在提交代码' : note ? '在跑 ' + clip(cmd(note), 44) : '在跑命令';
+  if (kind === 'edit' || kind === 'read') return (kind === 'edit' ? '在改 ' : '在读 ') + (note ? note.split('、').map(base).join('、') : '文件');
+  if (kind === 'look') return '在找' + (note ? ' ' + clip(note, 36) : '东西');
+  return { web: '在查网页', browser: '在用浏览器', plan: '在理计划', ask: '在等 ' + (/gpt/i.test(name) ? 'GPT' : /gemini/i.test(name) ? 'Gemini' : '帮手') + ' 回话' }[kind] || '在做：' + tool(name);
+}
+// 直播的步骤也换成记录的样子，写完以后两边说法一致
+export const fromLive = b => { const m = /^([^：]+)(?:：([\s\S]*))?$/.exec(b.text || '工具'), note = m?.[2]; const k = kindOf(m?.[1]); return { kind: 'tool', toolName: m?.[1] || '工具', toolInput: note ? JSON.stringify({ [k === 'edit' || k === 'read' ? 'path' : 'command']: note }) : '' } };
+
+// 同一家、同一个型号、隔得不久、中间没有别人，才算接着说，不再挂头
+export function needHead(prev, i) {
+  return !prev || prev.author !== i.author || (i.model && prev.model && i.model !== prev.model) || (i.createdAt && prev.createdAt && i.createdAt - prev.createdAt > 5 * 60000);
+}
+// claude-opus-5-5 → Opus 5.5，gpt-6.2-sol → 6.2 Sol：前面已经写了是谁，不重复
+export function modelName(m) {
+  return String(m).replace(/^(claude|gpt|gemini)-/i, '').replace(/-\d{8}$/, '').replace(/(\d)-(\d)(?=-|$)/, '$1.$2').split('-').map(w => w && w[0].toUpperCase() + w.slice(1)).join(' ');
+}

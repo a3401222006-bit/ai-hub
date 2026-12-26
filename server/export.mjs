@@ -5,7 +5,8 @@ import {mask} from './mask.mjs'
 
 export function readItems(db,id,start,end){
   const items=db.prepare(`SELECT id,ord,kind,author,text,tool_name toolName,tool_status toolStatus,
-    tool_input toolInput,tool_output toolOutput,truncated,created_at createdAt
+    tool_input toolInput,tool_output toolOutput,truncated,created_at createdAt,
+    (SELECT model FROM turns WHERE id=items.turn_id) model
     FROM items WHERE thread_id=? AND ord>=? AND ord<? ORDER BY ord LIMIT 300`).all(id,start,end)
   for(const item of items){
   item.truncated=!!item.truncated

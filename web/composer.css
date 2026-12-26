@@ -72,7 +72,12 @@ main:has(#input:focus:not(:placeholder-shown)) .seat-pick[aria-pressed=true]:not
 .seat-name b{font-size:14.5px;font-weight:600}
 .seat-name small{margin-left:auto;font-size:12px;color:var(--mu);white-space:nowrap;font-variant-numeric:tabular-nums}
 .seat-tx .body{font-size:13px;color:var(--mu);line-height:1.5;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.seat-host{position:absolute;right:8px;bottom:-10px;font-size:12px;padding:0 9px;line-height:20px;background:var(--float);border:1px solid var(--bd);color:var(--mu)}
+.seat-host{position:absolute;right:10px;bottom:9px;font-size:12px;padding:0 9px;line-height:20px;background:var(--float);border:1px solid var(--bd);color:var(--mu)}
+.seat-host:not([aria-pressed=true]){opacity:0}
+.seat:hover .seat-host,.seat-host:focus-visible{opacity:1}
+@media(hover:none){.seat-host:not([aria-pressed=true]){opacity:1}}
+.seat:has(.seat-host) .seat-tx .body{padding-right:62px}
+.seat:has(.seat-host:not([aria-pressed=true])) .seat-pick{border-color:color-mix(in srgb,var(--who) 40%,var(--line));background:color-mix(in srgb,var(--who) 5%,transparent)}
 .seat-host:hover:not(:disabled){background:var(--card);color:var(--tx)}
 .seat-host[aria-pressed=true]{background:var(--who);border-color:var(--who);color:var(--bg);font-weight:600}
 #mode-note{margin:16px 0 0;text-align:center;font-size:13px;color:var(--mu)}
@@ -107,3 +112,6 @@ main:has(#input:focus:not(:placeholder-shown)) .seat-pick[aria-pressed=true]:not
 @container(max-width:420px){#review-on{display:none}}
 @media(max-height:640px){#hello{display:none}}
 @media(prefers-reduced-motion:reduce){.seg::before,.seat .face *,#starters{transition:none}}
+/* 在跑又没打字：只留停止，别摆一个点不动的箭头 */
+#compose:has(#stop:not([hidden])):has(#input:placeholder-shown):has(#pics:empty) :is(#send,#mode-btn){display:none}
+#mention:not([hidden]){display:block}

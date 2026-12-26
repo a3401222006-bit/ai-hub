@@ -40,12 +40,8 @@ main{display:flex;flex-direction:column;min-width:0;min-height:0;position:relati
 #cwd{width:100%;background:var(--card);border:1px solid var(--bd);border-radius:var(--radius);padding:8px 10px}
 #stage{flex:1;min-height:0;position:relative;display:flex;flex-direction:column}
 #msgs{flex:1;overflow:auto;padding:20px max(18px,calc((100% - 780px)/2)) 48px;overflow-anchor:none}
-.empty{color:var(--mu);text-align:center;margin-top:20vh}
-.msg{margin:0 0 20px}
 .msg>.who{font-size:13px;color:var(--mu);margin-bottom:2px}
 .msg>.who b{color:var(--who,var(--tx));font-weight:600}
-.msg.user{margin-left:12%}
-.msg.user .body{background:var(--card);border-radius:var(--radius);padding:9px 14px}
 .msg.user>.who{text-align:right}
 .p-claude .body{font-family:var(--f-claude);font-size:1.1rem;line-height:1.7}
 .p-codex .body{font-family:var(--f-codex)}
@@ -63,12 +59,7 @@ code{background:var(--card);border-radius:4px;padding:1px 4px}
 .msg.user code{background:var(--bg)}
 pre{background:var(--side);border:1px solid var(--bd);border-radius:var(--radius);padding:10px 12px;overflow:auto;max-height:420px;white-space:pre-wrap;overflow-wrap:anywhere;margin:.7em 0}
 pre code{background:none;padding:0}
-details.act{margin:0 0 10px;color:var(--mu);font-size:13.5px}
-details.act>summary{cursor:pointer;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-details.act details{margin:4px 0 4px 14px}
-details.act details>summary{cursor:pointer;overflow-wrap:anywhere}
 .live-tool{color:var(--mu);font-size:13px;margin:0 0 8px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.live-state{color:var(--mu);font-size:13.5px;margin:6px 0 0}
 .run-card{margin-top:14px;padding:10px 12px;background:var(--side);border:1px solid var(--bd);border-radius:var(--radius);font-size:13.5px;display:flex;flex-direction:column;gap:8px}
 .run-card p{margin:0;overflow-wrap:anywhere}
 .run-row{display:flex;align-items:flex-start;justify-content:space-between;gap:10px;flex-wrap:wrap}

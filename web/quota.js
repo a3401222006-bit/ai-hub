@@ -32,7 +32,7 @@ export function drawQuota(root, quotas, lowQuota = 70) {
     const top = h && w ? (w.used >= 90 && w.used > h.used ? w : h) : h ?? w;
     if (top && (!least || top.used > least.used)) least = top;
     pill.append(el('span', 'dot drop p-' + id)); pill.title = NAME[id];
-    if (top) pill.append(bar(top), num(top)); else pill.append(el('span', 'q-num', '…'));
+    if (top) pill.append(el('span', 'q-who', NAME[id]), bar(top), num(top)); else pill.append(el('span', 'q-num', '…'));
     btn.append(pill); if (top && top === least) best = pill; said.push(`${NAME[id]} ${top ? '剩 ' + left(top) + '%' : '还没查到'}`);
     const card = el('section', 'q-card p-' + id), worst = Math.max(h?.used ?? 0, w?.used ?? 0);
     card.append(face(id, !h && !w ? 'sleepy' : worst >= 100 ? 'out' : worst >= lowQuota ? 'low' : 'idle', { size: 32 }), el('h3', '', NAME[id]));

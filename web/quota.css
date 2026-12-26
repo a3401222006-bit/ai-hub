@@ -21,7 +21,13 @@
 .q-foot{display:flex;align-items:center;justify-content:space-between;gap:10px;margin-top:14px}
 .q-foot small{color:var(--mu);font-size:12px}
 .q-usage{font-size:13px}
+.q-who{display:none}
+/* 新会话页的选人卡上已经写着还剩多少 */
+main:has(#newbox:not([hidden])) .q-pill{display:none}
+main:has(#newbox:not([hidden])) .q-btn::after{content:"额度";color:var(--mu);font-size:13px}
+main:has(#newbox:not([hidden])) .q-sum{display:none}
 @container(max-width:900px){
+ .q-least .q-who{display:inline;margin-left:4px}
  .q-btn{gap:3px}
  .q-pill:not(.q-least),.q-pill .q-bar,.q-pill .q-num{display:none}
  .q-sum{display:inline;margin-left:5px}
