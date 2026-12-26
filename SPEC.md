@@ -534,3 +534,34 @@ rule 是 JSON，只有四种：`{type:'daily',time:'08:30'}`、`{type:'weekly',d
 
 ### 测试 `test/schedule.test.mjs`
 nextAt 四种规则（跨月、跨年、周几、夏令时两头；用注入的时区或在子进程里设 TZ=Europe/London）、到点跑一次且只一次、并发排队、错过只记一次、额度跳过、连败暂停、超时停、只读真的只读、可改的能撤回、重启收尾、删除不删会话、接口校验、strip 认得说明块。
+
+## 里程碑 18：记忆和规则
+把三家每次开工前会读的东西放在一页里看清、改得动：全局规则、项目规则、它们记下的记忆。只碰名单里的文件，别的一律不给读写。
+
+### 后台 `server/memory.mjs`（家目录用 sourceHome，测试可换）
+- 名单（每次现查，不存库）：
+  - 全局规则：`~/.claude/CLAUDE.md` 和它用 `@路径` 导入的文件（可嵌套，最多 5 层、30 个，防循环；只认 .md；`~/` 开头和相对路径都要认；代码块里的 @ 不算）、`~/.codex/AGENTS.md`、`~/.gemini/GEMINI.md`。
+  - 项目规则：总管里见过的会话文件夹（natives.cwd，origin='app'，最近用过的 40 个，还存在的）下的 `CLAUDE.md`、`CLAUDE.local.md`、`AGENTS.md`、`GEMINI.md`、`.claude/CLAUDE.md`，只列存在的，以及它们导入的文件。
+  - 记忆：`~/.claude/projects/*/memory/*.md`（项目名：能对上已知文件夹就显示文件夹名；对不上的临时目录——名字含 Temp、scratch——不列）。
+- 每个文件：`{id,group:'global'|'project'|'memory',providers:['claude'…]（谁会读它）,name,title（记忆取 frontmatter 的 description 或第一个标题）,path,project,size,mtime,importedBy,git:{root,dirty}|null}`。id 是路径的 sha256，接口只收 id，不收路径；每次用 id 都在现查的名单里找。
+- 读写安全：打开后核对真实路径还在原来的目录里（记忆文件夹、~/.claude、~/.codex 本身可以是链接，名单里认出来的真实路径算数）；不许设备名、`:` 流；单个 ≤1MB；二进制和认不出编码的只读；保留原来的 BOM 和换行（混合换行只读）；疑似密钥的行在返回时用 mask 处理，**有被遮的内容就只读**，免得把星号存回去。能复用 `server/files.mjs` 里的函数就导出来用，别抄一份。
+- 接口（写操作走现有检查）：
+  - `GET /api/memory`：`{files:[…]}`；`GET /api/memory/:id`：`{…,text,hash,readOnly,why}`；
+  - `PATCH /api/memory/:id {text,hash}`：哈希对不上 409（带最新内容和哈希）；存之前把旧内容存到 `~/.ai-hub/memory-backup/<id 前 16 位>/<时间>.md`，每个文件留最近 20 份；写临时文件再替换；
+  - `GET /api/memory/:id/history`、`POST /api/memory/:id/restore {at,hash}`（恢复前同样先备份当前的）；
+  - `POST /api/memory {group:'project',cwd,name}` 只能在已知文件夹里新建名单里的那几种文件名；`POST /api/memory {group:'memory',like:id,name,text}` 在同一个记忆文件夹里新建（名字只许小写字母数字和 -）；
+  - `POST /api/memory/:id/delete {hash}`：只有记忆文件能删，删之前备份，删后 8 秒内界面能撤销（用 restore）。CLAUDE.md 之类的不给删。
+  - `GET /api/memory/search?q=`：在名单里的文件内容里找，返回文件和前后一小段，最多 50 条。
+- git 只读查：`git status --porcelain -- 文件`，每个仓库一次、超时 3 秒，失败当 null。不提交不推送。
+
+### 界面 `web/memory.js`、`web/memory.css`
+- 入口：设置页顶部导航旁加一个按钮「记忆和规则」，打开独立一页（接法同决定墙，记 `__memory__`），标题旁能回设置。
+- 左边是名单（搜索框 + 三组：全局 / 各项目 / 记忆，记忆按项目折叠），每行：名字、谁会读（三家的色点）、多久前改的；导入的文件缩进挂在导入它的那个下面。右边是编辑区：路径（点了复制）、「谁会读到它」一句大白话、编辑 / 预览切换（预览用现有 markdown）、撤销改动、保存（Ctrl+S）、历史（列时间，点了看和现在哪里不同，可恢复）。窄屏先名单后编辑。
+- 没存就切走或关窗口要提醒；冲突时像侧边面板那样让用户选「用磁盘上的 / 用我的」，只对看过的那一版算数。
+- git 仓库里的文件改完后下面写一句「这份在 git 仓库里，要提交才会同步到别的电脑」。
+- 每个文件顶上写字数和「每次开工大约占多少上下文」（中文 1 字≈1 token，英文 4 字符≈1）；全局规则那组标题上写合计；超过 1 万字提示「太长会让每次开工都变慢」。
+- 没有任何文件时说明这些文件是干什么的，给「给这个项目建一份 CLAUDE.md」。
+- 十种风格都顺眼、键盘和读屏能用、文字大白话。
+
+### 测试 `test/memory.test.mjs`
+名单（导入嵌套、循环、代码块里的 @、临时目录不列）、名单外的 id 404、改名换链接后拒绝、哈希冲突、BOM 和换行保留、备份与恢复、只留 20 份、删除只限记忆、新建只限名单、有密钥只读、搜索。

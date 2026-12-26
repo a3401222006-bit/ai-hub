@@ -15,10 +15,10 @@ const quiet=/^(node_modules|\.git|\.venv|__pycache__|dist|build|\.next|\.cache|t
 const forbidden=()=>new HubError(403,'outside','这个路径不能打开。')
 const missing=()=>new HubError(404,'not_found','没找到这个文件或文件夹。')
 const conflict=()=>new HubError(409,'changed','文件刚被改过，请重新打开再存。')
-const same=(a,b)=>a.dev===b.dev&&a.ino===b.ino
+export const same=(a,b)=>a.dev===b.dev&&a.ino===b.ino
 const stat=f=>fs.lstat(f,{bigint:true})
 const win=process.platform==='win32'
-function relative(s){
+export function relative(s){
   if(typeof s!=='string'||!s||s.length>4096||!s.isWellFormed())throw forbidden()
   const parts=s.split(/[\\/]/)
   for(const part of parts){
@@ -141,10 +141,10 @@ async function find(box,q){
   return {results:hits.sort((a,b)=>a.rank-b.rank).slice(0,50).map(({rank,...v})=>v),truncated}
 }
 
-const hash=data=>createHash('sha256').update(data).digest('hex')
+export const hash=data=>createHash('sha256').update(data).digest('hex')
 const gbk=new TextDecoder('gbk')
 let table
-async function encodeGBK(text){
+export async function encodeGBK(text){
   if(!table){
     const map=new Map()
     for(let a=0x81;a<=0xfe;a++){
@@ -166,7 +166,7 @@ async function encodeGBK(text){
   }
   return buf.subarray(0,i)
 }
-function decode(data,truncated){
+export function decode(data,truncated){
   const mark=data.subarray(0,3).toString('hex')
   const bom=mark.startsWith('fffe')||mark.startsWith('feff')?2:mark==='efbbbf'?3:0
   let encoding=bom===2?(data[0]===255?'utf-16le':'utf-16be'):'utf-8',text

@@ -561,7 +561,7 @@ export function boardPage({
   });
 
   function show() {
-    enter();
+    if (enter() === false) return;
     storeLocal('thread', '__board__');
     isOpen = true;
     root.hidden = false;

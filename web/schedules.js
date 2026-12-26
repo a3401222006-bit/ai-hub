@@ -382,7 +382,7 @@ export function schedulesFeature({
   }
 
   function show(focusId = null) {
-    enter();
+    if (enter() === false) return;
     storeLocal('thread', '__schedules__');
     pageOpen = true;
     highlightId = focusId || null;

@@ -205,7 +205,7 @@ export function usagePage({ $, el, api, NAME, PROVIDERS, readLocal, storeLocal, 
     timer = setTimeout(update, 30000);
   }
   function show() {
-    enter(); storeLocal('thread', '__usage__');
+    if (enter() === false) return; storeLocal('thread', '__usage__');
     root.hidden = false; document.title = '用量统计 · AI 总管'; title.focus({ preventScroll: true });
     if (loadedUrl !== query() || Date.now() - last >= 30000) update();
     else timer = setTimeout(update, 30000 - (Date.now() - last));

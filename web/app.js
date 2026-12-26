@@ -11,6 +11,7 @@ import { filename } from '/filename.js';
 import { decisionsFeature, firstSentence, parseCarriedBlock } from '/decisions.js';
 import { boardPage } from '/board.js';
 import { schedulesFeature } from '/schedules.js';
+import { memoryPage } from '/memory.js';
 const $ = id => document.getElementById(id);
 const NAME = { claude: 'Claude', codex: 'GPT', antigravity: 'Gemini', jev: 'Jev', user: '你', peer: '别的会话', system: '系统' };
 const JEV = { pass: 'Jev 放行', check: 'Jev 要人看', fail: 'Jev 判没交出结果', none: 'Jev 没跑' };
@@ -126,7 +127,7 @@ async function api(path, body, method = body !== undefined ? 'PATCH' : 'GET') {
   const opts = method === 'GET' ? { headers: { 'x-ai-hub': '1' } } : { method, headers: { 'x-ai-hub': '1', ...(body !== undefined ? { 'content-type': 'application/json' } : {}) }, ...(body !== undefined ? { body: JSON.stringify(body) } : {}) };
   const r = await fetch(path, opts);
   const data = await r.json().catch(() => ({}));
-  if (!r.ok) throw Object.assign(new Error(data.message || 'HTTP ' + r.status), { status: r.status, error: data.error, files: data.files, unsent: data.unsent, given: data.given });
+  if (!r.ok) throw Object.assign(new Error(data.message || 'HTTP ' + r.status), { status: r.status, error: data.error, files: data.files, unsent: data.unsent, given: data.given, data });
   return data;
 }
 async function withForce(fn, lost) {
@@ -398,6 +399,7 @@ function renderNewChat() {
   });
 }
 function openNewChat() {
+  if (!memory.confirmLeave()) return;
   storeLocal('thread', '__new__');
   saveDraft(); saveView();
   leaveFlows(); dropHold();
@@ -1073,6 +1075,7 @@ async function loadRun(id, token) {
   } catch { }
 }
 async function open(id, ord, fromFlow = null, initial = null) {
+  if (!memory.confirmLeave()) return;
   S.openOrd = ord;
   setUnread(id, false);
   storeLocal('thread', id);
@@ -1858,6 +1861,8 @@ const board = boardPage({ $, el, api, reconcile, NAME, PROVIDERS, settings, read
   openUsage: () => usage.show(), openNewChat, notify, storeLocal, relativeTime, reloadInbox: () => lazyInbox() });
 const schedules = schedulesFeature({ $, el, api, NAME, PROVIDERS, enter: () => enterFlows('schedules', null),
   open, notify, storeLocal, readLocal, currentProject, getOptions: () => S.options, loadOptions });
+const memory = memoryPage({ $, el, api, NAME, markdown, enter: () => enterFlows('memory', null),
+  notify, storeLocal, openSettings: () => openSettingsPage() });
 const panel = sidePanel({ $, el, api, NAME, markdown, undoRun, readLocal, storeLocal,
   running: () => S.running.has(S.cur),
   folder: currentProject,
@@ -1872,6 +1877,7 @@ function leaveFlows() {
   decisions.leave();
   decisions.dismissFloat();
   schedules.leave();
+  memory.leave();
   compare.leave();
   $('back-compare').hidden = true;
   cancelFlowRefresh();
@@ -1881,6 +1887,7 @@ function leaveFlows() {
   $('flows-btn').removeAttribute('aria-current');
 }
 function enterFlows(view, id) {
+  if (view !== 'memory' && !memory.confirmLeave()) return false;
   silence();
   storeLocal('thread', '');
   saveDraft(); saveView(); leaveFlows(); dropHold();
@@ -1888,12 +1895,13 @@ function enterFlows(view, id) {
   document.body.classList.add('reading');
   finishName(false); actions.hidePopover();
   $('head').hidden = $('newbox').hidden = $('stage').hidden = $('foot').hidden = $('latest').hidden = true;
-  if (view === 'compare') { ++S.token; return }
-  if (view === 'usage' || view === 'decisions' || view === 'board' || view === 'schedules') ++S.token;
-  if (view === 'settings' || view === 'usage' || view === 'decisions' || view === 'board' || view === 'schedules') { renderList(); return }
+  if (view === 'compare') { ++S.token; return true }
+  if (['usage', 'decisions', 'board', 'schedules', 'memory'].includes(view)) ++S.token;
+  if (['settings', 'usage', 'decisions', 'board', 'schedules', 'memory'].includes(view)) { renderList(); return true }
   $('flows').hidden = false;
   $('flows-btn').setAttribute('aria-current', 'true');
   renderList();
+  return true;
 }
 function whoTag(id) {
   const s = el('span', 'who-tag');
@@ -1943,8 +1951,8 @@ function renderFlows(msg) {
   box.replaceChildren(...nodes);
 }
 async function openFlows() {
+  if (!enterFlows('list', null)) return;
   const token = ++S.token;
-  enterFlows('list', null);
   document.title = 'AI 之间 · AI 总管';
   renderFlows(S.flows ? '' : '正在读取…');
   $('flows').scrollTop = 0; $('flows').focus({ preventScroll: true });
@@ -2043,9 +2051,9 @@ function renderFlow(msg) {
   checkClamps();
 }
 async function openFlow(id) {
+  if (!enterFlows('detail', id)) return;
   const token = ++S.token;
   if (S.flowId !== id) S.flowExpanded.clear();
-  enterFlows('detail', id);
   document.title = 'AI 之间 · AI 总管';
   renderFlow('正在读取…');
   $('flows').scrollTop = 0; $('flows').focus({ preventScroll: true });
@@ -2091,6 +2099,7 @@ function connect() {
   const es = new EventSource('/api/events?ui=1');
   es.addEventListener('compare', e => { const { id, ended } = JSON.parse(e.data); compare.schedule(); board.schedule(); lazyThreads(); lazyInbox(); if (ended) notifyEnd(id) });
   es.addEventListener('decisions', () => decisions.onUpdate());
+  es.addEventListener('memory', () => memory.onUpdate());
   es.addEventListener('schedules', () => { schedules.onUpdate(); board.schedule(); lazyInbox(); lazyThreads() });
   es.addEventListener('thread.updated', e => { lazyThreads(); lazyStatus(); board.schedule(); const id = JSON.parse(e.data).threadId; if (resuming?.id === id) resuming.changed = true; if (id === S.cur) lazyRefresh(); if (S.flowId) scheduleFlowRefresh() });
   es.addEventListener('progress', () => { lazyStatus(); lazyThreads(); board.schedule() });
@@ -2546,7 +2555,7 @@ $('stop-all').onclick = async () => {
 };
 window.addEventListener('focus', markSeen);
 document.addEventListener('visibilitychange', markSeen);
-const { reload: reloadSettings, optionsChanged } = initSettings(api, $, el, () => {
+const { reload: reloadSettings, optionsChanged, open: openSettingsPage } = initSettings(api, $, el, () => {
   $('input').placeholder = normalHint();
   if (S.newChat) { S.newProvider = curProvider(); renderNewChat() }
   if (draftKey()) { renderModels(); renderRunControls(); autoGrow() }
@@ -2557,10 +2566,11 @@ const { reload: reloadSettings, optionsChanged } = initSettings(api, $, el, () =
   if (S.quotas) drawQuota($('quota'), S.quotas, settings.lowQuota);
   board.onSettings();
 }, () => {
+  if (!enterFlows('settings', null)) return false;
   silence();
   ++S.token;
-  enterFlows('settings', null);
-}, () => S.options?.providers || []);
+  return true;
+}, () => S.options?.providers || [], () => memory.show());
 const welcomeCache = new Map();
 function renderWelcome() {
   const box = $('welcome');
@@ -2591,6 +2601,7 @@ async function resume() {
   if (id === '__board__') return board.show();
   if (id === '__decisions__') return decisions.show();
   if (id === '__schedules__') return schedules.show();
+  if (id === '__memory__') return memory.show();
   if (id === '__new__') return openNewChat();
   if (!id || !/^[\w.-]+$/.test(id)) return;
   try {

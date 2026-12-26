@@ -251,7 +251,7 @@ export function decisionsFeature({
 
   function show(defaultProject) {
     const startProject = defaultProject !== undefined ? (defaultProject || '') : (currentProject() || '');
-    enter();
+    if (enter() === false) return;
     storeLocal('thread', '__decisions__');
     wallOpen = true;
     filterProject = startProject;

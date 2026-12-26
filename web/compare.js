@@ -55,7 +55,7 @@ export function comparePage({ $, el, api, NAME, markdown, copyButton, enter, ope
     columns.clear(); box.hidden = true; box.replaceChildren();
   }
   function show(id) {
-    enter(id);
+    if (enter(id) === false) return;
     page = { id };
     renderList();
     storeLocal('thread', 'compare.' + id);
