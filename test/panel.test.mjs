@@ -1,0 +1,57 @@
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import { makeEnv, startApp } from './helper.mjs'
+import { tokens, csv, locationOf, references, changedWords, products } from '../web/code.js'
+
+test('着色只分文字，保留原字符和空白', () => {
+  for (const ext of 'js ts json css html py c cpp java go rs sh ps1 sql yaml toml m'.split(' ')) {
+    for (const line of ['  if (a < 10) return "<script>&\\""; // 注释', '中文 😀\t<svg onload="x">', '', 'x = 2 # 注']) {
+      const parts = tokens(line,'a.'+ext)
+      assert.equal(parts.map(p => p[1]).join(''),line)
+      for (const [kind] of parts) assert.ok(['','comment','number','string','keyword'].includes(kind))
+    }
+  }
+  assert.ok(tokens('const x = 4 // ok','a.js').some(([k,v]) => k === 'comment' && v === '// ok'))
+})
+
+test('CSV 支持引号内的逗号、双引号、换行和末尾空列', () => {
+  assert.deepEqual(csv('标题,说明,值\r\n"a,b","一""二\n三",\r\n'),[['标题','说明','值'],['a,b','一"二\n三','']])
+  assert.deepEqual(csv('""'),[['']])
+  assert.deepEqual(csv(''),[])
+})
+
+test('识别路径和行号，去掉会话根目录，跳过网址和越界路径', () => {
+  assert.deepEqual(locationOf('C:\\项目\\src\\a.ts:17:4','c:\\项目'),{path:'src/a.ts',line:17})
+  assert.deepEqual(locationOf('./资料/a.md#L4-L8'),{path:'资料/a.md',line:4})
+  assert.equal(locationOf('../a.js'),null)
+  assert.deepEqual(references('看 web/app.js:12 和 a.py(5,3) https://example.com/a.txt').map(r => [r.path,r.line]),[['web/app.js',12],['a.py',5]])
+})
+
+test('只标出改过的词，拼起来还是原文', () => {
+  const [left,right] = changedWords('let name = "小明"','let name = "小林"')
+  assert.equal(left.filter(([v]) => v).map(p => p[1]).join(''),'明')
+  assert.equal(right.filter(([v]) => v).map(p => p[1]).join(''),'林')
+  assert.equal(right.map(p => p[1]).join(''),'let name = "小林"')
+})
+
+test('成品按最近改动去重，排除已删、已撤回和源码', () => {
+  const files = (...paths) => paths.map(path => ({path,status:'edit'}))
+  assert.deepEqual(products([
+    {files:[...files('新.HTML','a.csv','b.js'),{path:'已删.png',status:'gone'}]},
+    {undone:true,files:files('撤回.mp4')},
+    {files:files('a.csv','说明.md','已删.png','图.png','声音.wav','图纸.pdf')}
+  ]),['新.HTML','a.csv','说明.md','图.png','声音.wav','图纸.pdf'])
+})
+
+test('面板脚本和样式可从临时服务读取', async t => {
+  const env = makeEnv()
+  let app
+  t.after(async () => { await app?.close(); env.cleanup() })
+  app = await startApp(env)
+  for (const path of ['/panel.css','/panel.js','/code.js']) {
+    const res = await app.req({path})
+    assert.equal(res.status,200,path)
+    assert.ok(res.text.length > 100)
+    assert.doesNotMatch(res.text,/<!doctype html/i)
+  }
+})

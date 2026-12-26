@@ -6,6 +6,7 @@ import { comparePage } from '/compare.js';
 import { markdown, copyButton, codeBlock, closesFence } from '/md.js';
 import { drawQuota } from '/quota.js';
 import { usagePage } from '/usage.js';
+import { sidePanel } from '/panel.js';
 import { filename } from '/filename.js';
 const $ = id => document.getElementById(id);
 const NAME = { claude: 'Claude', codex: 'GPT', antigravity: 'Gemini', jev: 'Jev', user: '你', peer: '别的会话', system: '系统' };
@@ -417,7 +418,14 @@ function toolNode(i) {
   if (i.kind === 'tool' && tool(i.toolName) === '其他工具') d.append(el('div', 'note', i.toolName));
   d.ontoggle = () => {
     if (!d.open || d.dataset.done) return; d.dataset.done = 1;
-    const fill = x => { d.querySelectorAll('pre').forEach(p => p.remove()); for (const v of i.kind === 'thinking' ? [x.text] : [x.toolInput, x.toolOutput]) if (v) d.append(el('pre', '', v)) };
+    const fill = x => {
+      d.querySelectorAll('pre').forEach(p => p.remove());
+      for (const v of i.kind === 'thinking' ? [x.text] : [x.toolInput, x.toolOutput]) if (v) {
+        const pre = el('pre', '', v);
+        if (i.kind === 'tool') panel.link(pre);
+        d.append(pre);
+      }
+    };
     fill(i);
     if (i.truncated) {
       const b = el('button', '', '看全文'); b.type = 'button'; d.append(b);
@@ -632,7 +640,7 @@ function messageNode(i, showWho) {
   if (showWho) { const w = el('div', 'who'); w.append(el('b', '', feedback || NAME[i.author] || i.author)); m.append(w) }
   const b = el('div', 'body');
   if (user) m.append(intro);
-  b.append(markdown(user ? text : stripReq(text))); m.append(b);
+  b.append(markdown(user ? text : stripReq(text))); panel.link(b); m.append(b);
   if (user || PROVIDERS.includes(i.author)) {
     messageTools(m, i, user ? text : stripReq(text), user, feedback);
   }
@@ -730,7 +738,7 @@ function setMd(rec, text) {
   }
   for (let j = i; j < old.length; j++) for (const n of old[j].nodes) n.remove();
   rec.segs = old.slice(0, i);
-  for (let j = i; j < segs.length; j++) { const f = markdown(segs[j]), nodes = [...f.childNodes]; rec.body.append(f); rec.segs.push({ text: segs[j], nodes }) }
+  for (let j = i; j < segs.length; j++) { const f = markdown(segs[j]); panel.link(f); const nodes = [...f.childNodes]; rec.body.append(f); rec.segs.push({ text: segs[j], nodes }) }
 }
 function userBlock(text) {
   const clean = userMessage(text), a = el('article', reviewAuthor(clean) ? 'msg feedback' : 'msg user p-user'), w = el('div', 'who'), bd = el('div', 'body');
@@ -928,7 +936,10 @@ function renderRunFoot() {
       const line = modelNote(run);
       line.prepend(time(run.startedAt) + ' · ');
       if (run.error) line.append(el('span', 'bad', ' · ' + run.error));
-      line.append(` · 改了 ${run.changedFiles.length} 个文件 `);
+      const changed = el('details', 'run-files');
+      changed.append(el('summary', '', '改了 ' + run.changedFiles.length + ' 个文件'));
+      for (const f of run.changedFiles) changed.append(panel.fileButton(f.path, run.id));
+      line.append(changed);
       if (run.undone) line.append('已撤回');
       else if (run.canUndo) {
         const btn = el('button', 'undo-btn', '撤回');
@@ -955,7 +966,7 @@ function renderRunFoot() {
       const ul = el('ul');
       for (const f of files) {
         const li = el('li');
-        li.append(el('span', 'st st-' + f.status, FILE_ST[f.status] || f.status), el('code', '', f.path));
+        li.append(el('span', 'st st-' + f.status, FILE_ST[f.status] || f.status), panel.fileButton(f.path, r.id));
         ul.append(li);
       }
       det.append(ul); rrow.append(det);
@@ -974,6 +985,7 @@ function renderRunFoot() {
 }
 let editing = null;
 function renderHead() {
+  panel.session(S.newChat ? null : S.cur);
   renderPins();
   if (editing && editing !== S.thread?.id) finishName(false);
   $('more').hidden = !S.thread;
@@ -1012,6 +1024,8 @@ async function loadRun(id, token) {
     if (token !== S.token || S.cur !== id || S.newChat) return;
     const was = S.run?.active;
     S.run = r;
+    const latestRun = r.runs?.[0];
+    if (!r.active && latestRun) panel.finished(latestRun.id, latestRun.changedFiles?.length);
     $('back-compare').hidden = !r.compareId;
     if (was && !r.active) holdLive(id, was); else if (r.active) dropHold(); // 事件漏了也不让内容一下子消失
     markSeen();
@@ -1782,10 +1796,18 @@ const compare = comparePage({ $, el, api, NAME, markdown, copyButton, open, putB
   enter: id => enterFlows('compare', id), renderList, reload: () => { lazyThreads(); lazyInbox() } });
 $('back-compare').onclick = () => compare.show(S.run.compareId);
 const usage = usagePage({ $, el, api, NAME, PROVIDERS, readLocal, storeLocal, enter: () => enterFlows('usage', null) });
+const panel = sidePanel({ $, el, api, NAME, markdown, undoRun, readLocal, storeLocal,
+  running: () => S.running.has(S.cur),
+  folder: () => {
+    const folders = S.options?.folders?.filter(f => f.name === S.thread?.project) || [];
+    return S.thread?.cwd || (folders.length === 1 ? folders[0].cwd : '');
+  },
+  quote: text => putBack(draftKey(), text) });
 $('quota').addEventListener('click', e => {
   if (e.target.closest('.q-usage')) usage.show();
 });
 function leaveFlows() {
+  panel.session(null);
   usage.leave();
   compare.leave();
   $('back-compare').hidden = true;
@@ -2189,6 +2211,7 @@ document.addEventListener('keydown', e => {
     }
     return;
   }
+  if (panel.keydown(e)) return;
   if (e.repeat && (e.altKey || !/^Arrow(Up|Down)$/.test(e.key))) return; // 只有在列表里走可以按住
   const q = $('q'), input = $('input'), stop = $('stop'), focus = document.activeElement;
   const mod = e.ctrlKey || e.metaKey, key = e.key.toLowerCase();
