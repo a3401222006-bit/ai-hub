@@ -257,6 +257,28 @@ function renderNewChat() {
   chat.setAttribute('aria-pressed', String(selected() === 'group'));
   chat.onclick = () => choose('group');
   box.append(chat);
+  const row = $('role-buttons');
+  row.replaceChildren('按角色');
+  for (const [key, label] of Object.entries(roles)) {
+    const who = 'r:' + key, id = target(who).provider;
+    const button = el('button', '', label);
+    button.type = 'button';
+    button.disabled = !providerInfo(id)?.ok;
+    button.setAttribute('aria-pressed', String(selected() === who));
+    button.onclick = () => choose(who);
+    row.append(button);
+  }
+  const recent = $('recent'), paths = (S.options.folders || []).slice(0, 4).map(f => f.cwd);
+  const parts = paths.map(path => path.split(/[\\/]/).filter(Boolean));
+  recent.replaceChildren();
+  parts.forEach((p, i) => {
+    const same = parts.some((q, j) => j !== i && q.at(-1) === p.at(-1));
+    const button = el('button', '', p.slice(same ? -2 : -1).join('/') || paths[i]);
+    button.type = 'button';
+    button.title = paths[i];
+    button.onclick = () => { $('cwd').value = paths[i]; $('cwd').oninput() };
+    recent.append(button);
+  });
   if (selected() === 'group') groupFields($('new-members'), groupInfo(), g => {
     S.newGroup = g; remember('__new__'); renderGroup();
   });
@@ -676,7 +698,10 @@ function renderRunFoot() {
   runFootEl.append(card);
   if (end) m.scrollTop = m.scrollHeight;
 }
+let editing = null;
 function renderHead() {
+  if (editing && editing !== S.thread?.id) finishName(false);
+  $('more').hidden = !S.thread;
   const t = S.thread;
   $('tags').hidden = $('export').hidden = !t;
   $('another').hidden = !t;
@@ -859,7 +884,7 @@ function renderGroup() {
   const g = groupInfo(), act = S.run?.active, head = $('members');
   $('new-members').hidden = !S.newChat || !g;
   head.hidden = !g || S.newChat;
-  $('who').hidden = !!g && !S.newChat;
+  $('who').hidden = S.newChat || !!g;
   $('model').hidden = $('cooperate').hidden = !!g;
   if (g) $('effort').hidden = true;
   $('mention').hidden = !g;
@@ -1396,6 +1421,7 @@ function enterFlows(view, id) {
   saveDraft(); saveView(); leaveFlows(); dropHold();
   Object.assign(S, { cur: null, thread: null, items: [], older: false, newer: false, run: null, newChat: false, fromFlow: null, flowView: view, flowId: id || null, flow: null });
   document.body.classList.add('reading');
+  finishName(false); actions.hidePopover();
   $('head').hidden = $('newbox').hidden = $('stage').hidden = $('foot').hidden = $('latest').hidden = true;
   if (view === 'settings') { renderList(); return }
   $('flows').hidden = false;
@@ -1624,7 +1650,7 @@ async function patch(body) {
     }
     await loadThreads();
     return token === S.token;
-  } catch { if (token === S.token) alert('没保存成功，再试一次。') }
+  } catch { if (token === S.token) $('notice').textContent = '没保存成功，再试一次。' }
 }
 
 function drawContext(ctx) {
@@ -1738,6 +1764,15 @@ $('export').onclick = () => {
 
 document.addEventListener('keydown', e => {
   if (e.isComposing || e.keyCode === 229 || e.defaultPrevented || document.querySelector('dialog[open]')) return;
+  if (actions.matches(':popover-open')) {
+    if (e.key === 'Escape') { e.preventDefault(); actions.hidePopover(); moreBtn.focus() }
+    if (!e.altKey && ['ArrowUp', 'ArrowDown'].includes(e.key)) {
+      e.preventDefault();
+      const items = [...actions.querySelectorAll('button:not([hidden])')];
+      items.at((items.indexOf(document.activeElement) + (e.key === 'ArrowUp' ? -1 : 1)) % items.length)?.focus();
+    }
+    return;
+  }
   if (e.repeat && (e.altKey || !/^Arrow(Up|Down)$/.test(e.key))) return; // 只有在列表里走可以按住
   const q = $('q'), input = $('input'), stop = $('stop'), focus = document.activeElement;
   const mod = e.ctrlKey || e.metaKey, key = e.key.toLowerCase();
@@ -1758,7 +1793,7 @@ document.addEventListener('keydown', e => {
       return;
     }
     if (canStop({
-      dialog: false, popup: !$('mentions').hidden || !!document.querySelector('.q-pop:not([hidden])'),
+      dialog: false, popup: actions.matches(':popover-open') || !$('mentions').hidden || !!document.querySelector('.q-pop:not([hidden])'),
       otherInput: focus !== input && (focus.matches('input,textarea,select') || focus.isContentEditable),
       text: input.value, pictures: S.drafts.get(draftKey())?.pics?.length,
       visible: stop.getClientRects().length > 0, disabled: stop.disabled
@@ -1807,7 +1842,38 @@ $('effort').onchange = () => { pick(); warm() };
 $('cwd').oninput = () => { S.newCwd = $('cwd').value; setErr('') };
 $('pin').onclick = () => patch({ pinned: !S.thread.pinned });
 $('archive').onclick = () => patch({ archived: !S.thread.archived });
-$('rename').onclick = () => { const t = prompt('新名字（只改总管里的显示，不改原会话）', S.thread.title || ''); if (t?.trim()) patch({ title: t.trim() }) };
+const actions = $('actions'), moreBtn = $('more'), nameInput = $('rename-input');
+actions.onbeforetoggle = e => moreBtn.setAttribute('aria-expanded', String(e.newState === 'open'));
+actions.ontoggle = e => {
+  if (e.newState === 'open') actions.querySelector('button').focus();
+};
+actions.onclick = () => { actions.hidePopover(); moreBtn.focus() };
+function finishName(save) {
+  const title = nameInput.value.trim(), valid = editing === S.cur;
+  editing = null;
+  nameInput.hidden = true;
+  $('title').hidden = false;
+  if (save && valid && title) patch({ title });
+}
+$('rename').onclick = e => {
+  e.stopPropagation();
+  actions.hidePopover();
+  editing = S.cur;
+  $('title').hidden = true;
+  nameInput.hidden = false;
+  nameInput.value = S.thread.title || '';
+  nameInput.select();
+};
+nameInput.onblur = () => finishName(true);
+nameInput.onkeydown = e => {
+  e.stopPropagation();
+  if (e.isComposing || e.keyCode === 229 || e.repeat) return;
+  if (e.key === 'Enter' || e.key === 'Escape') {
+    e.preventDefault();
+    finishName(e.key === 'Enter');
+    moreBtn.focus();
+  }
+};
 $('back').onclick = () => document.body.classList.remove('reading');
 $('latest').onclick = () => open(S.cur, null, S.fromFlow);
 $('all').onchange = () => loadThreads();

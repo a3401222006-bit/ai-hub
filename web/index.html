@@ -33,23 +33,29 @@
     <header><h2 id="inbox-heading">等你处理</h2><button id="dismiss" type="button">关闭</button></header>
     <div id="inbox-items" class="flow-list"></div>
   </dialog>
-  <div id="quota"></div>
+  <div class="top">
   <header id="head" hidden>
     <button id="back" type="button">会话</button>
     <h1 id="title"></h1>
+    <input id="rename-input" aria-label="会话名" hidden>
     <button id="members" type="button" hidden aria-haspopup="dialog"></button>
     <span id="meta"></span>
     <span id="context" tabindex="0" hidden></span>
     <button id="parent" hidden></button>
     <button id="another" hidden>另开会话</button>
-    <button id="tags" aria-haspopup="dialog">标签</button>
-    <button id="export" aria-haspopup="dialog">导出</button>
     <button id="back-flow" type="button" hidden>回到流程图</button>
     <button id="open-flow" type="button" hidden>派活</button>
-    <button id="pin" type="button">置顶</button>
-    <button id="rename" type="button">改名</button>
-    <button id="archive" type="button">归档</button>
+    <button id="more" aria-label="会话操作" aria-haspopup="menu" aria-expanded="false" popovertarget="actions" hidden>&ctdot;</button>
+    <div id="actions" popover role="menu">
+    <button role="menuitem" id="tags" aria-haspopup="dialog">标签</button>
+    <button role="menuitem" id="export" aria-haspopup="dialog">导出</button>
+    <button role="menuitem" id="pin" type="button">置顶</button>
+    <button role="menuitem" id="rename" type="button">改名</button>
+    <button role="menuitem" id="archive" type="button">归档</button>
+    </div>
   </header>
+  <div id="quota"></div>
+  </div>
   <dialog id="card" aria-label="交接摘要">
     <pre id="card-text"></pre>
     <button id="card-close">关闭</button>
@@ -90,12 +96,14 @@
       <div class="field">
         <span class="lbl">选 AI</span>
         <div id="providers" class="providers" role="group" aria-label="选择 AI"></div>
+        <div id="role-buttons" class="quick"></div>
         <div id="new-members" hidden></div>
         <div id="p-notes" class="p-notes"></div>
       </div>
       <div class="field">
         <label class="lbl" for="cwd">文件夹</label>
         <input id="cwd" type="text" list="folders" placeholder="选择或输入绝对路径" autocomplete="off">
+        <div id="recent" class="quick"></div>
         <datalist id="folders"></datalist>
       </div>
     </div>
