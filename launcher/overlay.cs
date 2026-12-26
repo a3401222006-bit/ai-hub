@@ -46,6 +46,8 @@ class State {
 
 class Bubble { public double x,y,r,size,v,phase,w,age; }
 class Drop {
+    public double fade,peek,bounce,alphaFactor=1;
+    public bool glued;
     public Point cell; public double lag; public bool joined,swept;
     public string id,name;
     public int color; public double front,back,dx;
@@ -78,7 +80,70 @@ class Water {
     public Drop[] drops={};
     public State data;
     public double ax=62,ay=45,L=20,R=2540,T=33,B=1420;
-    public bool free,block;
+    public bool free,block,tucked,returning,fast;
+    public bool Travel { get { return tucked || returning; } }
+    public double left,right,edge,column,stay=10000;
+    double idle,dwell,side;
+    bool outside;
+    public bool Far(double x,double y) { return drops.All(d=>Len(d.x-x,d.y-y)>60); }
+    public bool Idle(double ms,bool allowed,double x,double y) {
+        if(!Travel && !Far(x,y)) {
+            idle=0;
+            if(stay==4000) stay=2000;
+        }
+        else if(!allowed || Travel || block || held!=null || drops.Any(d=>d.wait || Len(d.vx,d.vy)>=3)) idle=0;
+        else idle+=ms;
+        return idle>=stay;
+    }
+    public bool EdgeHover(double ms,double x,double y,bool down,double speed) {
+        double dist=(x-edge)*side;
+        if(!tucked || ms>120 || down || speed>=300 || dist<0 || dist>14 || Math.Abs(y-column)>15*(drops.Length-1)+21)
+            dwell=0;
+        else dwell+=ms;
+        return dwell>=200;
+    }
+    public void Fold(bool openLeft,bool openRight) {
+        double x=drops.Average(d=>d.x);
+        side=openLeft!=openRight?(openLeft?1:-1):(x-left<=right-x?1:-1);
+        outside=openLeft || openRight;
+        edge=outside?(side>0?left:right):(side>0?L-20:R+20);
+        column=Limit(drops.Average(d=>d.y),T+47,B-60);
+        int i=0;
+        foreach(var d in drops.OrderBy(d=>d.y).ThenBy(d=>d.x)) {
+            d.ty=column+30*(i++-(drops.Length-1)*.5);
+            d.peek=0;
+        }
+        tucked=true; returning=fast=near=false; idle=dwell=0;
+        ax=side>0?L+8-53*drops.Min(d=>d.cell.X):R-8-53*drops.Max(d=>d.cell.X);
+        ay=column-53*drops.Average(d=>d.cell.Y);
+        Fit(); Targets(); Wake(1);
+    }
+    double EdgeX(Drop d) {
+        return edge+side*(d.wait?44:(outside?-1:13)+8*Math.Sin(Math.PI*d.peek/1.2));
+    }
+    void Targets() {
+        foreach(var d in drops) d.tx=EdgeX(d);
+    }
+    public void Expand(bool key,double x,double y) {
+        tucked=false; returning=true; fast=key; idle=dwell=0; stay=key?4000:2000;
+        if(key) { ax=x-53*drops.Average(d=>d.cell.X); ay=y+60-53*drops.Average(d=>d.cell.Y); }
+        Fit(); Wake(1);
+    }
+    public void FinishTravel() {
+        returning=fast=false;
+        hasCenter=false; Arrange();
+    }
+    public void Instant() {
+        foreach(var d in drops) {
+            d.x=d.tx; d.y=d.ty; d.vx=d.vy=0;
+            d.fade=tucked && !d.wait?1:0;
+        }
+        if(returning) {
+            FinishTravel();
+            if(!free) foreach(var d in drops) { d.x=d.tx; d.y=d.ty; }
+        }
+    }
+    bool Rolling { get { return free && !Travel; } }
     public static double Limit(double x,double a,double b) { return Math.Max(a,Math.Min(b,x)); }
     public static double Len(double x,double y) { return Math.Sqrt(x*x+y*y); }
     public double X(Drop d) { return ax+53*d.cell.X; }
@@ -109,7 +174,7 @@ class Water {
         ax=Limit(ax,L+8-53*drops.Min(d=>d.cell.X),R-8-53*drops.Max(d=>d.cell.X));
         ay=Limit(ay,T-53*drops.Min(d=>d.cell.Y),B-8-53*drops.Max(d=>d.cell.Y));
         Arrange();
-        if(!free) {
+        if(!free && !tucked) {
             double dx=Limit(0,L-drops.Min(d=>d.tx),R-drops.Max(d=>d.tx));
             double dy=Limit(0,T-drops.Min(d=>d.ty),B-drops.Max(d=>d.ty));
             if(dx!=0 || dy!=0) { ax+=dx; ay+=dy; Arrange(); }
@@ -119,7 +184,7 @@ class Water {
     double savedX,savedY;
     Dictionary<string,int[]> saved;
     public void Begin(Drop d) {
-        saved=Cells(); savedX=ax; savedY=ay; held=d; block=d==null;
+        stay=10000; idle=0; saved=Cells(); savedX=ax; savedY=ay; held=d; block=d==null;
         if(d!=null) { hx=d.x; hy=d.y; }
     }
     public void Cancel() {
@@ -131,11 +196,13 @@ class Water {
         ax=savedX+dx; ay=savedY+dy; Arrange(); Wake(2);
     }
     public void Rescale(double f) {
+        left*=f; right*=f; edge*=f; column*=f;
         ax*=f; ay*=f; savedX*=f; savedY*=f; hx*=f; hy*=f; centerX*=f; centerY*=f;
         foreach(var d in drops) { d.x*=f; d.y*=f; d.vx*=f; d.vy*=f; d.lag*=f; }
         Arrange(); Wake(2);
     }
     public void Mode(bool on) {
+        foreach(var d in drops) d.glued=false;
         free=on; hasCenter=false; Arrange(); Wake(4);
     }
     public void Speed(Drop d,double x,double y) {
@@ -183,10 +250,13 @@ class Water {
         if(held!=null) Speed(held,held.vx,held.vy);
         held=null; block=false; Arrange(); Wake(3.6);
     }
+    public bool OnlyBubbles {
+        get { return settle<=0 && drops.All(d=>d.bounce==0 && d.peek==0 && Len(d.x-d.tx,d.y-d.ty)<.1 && Len(d.vx,d.vy)<.15); }
+    }
     public bool Moving {
         get {
-            return settle>0 || block || held!=null || drops.Any(d=>d.busy || d.wait || d.bubbles.Count>0 ||
-                Len(d.vx,d.vy)>.15 || ((!free || d.joined) && Len(d.x-d.tx,d.y-d.ty)>.1));
+            return settle>0 || returning || block || held!=null || drops.Any(d=>d.busy || d.bounce>0 || d.peek>0 || d.bubbles.Count>0 ||
+                Len(d.vx,d.vy)>.15 || ((!Rolling || d.joined && !d.glued) && Len(d.x-d.tx,d.y-d.ty)>.1));
         }
     }
     public void Apply(State s,bool snap) {
@@ -194,8 +264,17 @@ class Water {
         var ids=s.offline && old.Length>0 ? old.Select(d=>d.id).ToArray() : s.providers;
         drops=ids.Distinct().Select(id=>old.FirstOrDefault(d=>d.id==id) ?? new Drop(id)).ToArray();
         if(held!=null && !drops.Contains(held)) held=null;
-        bool change=data==null || data.offline!=s.offline || !old.SequenceEqual(drops) ||
+        bool linksChanged=data==null || !old.SequenceEqual(drops) ||
             !data.links.Select(l=>l.from+":"+l.to).OrderBy(a=>a).SequenceEqual(s.links.Select(l=>l.from+":"+l.to).OrderBy(a=>a));
+        bool change=linksChanged || data.offline!=s.offline;
+        if(linksChanged) {
+            var previous=old.Where(d=>d.joined).ToArray();
+            if(previous.Length>0 && Rolling) {
+                centerX=previous.Average(d=>d.x); centerY=previous.Average(d=>d.y);
+            }
+            hasCenter=false;
+            foreach(var d in drops) d.glued=false;
+        }
         data=s;
         var used=new HashSet<Point>(drops.Intersect(old).Select(d=>d.cell));
         foreach(var d in drops.Except(old)) {
@@ -209,7 +288,7 @@ class Water {
         }
         if(!Connected(drops.Select(d=>d.cell))) Layout(false);
         if(change) {
-            if(!free && held==null && !block && old.Length>0) Fit();
+            if(!free && !Travel && held==null && !block && old.Length>0) Fit();
             else Arrange();
         }
         for(int i=0;i<drops.Length;i++) {
@@ -224,20 +303,40 @@ class Water {
             double goal=q1==null ? .6:q1.Left*.01;
             if(goal!=d.target) { change=true; d.start=d.level; d.target=goal; d.ease=0; }
             if(d.busy && !active && !s.offline) { d.Push(d.x,110); d.v2+=2.2; } // 做完，晃一下
+            if(tucked && d.busy && !active && !s.offline) d.peek=1.2;
             d.busy=active;
+            if(waiting && !d.wait) d.bounce=6;
+            if(!waiting) d.bounce=0;
             d.wait=waiting;
             if(snap || !old.Contains(d)) {
-                if(snap && (!free || d.joined)) { d.x=d.tx; d.y=d.ty; }
+                if(snap && !Travel && (!free || d.joined)) { d.x=d.tx; d.y=d.ty; }
                 d.start=goal; d.level=goal; d.ease=1; d.talk=active?1:0;
                 d.vx=d.vy=d.m2=d.m3=d.v2=d.v3=0;
                 d.bubbles.Clear(); Array.Clear(d.h,0,24); Array.Clear(d.v,0,24);
                 if(active && snap) d.bubbles.Add(new Bubble{x=0,y=14,r=1.6,size=2});
             }
         }
+        if(tucked) {
+            if(!old.SequenceEqual(drops)) {
+                int i=0;
+                foreach(var d in drops.OrderBy(d=>d.y).ThenBy(d=>d.x))
+                    d.ty=column+30*(i++-(drops.Length-1)*.5);
+            }
+            Targets();
+        }
         if(snap) settle=0; else if(change) Wake(3.6);
     }
     double centerX,centerY; bool hasCenter;
     public void Arrange() {
+        if(Travel) {
+            foreach(var d in drops) {
+                d.glued=false;
+                d.joined=data.links.Any(l=>l.from==d.id || l.to==d.id);
+                if(!tucked) { d.tx=X(d); d.ty=Y(d); }
+            }
+            if(tucked) Targets();
+            return;
+        }
         var group=drops.Where(d=>data.links.Any(l=>l.from==d.id || l.to==d.id))
             .OrderBy(d=>free?d.x:X(d)).ThenBy(d=>free?d.y:Y(d)).ToList();
         bool fresh=group.Any(d=>!d.joined) || drops.Any(d=>d.joined && !group.Contains(d));
@@ -268,6 +367,7 @@ class Water {
             d.tx=a; d.ty=b;
         }
         if(free) {
+            if(held!=null && held.joined) { centerX=held.x-held.tx; centerY=held.y-held.ty; }
             centerX=Limit(centerX,L-group.Min(d=>d.tx),R-group.Max(d=>d.tx));
             centerY=Limit(centerY,T-group.Min(d=>d.ty),B-group.Max(d=>d.ty));
         }
@@ -300,7 +400,7 @@ class Water {
         if(r<.0001) { x=1; y=0; } else { x/=r; y/=r; }
         double a=d==held?0:1,b=e==held?0:1;
         // 路上挡住团心的第三颗需要从侧面绕开。
-        if(d.joined!=e.joined && held==null) {
+        if(!d.glued && !e.glued && d.joined!=e.joined && held==null) {
             var member=d.joined?d:e;
             var other=d.joined?e:d;
             double dx=member.tx-member.x,dy=member.ty-member.y,len=Len(dx,dy);
@@ -317,11 +417,67 @@ class Water {
         if(impulse>5) { d.v2+=.9; e.v2+=.9; d.v3+=.7; e.v3-=.7; }
     }
     const double dt=1.0/120;
+    bool Linked(Drop a,Drop b) {
+        return data.links.Any(l=>l.from==a.id && l.to==b.id || l.to==a.id && l.from==b.id);
+    }
+    void Springs(bool constrain) {
+        for(int i=0;i<drops.Length;i++) for(int j=0;j<i;j++) {
+            Drop a=drops[i],b=drops[j];
+            if(!a.glued || !b.glued) continue;
+            bool link=Linked(a,b);
+            double x=b.x-a.x,y=b.y-a.y,r=Len(x,y);
+            if(r<.00001) { x=1; y=0; } else { x/=r; y/=r; }
+            double u=a==held?0:1,v=b==held?0:1;
+            double dx=b.vx-a.vx,dy=b.vy-a.vy;
+            if(constrain) {
+                if(!link || r>=25 && r<=52) continue;
+                double shift=(r-Limit(r,25,52))/(u+v);
+                a.x+=x*shift*u; a.y+=y*shift*u;
+                b.x-=x*shift*v; b.y-=y*shift*v;
+                double loss=(dx*x+dy*y)/(u+v);
+                if(loss*shift>0) {
+                    a.vx+=x*loss*u; a.vy+=y*loss*u;
+                    b.vx-=x*loss*v; b.vy-=y*loss*v;
+                }
+            } else if(link || r<46) {
+                double force=400*(r-(link?36.5:46));
+                double fx=(force*x+14*dx)*dt,fy=(force*y+14*dy)*dt;
+                a.vx+=fx*u; a.vy+=fy*u; b.vx-=fx*v; b.vy-=fy*v;
+            }
+        }
+    }
+    void RestGroup() {
+        if(held!=null || drops.Any(d=>d.glued && Len(d.vx,d.vy)>=3)) return;
+        var group=drops.Where(d=>d.glued).ToArray();
+        if(group.Length==0) return;
+        // 过早截断低速会把弹簧卡在受力位置。
+        foreach(var a in group) foreach(var b in group)
+            if(Linked(a,b) && Math.Abs(Len(a.x-b.x,a.y-b.y)-36.5)>.02) return;
+        foreach(var d in group) d.vx=d.vy=0;
+    }
+    void Attract() {
+        var group=drops.Where(d=>d.joined).ToArray();
+        if(group.Length<2) return;
+        foreach(var a in group) foreach(var b in group)
+            if(Linked(a,b) && Len(a.x-b.x,a.y-b.y)>=50) {
+                if(held!=null && held.joined) Arrange();
+                return;
+            }
+        foreach(var d in group) d.glued=true;
+    }
     public void Step() {
+        if(Rolling && data.links.Length>0) {
+            if(!drops.Any(d=>d.glued)) Attract();
+            Springs(false);
+        }
         time+=dt; settle-=dt; glow+=((!free && (near || block || held!=null)?1:0)-glow)*dt*10;
         for(int i=0;i<drops.Length;i++) {
             Drop d=drops[i];
-            bool join=d.joined;
+            d.bounce=Math.Max(0,d.bounce-dt);
+            d.peek=Math.Max(0,d.peek-dt);
+            d.fade=Limit(d.fade+dt/.35*(tucked && !d.wait?1:-1),0,1);
+            if(tucked) d.tx=EdgeX(d);
+            bool join=d.joined && !Travel;
             double k=join?30:40,c=join?8.2:9;
             double gx=d.tx,gy=d.ty;
             if(d==held) { // 紧跟手指，跑得快时顺着方向拉长一点
@@ -330,18 +486,24 @@ class Water {
             } else if(block) { k=520; c=38; }
             else if(held!=null) { k=120; c=17; }
             double range=Len(gx-d.x,gy-d.y);
-            if(free && !d.joined && d!=held) {
-                double f=Len(d.vx,d.vy)<3?0:Math.Exp(-.9*dt);
+            if(Rolling && (!d.joined || d.glued) && d!=held) {
+                double f=!d.glued && Len(d.vx,d.vy)<3?0:Math.Exp(-.9*dt);
                 d.vx*=f; d.vy*=f;
             } else if(range>70 && d!=held && !block) {
-                double f=Math.Min(520/range,3.2);
-                        d.vx+=((gx-d.x)*f-d.vx)*5*dt;
-                        d.vy+=((gy-d.y)*f-d.vy)*5*dt;
+                double f=fast?Math.Min(1400/range,5):Math.Min(520/range,3.2);
+                d.vx+=((gx-d.x)*f-d.vx)*5*dt;
+                d.vy+=((gy-d.y)*f-d.vy)*5*dt;
             } else {
-                    d.vx+=((gx-d.x)*k-d.vx*c)*dt;
-                    d.vy+=((gy-d.y)*k-d.vy*c)*dt;
+                d.vx+=((gx-d.x)*k-d.vx*c)*dt;
+                d.vy+=((gy-d.y)*k-d.vy*c)*dt;
             }
-            if(d!=held) Speed(d,d.vx,d.vy);
+            if(d!=held) {
+                if(!fast) Speed(d,d.vx,d.vy);
+                else {
+                    double f=1400/Math.Max(1400,Len(d.vx,d.vy));
+                    d.vx*=f; d.vy*=f;
+                }
+            }
             d.x+=d.vx*dt; d.y+=d.vy*dt;
             d.stir+=((d.busy?1:0)-d.stir)*dt*2;
             d.talk+=((d.busy?1:0)-d.talk)*dt*3;
@@ -364,15 +526,25 @@ class Water {
                 double dx=d.x-e.x,dy=d.y-e.y;
                 // 只在碰上的一瞬间给弹力，否则会越抖越大。
                 double dist=Math.Sqrt(dx*dx+dy*dy);
-                if(!free && dist>0 && dist<41 && dist>=41+(dx*(d.vx-e.vx)+dy*(d.vy-e.vy))*dt/dist) {
+                if(!Travel && !free && dist>0 && dist<41 && dist>=41+(dx*(d.vx-e.vx)+dy*(d.vy-e.vy))*dt/dist) {
                     d.v2+=.9; e.v2+=.9; d.v3+=.7; e.v3-=.7;
                     d.Push(d.x-dx/2,-18); e.Push(e.x+dx/2,-18);
                 }
             }
         }
-        if(free) {
+        if(returning && drops.All(d=>Len(d.x-d.tx,d.y-d.ty)<8 && d.fade==0 && d.x>=L && d.x<=R && d.y>=T && d.y<=B)) {
+            foreach(var d in drops) d.vx=d.vy=0;
+            FinishTravel();
+        } else if(Rolling) {
             for(int i=0;i<drops.Length;i++) for(int j=0;j<i;j++) Collide(drops[i],drops[j]);
-            foreach(var d in drops) Wall(d);
+            if(drops.Any(d=>d.glued)) {
+                for(int n=0;n<5;n++) {
+                    Springs(true);
+                    foreach(var d in drops) Wall(d);
+                }
+                foreach(var d in drops) if(d!=held) Speed(d,d.vx,d.vy);
+                RestGroup();
+            } else foreach(var d in drops) Wall(d);
         }
     }
     void Bubbles(Drop d) {
@@ -405,7 +577,7 @@ class Water {
     public int[] pixels;
     public double ox,oy;
     public IEnumerable<Drop[]> Boards() {
-        if(!free) { yield return drops; yield break; }
+        if(!free && !Travel) { yield return drops; yield break; }
         var rest=drops.ToList();
         while(rest.Count>0) {
             var part=new List<Drop>{rest[0]}; rest.RemoveAt(0);
@@ -464,11 +636,22 @@ class Water {
         }
     }
     public Point Bead(Drop d) {
-        return new Point((int)Math.Round((d.x-ox)*Scale),(int)Math.Round((d.y-oy-27+1.4*Math.Sin(time*2))*Scale));
+        return new Point((int)Math.Round((d.x-ox)*Scale),(int)Math.Round((d.y-oy-27+1.4*Math.Sin(Math.Min(6,6-d.bounce)*Math.PI/1.5))*Scale));
     }
+    public byte boardAlpha;
+    public bool transparent;
     public Point Draw(Drop[] part) {
+        double original=Scale;
+        double fade=part.Min(d=>d.fade);
+        double factor=1-.35*fade*fade*(3-2*fade);
+        // 合并画板共用一个透明度，忙闲差值留给各滴的颜色权重。
+        double boardOpacity=1-part.Min(d=>d.fade*(d.busy?.25:.55));
+        boardAlpha=(byte)Math.Round(255*boardOpacity);
+        foreach(var d in part) d.alphaFactor=(1-d.fade*(d.busy?.25:.55))/boardOpacity;
+        transparent=tucked && !part.Any(d=>d.wait);
+        Scale*=factor;
         double a=part.Min(d=>d.x),b=part.Min(d=>d.y),c=part.Max(d=>d.x),f=part.Max(d=>d.y);
-        if(!free) {
+        if(!free && !Travel) {
             a=Math.Min(a,drops.Min(d=>X(d))); b=Math.Min(b,drops.Min(d=>Y(d)));
             c=Math.Max(c,drops.Max(d=>X(d))); f=Math.Max(f,drops.Max(d=>Y(d)));
         }
@@ -477,7 +660,7 @@ class Water {
         Point pos=new Point((int)Math.Round(ox*Scale),(int)Math.Round(oy*Scale));
         W=(int)Math.Ceiling((c-a+68)*Scale); H=(int)Math.Ceiling((f-b+68)*Scale);
         if(pixels==null || pixels.Length!=W*H) pixels=new int[W*H]; else Array.Clear(pixels,0,pixels.Length);
-        if(!free) Tray();
+        if(!free && !Travel) Tray();
         foreach(var d in part) if(!d.joined && d!=held) Paint(new[]{d});
         Paint(part.Where(d=>d.joined).ToArray());
         if(part.Contains(held) && !held.joined) Paint(new[]{held});
@@ -489,6 +672,8 @@ class Water {
                 if(opacity>0) Over(y*W+x,Pack(242,193,78,opacity));
             }
         }
+        pos.Offset((int)Math.Round((a+c)*.5*(original-Scale)),(int)Math.Round((b+f)*.5*(original-Scale)));
+        Scale=original;
         return pos;
     }
     void Paint(Drop[] group) {
@@ -522,7 +707,7 @@ class Water {
                     front+=d.front*w; back+=d.back*w;
                     int c=data.offline?0x919191:d.color;
                     r+=w*(c>>16); g+=w*((c>>8)&255); b+=w*(c&255);
-                    alpha+=w*(d.unknown ? .79:1);
+                    alpha+=w*d.alphaFactor*(d.unknown ? .79:1);
                     double a=dx+8.4,t=dy+11;
                     light=Math.Max(light,.34*Clamp(2-(a-t)*(a-t)*.035-(a+t)*(a+t)*.17));
                     foreach(var f in d.bubbles) {
@@ -708,7 +893,11 @@ class Board : QuietForm {
     protected override void WndProc(ref Message m) {
         if(m.Msg!=0x2e0) base.WndProc(ref m);
     }
+    [DllImport("user32.dll")] static extern int GetWindowLong(IntPtr h,int index);
+    [DllImport("user32.dll")] static extern int SetWindowLong(IntPtr h,int index,int value);
     public void Present(Water w,Point pos) {
+        int style=GetWindowLong(Handle,-20);
+        if(((style&32)!=0)!=w.transparent) SetWindowLong(Handle,-20,style^32);
         if(dc==IntPtr.Zero || size.Width!=w.W || size.Height!=w.H) {
             ClearDC(); size=new Size(w.W,w.H);
             dc=Native.CreateCompatibleDC(IntPtr.Zero);
@@ -718,14 +907,14 @@ class Board : QuietForm {
         }
         Marshal.Copy(w.pixels,0,bits,w.pixels.Length);
         Point zero=Point.Empty;
-        var blend=new Native.Blend{opacity=255,alpha=1};
+        var blend=new Native.Blend{opacity=w.boardAlpha,alpha=1};
         Native.UpdateLayeredWindow(Handle,IntPtr.Zero,ref pos,ref size,dc,ref zero,0,ref blend,2);
         if(!Visible) Show();
     }
 }
 class Settings {
     public Dictionary<string,int[]> cells;
-    public bool free;
+    public bool free,tuck=true;
     public int? x,y;
     public bool vertical {get;set;}
     public bool animate=true;
@@ -772,6 +961,8 @@ class Overlay : Board {
         config=file; url=address; demo=showDemo;
         try { prefs=Parse(File.ReadAllText(file)); } catch(IOException) {} catch(UnauthorizedAccessException) {}
         boards.Add(this);
+        edgeTimer.Tick+=Edge;
+        idleTimer.Tick+=IdleCheck;
         sweep.Tick+=Sweep;
         card.open=Open;
         animation.Tick+=Tick;
@@ -783,18 +974,23 @@ class Overlay : Board {
         outside.Tick+=delegate {
             if(!card.Visible) { outside.Stop(); return; }
             Point p=Cursor.Position;
-            if(selected==null ? Hit()!=pointed || Capture :
+            if((!overview && selected==null) ? Hit()!=pointed || Capture :
                ((Native.GetAsyncKeyState(1)<0 || Native.GetAsyncKeyState(2)<0) && !card.Bounds.Contains(p) && !boards.Any(b=>b.Handle==Native.WindowFromPoint(p)))) Dismiss();
         };
         var menu=new ContextMenuStrip();
         menu.Items.Add("打开 AI 总管",null,delegate { Open(); });
-        var roll=menu.Items.Add("自由滚动",null,delegate { water.Mode(!water.free); water.Fit(); Save(); Render(); }) as ToolStripMenuItem;
+        var roll=menu.Items.Add("自由滚动",null,delegate { if(water.tucked) Expand(); water.Mode(!water.free); water.Fit(); Save(); Render(); }) as ToolStripMenuItem;
         menu.Items.Add("排成一排",null,delegate { Line(false); });
         menu.Items.Add("排成一列",null,delegate { Line(true); });
         var show=menu.Items.Add("",null,delegate { Demo(!demo); });
         var toggle=menu.Items.Add("",null,delegate { prefs.animate=!prefs.animate; Save(); RefreshMotion(); });
+        var tuck=menu.Items.Add("空闲时收起",null,delegate {
+            prefs.tuck=!prefs.tuck;
+            if(!prefs.tuck && water.tucked) Expand();
+            Save();
+        }) as ToolStripMenuItem;
         menu.Items.Add("退出",null,delegate { Close(); });
-        menu.Opening+=delegate { if(!demo) Dismiss(); roll.Checked=water.free; toggle.Text=prefs.animate?"关掉动画":"打开动画"; show.Text=demo?"停止演示":"看演示"; };
+        menu.Opening+=delegate { if(!demo) Dismiss(); tuck.Checked=prefs.tuck; roll.Checked=water.free; toggle.Text=prefs.animate?"关掉动画":"打开动画"; show.Text=demo?"停止演示":"看演示"; };
         // 水滴不抢焦点，菜单就收不到「点了别处」，要自己把它放到前台，再盯着鼠标。
         var away=new Timer{Interval=30};
         menu.Opened+=delegate { Native.SetForegroundWindow(menu.Handle); away.Start(); };
@@ -818,7 +1014,7 @@ class Overlay : Board {
             for(int i=0;i<water.drops.Length;i++) water.drops[i].cell=prefs.vertical?new Point(0,i):new Point(i,0);
         } else foreach(var d in water.drops) d.cell=new Point(prefs.cells[d.id][0],prefs.cells[d.id][1]);
         water.Fit(); water.Apply(real,true); water.Mode(prefs.free); ready=true;
-        RefreshMotion(); check.Start();
+        RefreshMotion(); check.Start(); idleTimer.Start(); Hot(true);
         cycle.Tick+=delegate {
             if(++turn>=State.Scenes.Length*3) Demo(false); else Scene();
         };
@@ -833,6 +1029,7 @@ class Overlay : Board {
         thread.IsBackground=true; thread.Start();
     }
     void Demo(bool on) {
+        if(water.tucked) Expand();
         demo=on; turn=0; Dismiss();
         if(on) { Scene(); cycle.Start(); } else { cycle.Stop(); UpdateState(real); }
     }
@@ -848,7 +1045,7 @@ class Overlay : Board {
         try {
             Directory.CreateDirectory(Path.GetDirectoryName(config));
             File.WriteAllText(config,new JavaScriptSerializer().Serialize(new {
-                prefs.x,prefs.y,prefs.cells,prefs.animate,prefs.free
+                prefs.x,prefs.y,prefs.cells,prefs.animate,prefs.free,prefs.tuck
             }));
         } catch(IOException) {} catch(UnauthorizedAccessException) {}
     }
@@ -867,7 +1064,7 @@ class Overlay : Board {
     Point Center() {
         return new Point((int)(water.drops.Average(d=>d.x)*water.Scale),(int)(water.drops.Average(d=>d.y)*water.Scale));
     }
-    void Line(bool column) { water.Mode(false); water.Layout(column); water.Fit(); Save(); Render(); }
+    void Line(bool column) { if(water.tucked) Expand(); water.Mode(false); water.Layout(column); water.Fit(); Save(); Render(); }
     [DllImport("user32.dll")] static extern IntPtr MonitorFromPoint(Point p,int flags);
     [DllImport("shcore.dll")] static extern int GetDpiForMonitor(IntPtr m,int kind,out uint x,out uint y);
     void MonitorAt(Point p) {
@@ -880,16 +1077,23 @@ class Overlay : Board {
         water.L=area.Left/z+20; water.R=area.Right/z-20; water.T=area.Top/z+33; water.B=area.Bottom/z-20;
         if(f!=1) water.Rescale(f);
         water.Resize(z);
+        water.left=Screen.FromPoint(p).Bounds.Left/z;
+        water.right=Screen.FromPoint(p).Bounds.Right/z;
     }
     protected override void OnFormClosed(FormClosedEventArgs e) {
-        ready=false; if(feed!=null) feed.Stop(); animation.Stop(); sweep.Stop(); check.Stop(); cycle.Stop(); Dismiss();
+        Hot(false); edgeTimer.Stop(); idleTimer.Stop(); ready=false; if(feed!=null) feed.Stop(); animation.Stop(); sweep.Stop(); check.Stop(); cycle.Stop(); Dismiss();
         foreach(var b in boards.Where(b=>b!=this)) b.Dispose();
         base.OnFormClosed(e);
     }
     protected override void WndProc(ref Message m) {
+        if(ready && !hidden && m.Msg==0x312 && m.WParam==(IntPtr)1) { Overview(); return; }
         if(ready && m.Msg==0x2e0) return;
         base.WndProc(ref m);
-        if(ready && (m.Msg==0x7e || m.Msg==0x1a)) { MonitorAt(Center()); water.Fit(); RefreshMotion(); }
+        if(ready && (m.Msg==0x7e || m.Msg==0x1a)) {
+            if(water.tucked) Fold();
+            else { MonitorAt(Center()); water.Fit(); }
+            RefreshMotion();
+        }
     }
     void RefreshMotion() {
         bool allowed;
@@ -897,14 +1101,81 @@ class Overlay : Board {
         if(water.data!=null) UpdateState(water.data);
     }
     void UpdateState(State state) {
-        water.Apply(state,!motion && !water.free && !dragging);
+        water.Apply(state,!motion && !water.free && !water.Travel && !dragging);
+        if(overview && card.Visible) {
+            OverviewRows();
+        }
         if(selected!=null && card.Visible) PanelFor(selected,false);
         Render();
+    }
+    Timer edgeTimer=new Timer{Interval=40},idleTimer=new Timer{Interval=100};
+    long lastIdle,lastEdge;
+    Point edgePoint;
+    bool overview,registered;
+    [DllImport("user32.dll")] static extern bool RegisterHotKey(IntPtr h,int id,uint flags,uint key);
+    [DllImport("user32.dll")] static extern bool UnregisterHotKey(IntPtr h,int id);
+    void Hot(bool on) {
+        if(on && !registered) registered=RegisterHotKey(Handle,1,0x4001,0xc0);
+        if(!on && registered) { UnregisterHotKey(Handle,1); registered=false; }
+    }
+    void Fold() {
+        var bounds=Screen.FromPoint(Center()).Bounds;
+        MonitorAt(Center());
+        var others=Screen.AllScreens.Select(s=>s.Bounds).Where(b=>b.Top<bounds.Bottom && b.Bottom>bounds.Top);
+        water.Fold(!others.Any(b=>b.Right==bounds.Left),!others.Any(b=>b.Left==bounds.Right));
+        edgePoint=Cursor.Position; lastEdge=watch.ElapsedMilliseconds;
+        Render();
+    }
+    void Expand() {
+        Dismiss(); water.Expand(false,0,0); Render();
+    }
+    void IdleCheck(object sender,EventArgs e) {
+        long now=watch.ElapsedMilliseconds;
+        if(water.tucked) { lastIdle=now; return; }
+        Point p=Cursor.Position;
+        bool allowed=ready && !hidden && prefs.tuck && !pressed && !demo && !card.Visible && !ContextMenuStrip.Visible;
+        if(water.Idle(Math.Min(200,now-lastIdle),allowed,p.X/water.Scale,p.Y/water.Scale)) Fold();
+        lastIdle=now;
+    }
+    void Edge(object sender,EventArgs e) {
+        Point p=Cursor.Position;
+        double ms=watch.ElapsedMilliseconds-lastEdge,z=water.Scale;
+        if(ms<=0) return;
+        double speed=Water.Len(p.X-edgePoint.X,p.Y-edgePoint.Y)*1000/(ms*z);
+        edgePoint=p; lastEdge=watch.ElapsedMilliseconds;
+        bool blocked=pressed || card.Visible || ContextMenuStrip.Visible || !Screen.FromPoint(Center()).Bounds.Contains(p);
+        if(water.EdgeHover(ms,p.X/z,p.Y/z,blocked || MouseButtons!=MouseButtons.None,speed)) Expand();
+    }
+    void Overview() {
+        if(pressed || ContextMenuStrip.Visible) return;
+        if(demo) Demo(false);
+        if(overview && card.Visible) { Dismiss(); Fold(); return; }
+        Dismiss();
+        Point p=Cursor.Position;
+        MonitorAt(p);
+        water.Expand(true,p.X/water.Scale,p.Y/water.Scale);
+        overview=true; overviewPoint=p; OverviewRows();
+        outside.Start(); Render();
+    }
+    Point overviewPoint;
+    void OverviewRows() {
+        card.rows.Clear(); card.clicks.Clear();
+        foreach(var d in water.drops.Take(3))
+            card.rows.Add(d.name+"　"+(d.hour==null?"暂无数据":"5 小时剩 "+d.hour.Left+"%")+"　"+(d.week==null?"暂无数据":"每周剩 "+d.week.Left+"%"));
+        foreach(var items in new[]{water.data.running,water.data.pending}) {
+            if(items.Length==0) continue;
+            card.rows.Add(items==water.data.running?"正在运行":"等你定");
+            foreach(var item in items.Take(3)) {
+                card.clicks.Add(card.rows.Count);
+                card.rows.Add(String.IsNullOrWhiteSpace(item.title)?"未命名会话":item.title.Replace('\n',' ').Replace('\r',' '));
+            }
+        }
+        card.Place(new Rectangle(overviewPoint,new Size(1,(int)(90*water.Scale))),water.Scale);
     }
     void Check(object sender,EventArgs e) {
         bool full=Native.Full(Screen.FromPoint(Center()).Bounds);
         if(full!=hidden) {
-            hidden=full; feed.paused=full;
+            hidden=full; feed.paused=full; Hot(!full); edgeTimer.Enabled=!full && water.tucked;
             if(full) { Dismiss(); foreach(var b in boards) b.Hide(); animation.Stop(); sweep.Stop(); }
             else Render();
         }
@@ -921,11 +1192,12 @@ class Overlay : Board {
     }
     void Render() {
         if(hidden || water.data==null) return;
-        if(!motion && !water.free && !dragging) {
+        if(!motion && water.Travel) water.Instant();
+        else if(!motion && !water.free && !dragging) {
             foreach(var d in water.drops) { d.x=d.tx; d.y=d.ty; d.vx=d.vy=0; }
         }
         Point middle=Center();
-        if(!water.free && !area.Contains(middle) && Screen.AllScreens.Any(s=>s.Bounds.Contains(middle) && s.WorkingArea!=area)) {
+        if(!water.Travel && !water.free && !area.Contains(middle) && Screen.AllScreens.Any(s=>s.Bounds.Contains(middle) && s.WorkingArea!=area)) {
             MonitorAt(middle);
             if(!dragging) water.Fit();
         }
@@ -947,8 +1219,11 @@ class Overlay : Board {
         }
         foreach(var part in parts) boards[i++].Present(water,water.Draw(part));
         while(i<boards.Count) boards[i++].Hide();
-        if(water.free!=sweep.Enabled) { last=Cursor.Position; lastTime=watch.ElapsedMilliseconds; sweep.Enabled=water.free; }
-        if((motion || water.free) && water.Moving) {
+        edgeTimer.Enabled=water.tucked;
+        bool rolling=water.free && !water.Travel;
+        if(rolling!=sweep.Enabled) { last=Cursor.Position; lastTime=watch.ElapsedMilliseconds; sweep.Enabled=rolling; }
+        if((motion || rolling) && water.Moving) {
+            animation.Interval=water.tucked && water.OnlyBubbles?50:15;
             if(!animation.Enabled) { clock.Restart(); animation.Start(); }
         } else animation.Stop();
     }
@@ -959,18 +1234,18 @@ class Overlay : Board {
         Drop found=null;
         foreach(var d in water.drops) {
             double dist=Math.Pow(p.X/water.Scale-d.x,2)+Math.Pow(p.Y/water.Scale-d.y,2);
-            if(dist<best) { found=d; best=dist; }
+            if((!water.tucked || d.wait) && dist<best) { found=d; best=dist; }
         }
         return best<23*23?found:null;
     }
     void Near(bool on) {
         if(water.near==on) return;
         water.near=on;
-        if(water.free) return;
+        if(water.free || water.Travel) return;
         if(motion) water.Wake(.7); else water.glow=on?1:0;
         Render();
     }
-    void Dismiss() { card.Hide(); outside.Stop(); hover.Stop(); selected=null; pointed=null; }
+    void Dismiss() { overview=false; card.Hide(); outside.Stop(); hover.Stop(); selected=null; pointed=null; }
     void Sweep(object sender,EventArgs e) {
         Point p=Cursor.Position;
         long now=watch.ElapsedMilliseconds;
@@ -988,6 +1263,7 @@ class Overlay : Board {
     }
     protected override void OnMouseDown(MouseEventArgs e) { Press(this,e); }
     void Press(Board b,MouseEventArgs e) {
+        if(water.Travel) { if(water.tucked && Hit()!=null) Expand(); return; }
         if(e.Button!=MouseButtons.Left) return;
         if(e.Clicks==2) { Open(); return; }
         source=b; down=Cursor.Position; dragging=false; grabbed=Hit(); pressed=true;
@@ -1009,7 +1285,7 @@ class Overlay : Board {
             return;
         }
         Near(true);
-        if(!card.Visible && pointed!=Hit()) { pointed=Hit(); hover.Stop(); hover.Start(); }
+        if(!water.returning && !card.Visible && pointed!=Hit()) { pointed=Hit(); hover.Stop(); hover.Start(); }
     }
     protected override void OnMouseLeave(EventArgs e) { hover.Stop(); pointed=null; Near(false); }
     protected override void OnMouseUp(MouseEventArgs e) {
@@ -1072,6 +1348,91 @@ class Overlay : Board {
         Native.SetProcessDPIAware();
     }
     static void Require(bool ok,string test) { if(!ok) throw new Exception(test); }
+    static void Walk(Water w,int count,double cap) {
+        for(int i=0;i<count;i++) {
+            var before=w.drops.Select(d=>new PointF((float)d.x,(float)d.y)).ToArray();
+            w.Step();
+            for(int j=0;j<before.Length;j++)
+                Require(Water.Len(w.drops[j].x-before[j].X,w.drops[j].y-before[j].Y)<=cap/120+.5,"travel speed");
+        }
+    }
+    static Water Pair() {
+        var w=new Water{ax=500,ay=500,right=2560};
+        w.Resize(1); w.Apply(State.Demo(2,0),true); w.Mode(true);
+        w.data.running=new Item[0]; w.Apply(w.data,false);
+        for(int i=0;i<600;i++) w.Step();
+        return w;
+    }
+    static void V3() {
+        var w=Pair();
+        Drop a=w.drops[0],b=w.drops[1],c=w.drops[2];
+        c.y=900;
+        Require(a.glued,"glue");
+        w.Begin(b);
+        double start=b.x;
+        for(int i=1;i<=900;i++) {
+            if(i<=180) w.Drag(start+800*Math.Min(i,120)/120.0,500);
+            w.Step();
+            double gap=Water.Len(a.x-b.x,a.y-b.y);
+            Require(gap>=24.999 && gap<=52.5,"stretch "+gap);
+            if(i==180) w.Release();
+        }
+        Require(!w.Moving,"glued rest");
+        w.Speed(b,700,0);
+        for(int i=0;i<120;i++) {
+            w.Step(); Require(Water.Len(a.x-b.x,a.y-b.y)<=52.5,"throw link");
+        }
+        Require(Math.Abs(a.vx-b.vx)<5 && a.vx>50,"throw together");
+        c.x=b.x+41; c.y=b.y; w.Speed(c,-500,0);
+        double momentum=a.vx+b.vx+c.vx;
+        for(int i=0;i<8;i++) w.Step();
+        Require(c.vx>0 && Math.Abs(a.vx+b.vx+c.vx-momentum)<.15*Math.Abs(momentum),"momentum");
+        foreach(int scene in new[]{3,5}) {
+            w=new Water(); w.Apply(State.Demo(scene,0),true); w.Mode(true);
+            w.Apply(new State{links=w.data.links},false);
+            for(int i=0;i<900;i++) w.Step();
+            Require(!w.Moving && w.drops.All(d=>d.glued),"stable "+scene);
+            w.Apply(new State(),false);
+            for(int i=0;i<120;i++) w.Step();
+            Require(w.drops.All(d=>w.drops.All(e=>d==e || Water.Len(d.x-e.x,d.y-e.y)>40)),"split");
+        }
+        Console.WriteLine("PASS glue, drag, throw, momentum, triangles, split");
+        foreach(bool free in new[]{false,true}) {
+            w=new Water{ax=800,ay=400,right=2560};
+            w.Resize(1); w.Apply(new State(),true); w.Mode(free);
+            a=w.drops[0];
+            Require(!w.Idle(11000,true,a.x+60,a.y),"near");
+            a.wait=true; Require(!w.Idle(11000,true,0,0),"wait"); a.wait=false;
+            Require(!w.Idle(9999,true,0,0) && w.Idle(1,true,0,0),"stay");
+            w.Fold(true,true); Walk(w,1000,900);
+            Require(!w.Moving && w.drops.All(d=>Math.Abs(d.x+1)<.2),"exposure");
+            Require(!w.EdgeHover(100,1,w.column,false,301) && !w.EdgeHover(100,1,w.column,true,0) &&
+                !w.EdgeHover(100,1,w.column,false,0) && !w.EdgeHover(99,1,w.column,false,0) && w.EdgeHover(1,1,w.column,false,0),"hover");
+            w.Expand(false,0,0); Walk(w,900,900);
+            Require(!w.Travel && w.free==free && w.drops.All(d=>d.x>=w.L && d.x<=w.R && Water.Len(d.x-w.X(d),d.y-w.Y(d))<8),"restore");
+            Require(!w.Idle(1999,true,0,0) && w.Idle(1,true,0,0),"mouse stay");
+            w.Fold(false,true); Walk(w,1200,900);
+            Require(Math.Abs(a.x-2561)<.2,"right");
+            w.Expand(true,2400,600); Walk(w,900,1400);
+            Require(!w.Idle(3999,true,0,0) && w.Idle(1,true,0,0),"key stay");
+            w.Fold(false,false); Walk(w,900,900);
+            Require(Math.Abs(a.x-2547)<.2,"inside");
+            w.Expand(true,100,400); Walk(w,1200,1400);
+            Require(!w.Travel && a.x<150,"hotkey");
+            w.Fold(true,false); w.Instant();
+            w.Apply(State.Demo(6,0),false); Walk(w,900,900);
+            Require(!w.Moving && w.drops[1].fade==0 && Math.Abs(w.drops[1].x-44)<.2 && a.fade==1,"pending");
+            w.Apply(State.Demo(1,0),false); Walk(w,600,900);
+            Require(w.OnlyBubbles && w.tucked,"bubbles");
+            w.Apply(State.Demo(0,0),false); Walk(w,65,900);
+            Require(a.x>3 && a.x<9,"peek");
+            Walk(w,900,900); Require(!w.Moving && Math.Abs(a.x+1)<.2,"retract");
+            w.Expand(false,0,0); w.Instant();
+            Require(!w.Travel && w.drops.All(d=>d.fade==0),"instant");
+        }
+        Require(Parse("{\"x\":1,\"y\":2}").tuck,"legacy tuck");
+        Console.WriteLine("PASS idle, edges, hover, travel limits, free return, hotkey");
+    }
     static int Selftest() {
         try {
             var w=new Water(); w.Resize(1); w.Apply(new State{offline=true},true);
@@ -1126,8 +1487,11 @@ class Overlay : Board {
             Require(new Quota{resetsAt=long.MaxValue}.Reset==DateTime.MaxValue && Parse("{").x==null &&
                 Parse("{\"x\":1,\"y\":2,\"cells\":{}}").x==null,"invalid");
             var settings=new Settings{x=1,y=2,cells=w.Cells(),free=true};
-            Require(Parse(new JavaScriptSerializer().Serialize(settings)).free,"roundtrip");
+            settings.tuck=false;
+            var parsed=Parse(new JavaScriptSerializer().Serialize(settings));
+            Require(parsed.free && !parsed.tuck,"roundtrip");
             Console.WriteLine("PASS invalid timestamp and settings");
+            V3();
             return 0;
         } catch(Exception e) { Console.WriteLine("FAIL "+e.Message); return 1; }
     }
@@ -1174,7 +1538,40 @@ class Overlay : Board {
             w.Draw(w.drops);
             using(var bmp=w.Image()) bmp.Save(Path.Combine(folder,name+".png"),ImageFormat.Png);
         }
-        Console.WriteLine("31 PNG");
+        foreach(int scene in new[]{0,1,2,6,-1}) {
+            w=Pair(); w.Resize(1.5);
+            if(scene<0) {
+                w.Begin(w.drops[1]); w.Drag(900,500);
+                for(int j=0;j<15;j++) w.Step();
+            } else {
+                w.Fold(true,true); w.Apply(State.Demo(scene,0),false);
+                for(int j=0;j<600;j++) w.Step();
+            }
+            var part=scene<0?w.drops.Take(2).ToArray():w.drops;
+            w.Draw(part);
+            string label=scene<0?"粘住拉长":"收起-"+State.Scenes[scene];
+            using(var bmp=w.Image()) {
+                if(scene>=0) {
+                    using(var image=new Bitmap((int)(120*w.Scale),(int)(128*w.Scale)))
+                    using(var g=Graphics.FromImage(image)) {
+                        g.Clear(Color.FromArgb(32,34,38));
+                        g.SetClip(new Rectangle((int)(40*w.Scale),0,image.Width,image.Height));
+                        foreach(var board in w.Boards()) {
+                            var pos=w.Draw(board);
+                            using(var layer=w.Image())
+                            using(var attrs=new ImageAttributes()) {
+                                attrs.SetColorMatrix(new ColorMatrix{Matrix33=w.boardAlpha/255f});
+                                int x=(int)(40*w.Scale)+pos.X;
+                                int y=pos.Y-(int)((w.column-64)*w.Scale);
+                                g.DrawImage(layer,new Rectangle(x,y,layer.Width,layer.Height),0,0,layer.Width,layer.Height,GraphicsUnit.Pixel,attrs);
+                            }
+                        }
+                        image.Save(Path.Combine(folder,label+".png"),ImageFormat.Png);
+                    }
+                } else bmp.Save(Path.Combine(folder,label+".png"),ImageFormat.Png);
+            }
+        }
+        Console.WriteLine("36 PNG");
     }
     [STAThread]
     static int Main(string[] args) {
