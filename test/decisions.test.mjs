@@ -571,7 +571,7 @@ test('v10 旧库升级到 v11 不丢数据且重复打开无碍', t => {
   // 升级并重复打开两次
   for (let i = 0; i < 2; i++) {
     db = open(env.home)
-    assert.equal(db.prepare('PRAGMA user_version').get().user_version, 11)
+    assert.equal(db.prepare('PRAGMA user_version').get().user_version, 12)
     assert.deepEqual(snapshot(), before)
     if (i === 0) {
       db.prepare("INSERT INTO decisions(id,project,text,why,thread_id,state,created_at,updated_at) VALUES('d1','C:\\work\\keep','新表可用','',?,'on',1,1)").run(thread.id)

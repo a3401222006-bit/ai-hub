@@ -9,6 +9,7 @@ import { usagePage } from '/usage.js';
 import { sidePanel } from '/panel.js';
 import { filename } from '/filename.js';
 import { decisionsFeature, firstSentence, parseCarriedBlock } from '/decisions.js';
+import { schedulesFeature } from '/schedules.js';
 const $ = id => document.getElementById(id);
 const NAME = { claude: 'Claude', codex: 'GPT', antigravity: 'Gemini', jev: 'Jev', user: '你', peer: '别的会话', system: '系统' };
 const JEV = { pass: 'Jev 放行', check: 'Jev 要人看', fail: 'Jev 判没交出结果', none: 'Jev 没跑' };
@@ -316,7 +317,7 @@ async function loadOptions(force) {
   if (optReq) return optReq;
   S.optErr = '';
   optReq = api('/api/options').then(o => {
-    S.options = o; optionsChanged();
+    S.options = o; optionsChanged(); schedules.onOptions();
     if ($('branch').open) { fillWho($('branch-who'), $('branch-who').value || currentWho()); previewBranch() }
     const dl = $('folders'); dl.replaceChildren();
     for (const f of o.folders || []) {
@@ -398,7 +399,7 @@ function openNewChat() {
   storeLocal('thread', '__new__');
   saveDraft(); saveView();
   leaveFlows(); dropHold();
-  decisions.clearHint(); decisions.dismissFloat();
+  decisions.clearHint(); decisions.dismissFloat(); schedules.closeDialogs();
   silence();
   ++S.token;
   Object.assign(S, { cur: null, thread: null, items: [], older: false, newer: false, run: null, newChat: true, fromFlow: null });
@@ -447,6 +448,16 @@ function carriedNode(block) {
 function userMessage(raw, article, after) {
   let text = stripReq(raw);
   while (true) {
+    const sched = /^【定时任务】[\s\S]*?【定时任务到此】(?:\r?\n){0,2}/.exec(text);
+    if (sched) {
+      if (article) {
+        const info = el('details', 'intro');
+        info.append(el('summary', '', '定时任务说明'), el('pre', '', sched[0].trim()));
+        article.append(info);
+      }
+      text = text.slice(sched[0].length);
+      continue;
+    }
     const part = /^【(角色|交接卡|已定下的事) · ([^\n]+?)】[\s\S]*?【(角色说明|交接卡|已定下的事)到此】(?:\r?\n){0,2}/.exec(text);
     if (!part || !part[3].startsWith(part[1])) return text;
     if (part[1] === '已定下的事') {
@@ -1066,7 +1077,7 @@ async function open(id, ord, fromFlow = null, initial = null) {
   $('branch').close(); $('card').close();
   $('editor').close();
   $('download').close();
-  decisions.closeDialogs(); decisions.clearHint(); decisions.dismissFloat();
+  decisions.closeDialogs(); decisions.clearHint(); decisions.dismissFloat(); schedules.closeDialogs();
   saveDraft(); saveView();
   leaveFlows(); dropHold();
   silence();
@@ -1840,6 +1851,8 @@ const usage = usagePage({ $, el, api, NAME, PROVIDERS, readLocal, storeLocal, en
 const decisions = decisionsFeature({ $, el, api, NAME, PROVIDERS, settings, enter: () => enterFlows('decisions', null),
   open, notify, noticeDelay, storeLocal, currentThread: () => S.thread, currentItems: () => S.items,
   currentProject, getFolders: () => S.options?.folders || [], isNewChat: () => S.newChat, isComparing: comparing, draftKey });
+const schedules = schedulesFeature({ $, el, api, NAME, PROVIDERS, enter: () => enterFlows('schedules', null),
+  open, notify, storeLocal, readLocal, currentProject, getOptions: () => S.options, loadOptions });
 const panel = sidePanel({ $, el, api, NAME, markdown, undoRun, readLocal, storeLocal,
   running: () => S.running.has(S.cur),
   folder: currentProject,
@@ -1852,6 +1865,7 @@ function leaveFlows() {
   usage.leave();
   decisions.leave();
   decisions.dismissFloat();
+  schedules.leave();
   compare.leave();
   $('back-compare').hidden = true;
   cancelFlowRefresh();
@@ -1869,8 +1883,8 @@ function enterFlows(view, id) {
   finishName(false); actions.hidePopover();
   $('head').hidden = $('newbox').hidden = $('stage').hidden = $('foot').hidden = $('latest').hidden = true;
   if (view === 'compare') { ++S.token; return }
-  if (view === 'usage' || view === 'decisions') ++S.token;
-  if (view === 'settings' || view === 'usage' || view === 'decisions') { renderList(); return }
+  if (view === 'usage' || view === 'decisions' || view === 'schedules') ++S.token;
+  if (view === 'settings' || view === 'usage' || view === 'decisions' || view === 'schedules') { renderList(); return }
   $('flows').hidden = false;
   $('flows-btn').setAttribute('aria-current', 'true');
   renderList();
@@ -2071,9 +2085,10 @@ function connect() {
   const es = new EventSource('/api/events?ui=1');
   es.addEventListener('compare', e => { const { id, ended } = JSON.parse(e.data); compare.schedule(); lazyThreads(); lazyInbox(); if (ended) notifyEnd(id) });
   es.addEventListener('decisions', () => decisions.onUpdate());
+  es.addEventListener('schedules', () => { schedules.onUpdate(); lazyInbox(); lazyThreads() });
   es.addEventListener('thread.updated', e => { lazyThreads(); lazyStatus(); const id = JSON.parse(e.data).threadId; if (resuming?.id === id) resuming.changed = true; if (id === S.cur) lazyRefresh(); if (S.flowId) scheduleFlowRefresh() });
   es.addEventListener('progress', () => { lazyStatus(); lazyThreads() });
-  es.addEventListener('resync', () => { compare.schedule(); reloadItems(); reloadSettings(); lazyThreads(); lazyStatus(); lazyRefresh(); if (S.cur) loadRun(S.cur, S.token); if (S.flowId) scheduleFlowRefresh() });
+  es.addEventListener('resync', () => { compare.schedule(); schedules.onUpdate(); reloadItems(); reloadSettings(); lazyThreads(); lazyStatus(); lazyRefresh(); if (S.cur) loadRun(S.cur, S.token); if (S.flowId) scheduleFlowRefresh() });
   es.addEventListener('settings', reloadSettings);
   es.addEventListener('quota', () => { lazyStatus(); if (S.cur && S.run?.runs?.[0]?.status === 'error') loadRun(S.cur, S.token) }); // 出错后才查到额度满了，那张卡片也要跟着变
   es.addEventListener('live', e => {
@@ -2112,7 +2127,7 @@ function connect() {
       } catch { }
       return;
     }
-    compare.schedule(); lazyThreads(); syncInbox(); reloadSettings(); if (S.cur) loadRun(S.cur, S.token);
+    compare.schedule(); schedules.onUpdate(); lazyThreads(); syncInbox(); reloadSettings(); if (S.cur) loadRun(S.cur, S.token);
   });
   es.addEventListener('run', e => {
     lazyInbox();
@@ -2317,6 +2332,7 @@ document.addEventListener('keydown', e => {
 $('newchat').onclick = openNewChat;
 $('flows-btn').onclick = openFlows;
 $('decisions-btn').onclick = () => decisions.show();
+$('schedules-btn').onclick = () => schedules.show();
 $('carry-decisions').onclick = () => S.cur && decisions.pickForThread(S.cur, currentProject());
 $('back-flow').onclick = () => S.fromFlow && openFlow(S.fromFlow);
 $('open-flow').onclick = () => S.cur && openFlow(S.cur);
@@ -2484,7 +2500,7 @@ async function notifyEnd(id) {
     if (notified.size > 500) notified.delete(notified.values().next().value);
     if (!body) return;
     const n = new Notification(item.title || '新会话', { body, tag: id });
-    n.onclick = () => { window.focus(); n.close(); $('inbox').close(); item.compareId ? compare.show(id) : open(item.threadId) };
+    n.onclick = () => { window.focus(); n.close(); $('inbox').close(); item.scheduleId ? schedules.show(item.scheduleId) : item.compareId ? compare.show(id) : open(item.threadId) };
   } catch { }
 }
 let runningChanges = null, inboxVersion = 0, itemsToRead = [];
@@ -2512,7 +2528,7 @@ function showInbox() {
   for (const i of itemsToRead) {
     const b = el('button', 'flow-row');
     b.append(el('strong', 'flow-title', i.title || '未命名'), el('span', 'flow-meta', [labels[i.kind], NAME[i.provider], time(i.at)].filter(Boolean).join(' · ')), el('span', '', i.text));
-    b.onclick = () => { $('inbox').close(); i.compareId ? compare.show(i.compareId) : open(i.threadId) };
+    b.onclick = () => { $('inbox').close(); i.scheduleId ? schedules.show(i.scheduleId) : i.compareId ? compare.show(i.compareId) : open(i.threadId) };
     box.append(b);
   }
   if (!itemsToRead.length) box.append(el('p', 'note', '都处理好了。'));
@@ -2579,6 +2595,7 @@ async function resume() {
   if (id?.startsWith('compare.')) return compare.show(id.slice(8));
   if (id === '__usage__') return usage.show();
   if (id === '__decisions__') return decisions.show();
+  if (id === '__schedules__') return schedules.show();
   if (id === '__new__') return openNewChat();
   if (!id || !/^[\w.-]+$/.test(id)) return;
   try {

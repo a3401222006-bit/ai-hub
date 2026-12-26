@@ -121,6 +121,23 @@ export function open(home){
       CREATE INDEX IF NOT EXISTS decisions_replaced ON decisions(replaced_by) WHERE replaced_by IS NOT NULL;
       PRAGMA user_version=11;`)
   })
+  if(db.prepare('PRAGMA user_version').get().user_version<12)tx(db,()=>{
+    if(db.prepare('PRAGMA user_version').get().user_version>=12)return
+    db.exec(`
+      CREATE TABLE IF NOT EXISTS schedules(
+        id TEXT PRIMARY KEY, name TEXT NOT NULL, text TEXT NOT NULL, provider TEXT NOT NULL,
+        model TEXT, effort TEXT, cwd TEXT NOT NULL, rule TEXT NOT NULL, can_write INTEGER NOT NULL DEFAULT 0,
+        limit_min INTEGER NOT NULL DEFAULT 20, state TEXT NOT NULL DEFAULT 'on' CHECK(state IN ('on','paused')),
+        paused_why TEXT, fails INTEGER NOT NULL DEFAULT 0, next_at INTEGER,
+        created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL);
+      CREATE TABLE IF NOT EXISTS schedule_runs(
+        id TEXT PRIMARY KEY, schedule_id TEXT NOT NULL REFERENCES schedules(id) ON DELETE CASCADE,
+        due_at INTEGER NOT NULL, at INTEGER NOT NULL,
+        status TEXT NOT NULL CHECK(status IN ('running','done','error','stopped','skipped','missed')),
+        thread_id TEXT REFERENCES threads(id) ON DELETE SET NULL, note TEXT);
+      CREATE INDEX IF NOT EXISTS schedule_runs_of ON schedule_runs(schedule_id,due_at);
+      PRAGMA user_version=12;`)
+  })
   // 查询用的索引：不挂 user_version（老版本打开也无妨，缺了只是慢），每次打开只在缺的时候补
   const have=new Set(db.prepare("SELECT name FROM sqlite_master WHERE type='index'").all().map(r=>r.name))
   for(const [name,on] of Object.entries(INDEXES))if(!have.has(name))db.exec(`CREATE INDEX IF NOT EXISTS ${name} ON ${on}`)

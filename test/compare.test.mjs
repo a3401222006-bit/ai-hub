@@ -211,7 +211,7 @@ test('旧库升级，重开时没有领到编号的也能重试',t=>{
   db.exec('DROP TABLE compare_members; DROP TABLE compares; PRAGMA user_version=8')
   db.close()
   db=open(env.home)
-  assert.equal(db.prepare('PRAGMA user_version').get().user_version,11)
+  assert.equal(db.prepare('PRAGMA user_version').get().user_version,12)
   db.exec("INSERT INTO compares VALUES('x','问','[]','w',1,NULL); INSERT INTO compare_members VALUES('x','codex','y',NULL,NULL,0)")
   db.close()
   db=open(env.home)

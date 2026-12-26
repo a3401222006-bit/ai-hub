@@ -14,6 +14,7 @@
 <link rel="stylesheet" href="/icons.css">
 <link rel="stylesheet" href="/panel.css">
 <link rel="stylesheet" href="/decisions.css">
+<link rel="stylesheet" href="/schedules.css">
 </head>
 <body>
 <aside id="side" aria-label="会话">
@@ -21,6 +22,7 @@
   <button id="inbox-btn" data-icon="bell" type="button" hidden aria-haspopup="dialog"></button>
   <button id="flows-btn" data-icon="flow" type="button">AI 之间</button>
   <button id="decisions-btn" data-icon="decision" type="button">决定</button>
+  <button id="schedules-btn" data-icon="clock" type="button">定时</button>
   <label class="search"><span class="vh">搜索会话</span><input id="q" type="search" placeholder="搜索会话和内容（Ctrl+K）" autocomplete="off"></label>
   <div class="filters" id="filters" role="group" aria-label="按 AI 筛选"></div>
   <div class="filters" id="tag-filter" role="group" aria-label="按标签筛选" hidden></div>
@@ -132,6 +134,7 @@
   <section id="compare" hidden aria-label="同题对比"></section>
   <section id="usage" hidden aria-label="用量统计"></section>
   <section id="decisions" hidden aria-label="决定墙"></section>
+  <section id="schedules" hidden aria-label="定时任务"></section>
   <section id="flows" hidden tabindex="0" aria-label="AI 之间"></section>
   <div id="stage">
     <div id="msgs" tabindex="0" aria-label="会话内容"><div id="welcome" hidden></div></div>

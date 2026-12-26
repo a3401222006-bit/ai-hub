@@ -155,6 +155,7 @@ export function api(db,chat,home){
     if(!get){
       const openPost=req.method==='POST'&&route==='open'&&!id&&!action
       const decisionWrite=route==='decisions'&&(req.method==='POST'&&(!id&&!action||id&&action==='delete')||req.method==='PATCH'&&id&&!action)
+      const scheduleWrite=chat&&route==='schedules'&&(req.method==='POST'&&(!id&&!action||id&&['run','pause','resume','delete'].includes(action))||req.method==='PATCH'&&id&&!action)
       const phone=chat&&req.method==='POST'&&!action&&(route==='bark'&&(!id||id==='test')||route==='presence'&&!id)
       const comparePost=route==='compares'&&(!id&&!action||id&&['stop','retry','pick','seen'].includes(action))
       const reviewPost=clear?'clearUnsent':reviewStop?'stop':route==='runs'&&action==='review'?'begin':
@@ -163,16 +164,16 @@ export function api(db,chat,home){
       const post=req.method==='POST'&&chat&&(comparePost||reviewPost||(
         route==='chats'&&!id?'create':route==='threads'&&['send','stop','branch','warm','group'].includes(action)?action:route==='runs'&&['undo','queue'].includes(action)?action:null))
       const settings=route==='settings'&&!id&&chat
-      if(!openPost&&!decisionWrite&&!phone&&!post&&(req.method!=='PATCH'||!settings&&(route!=='threads'||!id||action)))return send(405)
+      if(!openPost&&!decisionWrite&&!scheduleWrite&&!phone&&!post&&(req.method!=='PATCH'||!settings&&(route!=='threads'||!id||action)))return send(405)
       const chunks=[]
       let size=0
       for await(const chunk of req){
         size+=chunk.length
-        if(size>(post?1048576:65536))return send(413)
+        if(size>(post||scheduleWrite?1048576:65536))return send(413)
         chunks.push(chunk)
       }
       let body
-      try{body=!size&&(phone||comparePost||reviewPost||post==='warm'||decisionWrite&&action==='delete')?{}:JSON.parse(Buffer.concat(chunks).toString())}catch(e){
+      try{body=!size&&(phone||comparePost||reviewPost||post==='warm'||decisionWrite&&action==='delete'||scheduleWrite&&['run','pause','resume','delete'].includes(action))?{}:JSON.parse(Buffer.concat(chunks).toString())}catch(e){
         if(settings)return send(400,{error:'bad_request',message:'设置内容的格式不对。'})
         throw e
       }
@@ -193,6 +194,19 @@ export function api(db,chat,home){
           if(req.method==='PATCH')return send(...decisions.patch(id,body))
           if(action==='delete')return send(...decisions.remove(id))
           return send(...decisions.create(body))
+        }catch(e){
+          if(!e.status)throw e
+          return send(e.status,{error:e.code,message:e.message})
+        }
+      }
+      if(scheduleWrite){
+        try{
+          if(req.method==='PATCH')return send(...chat.schedules.patch(id,body))
+          if(action==='run')return send(...chat.schedules.runNow(id,body))
+          if(action==='pause')return send(...chat.schedules.pause(id))
+          if(action==='resume')return send(...chat.schedules.resume(id))
+          if(action==='delete')return send(...chat.schedules.remove(id))
+          return send(...chat.schedules.create(body))
         }catch(e){
           if(!e.status)throw e
           return send(e.status,{error:e.code,message:e.message})
@@ -277,6 +291,7 @@ export function api(db,chat,home){
       try{return send(...decisions.list(q))}
       catch(e){if(!e.status)throw e;return send(e.status,{error:e.code,message:e.message})}
     }
+    if(route==='schedules'&&!id&&!action&&chat)return send(200,chat.schedules.list())
     if(route==='events'){
       res.writeHead(200,{'Content-Type':'text/event-stream','Cache-Control':'no-cache'})
       res.flushHeaders()
