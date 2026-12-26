@@ -3,7 +3,7 @@ const styles = {
   catppuccin: '猫布奇诺', 'rose-pine': '玫瑰松', tokyonight: '东京夜',
   terminal: '终端', rack: '机架', chart: '夜图', day: '白昼'
 };
-const root = document.documentElement.dataset;
+const root = globalThis.document?.documentElement.dataset || {};
 export const roles = { decide: '拍板', do: '执行', advise: '军师', review: '复核' };
 const defaults = {
   decide: { provider: 'claude', model: 'opus', effort: '', readOnly: false, prompt: '你负责拍板：先弄清目标，再给一个明确的决定和理由，说明放弃了什么。涉及钱、目标、内容取舍的问用户。' },
@@ -18,77 +18,248 @@ export const settings = {
   lowQuota: 70, snapshotDays: 30, roles: defaults
 };
 
+export function preview(saved, pending, original) {
+  const values = Object.assign({}, saved, ...pending);
+  for (const key of Object.keys(values)) values[key] ??= original[key];
+  return values;
+}
+
+export function modified(value, base) {
+  if (value === base) return false;
+  if (!value || typeof value !== 'object' || !base) return true;
+  return Object.keys(value).length !== Object.keys(base).length ||
+    Object.keys(base).some(key => modified(value[key], base[key]));
+}
+
+export function matches(query, ...parts) {
+  return parts.join(' ').toLowerCase().includes(query.trim().toLowerCase());
+}
+
+export function hint(key, value) {
+  if (key === 'busyMode') return {
+    steer: '直接加进它正在做的这一轮。Gemini 不支持，会改成排队。',
+    queue: '等它做完这一轮再发。',
+    interrupt: '停下现在这一轮，马上做新的。'
+  }[value];
+  if (key === 'sendKey') return value === 'enter' ? 'Shift + Enter 换行。' : 'Enter 换行。';
+  if (key === 'snapshotDays') return value ? '过期后，这一轮就不能撤回了。0 表示一直留。' : '一直留，直到你改保留天数。';
+  if (key === 'autoPick') return value ? '会把这句话发给 Jev 判断难度，密码和密钥会先遮掉。Jev 连不上时会请 GPT 判断。' : '用各家默认的模型和强度。';
+  if (key === 'delegate') return value ? '会多用一点额度，被请的 AI 只能看，不能改。' : 'AI 不会自己找别家帮忙。';
+  if (key === 'autoReview') return value ? '会把你的原话、最后的回答和改动发给另一家，密钥会先遮住。' : '改完文件后不会自动发给别家看。';
+  return '';
+}
+
 export function initSettings(api, $, el, changed, show, providers) {
-  const page = $('settings'), error = el('div', 'alert'), controls = new Map();
+  const page = $('settings'), error = el('div', 'alert'), controls = [];
   error.setAttribute('role', 'alert');
   error.hidden = true;
   const back = el('button', 'mob-back', '会话'), head = el('div', 'flow-head');
   back.onclick = () => document.body.classList.remove('reading');
   head.append(back, el('h1', '', '设置'));
-  page.append(head, error);
+  const search = el('input'), nav = el('nav'), content = el('div', 'preferences');
+  search.type = 'search';
+  search.placeholder = '找设置';
+  search.setAttribute('aria-label', '找设置');
+  nav.setAttribute('aria-label', '设置分类');
+  head.append(search);
+  const empty = el('div', '', '没有找到'), all = el('button', '', '全部恢复默认');
+  empty.setAttribute('role', 'status');
+  content.append(head, error, empty);
+  page.append(nav, content);
+  const sections = [], editors = [];
+  let original = { roles: defaults };
   function section(title) {
-    const box = el('section');
+    const box = el('section'), link = el('button', '', title);
+    box.tabIndex = -1;
+    box.setAttribute('aria-label', title);
     box.append(el('h2', '', title));
-    page.append(box);
+    link.onclick = () => {
+      box.focus({ preventScroll: true });
+      box.scrollIntoView({ block: 'start' });
+    };
+    nav.append(link);
+    content.append(box);
+    sections.push({ box, link, title });
     return box;
   }
-  function field(box, key, title, choices) {
-    const label = el('label', 'setting', title);
+  function highlight() {
+    const visible = sections.filter(s => !s.box.hidden);
+    const top = page.getBoundingClientRect().top + 12;
+    const atEnd = page.scrollTop > 0 && page.scrollTop + page.clientHeight >= page.scrollHeight - 2;
+    const active = atEnd ? visible.at(-1) : visible.findLast(s => s.box.getBoundingClientRect().top <= top) || visible[0];
+    for (const s of sections) {
+      if (s === active) s.link.setAttribute('aria-current', 'location');
+      else s.link.removeAttribute('aria-current');
+    }
+  }
+  page.onscroll = highlight;
+  const expanded = new Map();
+  function filter() {
+    const q = search.value.trim();
+    for (const { box, link, title } of sections) {
+      const rows = [...box.querySelectorAll('.preference')];
+      for (const row of rows) {
+        const options = [...row.querySelectorAll('option,textarea')].map(o => o.text || o.value);
+        const name = row.dataset.title || row.textContent;
+        const note = row.querySelector('.explain')?.textContent;
+        const choices = row.querySelector('.segments,.styles')?.textContent;
+        const summary = row.closest('details')?.querySelector('summary')?.textContent;
+        row.hidden = !matches(q, title, name, note, choices, summary, ...options);
+      }
+      for (const detail of box.querySelectorAll('.advanced,.role')) {
+        detail.hidden = ![...detail.querySelectorAll('.preference')].some(row => !row.hidden);
+        if (q && !expanded.has(detail)) expanded.set(detail, detail.open);
+        if (q && !detail.hidden) detail.open = true;
+        if (!q && expanded.has(detail)) detail.open = expanded.get(detail);
+      }
+      link.hidden = box.hidden = rows.every(row => row.hidden);
+    }
+    if (!q) expanded.clear();
+    empty.hidden = sections.some(s => !s.box.hidden);
+    all.hidden = !!q;
+    highlight();
+  }
+  search.oninput = () => { page.scrollTop = 0; filter() };
+  function advanced(parent) {
+    const detail = el('details', 'advanced');
+    detail.append(el('summary', '', '高级'));
+    parent.append(detail);
+    return detail;
+  }
+  function field(parent, key, title, note, choices) {
+    const row = el('div', 'preference'), copy = el('div'), right = el('div', 'choice');
+    const label = el('strong', '', title), desc = el('div', 'explain'), reset = el('button', 'restore', '恢复默认');
+    label.id = 'name-' + key;
+    desc.id = 'desc-' + key;
+    reset.setAttribute('aria-label', title + '恢复默认');
+    reset.onclick = () => save(key, null);
+    copy.append(label, desc, reset);
+    row.dataset.title = title;
+    row.append(copy, right);
+    parent.append(row);
+    function describe(input) {
+      input.setAttribute('aria-labelledby', label.id);
+      input.setAttribute('aria-describedby', desc.id);
+    }
+    controls.push(() => {
+      desc.textContent = note || hint(key, settings[key]);
+      reset.hidden = !Object.hasOwn(original, key) || !modified(settings[key], original[key]);
+    });
+    if (key === 'roles') {
+      right.setAttribute('role', 'group');
+      describe(right);
+      return right;
+    }
+    if (choices && (key === 'style' || Object.keys(choices).length <= 3)) {
+      const group = el('div', key === 'style' ? 'styles' : 'segments');
+      group.setAttribute('role', 'radiogroup');
+      describe(group);
+      right.append(group);
+      for (const [value, name] of Object.entries(choices)) {
+        const option = el('label'), radio = el('input', 'vh');
+        radio.type = 'radio'; radio.name = key; radio.value = value;
+        radio.setAttribute('aria-describedby', desc.id);
+        radio.onchange = () => save(key, key === 'autoPick' ? value === 'true' : value);
+        option.append(radio);
+        if (key === 'style') {
+          const mini = el('span', 'mini');
+          mini.dataset.style = value;
+          mini.setAttribute('aria-hidden', 'true');
+          mini.append(el('b', '', 'Aa'), el('i'), el('i'), el('i'));
+          option.append(mini);
+        }
+        option.append(el('span', '', name));
+        group.append(option);
+        controls.push(() => { radio.checked = String(settings[key]) === value });
+      }
+      return;
+    }
     const input = el(choices ? 'select' : 'input');
+    describe(input);
+    right.append(input);
     if (choices) {
       for (const [value, name] of Object.entries(choices)) input.append(new Option(name, value));
-    } else {
+      input.onchange = () => save(key, input.value);
+    } else if (['lowQuota', 'snapshotDays'].includes(key)) {
       input.type = 'number';
       [input.min, input.max] = key === 'lowQuota' ? [50, 95] : [0, 365];
       input.required = true;
+      input.setAttribute('aria-label', title + (key === 'lowQuota' ? '（百分比）' : '（天）'));
+      right.append(key === 'lowQuota' ? '%' : '天');
+      input.onchange = () => {
+        if (input.reportValidity()) save(key, input.valueAsNumber);
+        else input.value = settings[key];
+      };
+      input.onblur = () => { input.value = settings[key] };
+    } else {
+      input.type = 'checkbox';
+      input.setAttribute('role', 'switch');
+      input.onchange = () => save(key, input.checked);
     }
-    input.onchange = () => {
-      if (!input.checkValidity()) {
-        input.reportValidity();
-        input.value = settings[key];
-        return;
-      }
-      const value = ['autoPick', 'autoReview', 'delegate'].includes(key) ? input.value === 'true' : choices ? input.value : input.valueAsNumber;
-      save(key, value);
-    };
-    controls.set(key, input);
-    label.append(input);
-    box.append(label);
+    controls.push(() => {
+      if (input.type === 'checkbox') input.checked = !!settings[key];
+      else if (input.type !== 'number' || document.activeElement !== input) input.value = settings[key];
+    });
+    return input;
   }
-  const look = section('外观'), grid = el('div', 'styles');
-  look.append(grid);
-  for (const [value, name] of Object.entries(styles)) {
-    const label = el('label'), radio = el('input'), mini = el('span', 'mini');
-    radio.type = 'radio'; radio.name = 'style'; radio.value = value;
-    radio.onchange = () => save('style', value);
-    mini.dataset.style = value;
-    mini.setAttribute('aria-hidden', 'true');
-    mini.append(el('b', '', 'Aa'), el('i'), el('i'), el('i'));
-    label.append(radio, mini, name);
-    grid.append(label);
-  }
-  field(look, 'fontSize', '字号', { small: '小', normal: '标准', large: '大', xlarge: '特大' });
-  field(look, 'density', '疏密', { comfy: '宽松', compact: '紧凑' });
+  const look = section('外观');
+  field(look, 'style', '风格', '选一张小图，马上换风格。', styles);
+  field(look, 'fontSize', '字号', '调整整个界面的字大小。', { small: '小', normal: '标准', large: '大', xlarge: '特大' });
+  field(look, 'density', '间距', '调整消息和列表之间的空隙。', { comfy: '宽松', compact: '紧凑' });
   const chat = section('聊天');
-  field(chat, 'sendKey', '发送键', { enter: 'Enter', 'ctrl-enter': 'Ctrl / ⌘ + Enter' });
-  field(chat, 'busyMode', '忙时发送', { steer: '插话', queue: '排队', interrupt: '打断' });
-  field(chat, 'autoPick', '默认自动选模型和强度', { true: '开', false: '关' });
-  chat.append(el('p', 'note', '自动选择时，会把这句话发给 Jev 判断难度，Jev 连不上时按本机的规则估，不用等。里面的密码和密钥会先遮掉。'));
-  const team = section('协作');
-  field(team, 'delegate', 'AI 可以互相请教', { false: '关', true: '开' });
-  team.append(el('p', 'note', '默认关。打开后会多用一点额度，被请的 AI 只能看，不能改。'));
-  field(team, 'autoReview', '自动复核', { false: '关', true: '开' });
-  field(team, 'reviewer', '谁来复核', { auto: '自动', claude: 'Claude', codex: 'GPT', antigravity: 'Gemini' });
-  team.append(el('p', 'note', '做完改了文件，就请另一家看这一轮。会发给它你的原话、最后的回答和改动，密钥会先遮住。'));
-  $('auto-review').onchange = () => save('autoReview', $('auto-review').checked);
-  let original = defaults;
-  const editors = [], names = { claude: 'Claude', codex: 'GPT', antigravity: 'Gemini' };
+  field(chat, 'sendKey', '按哪个键发送', '', { enter: 'Enter', 'ctrl-enter': 'Ctrl / ⌘ + Enter' });
+  field(chat, 'busyMode', 'AI 忙时再发一句', '', { steer: '插话', queue: '排队', interrupt: '打断' });
+  const toggle = field(chat, 'notify', '做完、出错、等我决定时通知我', '没在看这条会话时，弹出通知。');
+  const trial = el('button', '', '发一条试试'), message = el('div', 'bad');
+  message.setAttribute('role', 'alert');
+  toggle.parentElement.append(trial, message);
+  async function notify(test) {
+    const on = toggle.checked;
+    toggle.disabled = trial.disabled = true;
+    message.textContent = '';
+    try {
+      if ((test || on) && (!window.Notification || (Notification.permission !== 'granted' && await Notification.requestPermission() !== 'granted')))
+        return message.textContent = '浏览器没允许通知，请在网站设置里打开通知权限。';
+      if (test) {
+        const n = new Notification('AI 总管', { body: '收到这条通知就可以了。' });
+        n.onerror = () => { message.textContent = '没能打开通知，请再试一次。' };
+      } else await save('notify', on);
+    } catch { message.textContent = '没能打开通知，请再试一次。' }
+    finally {
+      toggle.disabled = trial.disabled = false;
+      toggle.checked = !!settings.notify;
+    }
+  }
+  trial.onclick = () => notify(true);
+  toggle.onchange = () => notify(false);
+  const keys = el('button', '', '快捷键');
+  keys.onclick = () => {
+    const list = $('key-list');
+    list.replaceChildren();
+    for (const [action, key] of [['发送', settings.sendKey === 'enter' ? 'Enter' : 'Ctrl / ⌘ + Enter'],
+      ['换行', settings.sendKey === 'enter' ? 'Shift + Enter' : 'Enter'], ['搜索会话', 'Ctrl / ⌘ + K'],
+      ['新会话', 'Ctrl / ⌘ + Shift + O'], ['切换会话', 'Alt + ↑ / ↓'], ['停止当前任务（输入框为空时）', 'Esc']]) {
+      const tr = el('tr');
+      tr.append(el('th', '', action), el('td', '', key));
+      list.append(tr);
+    }
+    $('keys').showModal();
+  };
+  const shortcuts = el('div', 'preference');
+  shortcuts.append(keys);
+  chat.append(shortcuts);
+  const models = section('模型和额度');
+  field(models, 'autoPick', '新的一句怎么选模型', '', { true: '按难度自动', false: '用各家默认' });
+  field(models, 'lowQuota', '额度用到多少提醒', '到这条线，额度条变黄，自动选的档降一档，也不再自动请这一家帮忙。');
+  const roleBox = field(advanced(models), 'roles', '四个角色', '分别选 AI、模型、强度，写说明，决定是否只读。');
+  const names = { claude: 'Claude', codex: 'GPT', antigravity: 'Gemini' };
+
   for (const [key, title] of Object.entries(roles)) {
     const box = el('details', 'role'), summary = el('summary');
     box.append(summary);
-    team.append(box);
+    roleBox.append(box);
     function control(label, tag = 'select') {
-      const row = el('label', 'setting', label), input = el(tag);
+      const row = el('label', 'setting preference', title + ' · ' + label), input = el(tag);
       row.append(input); box.append(row);
       return input;
     }
@@ -102,15 +273,23 @@ export function initSettings(api, $, el, changed, show, providers) {
     effort.onchange = () => update({ effort: effort.value });
     const prompt = control('说明（最多 500 字）', 'textarea'), read = control('只读', 'input');
     prompt.rows = 4; prompt.maxLength = 500;
-    prompt.onblur = () => { if (prompt.value !== settings.roles[key].prompt) update({ prompt: prompt.value }) };
-    read.type = 'checkbox'; read.disabled = key === 'review';
+    let dirty = false;
+    prompt.oninput = () => { dirty = true };
+    prompt.onblur = () => {
+      if (dirty && prompt.value !== settings.roles[key].prompt) update({ prompt: prompt.value });
+      dirty = false;
+      prompt.value = settings.roles[key].prompt;
+    };
+    read.type = 'checkbox'; read.setAttribute('role', 'switch'); read.disabled = key === 'review';
     read.onchange = () => update({ readOnly: read.checked });
     const reset = el('button', '', '恢复默认');
-    reset.onclick = () => update(original[key]);
+    reset.onclick = () => update(original.roles[key]);
+    reset.setAttribute('aria-label', title + '恢复默认');
     box.append(reset);
     editors.push(() => {
       const r = settings.roles[key], models = providers().find(p => p.id === r.provider)?.models || [];
       summary.textContent = [title, names[r.provider], r.model || '默认模型'].join(' · ');
+      reset.hidden = !modified(r, original.roles[key]);
       ai.value = r.provider;
       model.replaceChildren(new Option('默认模型', ''));
       for (const m of models) model.append(new Option(m.name || m.id, m.id));
@@ -125,26 +304,36 @@ export function initSettings(api, $, el, changed, show, providers) {
       if (document.activeElement !== prompt && prompt.value !== r.prompt) prompt.value = r.prompt;
     });
   }
-  const limits = section('额度和快照');
-  field(limits, 'lowQuota', '用到多少提醒（50–95%）');
-  field(limits, 'snapshotDays', '快照保留天数（0 表示一直留）');
-  limits.append(el('p', 'note', '快照过期后，这一轮就不能撤回了。'));
+  const team = section('协作');
+  field(team, 'autoReview', '改了文件自动请别家复核');
+  field(team, 'reviewer', '谁来复核', '自动时会选另一家来看这一轮。', { auto: '自动', ...names });
+  field(team, 'delegate', '让 AI 自己找别家帮忙');
+  $('auto-review').onchange = () => save('autoReview', $('auto-review').checked);
+  const undo = section('改动和撤回');
+  undo.append(el('p', 'preference', 'AI 改文件、跑命令不会问你；每轮前后自动存一份，文件改动可以撤回。.gitignore 里排除的文件、文件夹以外的改动和联网操作撤不回；文件夹太大存不了时会提示。'));
+  field(advanced(undo), 'snapshotDays', '撤回能保留几天');
+  all.onclick = () => $('reset-settings').showModal();
+  $('reset-ok').onclick = () => save(Object.fromEntries(Object.keys(original).map(key => [key, null])));
+  all.disabled = true;
+  function accept(data) {
+    original = data.defaults || original;
+    all.disabled = !original.style;
+    saved = data.settings;
+  }
 
   // 按顺序保存，尚未写完的改动始终叠在最近一次成功的结果上。
   let saved = { ...settings }, pending = [], revision = 0;
   function apply() {
-    Object.assign(settings, saved, ...pending);
-    settings.roles = { ...original, ...settings.roles };
+    Object.assign(settings, preview(saved, pending, original));
+    settings.roles = { ...original.roles, ...settings.roles };
     for (const draw of editors) draw();
     $('auto-review').checked = !!settings.autoReview;
     for (const key of ['style', 'fontSize', 'density']) {
       root[key] = settings[key];
       try { localStorage[key] = settings[key] } catch { }
     }
-    for (const radio of grid.querySelectorAll('input')) radio.checked = radio.value === settings.style;
-    for (const [key, input] of controls) {
-      if (input.value !== String(settings[key])) input.value = settings[key];
-    }
+    for (const draw of controls) draw();
+    filter();
     changed();
   }
   async function reload() {
@@ -152,14 +341,13 @@ export function initSettings(api, $, el, changed, show, providers) {
     try {
       const data = await api('/api/settings');
       if (version !== revision || pending.length || !data.settings) return;
-      original = data.defaults?.roles || defaults;
-      saved = data.settings;
+      accept(data);
       apply();
     } catch { error.hidden = false; error.textContent = '没读到设置，先按默认的来。' }
   }
   async function save(key, value) {
     ++revision;
-    pending.push({ [key]: value });
+    pending.push(typeof key === 'string' ? { [key]: value } : key);
     apply();
     if (pending.length > 1) return;
     error.hidden = true;
@@ -167,7 +355,7 @@ export function initSettings(api, $, el, changed, show, providers) {
       try {
         const data = await api('/api/settings', pending[0]);
         if (!data.settings) throw new Error();
-        saved = data.settings;
+        accept(data);
       } catch {
         error.hidden = false;
         error.textContent = '没保存成功，已恢复原值。';
@@ -180,7 +368,10 @@ export function initSettings(api, $, el, changed, show, providers) {
 
   const health = section('自检'), retry = el('button', '', '重新检查'), results = el('div');
   health.tabIndex = -1;
-  health.append(retry, results);
+  const status = el('div', 'preference');
+  status.append(results, retry);
+  health.append(status);
+  content.append(all);
   const states = { ok: '正常', warn: '提醒', bad: '有问题' };
   async function check(fresh = false) {
     if (retry.disabled) return;
@@ -192,21 +383,28 @@ export function initSettings(api, $, el, changed, show, providers) {
       $('health-link').hidden = !count;
       $('health-link').textContent = '自检发现 ' + count + ' 项问题，查看';
       results.replaceChildren();
+      const list = el('details');
+      if (items.every(i => i.state === 'ok')) {
+        list.append(el('summary', '', items.length + ' 项都正常'));
+        results.append(list);
+      }
       for (const i of items) {
         const row = el('div', 'health-row');
         row.append(el('strong', i.state === 'bad' ? 'bad' : '', [i.name, i.version, states[i.state]].filter(Boolean).join(' · ')));
         if (i.message) row.append(el('div', '', i.message));
         if (i.fix) row.append(el('code', '', i.fix));
-        results.append(row);
+        (list.isConnected ? list : results).append(row);
       }
     } catch { results.textContent = '没查成，请稍后重试。' }
-    finally { retry.disabled = false }
+    finally { retry.disabled = false; filter() }
   }
   retry.onclick = () => check(true);
   function open(target) {
     show();
     if (!pending.length) error.hidden = true;
     page.hidden = false;
+    if (target === health) search.value = '';
+    filter();
     $('settings-btn').setAttribute('aria-current', 'true');
     document.title = '设置 · AI 总管';
     page.scrollTop = 0;
@@ -215,6 +413,7 @@ export function initSettings(api, $, el, changed, show, providers) {
   }
   $('settings-btn').onclick = () => open(page);
   $('health-link').onclick = () => open(health);
+  new ResizeObserver(highlight).observe(content);
   apply();
   reload();
   check();

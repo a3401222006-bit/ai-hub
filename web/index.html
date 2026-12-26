@@ -101,8 +101,14 @@
     </div>
   </section>
   <section id="settings" hidden tabindex="-1" aria-label="设置">
-    <label class="setting">做完了通知我 <input id="notify" type="checkbox" disabled></label>
-    <p id="notify-error" role="alert"></p>
+    <dialog id="keys" aria-label="快捷键">
+      <table><caption>快捷键</caption><tbody id="key-list"></tbody></table>
+      <form method="dialog"><button>关闭</button></form>
+    </dialog>
+    <dialog id="reset-settings" aria-label="全部恢复默认">
+      <p>只恢复设置，会话不会变。确定全部恢复默认吗？</p>
+      <form method="dialog"><button autofocus>取消</button> <button id="reset-ok">确定</button></form>
+    </dialog>
   </section>
   <section id="flows" hidden tabindex="0" aria-label="AI 之间"></section>
   <div id="stage">

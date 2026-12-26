@@ -1894,10 +1894,7 @@ $('stop-all').onclick = async () => {
 };
 window.addEventListener('focus', markSeen);
 document.addEventListener('visibilitychange', markSeen);
-let askingNotify = false;
-const { reload: reloadSettings, save: saveSetting, optionsChanged } = initSettings(api, $, el, () => {
-  $('notify').checked = !!settings.notify;
-  $('notify').disabled = askingNotify;
+const { reload: reloadSettings, optionsChanged } = initSettings(api, $, el, () => {
   $('input').placeholder = normalHint();
   if (S.newChat) { S.newProvider = curProvider(); renderNewChat() }
   if (draftKey()) { renderModels(); renderRunControls(); autoGrow() }
@@ -1910,20 +1907,6 @@ const { reload: reloadSettings, save: saveSetting, optionsChanged } = initSettin
   ++S.token;
   enterFlows('settings', null);
 }, () => S.options?.providers || []);
-const toggle = $('notify');
-$('settings').querySelectorAll('section')[1].append(toggle.parentElement, $('notify-error'));
-toggle.onchange = async () => {
-  const on = toggle.checked;
-  toggle.disabled = askingNotify = true;
-  $('notify-error').textContent = '';
-  try {
-    if (on && (!window.Notification || await Notification.requestPermission() !== 'granted'))
-      return $('notify-error').textContent = '浏览器没允许通知，请在网站设置里打开通知权限。';
-    await saveSetting('notify', on);
-  } catch { $('notify-error').textContent = '没能打开通知，请再试一次。' }
-  finally {
-    askingNotify = false; toggle.checked = !!settings.notify; toggle.disabled = false }
-};
 async function resume() {
   const id = readLocal('thread');
   if (id === '__new__') return openNewChat();
