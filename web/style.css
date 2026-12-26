@@ -294,3 +294,6 @@ main{container-type:inline-size}
 #row-menu button:hover,#row-menu button:focus-visible{background:var(--bg)}
 #row-menu kbd{font:inherit;font-size:.85em;color:var(--mu)}
 #row-menu hr{border:0;border-top:1px solid var(--bd);margin:4px 6px}
+/* 浮着放，出现和消失都不推动正文 */
+main{position:relative}
+#global-actions{position:absolute;z-index:3;top:54px;right:16px;background:var(--bg);border-radius:var(--radius)}
