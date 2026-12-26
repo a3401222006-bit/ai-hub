@@ -40,8 +40,8 @@ static class Launcher {
     string pf = Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles), pf86 = Environment.GetFolderPath(Environment.SpecialFolder.ProgramFilesX86);
     string edge = Find(Path.Combine(pf86, @"Microsoft\Edge\Application\msedge.exe"), Path.Combine(pf, @"Microsoft\Edge\Application\msedge.exe"));
     if (edge == null) { Process.Start(new ProcessStartInfo(Url) { UseShellExecute = true }); return 0; }
-    // 单独的用户目录：任务栏自成一组，记得住窗口大小，不和平时的 Edge 混
-    Process.Start(new ProcessStartInfo(edge, "--app=" + Url + " --user-data-dir=\"" + Path.Combine(home, "window") + "\" --no-first-run --no-default-browser-check --window-size=1280,860") { UseShellExecute = false });
+    // 单独的用户目录：任务栏自成一组，记得住窗口大小，不和平时的 Edge 混；Edge 会自动登录并同步插件进来，所以关掉插件和同步
+    Process.Start(new ProcessStartInfo(edge, "--app=" + Url + " --user-data-dir=\"" + Path.Combine(home, "window") + "\" --disable-extensions --disable-sync --no-first-run --no-default-browser-check --window-size=1280,860") { UseShellExecute = false });
     return 0;
   }
 }
