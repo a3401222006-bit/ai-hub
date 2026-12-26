@@ -363,3 +363,36 @@ Claude、Gemini 各出方案后合并（2026-12-26）。群聊就是一条普通
 - **窄窗口**（主区 < 760）：改成顶部标签切换，标签带状态点，一次只看一家；焦点不在输入框时按 1 / 2 / 3 切换。各列记住滚动位置。
 - 切到别的会话再回来、SSE 断线重连后内容要对得上，不重复不丢字。十种风格、400 宽不出界；读屏能分清是哪家的回答；只在必要处有动画，尊重 prefers-reduced-motion。
 - 第一版不做：多轮同时追问、自动打分、自动总结、改文件的对比。
+
+## 里程碑 12：用量统计
+回答两个问题：额度够不够、花在哪里了。token 不等于订阅额度，两样分开放，不折算钱、不猜换算率。
+
+### 后台
+- 库升到 v10：`usage(key, native_ref, at, model, effort, tok_new, tok_cache, tok_out, PRIMARY KEY(key,native_ref))`，一次模型响应一行；`natives` 加 `usage_offset INTEGER NOT NULL DEFAULT 0`、`usage_state TEXT`。需要的索引一起建。
+- 用量单独一趟读，写在新文件 `server/usage.mjs`，**不改 adapter 的 VERSION，不触发会话重导，不删 items / turns**。导入线程每次 scan 后，对 `usage_offset` 落后于文件大小的会话从该位置读到最后一个完整行，和偏移在同一个事务里写入；文件变短或 head_hash 变了，就清掉这个会话的 usage 从头读。历史约 3 GB，第一次要补：分批做（每次最多约 1.5 秒就让出，先新后旧），不能挡住正常导入新消息，中途退出下次接着补。`GET /api/usage` 返回 `backfill:{done,total}`，界面显示「正在整理旧记录 n/m」。坏行跳过，不停在原地。文件已不在的会话保留已有记录。只先用字符串判断这一行有没有用量，再 JSON.parse，省时间。
+- 三家口径（tok_new = 新输入 + 写缓存；tok_cache = 读缓存；tok_out = 输出，含思考）：
+  - claude：`type=assistant` 且有 `message.usage`；同一个 `message.id` 会重复好几行，用量一样，key 用 message.id，后来的行更大就取大的。new = input_tokens + cache_creation_input_tokens，cache = cache_read_input_tokens，out = output_tokens。`<synthetic>` 模型不算。
+  - codex：有 `token_usage_record` 就用它（key = response_id，`payload.usage`，input_tokens **已包含** cached_input_tokens，new = input − cached，out = output_tokens，已含 reasoning）；老文件没有这种行才用 `event_msg/token_count` 的 `last_token_usage`，key 用会话号加 `total_token_usage.total_tokens`（同一读数会重复发），两种不能都算。模型优先用记录里的，没有就用前面最近的 `turn_context.model / effort`。子 agent 文件开头带父会话历史（`subagent_history_start_ordinal`，规则同 adapters/codex.mjs），要跳过。
+  - antigravity：`PLANNER_RESPONSE` 的 input_tokens（不含缓存）、cache_read_tokens、output_tokens，key 用会话号加 step_index。
+- 分叉出来的会话会带着一样的历史（同一个 key 出现在几个会话里）：汇总时同一个 key 只算一次，算给创建最早的那个会话。
+- `GET /api/usage?days=1|7|30|90|0&who=all|me|ai`（0 = 全部；days=1 就是今天，按本机时区从零点算；非法参数 400）：
+  - `days:[{day:'YYYY-MM-DD', claude:{new,cache,out,replies}, codex:…, antigravity:…}]`，没用的日子补零；全部且超过 120 天时按周合并并注明 `unit:'week'`。按本机时区分天（不能用 UTC；夏令时那天也不能错）。
+  - `projects:[{name, path, …同样的数, byProvider}]`、`models:[{provider, model, …}]`，`totals`（这段）和 `prev`（上一段同样长度，全部时为空）。
+  - who：`me` = 用户自己聊的；`ai` = 派活、子 agent、复核、定时任务、对比之外由 AI 发起的。来源以 natives.origin 为准；同题对比是用户发起的，算 me。
+  - 子 agent / 派活没有自己的项目时，沿 parent_native_id 归到发起方的文件夹；项目名用文件夹末级名，同名不同路径分开；没有文件夹归「没有文件夹」。
+  - 结果按参数缓存，usage 有新写入才失效；正式库（约 6000 轮、十万级响应）冷查询 < 400ms，不能阻塞聊天。
+- `GET /api/usage/quota?days=7|30`：每家 5 小时和每周窗口的读数，降采样到每家每池最多 200 点，保留每段最高点；相邻读数隔超过 2 小时、或重置时间变了，要断开（用分段数组），不连成假斜线。
+
+### 界面
+- 入口：右上角额度弹层底部加「用量统计」按钮；设置里不放；Ctrl+K 旁的左栏不再加新按钮，避免太挤。路由做法同 AI 之间（enterFlows / leaveFlows），代码放 `web/usage.js` + `web/usage.css`，刷新页面能回到这页，手机宽度有「会话」返回按钮。
+- 从上到下：
+  1. 标题「用量统计」，一行筛选：今天 / 7 天 / 30 天 / 90 天 / 全部（默认 7 天），全部 / 我聊的 / AI 自己跑的。选择记在本机。
+  2. **额度**：三家各一块，5 小时和每周的进度条、重置时间（沿用 quota.js 的读法，过了重置时间按 0 算），下面一条近 7 天的每周额度小折线。某家只有几天记录就写「从 12月24日 开始记」。这块不受上面筛选影响，放在筛选的上面。
+  3. **一句话**：例「这 7 天回了 1,234 次，处理 820 万 token，比前 7 天多 12%。」，上一段没有数据就不说比例。
+  4. **每天**：按天堆叠柱，三家三种颜色（用现有 `p-claude` 等颜色变量，图例写名字），指标可切「处理量」（new + out，默认）和「回复次数」。悬停、键盘左右键、触摸都能看那天的明细，含读缓存。
+  5. **花在哪了**：左「项目」前 8 名加「其他」，右「模型」前 8 名加「其他」，横条，条后写数字；同一指标。窄屏上下排。
+  6. 底部小字：「处理量 = 新输入 + 输出，不含反复读取的缓存。它和订阅额度不是一回事，还剩多少以上面的额度为准。」；「看表格」按钮把每天的数字摊成表格，表格里才列缓存。
+- 数字用「万 / 亿」，悬停给完整数。模型名显示成人能看懂的（gpt-6.2-sol → GPT-6.2 Sol，codex-auto-review → 自动审批）。
+- 纯函数（数字格式、模型名、刻度、分段折线路径）放 `web/usage-fmt.js` 并写测试。
+- 图是自己画的 SVG 或 div，不加依赖；柱子圆角 4px、段间留 2px，网格线淡，文字用文字色不用系列色；换数据时柱高过渡 200ms，尊重 prefers-reduced-motion；读屏有等价表格。十种风格、400 宽不出界；CSP 不许行内 style 属性的话用 el.style 赋值。
+- 切走再回来、SSE 更新时不闪不跳，悬停中的提示不消失。开着页面时有新用量，最多每 30 秒刷新一次。
