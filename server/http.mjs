@@ -4,6 +4,7 @@ import {fileURLToPath} from 'node:url'
 import {mask} from './mask.mjs'
 import {tx,event} from './db.mjs'
 import {flows} from './flows.mjs'
+import {overlay} from './overlay.mjs'
 import {exportThread,readItems} from './export.mjs'
 
 const web=fileURLToPath(new URL('../web/',import.meta.url))
@@ -183,6 +184,7 @@ export function api(db,chat){
       flush()
       return thread?send(200,boolThread(thread)):send(404)
     }
+    if(route==='overlay'&&!id&&chat)return send(200,overlay(chat))
     if(route==='inbox'&&!id&&chat)return send(200,chat.reviews.inbox())
     if(route==='events'){
       res.writeHead(200,{'Content-Type':'text/event-stream','Cache-Control':'no-cache'})
