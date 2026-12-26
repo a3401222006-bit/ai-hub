@@ -333,7 +333,7 @@ export class Reviews{
       ON CONFLICT(thread_id) DO UPDATE SET at=max(seen.at,excluded.at)`).run(Math.min(at,Date.now()),id)
     return [200,{}]
   }
-  inbox(){
+  inbox(unreadOnly=false){
     const items=this.chat.compares.inbox()
     for(const r of this.sql(`SELECT t.id threadId,t.title,n.provider,u.id runId,u.status,u.ended_at,u.answer,u.error,s.at seen,
       v.kind,v.status review,v.updated_at,v.note,v.opinion FROM threads t JOIN natives n ON n.id=t.current_ref
@@ -346,7 +346,8 @@ export class Reviews{
       const current=r.updated_at>=r.ended_at
       const kind=current&&r.kind==='review'&&r.review==='needs_you'?'needs_you':current&&r.review==='error'?'error':r.status
       const at=current?r.updated_at:r.ended_at
-      if(kind!=='needs_you'&&(!['done','error'].includes(kind)||at<=r.seen||current&&r.review==='stopped'))continue
+      if((unreadOnly||kind!=='needs_you')&&at<=r.seen)continue
+      if(kind!=='needs_you'&&(!['done','error'].includes(kind)||current&&r.review==='stopped'))continue
       const text=kind==='done'?r.answer:current?[r.note,r.opinion].filter(Boolean).join('\n'):r.error
       items.push({threadId,runId:r.runId,title,provider,kind,text:(text||'').slice(0,200),at})
     }

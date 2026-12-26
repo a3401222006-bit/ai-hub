@@ -107,6 +107,17 @@ function saveView() {
   if (views.size > 10) views.delete(views.keys().next().value);
 }
 
+let lastPresence = -Infinity;
+function presence() {
+  const now = performance.now();
+  if (now - lastPresence < 30000) return;
+  lastPresence = now;
+  api('/api/presence', {}, 'POST').catch(() => {});
+}
+for (const name of ['keydown', 'click', 'scroll']) document.addEventListener(name, presence, { capture: true, passive: true });
+window.addEventListener('focus', presence);
+if (document.hasFocus()) presence();
+
 async function api(path, body, method = body !== undefined ? 'PATCH' : 'GET') {
   const opts = method === 'GET' ? { headers: { 'x-ai-hub': '1' } } : { method, headers: { 'x-ai-hub': '1', ...(body !== undefined ? { 'content-type': 'application/json' } : {}) }, ...(body !== undefined ? { body: JSON.stringify(body) } : {}) };
   const r = await fetch(path, opts);

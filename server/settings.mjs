@@ -23,6 +23,7 @@ function validRoles(v){
     typeof r.prompt==='string'&&r.prompt.length<=500&&typeof r.readOnly==='boolean'&&(k!=='review'||r.readOnly))
 }
 const choices={
+  bark:[false,true],barkWhen:['away','always'],barkEvents:['all','wait'],quietFrom:[''],quietTo:[''],
   roles:[roles],
   style:['claude-dark','claude-light','kanagawa','catppuccin','rose-pine','tokyonight','terminal','rack','chart','day'],
   fontSize:['normal','small','large','xlarge'],density:['comfy','compact'],sendKey:['enter','ctrl-enter'],
@@ -31,6 +32,7 @@ const choices={
 }
 const defaults=Object.fromEntries(Object.entries(choices).map(([k,v])=>[k,v[0]]))
 function valid(k,v){
+  if(k==='quietFrom'||k==='quietTo')return typeof v==='string'&&(!v||/^(?:[01]\d|2[0-3]):[0-5]\d$/.test(v))
   if(k==='roles')return validRoles(v)
   if(k==='lowQuota')return Number.isInteger(v)&&v>=50&&v<=95
   if(k==='snapshotDays')return Number.isInteger(v)&&v>=0&&v<=365

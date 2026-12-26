@@ -7,6 +7,7 @@ import {flows} from './flows.mjs'
 import {attachment} from './attach.mjs'
 import {exportThread,readItems} from './export.mjs'
 import {usageApi} from './usage.mjs'
+import {Bark} from './bark.mjs'
 
 const web=fileURLToPath(new URL('../web/',import.meta.url))
 const types={'.html':'text/html','.js':'text/javascript','.mjs':'text/javascript','.css':'text/css','.svg':'image/svg+xml','.png':'image/png','.ico':'image/x-icon'}
@@ -70,11 +71,15 @@ function full(i){
     return {text:i.text,toolInput:str(input),toolOutput:str(output)}
   }finally{fs.closeSync(fd)}
 }
-export function api(db,chat){
+export function api(db,chat,home){
   const usage=usageApi(db)
   const claims=new Map() // 哪个窗口领走了哪批没发出的话
   const P=sql=>db.prepare(sql)
   const clients=new Map(),flow=flows(db)
+  const bark=chat&&new Bark(home??path.dirname(chat.settings.file),chat.settings,()=>chat.reviews.inbox(true).items,()=>clients.size>0)
+  const phoneTimer=setInterval(()=>{
+    try{bark?.tick().catch(()=>{})}catch{} // 手机通知出了问题，聊天照常用
+  },2000)
   let progress={scanning:true,filesTotal:0,filesDone:0}
   const pruned=()=>Number(P("SELECT value FROM meta WHERE key='events_pruned_to'").get().value)
   const seq=()=>P('SELECT max(seq) s FROM events').get().s??pruned()
@@ -129,6 +134,7 @@ export function api(db,chat){
     const clear=route==='runs'&&id&&action==='unsent'&&extra==='clear'&&pathname.split('/').length===6
     if(extra!==undefined&&!reviewStop&&!clear)return send(404)
     if(!get){
+      const phone=chat&&req.method==='POST'&&!action&&(route==='bark'&&(!id||id==='test')||route==='presence'&&!id)
       const comparePost=route==='compares'&&(!id&&!action||id&&['stop','retry','pick','seen'].includes(action))
       const reviewPost=clear?'clearUnsent':reviewStop?'stop':route==='runs'&&action==='review'?'begin':
         route==='reviews'&&action==='resolve'?'resolve':route==='threads'&&action==='seen'?'seen':
@@ -136,7 +142,7 @@ export function api(db,chat){
       const post=req.method==='POST'&&chat&&(comparePost||reviewPost||(
         route==='chats'&&!id?'create':route==='threads'&&['send','stop','branch','warm','group'].includes(action)?action:route==='runs'&&['undo','queue'].includes(action)?action:null))
       const settings=route==='settings'&&!id&&chat
-      if(!post&&(req.method!=='PATCH'||!settings&&(route!=='threads'||!id||action)))return send(405)
+      if(!phone&&!post&&(req.method!=='PATCH'||!settings&&(route!=='threads'||!id||action)))return send(405)
       const chunks=[]
       let size=0
       for await(const chunk of req){
@@ -145,13 +151,26 @@ export function api(db,chat){
         chunks.push(chunk)
       }
       let body
-      try{body=!size&&(comparePost||reviewPost||post==='warm')?{}:JSON.parse(Buffer.concat(chunks).toString())}catch(e){
+      try{body=!size&&(phone||comparePost||reviewPost||post==='warm')?{}:JSON.parse(Buffer.concat(chunks).toString())}catch(e){
         if(settings)return send(400,{error:'bad_request',message:'设置内容的格式不对。'})
         throw e
+      }
+      if(phone){
+        if(!body||typeof body!=='object'||Array.isArray(body))return send(400)
+        if(route==='presence'){bark.presence();return send(200)}
+        if(id==='test'){
+          if(!bark.target)return send(400,{message:'先粘贴手机上的 Bark 地址。'})
+          await bark.test()
+        }else{
+          if(!bark.save(body.key))return send(400,{message:'请粘贴 Bark 的完整 HTTPS 地址或密钥。'})
+          emit('settings',{})
+        }
+        return send(200,bark.view())
       }
       if(settings){
         const result=chat.settings.patch(body)
         if(!result)return send(400,{error:'bad_request',message:'设置项或选的值不对，请再检查一下。'})
+        if(bark.enabled!==Boolean(bark.target&&result.settings.bark))bark.reset()
         emit('settings',{})
         return send(200,result)
       }
@@ -289,6 +308,7 @@ export function api(db,chat){
       const f=flow.one(id)
       return f?send(200,f):send(404)
     }
+    if(route==='bark'&&!id&&chat)return send(200,bark.view())
     if(route==='settings'&&!id&&chat)return send(200,chat.settings.view())
     if(['options','health'].includes(route)&&req.headers['x-ai-hub']!=='1')return send(403) // 会启动命令行，别的网页带不了这个头
     if(route==='health'&&chat)return send(200,await chat.health(q.get('fresh')==='1'))
@@ -320,6 +340,6 @@ export function api(db,chat){
       for(const res of clients.keys())res.write('event: progress\ndata: '+JSON.stringify(p)+'\n\n')
       flush()
     },
-    stop(){clearInterval(timer);for(const res of clients.keys())res.end();return usage.stop()}
+    stop(){clearInterval(timer);clearInterval(phoneTimer);bark?.stop();for(const res of clients.keys())res.end();return usage.stop()}
   }
 }

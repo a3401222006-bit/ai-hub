@@ -188,6 +188,9 @@ export function initSettings(api, $, el, changed, show, providers) {
     if (choices) {
       for (const [value, name] of Object.entries(choices)) input.append(new Option(name, value));
       input.onchange = () => save(key, input.value);
+    } else if (key === 'quietFrom' || key === 'quietTo') {
+      input.type = 'time';
+      input.onchange = () => save(key, input.value);
     } else if (['lowQuota', 'snapshotDays'].includes(key)) {
       input.type = 'number';
       [input.min, input.max] = key === 'lowQuota' ? [50, 95] : [0, 365];
@@ -217,8 +220,9 @@ export function initSettings(api, $, el, changed, show, providers) {
   const chat = section('聊天');
   field(chat, 'sendKey', '按哪个键发送', '', { enter: 'Enter', 'ctrl-enter': 'Ctrl / ⌘ + Enter' });
   field(chat, 'busyMode', 'AI 忙时再发一句', '', { steer: '插话', queue: '排队', interrupt: '打断' });
-  const toggle = field(chat, 'notify', '做完、出错、等我决定时通知我', '没在看这条会话时，弹出通知。');
-  const trial = el('button', '', '发一条试试'), message = el('div', 'bad');
+  const notifications = section('通知');
+  const toggle = field(notifications, 'notify', '做完、出错、等我决定时通知我', '没在看这条会话时，弹出通知。');
+  const trial = el('button', '', '试试浏览器通知'), message = el('div', 'bad');
   message.setAttribute('role', 'alert');
   toggle.parentElement.append(trial, message);
   async function notify(test) {
@@ -240,6 +244,70 @@ export function initSettings(api, $, el, changed, show, providers) {
   }
   trial.onclick = () => notify(true);
   toggle.onchange = () => notify(false);
+  const phone = field(notifications, 'bark', '手机通知（Bark）', '先在手机装 Bark，把它给你的地址粘进来。');
+  const help = phone.parentElement.parentElement.querySelector('.explain');
+  const address = el('input'), state = el('span'), store = el('button', '', '保存地址');
+  address.type = 'password';
+  address.autocomplete = 'off';
+  address.placeholder = '粘贴 Bark 地址或密钥';
+  address.setAttribute('aria-label', address.placeholder);
+  const replace = el('button', '', '换一个'), remove = el('button', '', '删掉');
+  const test = el('button', '', '发一条试试'), result = el('div', 'explain');
+  result.setAttribute('role', 'status');
+  phone.parentElement.append(state, replace, remove, address, store, test, result);
+  let info = {}, editing = false, busy = false, phoneVersion = 0;
+  function drawPhone() {
+    const { ready, tail, last } = info;
+    phone.disabled = busy || !ready;
+    help.textContent = ready ? '手机上只显示会话标题。' : '先在手机装 Bark，把它给你的地址粘进来。';
+    state.textContent = ready && !editing ? '已设好 ····' + tail : '';
+    replace.hidden = remove.hidden = test.hidden = !ready;
+    replace.textContent = editing ? '取消' : '换一个';
+    address.hidden = store.hidden = ready && !editing;
+    for (const button of [replace, remove, test, store, address]) button.disabled = busy;
+    result.textContent = last ? new Date(last.at).toLocaleString() + ' · ' + last.message : '';
+  }
+  async function phoneRequest(action) {
+    if (busy) return;
+    const version = ++phoneVersion;
+    busy = !!action;
+    drawPhone();
+    try {
+      let data;
+      if (action === 'test') data = await api('/api/bark/test', {}, 'POST');
+      else if (action) {
+        const key = action === 'remove' ? '' : address.value.trim();
+        if (action === 'save' && !key) throw new Error('先粘贴 Bark 地址。');
+        data = await api('/api/bark', { key }, 'POST');
+        editing = false;
+        address.value = '';
+        if (!data.ready && settings.bark) await save('bark', false);
+      } else data = await api('/api/bark');
+      if (version !== phoneVersion) return;
+      info = data;
+      busy = false;
+      drawPhone();
+    } catch (e) {
+      if (version !== phoneVersion) return;
+      busy = false;
+      drawPhone();
+      result.textContent = e.message || '没连上总管，请稍后再试。';
+    }
+  }
+  replace.onclick = () => {
+    editing = !editing;
+    address.value = '';
+    drawPhone();
+    if (editing) address.focus();
+  };
+  store.onclick = () => phoneRequest('save');
+  remove.onclick = () => phoneRequest('remove');
+  test.onclick = () => phoneRequest('test');
+  field(notifications, 'barkWhen', '什么时候推', '两分钟没操作就算离开。', { away: '离开时', always: '随时' });
+  field(notifications, 'barkEvents', '推哪些', '', { all: '全部', wait: '等我处理和没做成' });
+  field(notifications, 'quietFrom', '安静时段开始', '按电脑时间算，可以跨零点。留空就关闭。');
+  field(notifications, 'quietTo', '安静时段结束', '等你处理的事会合成一条发来。');
+  drawPhone();
   const keys = el('button', '', '快捷键');
   keys.onclick = () => {
     const list = $('key-list');
@@ -368,7 +436,7 @@ export function initSettings(api, $, el, changed, show, providers) {
           accept(latest);
           patch = mergeRole(saved.roles, patch.roleChange);
         }
-        const data = await api('/api/settings', patch, 'POST');
+        const data = await api('/api/settings', patch, 'PATCH');
         if (!data.settings) throw new Error();
         accept(data);
       } catch {
@@ -415,6 +483,7 @@ export function initSettings(api, $, el, changed, show, providers) {
   }
   retry.onclick = () => check(true);
   function open(target) {
+    phoneRequest();
     show();
     if (!pending.length) error.hidden = true;
     page.hidden = false;
