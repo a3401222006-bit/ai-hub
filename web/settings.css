@@ -73,3 +73,6 @@ html[data-font-size=xlarge]{font-size:19px}
 #settings .health-row code{white-space:pre-wrap;overflow-wrap:anywhere}
 .run-history summary{cursor:pointer}
 .run-history .run-note{margin-top:6px}
+
+/* 藏起来给读屏用的小元素是绝对定位，要圈在自己的滚动区里，不然整页会多出一条滚动条 */
+#settings,#flows,#compare,#msgs{position:relative}
