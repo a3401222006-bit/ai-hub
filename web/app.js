@@ -26,7 +26,12 @@ function readLocal(key) {
 function storeLocal(key, value) {
   try { localStorage.setItem('hub:' + key, value) } catch { }
 }
-const disk = new Map(), dirty = new Set(), recovered = new Map();
+const disk = new Map(), dirty = new Set(), lost = new Map();
+const written = new Map(); // 本窗口最后读到或写下的那份；盘上和它不一样，就是别的窗口写的
+// 每次发送单独留一份原文，成功才清。窗口开着就一直占着自己的锁，别的窗口靠它分清「还在发」和「窗口已经没了」。
+const WIN = crypto.randomUUID();
+let sendCount = 0;
+navigator.locks?.request('hub-win:' + WIN, () => new Promise(() => { }));
 function removeLocal(key) {
   try { localStorage.removeItem('hub:' + key) } catch { }
 }
@@ -41,27 +46,29 @@ function loadDrafts() {
       const key = name.slice(10), raw = readLocal('draft:' + key);
       try {
         const d = clean(key, JSON.parse(raw));
-        if (d) { disk.set(key, raw); S.drafts.set(key, d) }
+        if (d) { disk.set(key, raw); written.set(key, raw); S.drafts.set(key, d) }
       } catch { }
     }
     S.drafts = new Map(recent(S.drafts));
     for (const [key, raw] of disk) {
       if (!S.drafts.has(key) && readLocal('draft:' + key) === raw) removeLocal('draft:' + key);
     }
-    for (const name of Object.keys(localStorage)) {
-      if (!name.startsWith('hub:sending:')) continue;
-      const key = name.slice(12), raw = readLocal('sending:' + key);
-      try {
-        const sent = clean(key, JSON.parse(raw));
-        if (!sent) continue;
-        const next = S.drafts.get(key);
-        S.drafts.set(key, mergeDraft(next || { ...sent, text: '' }, sent.text));
-        recovered.set(key, raw);
-      } catch { }
-    }
   } catch { }
 }
 loadDrafts();
+async function findLost() {
+  const held = new Set((await navigator.locks?.query())?.held.map(l => l.name));
+  for (const name of Object.keys(localStorage)) {
+    if (!name.startsWith('hub:sending:')) continue;
+    const [key, sender = ''] = name.slice(12).split(':');
+    if (held.has('hub-win:' + sender.split('#')[0])) continue;
+    try {
+      const d = clean(key, JSON.parse(localStorage[name]));
+      if (d) lost.set(key, [...lost.get(key) || [], { ...d, name: name.slice(4) }]);
+    } catch { }
+  }
+  if (lost.has(draftKey())) { saveDraft(); restoreDraft() }
+}
 S.newGroup = S.drafts.get('__new__')?.group;
 const reviewEl = el('div');
 const liveEl = el('div'), pendEl = el('div'), runFootEl = el('div'); liveEl.id = 'live'; pendEl.id = 'pending'; runFootEl.id = 'run-foot';
@@ -134,7 +141,17 @@ function row(t, sub, onclick) {
   if (t.tags?.length) b.append(el('span', 'tags', t.tags.map(tag => '#' + tag).join(' ')));
   const s = el('small'); s.append(...sub); b.append(s); b.onclick = onclick; updateRow(b); return b;
 }
-const stateLabels = { running: '正在运行', needs_you: '要你定', error: '出了错', done: '做完没看' };
+const stateLabels = { running: '正在运行', needs_you: '要你定', error: '出了错', done: '还没看' };
+// 手动标的未读只存在本机，打开那条会话就清
+let unread = new Set();
+try { unread = new Set(JSON.parse(readLocal('unread')) || []) } catch { }
+function setUnread(id, on) {
+  if (unread.has(id) === on) return;
+  if (on) unread.add(id); else unread.delete(id);
+  storeLocal('unread', JSON.stringify([...unread]));
+  updateMarks();
+}
+const currentMarks = () => states([...itemsToRead, ...[...unread].map(threadId => ({ threadId, kind: 'done' }))], S.running);
 let marks = new Map();
 function updateRow(row) {
   const id = row.dataset.id, kind = marks.get(id) || '';
@@ -147,7 +164,7 @@ function updateRow(row) {
   dot.textContent = { needs_you: '!', error: '×' }[kind] || '';
 }
 function updateMarks() {
-  const next = states(itemsToRead, S.running);
+  const next = currentMarks();
   const previous = marks;
   marks = next;
   for (const { node } of listCache.values()) {
@@ -159,7 +176,7 @@ function setRunning(id, on) {
   runningChanges?.set(id, on);
   if (S.running.has(id) === on) return;
   if (on) { S.running.add(id); marks.set(id, 'running') }
-  else { S.running.delete(id); marks = states(itemsToRead, S.running) }
+  else { S.running.delete(id); marks = currentMarks() }
   $('stop-all').hidden = !S.running.size;
   if (!S.results) {
     const row = listCache.get('r:' + id)?.node;
@@ -418,35 +435,36 @@ async function resend(i, text) {
   } catch (e) { if (token === S.token) setErr(e.message) }
 }
 window.speechSynthesis?.getVoices();
-let reading;
+let reading; // { id, button }：消息重画会换按钮，认消息编号
+function labelRead(button, on) {
+  button.title = on ? '停止朗读' : '朗读';
+  button.setAttribute('aria-label', button.title);
+}
 function silence() {
   if (!reading) return;
-  reading.title = '朗读';
-  reading.setAttribute('aria-label', reading.title);
+  labelRead(reading.button, false);
   reading = null;
   speechSynthesis.cancel();
 }
 window.addEventListener('pagehide', silence);
-function speak(button, text) {
-  const stop = reading === button;
+function speak(id, button, text) {
+  const stop = reading?.id === id;
   silence();
   if (stop) return;
   const voices = window.speechSynthesis?.getVoices().filter(v => v.localService) || [];
   const voice = voices.find(v => /^zh-CN/i.test(v.lang)) || voices.find(v => /^zh/i.test(v.lang)) || voices[0];
   if (!voice) return setErr('这台电脑没装朗读的声音');
   const parts = speechText(text).match(/[^。！？\n]{1,150}[。！？]?/gu) || [];
-  reading = button;
-  button.title = '停止朗读';
-  button.setAttribute('aria-label', button.title);
+  const job = reading = { id, button };
+  labelRead(button, true);
   function next() {
-    if (reading !== button) return;
+    if (reading !== job) return;
     if (!parts.length) return silence();
-    const u = new SpeechSynthesisUtterance(parts.shift());
+    const u = job.utterance = new SpeechSynthesisUtterance(parts.shift()); // 留着引用，不然念一半会被回收
     u.voice = voice;
     u.lang = voice.lang;
-    u.onend = () => { if (button.utterance === u) next() };
-    u.onerror = () => { if (button.utterance === u && reading === button) silence() };
-    button.utterance = u;
+    u.onend = next;
+    u.onerror = () => { if (reading === job) silence() };
     speechSynthesis.speak(u);
   }
   next();
@@ -496,7 +514,7 @@ function messageTools(m, i, text, user, feedback) {
     row.append(copy);
   } else {
     row.pin = icon('钉住', () => togglePin(i));
-    const read = icon('朗读', () => speak(read, text));
+    const read = row.read = icon('朗读', () => speak(i.id, read, text));
     const quote = icon('引用着问', () => {
       const sel = getSelection(), body = m.querySelector('.body');
       const selected = body.contains(sel.anchorNode) && body.contains(sel.focusNode) ? sel.toString() : '';
@@ -526,11 +544,13 @@ function updateTools() {
       row.pin.setAttribute('aria-label', row.pin.title);
       row.classList.remove('latest');
       last = row;
+      if (reading?.id === row.item.id && reading.button !== row.read) labelRead(reading.button = row.read, true);
     } else {
-      row.run = undoMatch(row.item, users, S.run?.runs || []);
+      row.run = undoMatch(row.item, users, S.run?.runs || [], S.older ? S.items.find(i => i.createdAt)?.createdAt : 0);
       row.undo.hidden = !row.run;
     }
   }
+  if (reading && !reading.button.isConnected) silence();
   last?.classList.add('latest');
   updateTimes();
 }
@@ -951,6 +971,7 @@ async function loadRun(id, token) {
 }
 async function open(id, ord, fromFlow = null, initial = null) {
   S.openOrd = ord;
+  setUnread(id, false);
   storeLocal('thread', id);
   $('branch').close(); $('card').close();
   $('editor').close();
@@ -1274,9 +1295,8 @@ function flushDrafts() {
     if (raw) storeLocal(name, raw);
     else removeLocal(name);
     if (readLocal(name) !== (raw || '')) continue;
+    written.set(key, raw || '');
     dirty.delete(key);
-    if (recovered.has(key) && recovered.get(key) === readLocal('sending:' + key)) removeLocal('sending:' + key);
-    recovered.delete(key);
   }
 }
 const delayDrafts = later(flushDrafts, 300);
@@ -1299,11 +1319,21 @@ function saveDraft() {
   const changed = (draft.text || '') !== $('input').value;
   draft.text = $('input').value;
   S.drafts.set(k, draft);
-  if (changed && (draft.text || dirty.has(k) || recovered.has(k) || disk.get(k))) remember(k);
+  if (changed && (draft.text || dirty.has(k) || disk.get(k))) remember(k);
 }
 function restoreDraft() {
-  const d = S.drafts.get(draftKey()) || {};
-  if (recovered.has(draftKey())) setErr('上次这句没确认发出，先看看会话里有没有再发');
+  const k = draftKey(), gone = lost.get(k);
+  if (gone) {
+    lost.delete(k);
+    gone.sort((a, b) => (a.savedAt || 0) - (b.savedAt || 0));
+    if (!S.drafts.get(k)?.text && gone[0].group) S.newGroup = gone[0].group;
+    S.drafts.set(k, mergeDraft(S.drafts.get(k) || { ...gone[0], text: '' }, gone.map(d => d.text).filter(Boolean).join('\n')));
+    remember(k, true);
+    if (!dirty.has(k)) for (const d of gone) removeLocal(d.name);
+    if (S.newChat) renderNewChat();
+  }
+  const d = S.drafts.get(k) || {};
+  if (gone) setErr('上次这句没确认发出，先看看会话里有没有再发');
   if (d.err) { setErr(d.err); delete d.err } // 离开时发送失败的原因，回来补上
   showPics(d.pics);
   $('input').value = d.text || '';
@@ -1369,6 +1399,15 @@ function renderComposer() {
 }
 // 发送失败：把话还给输入框（期间新打的字也留着），原因显示出来
 function giveBack(key, text, msg) {
+  // 等回信时别的窗口可能给同一会话写了新稿：接在后面，别盖掉
+  const raw = readLocal('draft:' + key);
+  let theirs = '';
+  if (raw && raw !== (written.get(key) || '')) {
+    try { theirs = clean(key, JSON.parse(raw))?.text || '' } catch { }
+    written.set(key, raw);
+  }
+  const own = draftKey() === key ? $('input').value : S.drafts.get(key)?.text;
+  if (theirs && theirs !== own) text = [text, theirs].filter(Boolean).join('\n');
   if (draftKey() === key) {
     const cur = $('input').value;
     $('input').value = mergeDraft({ text: cur }, text).text; autoGrow(); saveDraft();
@@ -1425,11 +1464,11 @@ async function send(e) {
   // 先上屏：画上这句、清空输入框、显示「正在启动…」，不等后台（它要等命令行起来才回）
   const p = { id: 'p' + ++pendId, key, text: text || '[图片]', ord: S.items.at(-1)?.ord ?? 0, base: shownUsers.get((text || '[图片]').trim()) || 0 };
   flushDrafts();
-  const sending = JSON.stringify({ ...clean(key, sent), text, savedAt: Date.now(), id: crypto.randomUUID() });
-  storeLocal('sending:' + key, sending);
-  if (disk.get(key) && readLocal('draft:' + key) === disk.get(key) && readLocal('sending:' + key) === sending) {
+  const sending = JSON.stringify({ ...clean(key, sent), text, savedAt: Date.now() }), sendKey = 'sending:' + key + ':' + WIN + '#' + ++sendCount;
+  storeLocal(sendKey, sending);
+  if (disk.get(key) && readLocal('draft:' + key) === disk.get(key) && readLocal(sendKey) === sending) {
     removeLocal('draft:' + key);
-    disk.delete(key);
+    disk.delete(key); written.delete(key);
   }
   S.inflight.add(key); S.pending.push(p);
   $('mentions').hidden = true;
@@ -1455,7 +1494,7 @@ async function send(e) {
       const sameGroup = !isNew || !grp || grp.host === S.newGroup?.host && grp.members.join() === S.newGroup?.members.join();
       if (draft) S.drafts.set(key, afterSend(draft, sent, isNew, draft === original && sameGroup));
       finishDraft(key);
-      if (readLocal('sending:' + key) === sending) removeLocal('sending:' + key);
+      removeLocal(sendKey);
     }
     if (res == null) failed = { silent: true }; // 确认框里点了取消
     else if (isNew) {
@@ -1493,7 +1532,7 @@ async function send(e) {
     giveBack(key, returned, failed.message);
     if (returned) remember(key, true);
     else finishDraft(key);
-    if (!dirty.has(key) && readLocal('sending:' + key) === sending) removeLocal('sending:' + key);
+    if (!dirty.has(key)) removeLocal(sendKey);
     if (isNew && token === S.token && S.newChat) { $('stage').hidden = true; $('newbox').hidden = false }
   }
   renderSwitch();
@@ -1644,6 +1683,7 @@ function leaveFlows() {
   $('flows-btn').removeAttribute('aria-current');
 }
 function enterFlows(view, id) {
+  silence();
   storeLocal('thread', '');
   saveDraft(); saveView(); leaveFlows(); dropHold();
   Object.assign(S, { cur: null, thread: null, items: [], older: false, newer: false, run: null, newChat: false, fromFlow: null, flowView: view, flowId: id || null, flow: null });
@@ -1869,8 +1909,8 @@ function connect() {
   });
   es.onerror = () => lazyStatus();
 }
-async function patch(body) {
-  const token = S.token, id = S.cur;
+async function patch(body, id = S.cur) {
+  const token = S.token;
   try {
     const updated = await api('/api/threads/' + id, body);
     if (token === S.token && id === S.cur) {
@@ -1993,11 +2033,16 @@ $('export').onclick = () => {
 
 document.addEventListener('keydown', e => {
   if (e.isComposing || e.keyCode === 229 || e.defaultPrevented || document.querySelector('dialog[open]')) return;
-  if (actions.matches(':popover-open')) {
-    if (e.key === 'Escape') { e.preventDefault(); actions.hidePopover(); moreBtn.focus() }
+  const menu = [actions, rowMenu].find(m => m.matches(':popover-open'));
+  if (menu) {
+    if (e.key === 'Escape') { e.preventDefault(); menu.hidePopover(); (menu === actions ? moreBtn : rowMenu.back).focus() }
+    if (menu === rowMenu && !e.ctrlKey && !e.metaKey && !e.altKey && !e.repeat) {
+      const hit = menu.querySelector(`[data-key="${CSS.escape(e.key.toLowerCase())}"]`);
+      if (hit) { e.preventDefault(); return hit.click() }
+    }
     if (!e.altKey && ['ArrowUp', 'ArrowDown'].includes(e.key)) {
       e.preventDefault();
-      const items = [...actions.querySelectorAll('button:not([hidden])')];
+      const items = [...menu.querySelectorAll('button:not([hidden])')];
       items.at((items.indexOf(document.activeElement) + (e.key === 'ArrowUp' ? -1 : 1)) % items.length)?.focus();
     }
     return;
@@ -2077,6 +2122,43 @@ actions.ontoggle = e => {
   if (e.newState === 'open') actions.querySelector('button').focus();
 };
 actions.onclick = () => { actions.hidePopover(); moreBtn.focus() };
+/* 左栏右键菜单 */
+const rowMenu = $('row-menu');
+const viaHead = button => async id => { await open(id); if (S.cur === id && S.thread) $(button).click() };
+$('list').oncontextmenu = e => {
+  const node = e.target.closest('.row'); if (!node) return;
+  e.preventDefault();
+  const id = node.dataset.id, t = S.threads.find(x => x.id === id);
+  const entries = [
+    t && [t.pinned ? '取消置顶' : '置顶', 'P', () => patch({ pinned: !t.pinned }, id)],
+    marks.get(id) !== 'running' && (unread.has(id) ? ['标记为已读', 'U', () => setUnread(id, false)] : ['标记为未读', 'U', () => setUnread(id, true)]),
+    ['改名', 'R', viaHead('rename')],
+    ['标签', 'T', viaHead('tags')],
+    null,
+    ['另开会话', 'F', viaHead('another')],
+    ['导出', 'E', viaHead('export')],
+    t && null,
+    t && [t.archived ? '取消归档' : '归档', 'A', async () => {
+      if (await patch({ archived: !t.archived }, id) && !t.archived) $('notice').textContent = '已归档。勾上「显示定时和已归档」能找回。';
+    }]
+  ];
+  rowMenu.replaceChildren(...entries.filter(x => x !== undefined && x !== false).map(x => {
+    if (!x) return el('hr');
+    const b = el('button', '', x[0]);
+    b.type = 'button'; b.setAttribute('role', 'menuitem'); b.dataset.key = x[1].toLowerCase();
+    b.append(el('kbd', '', x[1]));
+    b.onclick = () => { rowMenu.hidePopover(); x[2](id) };
+    return b;
+  }));
+  rowMenu.back = node;
+  rowMenu.showPopover();
+  // 键盘唤出时没有鼠标位置，贴着这一行
+  const at = node.getBoundingClientRect(), x = e.clientX || at.left + 20, y = e.clientY || at.bottom;
+  rowMenu.style.left = Math.max(4, Math.min(x, innerWidth - rowMenu.offsetWidth - 4)) + 'px';
+  rowMenu.style.top = Math.max(4, Math.min(y, innerHeight - rowMenu.offsetHeight - 4)) + 'px';
+  rowMenu.querySelector('button').focus();
+};
+$('list').addEventListener('scroll', () => rowMenu.matches(':popover-open') && rowMenu.hidePopover());
 function finishName(save) {
   const title = nameInput.value.trim(), valid = editing === S.cur;
   editing = null;
@@ -2219,9 +2301,10 @@ async function resume() {
       data = await api(url);
       if (!canResume(S.token, $('q').value, document.activeElement === $('q'), document.querySelector('dialog[open]')) || data.thread?.id !== id) return;
     } while (resuming.changed && ++tries < 3);
-    open(id, null, null, data);
+    await open(id, null, null, data);
+    if (resuming.changed) await refresh(); // 打开前到的更新没人接
   } catch { } finally { resuming = null }
 }
-resume();
+resume(); findLost().catch(() => { });
 renderFilters(); renderStatus(); connect(); loadOptions();
 loadThreads().catch(() => { $('list').replaceChildren(el('p', 'note', '后台没有响应，确认它还开着。')) });

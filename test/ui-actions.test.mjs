@@ -21,6 +21,9 @@ test('按起止时间找这一轮，插话和对不准的不给撤回', () => {
   const at = createdAt => ({ createdAt }), users = [at(5000), at(22000), at(40000), at(70000)];
   assert.equal(undoMatch(users[1], users, [run]), run);
   for (const u of [users[0], users[2], users[3]]) assert.equal(undoMatch(u, users, [run]), undefined);
+  assert.equal(undoMatch(users[2], [users[2]], [run], 39000), undefined, '开头那句还没加载');
+  assert.equal(undoMatch(users[1], users, [run], 5000), run);
+  assert.equal(undoMatch(users[1], [...users, at(22000)], [run]), undefined, '同一时刻有两句');
   assert.equal(undoMatch(users[1], users, [run, { ...run, id: 2 }]), undefined);
   assert.equal(undoMatch(users[1], users, [{ ...run, undone: true }]), undefined);
 });
