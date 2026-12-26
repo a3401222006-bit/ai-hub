@@ -277,10 +277,11 @@ main{container-type:inline-size}
 }
 
 .tools{display:flex;align-items:center;flex-wrap:wrap;color:var(--mu);font-size:12px;opacity:0;pointer-events:none}
-.tools.right{justify-content:flex-end}
+.msg>.tools{margin:2px 0 -10px -7px}
+.msg>.tools.right{justify-content:flex-end;margin:2px -7px -10px 0}
 .msg:hover>.tools,.msg:focus-within>.tools,.tools.latest{opacity:1;pointer-events:auto}
-@media(any-pointer:coarse),(hover:none){.tools{opacity:1;pointer-events:auto}}
-.tools button{display:grid;place-items:center;width:30px;height:32px;padding:0;border:0;background:transparent;color:var(--mu);opacity:1}
+@media(pointer:coarse),(hover:none){.tools{opacity:1;pointer-events:auto}}
+.tools button{display:grid;place-items:center;width:30px;height:28px;min-height:0;padding:0;border:0;background:transparent;color:var(--mu);opacity:1}
 .tools button:hover,.tools button:focus-visible,.tools [aria-pressed=true]{color:var(--tx)}
 .tools .copy-btn::before{content:none}
 .tools [aria-pressed=true] svg{fill:currentColor}

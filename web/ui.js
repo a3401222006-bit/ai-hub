@@ -181,7 +181,8 @@ export function relativeTime(at, now = Date.now()) {
   if (mins < 60) return mins + '分钟前';
   const d = new Date(at), today = new Date(now);
   const clock = d.toTimeString().slice(0, 5);
-  return d.toDateString() === today.toDateString() ? clock : d.toLocaleDateString('zh-CN') + ' ' + clock;
+  if (d.toDateString() === today.toDateString()) return clock;
+  return (d.getFullYear() === today.getFullYear() ? '' : d.getFullYear() + '年') + (d.getMonth() + 1) + '月' + d.getDate() + '日 ' + clock;
 }
 export function speechText(text) {
   return text.replace(/^ *(\x60{3,}|~{3,})[^\n]*\n[\s\S]*?(?:^ *\1[ \t]*$|(?![\s\S]))/gm, '')
@@ -191,9 +192,10 @@ export function speechText(text) {
 export function quoteText(text, selected = '') {
   return (selected.trim() || Array.from(text).slice(0, 200).join('')).replace(/^/gm, '> ') + '\n\n';
 }
+// 这句话落在哪一轮的起止时间里。启动命令行、自动选模型要好几秒，不能只比开始时间；插话算同一轮，只认第一句。
 export function undoMatch(item, users, runs) {
-  const close = (u, r) => Math.abs(u.createdAt - r.startedAt) <= 2000;
-  const matches = runs.filter(r => close(item, r));
-  const run = matches[0];
-  if (matches.length === 1 && run.canUndo && !run.undone && users.filter(u => close(u, run)).length === 1) return run;
+  const inside = (u, r) => u.createdAt >= r.startedAt - 2000 && u.createdAt <= r.endedAt;
+  const matches = runs.filter(r => inside(item, r)), run = matches[0];
+  if (matches.length !== 1 || !run.canUndo || run.undone) return;
+  if (!users.some(u => u.createdAt < item.createdAt && inside(u, run))) return run;
 }

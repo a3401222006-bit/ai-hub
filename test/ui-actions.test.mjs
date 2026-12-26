@@ -1,4 +1,4 @@
-﻿import test from 'node:test';
+import test from 'node:test';
 import assert from 'node:assert/strict';
 import { relativeTime, speechText, quoteText, undoMatch } from '../web/ui.js';
 
@@ -7,7 +7,7 @@ test('时间跨日和分钟', () => {
   assert.equal(relativeTime(now, now), '刚刚');
   assert.equal(relativeTime(now - 180000, now), '3分钟前');
   assert.equal(relativeTime(now - 3600000, now), '11:00');
-  assert.match(relativeTime(now - 86400000, now), /2026.*12:00/);
+  assert.match(relativeTime(now - 86400000, now), /5月1日 12:00/);
 });
 test('跳过代码和地址', () => {
   assert.equal(speechText('**读**[这里](https://a)\n~~~js\nx\n~~~\n结尾'), '读这里\n\n结尾');
@@ -16,11 +16,11 @@ test('引用保留原稿', () => {
   assert.equal(quoteText('全文', '甲\n乙'), '> 甲\n> 乙\n\n');
   assert.equal(quoteText('字'.repeat(201)), '> ' + '字'.repeat(200) + '\n\n');
 });
-test('轮次和用户消息双向唯一', () => {
-  const u = { createdAt: 5000 }, r = { startedAt: 5100, canUndo: true };
-  assert.equal(undoMatch(u, [u], [r]), r);
-  for (const runs of [[r,r], [{ ...r, startedAt: 9000 }], [{ ...r, canUndo: false }], [{ ...r, undone: true }]]) {
-    assert.equal(undoMatch(u, [u], runs), undefined);
-  }
-  assert.equal(undoMatch(u, [u,u], [r]), undefined);
+test('按起止时间找这一轮，插话和对不准的不给撤回', () => {
+  const run = { id: 1, startedAt: 10000, endedAt: 60000, canUndo: true };
+  const at = createdAt => ({ createdAt }), users = [at(5000), at(22000), at(40000), at(70000)];
+  assert.equal(undoMatch(users[1], users, [run]), run);
+  for (const u of [users[0], users[2], users[3]]) assert.equal(undoMatch(u, users, [run]), undefined);
+  assert.equal(undoMatch(users[1], users, [run, { ...run, id: 2 }]), undefined);
+  assert.equal(undoMatch(users[1], users, [{ ...run, undone: true }]), undefined);
 });
