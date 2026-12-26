@@ -93,7 +93,7 @@ test('连着打断两次只做最后那句，被取代的那句会写明没发�
   const act = await waitUntil(async () => { const a = (await run()).active; return a?.status === 'starting' && a })
   assert.equal(act.auto, true)
   for (const [mode, text] of [['queue', '排队的Q'], ['interrupt', '打断的B'], ['interrupt', '打断的C']]) await req(`threads/${id}/send`, { mode, text })
-  assert.deepEqual((await run()).active.queued, ['打断的C', '排队的Q'])
+  assert.deepEqual((await run()).active.queued.map(q=>q.text), ['打断的C', '排队的Q'])
   release(); await first
   await waitUntil(async () => { const v = await run(); return !v.active && v.runs.length === 4 })
   assert.match((await run()).runs[2].error, /有 1 句被后来的打断取代，没有发出/)

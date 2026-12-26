@@ -190,7 +190,7 @@ export function flows(db){
     },
     one(id){
       const g=get()
-      if(id==='unlinked')return {threadId:id,title:LOST,provider:'claude',steps:g.unlinked.slice().sort((a,b)=>b.call.at-a.call.at).slice(0,200).map(s=>shape(g,'claude',s,new Set()))}
+      if(id==='unlinked')return {threadId:id,title:LOST,provider:'claude',steps:g.unlinked.slice().sort((a,b)=>a.call.at-b.call.at).slice(-200).map(s=>shape(g,'claude',s,new Set()))}
       const t=g.byThread.get(id)
       return t?{threadId:id,title:t.title||'未命名',provider:t.provider,steps:(g.steps.get(id)??[]).map(s=>shape(g,t.provider,s,new Set([id])))}:null
     }

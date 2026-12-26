@@ -299,7 +299,7 @@ export class Chat{
     return [202,{runId:r.id}]
   }
   enqueue(run,b,first){
-    const item={...this.pick(b),...this.turn(b)}
+    const item={id:uid(),...this.pick(b),...this.turn(b)}
     if(first){ // 连着打断两次，只做最后那句
       if(run.queue[0]?.jump)(run.dropped??=[]).push(recover(run.queue.shift()))
       run.queue.unshift({...item,jump:true})
@@ -308,10 +308,21 @@ export class Chat{
     this.push(run)
     return [202,{runId:run.id,queued:true}]
   }
+  queue(id,body){
+    const run=[...this.active.values()].find(r=>r.id===id)
+    const index=run?.queue.findIndex(q=>q.id&&q.id===body?.id&&!q.relay?.hidden&&!q.reviewId&&!run.o.reviewId)
+    if(!(index>=0))throw new HubError(409,'already_sent','这句已经开始发了')
+    // 写库和换队列之间不能让出执行权，写失败时原队列还在。
+    const item=run.queue[index],queue=run.queue.toSpliced(index,1)
+    this.remember(run,queue)
+    run.queue=queue
+    this.pushNow(run)
+    return [200,{text:item.text,...item.images?.length&&{attachments:item.images.map(p=>path.parse(p.path).name)}}]
+  }
   // 后台意外退出时也能领回排队的话。只存遮盖后的用户原话，重开时不会自动启动。
-  remember(run){
+  remember(run,queue=run.queue){
     if(!run.o.grp||!run.saved)return
-    const queue=run.handle?run.queue:[run.o,...run.queue]
+    if(!run.handle)queue=[run.o,...queue]
     const pending=missed(run,null,waitingWords(queue))
     this.db.prepare('UPDATE runs SET unsent=? WHERE id=?').run(pending.json,run.id)
   }
@@ -524,7 +535,7 @@ export class Chat{
     } // 答完存快照时 halt 只记一笔，不改状态
     return [200,{}]
   }
-  shape(run){return {provider:run.o.provider,role:run.o.role,runId:run.id,startedAt:run.startedAt,status:run.status,model:run.o.model,effort:run.o.effort,pick:run.o.pick,auto:!!run.o.auto,live:this.shown(run),relay:run.o.relay,queued:run.queue.filter(q=>!q.relay?.hidden).map(q=>q.text||'[图片]')}}
+  shape(run){return {provider:run.o.provider,role:run.o.role,runId:run.id,startedAt:run.startedAt,status:run.status,model:run.o.model,effort:run.o.effort,pick:run.o.pick,auto:!!run.o.auto,live:this.shown(run),relay:run.o.relay,queued:run.queue.filter(q=>!q.relay?.hidden).map(q=>({id:q.id,text:q.text||'[图片]',editable:!q.reviewId&&!run.o.reviewId}))}}
   // 记下客户端手里有的是什么（遮盖后的字），之后的 delta 才接得上
   mark(run){const b=run.block,l=run.live;run.sent=b&&l[l.length-1]===b?{i:l.length-1,m:mask(b.text.slice(0,this.safe(run,b.text)))}:null}
   shown(run){

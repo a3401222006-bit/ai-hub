@@ -131,7 +131,7 @@ export function api(db,chat){
         route==='reviews'&&action==='resolve'?'resolve':route==='threads'&&action==='seen'?'seen':
         route==='stop-all'&&!id?'stopAll':null
       const post=req.method==='POST'&&chat&&(reviewPost||(
-        route==='chats'&&!id?'create':route==='threads'&&['send','stop','branch','warm','group'].includes(action)?action:route==='runs'&&action==='undo'?'undo':null))
+        route==='chats'&&!id?'create':route==='threads'&&['send','stop','branch','warm','group'].includes(action)?action:route==='runs'&&['undo','queue'].includes(action)?action:null))
       const settings=route==='settings'&&!id&&chat
       if(!post&&(req.method!=='PATCH'||!settings&&(route!=='threads'||!id||action)))return send(405)
       const chunks=[]

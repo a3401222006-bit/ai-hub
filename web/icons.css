@@ -47,3 +47,6 @@ button.ico:active:not(:disabled),.tools button:active{transform:scale(.88)}
 .tools .copy-btn[data-label=已复制]::before{content:"";width:16px;height:16px}
 @media(prefers-reduced-motion:reduce){button,.tools,.tools svg{transition:none}button:active{transform:none!important}}
 @media(pointer:coarse){button.ico,#head button.ico{width:40px;height:40px}}
+
+[data-icon=trash]{--i:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M3 6h18M9 6V3h6v3M5 6l1 15h12l1-15M10 10v7M14 10v7'/%3E%3C/svg%3E")}
+[data-icon=chevron]{--i:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M9 5l7 7-7 7'/%3E%3C/svg%3E")}

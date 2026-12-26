@@ -101,3 +101,32 @@ test('工具名合并同义词，隐藏内部名', () => {
   assert.equal(tool('看天气'), '看天气');
   assert.equal(tool('mcp__Claude_Browser__navigate'), '用浏览器');
 });
+
+
+import { foldedGroups, flowGroups, hiddenSteps, noticeDelay } from '../web/ui.js';
+
+test('折叠记住项目名，坏记录不会挡住会话', () => {
+  assert.deepEqual([...foldedGroups('["项目一",2,"项目一","置顶"]')], ['项目一', '置顶']);
+  for (const raw of ['', 'null', '{}', '"abc"']) assert.equal(foldedGroups(raw).size, 0);
+});
+
+test('按本地日历分组，跨年仍算最近七天', () => {
+  const days = [3, 2, -3, -4, -5, -40].map(day => ({ updatedAt: +new Date(2026, 0, day) }));
+  const groups = flowGroups(days, +new Date(2026, 0, 3, 12));
+  assert.deepEqual(groups.map(g => [g.label, g.month, g.rows.length]), [
+    ['今天', false, 1], ['昨天', false, 1], ['最近 7 天', false, 1], ['2025年12月', true, 2], ['2025年11月', true, 1]
+  ]);
+});
+
+test('超过八步才收起，展开后追加步骤也全部显示', () => {
+  assert.equal(hiddenSteps(8, false), 0);
+  assert.equal(hiddenSteps(9, false), 4);
+  assert.equal(hiddenSteps(16, true), 0);
+});
+
+test('提示悬停或有焦点时暂停，离开后按原时长消失', () => {
+  assert.equal(noticeDelay(6000, false, false), 6000);
+  assert.equal(noticeDelay(8000, true, false), null);
+  assert.equal(noticeDelay(8000, false, true), null);
+  assert.equal(noticeDelay(8000, false, false), 8000);
+});

@@ -200,3 +200,38 @@ export function undoMatch(item, users, runs, from = 0) {
   if (run.startedAt - 2000 < from) return; // 这一轮的开头还没加载，眼前这句可能是插话
   if (!users.some(u => u !== item && u.createdAt <= item.createdAt && inside(u, run))) return run;
 }
+
+
+export function foldedGroups(raw) {
+  try {
+    const keys = JSON.parse(raw);
+    if (Array.isArray(keys)) return new Set(keys.filter(k => typeof k === 'string'));
+  } catch { }
+  return new Set();
+}
+
+export function flowGroups(flows, now = Date.now()) {
+  const today = new Date(now);
+  today.setHours(0, 0, 0, 0);
+  const yesterday = new Date(today);
+  yesterday.setDate(yesterday.getDate() - 1);
+  const week = new Date(today);
+  week.setDate(week.getDate() - 6);
+  const groups = new Map();
+  for (const f of [...flows].sort((a, b) => b.updatedAt - a.updatedAt)) {
+    const d = new Date(f.updatedAt);
+    const month = d < week;
+    const label = d >= today ? '今天' : d >= yesterday ? '昨天' : !month ? '最近 7 天' : d.getFullYear() + '年' + (d.getMonth() + 1) + '月';
+    if (!groups.has(label)) groups.set(label, { label, month, rows: [] });
+    groups.get(label).rows.push(f);
+  }
+  return [...groups.values()];
+}
+
+export function hiddenSteps(count, expanded) {
+  return count > 8 && !expanded ? count - 5 : 0;
+}
+
+export function noticeDelay(ms, hovered, focused) {
+  return hovered || focused ? null : ms;
+}
