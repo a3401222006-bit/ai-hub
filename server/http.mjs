@@ -127,10 +127,11 @@ export function api(db,chat){
     const clear=route==='runs'&&id&&action==='unsent'&&extra==='clear'&&pathname.split('/').length===6
     if(extra!==undefined&&!reviewStop&&!clear)return send(404)
     if(!get){
+      const comparePost=route==='compares'&&(!id&&!action||id&&['stop','retry','pick','seen'].includes(action))
       const reviewPost=clear?'clearUnsent':reviewStop?'stop':route==='runs'&&action==='review'?'begin':
         route==='reviews'&&action==='resolve'?'resolve':route==='threads'&&action==='seen'?'seen':
         route==='stop-all'&&!id?'stopAll':null
-      const post=req.method==='POST'&&chat&&(reviewPost||(
+      const post=req.method==='POST'&&chat&&(comparePost||reviewPost||(
         route==='chats'&&!id?'create':route==='threads'&&['send','stop','branch','warm','group'].includes(action)?action:route==='runs'&&['undo','queue'].includes(action)?action:null))
       const settings=route==='settings'&&!id&&chat
       if(!post&&(req.method!=='PATCH'||!settings&&(route!=='threads'||!id||action)))return send(405)
@@ -142,7 +143,7 @@ export function api(db,chat){
         chunks.push(chunk)
       }
       let body
-      try{body=!size&&(reviewPost||post==='warm')?{}:JSON.parse(Buffer.concat(chunks).toString())}catch(e){
+      try{body=!size&&(comparePost||reviewPost||post==='warm')?{}:JSON.parse(Buffer.concat(chunks).toString())}catch(e){
         if(settings)return send(400,{error:'bad_request',message:'设置内容的格式不对。'})
         throw e
       }
@@ -155,6 +156,7 @@ export function api(db,chat){
       if(post){
         if(!body||typeof body!=='object')return send(400)
         try{
+          if(comparePost)return send(...chat.compares.request(id,action,body))
           if(clear){ // 话已经拿回去了，「没有发出」那行也一起收掉
             const had=claims.get(id)
             if(had&&had.key===body.key)return send(200,{unsent:had.unsent}) // 上次的回信没收到，再问一遍还给同一批
@@ -207,6 +209,11 @@ export function api(db,chat){
       res.on('close',()=>clients.delete(res))
       return flush()
     }
+    if(route==='compares'&&chat&&!action){
+      if(!id)return send(200,{compares:chat.compares.list(q.get('all')==='1')})
+      try{return send(...chat.compares.request(id))}
+      catch(e){if(!e.status)throw e;return send(e.status,{message:e.message})}
+    }
     if(route==='state'){
       const sources=P(`SELECT provider,origin,count(*) files,
         sum(EXISTS(SELECT 1 FROM items WHERE native_ref=v.id AND kind='message')) threads,
@@ -219,7 +226,7 @@ export function api(db,chat){
       const mine=q.get('mine')==='1',all=q.get('all')==='1'
       const filter=all?(mine?" AND origin IN ('app','scheduled')":''):" AND origin='app' AND archived=0"
       const hide=mine?flow.dispatched():new Set()
-      return send(200,{threads:P(threadSQL+' WHERE messageCount>0'+filter+' ORDER BY updatedAt DESC').all().filter(t=>!hide.has(t.id)).map(boolThread)})
+      return send(200,{threads:P(threadSQL+" WHERE t.kind!='compare' AND messageCount>0"+filter+' ORDER BY updatedAt DESC').all().filter(t=>!hide.has(t.id)).map(boolThread)})
     }
     if(route==='threads'&&['items','export'].includes(action)){
       const format=q.get('format')
@@ -258,7 +265,7 @@ export function api(db,chat){
       const param=long?'"'+term.replaceAll('"','""')+'"':'%'+term.replace(/[%_\\]/g,'\\$&')+'%'
       const results=P(`SELECT i.id itemId,i.thread_id threadId,i.ord,t.title,v.provider,v.origin,i.author,i.text,i.created_at createdAt
         FROM items i JOIN threads t ON t.id=i.thread_id JOIN natives v ON v.id=t.current_ref
-        WHERE i.kind='message' AND ${where} ${q.get("mine")==="1"?"AND v.origin IN ('app','scheduled')":""} ORDER BY i.created_at DESC LIMIT 50`).all(param)
+        WHERE t.kind!='compare' AND i.kind='message' AND ${where} ${q.get("mine")==="1"?"AND v.origin IN ('app','scheduled')":""} ORDER BY i.created_at DESC LIMIT 50`).all(param)
       const hidden=q.get('mine')==='1'?flow.dispatched():new Set()
       for(const r of results){
         const safe=mask(r.text)

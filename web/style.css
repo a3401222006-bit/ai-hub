@@ -316,3 +316,39 @@ button.fold{width:100%;border:0;padding:4px 0;text-align:left;color:var(--mu);fo
 #latest{white-space:nowrap}
 .flow-older{position:relative;margin:0 0 14px 24px}
 #latest{background:var(--card);border:1px solid var(--bd);box-shadow:0 2px 10px #0005;border-radius:99px;padding:6px 14px}
+
+/* 侧栏也会改变可用宽度，所以按主区决定要不要切标签。 */
+#compare-fields{display:flex;flex-wrap:wrap;gap:8px}
+#compare-fields .check,#compare footer .check{padding:2px;cursor:pointer}
+#compare-fields small{width:100%;color:var(--mu)}
+#compare{container-type:inline-size;flex:1;min-height:0;display:flex;flex-direction:column;gap:10px;padding:12px;overflow:auto;overflow-wrap:anywhere}
+#compare header,#compare footer,#compare nav{display:flex;align-items:center;gap:6px;flex-wrap:wrap}
+#compare h2{flex:1;min-width:0;font-size:1.1rem;margin:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.compare-question{flex:none;max-height:25vh;overflow:auto;background:var(--card);padding:10px;border-radius:var(--radius)}
+.compare-question:not(.expanded) .body{max-height:4.8em;overflow:hidden}
+.compare-question img{max-width:100%;max-height:110px;display:inline-block;margin-right:6px}
+.compare-grid{display:flex;gap:10px;min-height:270px;flex:1}
+.compare-grid section{min-width:0;flex:1;display:flex;flex-direction:column;background:var(--card);border:1px solid var(--bd);border-top:3px solid var(--who);border-radius:var(--radius);padding:10px;gap:5px}
+.compare-grid b{color:var(--who)}
+.compare-grid footer,.compare-who{font-size:13px;color:var(--mu)}
+.compare-who{display:flex;justify-content:space-between;gap:8px}
+.compare-who span{white-space:nowrap;font-variant-numeric:tabular-nums}
+.compare-grid .pick{border-color:var(--who);color:var(--fg)}
+#compare header{border:0;padding:0}
+body:has(#compare:not([hidden])) #global-actions{display:none}
+.compare-question[hidden]{display:none}
+.compare-grid .body{overflow:auto;flex:1;min-height:0;overscroll-behavior:contain;padding:2px 6px 12px 2px}
+.compare-grid footer{border-top:1px solid var(--bd);padding-top:8px}
+.compare-grid footer button{padding:5px 7px;max-width:100%}
+.compare-grid footer label{width:100%;order:1}
+#compare nav{display:none}
+#compare nav button{flex:1;min-width:0;font-size:14px;padding:5px 2px}
+#compare nav button[aria-pressed=true]{border-color:var(--who);color:var(--who)}
+#compare nav button:before{content:"";display:inline-block;border-radius:50%;width:7px;height:7px;background:var(--mu);margin-right:4px}
+#compare nav button[data-state=done]:before{background:var(--who)}
+#compare nav button[data-state=error]:before{background:var(--err)}
+#compare nav button:is([data-state=starting],[data-state=running]):before{background:transparent;outline:2px solid var(--who)}
+@container (width < 736px){
+  #compare nav{display:flex}
+  .compare-grid section:not(.selected){display:none}
+}

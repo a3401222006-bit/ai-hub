@@ -44,6 +44,7 @@
     <span id="context" tabindex="0" hidden></span>
     <button id="parent" hidden></button>
     <button id="another" class="ico" data-icon="fork" title="另开会话：带上摘要，原来的不变" hidden>另开会话</button>
+    <button id="back-compare" class="ico" data-icon="compare" title="回看对比" type="button" hidden>回看对比</button>
     <button id="back-flow" type="button" hidden>回到流程图</button>
     <button id="open-flow" class="ico" data-icon="flow" title="看这个会话派了哪些活" type="button" hidden>派活</button>
     <button id="pins" data-icon="pinned" title="钉住的消息" popovertarget="pin-list" hidden></button>
@@ -100,6 +101,7 @@
         <span class="lbl">选 AI</span>
         <div id="providers" class="providers" role="group" aria-label="选择 AI"></div>
         <div id="role-buttons" class="quick"></div>
+        <div id="compare-fields" hidden></div>
         <div id="new-members" hidden></div>
         <div id="p-notes" class="p-notes"></div>
       </div>
@@ -121,6 +123,7 @@
       <form method="dialog"><button autofocus>取消</button> <button id="reset-ok">确定</button></form>
     </dialog>
   </section>
+  <section id="compare" hidden aria-label="同题对比"></section>
   <section id="flows" hidden tabindex="0" aria-label="AI 之间"></section>
   <div id="stage">
     <div id="msgs" tabindex="0" aria-label="会话内容"><div id="welcome" hidden></div></div>

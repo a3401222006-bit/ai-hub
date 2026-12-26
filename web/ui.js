@@ -115,6 +115,7 @@ export function clean(key, d) {
     out.effort = typeof d.effort === 'string' ? d.effort : '';
   }
   if (typeof d.who === 'string' && /^(p:(claude|codex|antigravity)|r:(decide|do|advise|review))$/.test(d.who)) out.who = d.who;
+  if (key === '__new__' && d.who === 'compare') out.who = 'compare';
   const g = d.group;
   if (key === '__new__' && d.who === 'group' && Array.isArray(g?.members) &&
       g.members.every(provider) && (g.members.length ? g.members.includes(g.host) : g.host === '')) {

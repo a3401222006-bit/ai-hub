@@ -81,6 +81,15 @@ export function open(home){
     }
     db.exec('PRAGMA user_version=8')
   })
+  if(db.prepare('PRAGMA user_version').get().user_version<9)tx(db,()=>{
+    if(db.prepare('PRAGMA user_version').get().user_version>=9)return
+    db.exec(`
+      CREATE TABLE IF NOT EXISTS compares(id TEXT PRIMARY KEY,question TEXT NOT NULL,images TEXT NOT NULL,cwd TEXT NOT NULL,created_at INTEGER NOT NULL,seen_at INTEGER);
+      -- 命令行给出原厂编号之前就要能停，所以这里先放预留的编号。
+      CREATE TABLE IF NOT EXISTS compare_members(compare_id TEXT REFERENCES compares(id),provider TEXT,thread_id TEXT UNIQUE NOT NULL,
+        picked_at INTEGER,error TEXT,ord INTEGER NOT NULL,PRIMARY KEY(compare_id,provider));
+      PRAGMA user_version=9;`)
+  })
   // 查询用的索引：不挂 user_version（老版本打开也无妨，缺了只是慢），每次打开只在缺的时候补
   const have=new Set(db.prepare("SELECT name FROM sqlite_master WHERE type='index'").all().map(r=>r.name))
   for(const [name,on] of Object.entries(INDEXES))if(!have.has(name))db.exec(`CREATE INDEX IF NOT EXISTS ${name} ON ${on}`)

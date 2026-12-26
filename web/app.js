@@ -2,6 +2,7 @@ import { foldedGroups, flowGroups, hiddenSteps, noticeDelay } from '/ui.js';
 import { tool, states, canStop, clean, decodeDrafts, mergeDraft, mergeRunning, afterSend, recent, canResume, rowIndex } from '/ui.js';
 import { relativeTime, speechText, quoteText, undoMatch } from '/ui.js';
 import { settings, initSettings, roles } from '/settings.js';
+import { comparePage } from '/compare.js';
 import { markdown, copyButton, codeBlock, closesFence } from '/md.js';
 import { drawQuota } from '/quota.js';
 import { filename } from '/filename.js';
@@ -152,8 +153,8 @@ function setUnread(id, on) {
   storeLocal('unread', JSON.stringify([...unread]));
   updateMarks();
 }
-const currentMarks = () => states([...itemsToRead, ...[...unread].map(threadId => ({ threadId, kind: 'done' }))], S.running);
-let marks = new Map();
+const currentMarks = () => states([...itemsToRead, ...[...unread].map(threadId => ({ threadId, kind: 'done' }))], [...S.running, ...comparisons.filter(c => c.running).map(c => c.id)]);
+let comparisons = [], marks = new Map();
 function updateRow(row) {
   const id = row.dataset.id, kind = marks.get(id) || '';
   if ((row.dataset.state || '') === kind) return;
@@ -212,7 +213,7 @@ function renderList() {
       entries.push({ key: 's:' + r.threadId + ':' + r.ord, sig: [r.title, r.provider, r.tags, r.snippet].join('\0'), make: () => ({ node: row({ ...r, id: r.threadId }, sub, () => open(r.threadId, r.ord)) }) });
     }
   } else {
-    const groups = new Map(), shown = S.threads.filter(matches);
+    const groups = new Map(), shown = S.threads.concat(comparisons).filter(matches).sort((a, b) => Number(!!b.pinned) - Number(!!a.pinned) || b.updatedAt - a.updatedAt);
     for (const t of shown) { const k = t.pinned ? '置顶' : t.project || '没有项目'; if (!groups.has(k)) groups.set(k, []); groups.get(k).push(t) }
     const keys = [...groups.keys()].sort((a, b) => (b === '置顶') - (a === '置顶'));
     for (const k of keys) {
@@ -232,6 +233,10 @@ function renderList() {
       } });
       if (closed) continue;
       for (const t of groups.get(k)) {
+        if (t.members) {
+          entries.push({ key: 'c:' + t.id, sig: JSON.stringify(t), make: () => compare.entry(t) });
+          continue;
+        }
         entries.push({ key: 'r:' + t.id, sig: [t.title, t.provider, t.grp?.members, t.tags, t.origin, t.archived, t.updatedAt].join('\0'), make: () => ({ node: row(t, [[t.grp ? t.grp.members.map(id => NAME[id]).join(' / ') : NAME[t.provider] || t.provider, FROM[t.origin], t.archived && '已归档', time(t.updatedAt)].filter(Boolean).join(' · ')], () => open(t.id)) }) });
       }
     }
@@ -244,7 +249,7 @@ function renderList() {
   // 当前项和运行中的标记不进 sig（它们变得勤），这里单独对一遍：只碰有变化的行
   for (const { node } of listCache.values()) {
     if (!node.dataset.id) continue;
-    const current = node.dataset.id === S.cur;
+    const current = node.dataset.id === (S.cur || compare.id);
     if (current !== node.hasAttribute('aria-current')) {
       if (current) node.setAttribute('aria-current', 'true'); else node.removeAttribute('aria-current');
     }
@@ -257,13 +262,16 @@ function renderFilters() {
   }
 }
 function matches(t) {
-  return (!S.filter || t.provider === S.filter) && (!S.tag || t.tags?.includes(S.tag));
+  return (!S.filter || t.provider === S.filter || t.members?.some(m => m.provider === S.filter)) && (!S.tag || t.tags?.includes(S.tag));
 }
 let listVersion = 0;
 async function loadThreads() {
   const version = ++listVersion;
-  const { threads } = await api('/api/threads?mine=1&all=' + ($('all').checked ? 1 : 0));
+  const [{ threads }, { compares }] = await Promise.all([
+    api('/api/threads?mine=1&all=' + ($('all').checked ? 1 : 0)), api('/api/compares')
+  ]);
   if (version !== listVersion) return;
+  comparisons = compares; updateMarks();
   S.threads = threads; S.loaded = true; renderWelcome();
   const counts = new Map();
   for (const t of threads) for (const tag of t.tags) counts.set(tag, (counts.get(tag) || 0) + 1);
@@ -330,7 +338,7 @@ function renderNewChat() {
     const b = el('button', 'p-' + id); b.type = 'button';
     b.append(el('span', 'dot p-' + id), NAME[id] || id);
     b.disabled = !p.ok;
-    b.setAttribute('aria-pressed', String(p.ok && selected() !== 'group' && S.newProvider === id));
+    b.setAttribute('aria-pressed', String(p.ok && selected() !== 'group' && !comparing() && S.newProvider === id));
     if (!p.ok && p.message) {
       const nid = 'pn-' + id; b.setAttribute('aria-describedby', nid); b.title = p.message;
       const note = el('p'); note.id = nid; note.append(el('strong', '', (NAME[id] || id) + '：'), p.message);
@@ -344,7 +352,9 @@ function renderNewChat() {
   chat.setAttribute('aria-pressed', String(selected() === 'group'));
   chat.onclick = () => choose('group');
   box.append(chat);
+  compare.fields(box, PROVIDERS, availableMembers(), choose, comparing());
   const row = $('role-buttons');
+  row.hidden = comparing();
   row.replaceChildren('按角色');
   for (const [key, label] of Object.entries(roles)) {
     const who = 'r:' + key, id = target(who).provider;
@@ -990,6 +1000,7 @@ async function loadRun(id, token) {
     if (token !== S.token || S.cur !== id || S.newChat) return;
     const was = S.run?.active;
     S.run = r;
+    $('back-compare').hidden = !r.compareId;
     if (was && !r.active) holdLive(id, was); else if (r.active) dropHold(); // 事件漏了也不让内容一下子消失
     markSeen();
     const last = r.active || r.runs[0]; // 上一轮是手动选的就接着用，不悄悄换
@@ -1080,8 +1091,10 @@ async function refresh() {
 /* ---- 输入区 ---- */
 const draftKey = () => S.newChat ? '__new__' : S.cur;
 const currentWho = () => S.thread?.role ? 'r:' + S.thread.role : 'p:' + (S.newChat ? S.newProvider : S.thread?.provider || '');
+const comparing = () => S.newChat && selected() === 'compare';
 const selected = () => S.drafts.get(draftKey())?.who || currentWho();
 function target(who) {
+  if (who === 'compare') return { provider: availableMembers()[0], role: null };
   if (who === 'group') return { provider: groupInfo()?.host, role: null };
   const role = who.startsWith('r:') ? who.slice(2) : null;
   if (S.thread && who === currentWho()) return { role, provider: S.thread.provider }; // 设置里后来改了角色配的 AI，不能连带改掉旧会话
@@ -1143,8 +1156,9 @@ function renderGroup() {
   $('new-members').hidden = !S.newChat || !g;
   head.hidden = !g || S.newChat;
   $('who').hidden = S.newChat || !!g;
-  $('model').hidden = $('cooperate').hidden = !!g;
-  if (g) $('effort').hidden = true;
+  $('model').hidden = !!g || comparing();
+  $('cooperate').hidden = !!g || comparing();
+  if (g || comparing()) $('effort').hidden = true;
   $('mention').hidden = !g;
   $('input').placeholder = g ? '发给 ' + NAME[g.host] + '（主持），打 @ 可以点别人' : normalHint();
   $('group-state').hidden = !g || !act;
@@ -1392,7 +1406,7 @@ function renderEfforts(wantEffort) {
   const prev = wantEffort || '';
   const m = providerInfo(pId)?.models?.find(x => x.id === mId);
   const list = mId && m?.efforts?.length ? m.efforts : [];
-  ef.hidden = !!groupInfo() || !list.length;
+  ef.hidden = comparing() || !!groupInfo() || !list.length;
   ef.replaceChildren(el('option', '', '默认强度')); ef.firstChild.value = '';
   for (const x of list) { const o = el('option', '', x); o.value = x; ef.append(o) }
   ef.value = list.includes(prev) ? prev : '';
@@ -1519,7 +1533,9 @@ async function send(e) {
   if (!S.options) return setErr(S.optErr || '正在检查可用的 AI，请稍等。');
   const grp = structuredClone(groupInfo());
   if (grp && (grp.members.length < 2 || !grp.members.includes(grp.host))) return setErr('群聊至少选两家，并从中选主持人。');
-  if (!grp && !providerInfo(provider)?.ok) return setErr('请先选一个能用的 AI。');
+  const providers = comparing() && compare.choices();
+  if (providers && providers.length < 2) return setErr('请至少选两家来对比。');
+  if (!providers && !grp && !providerInfo(provider)?.ok) return setErr('请先选一个能用的 AI。');
   if ((S.run?.active || reviewBusy(S.run?.review)) && pendingSwitch()) return setErr('等这一轮做完再换。');
   const model = $('model').value || undefined;
   const effort = !$('effort').hidden && $('effort').value ? $('effort').value : undefined;
@@ -1552,7 +1568,8 @@ async function send(e) {
   let failed = null, confirmed = false;
   try {
     const changes = grp ? {} : { provider, role }; // 每次都写明：别的窗口可能已经换过人
-    const res = await withForce(force => isNew ? api('/api/chats', { ...(grp ? { grp } : changes), cwd, text, images, ...choice, ...(force && { force: true }) }, 'POST')
+    const res = providers ? await api('/api/compares', { providers, cwd, text, images }, 'POST')
+      : await withForce(force => isNew ? api('/api/chats', { ...(grp ? { grp } : changes), cwd, text, images, ...choice, ...(force && { force: true }) }, 'POST')
       : api(`/api/threads/${targetId}/send`, { text, images, ...changes, ...choice, ...(mode && { mode }), ...(force && { force: true }) }, 'POST'), words => putBack(key, words.join('\n\n')));
     if (res != null) {
       confirmed = true;
@@ -1568,7 +1585,10 @@ async function send(e) {
       removeLocal(sendKey);
     }
     if (res == null) failed = { silent: true }; // 确认框里点了取消
-    else if (isNew) {
+    else if (providers) {
+      dropPending(p); lazyThreads();
+      if (token === S.token && S.newChat) compare.show(res.id);
+    } else if (isNew) {
       if (picked && !grp && model && !S.drafts.has(res.threadId)) S.drafts.set(res.threadId, { text: '', picked: true, model: model || '', effort: effort || '' });
       setRunning(res.threadId, true); lazyThreads();
       p.key = res.threadId; // 这句话跟着新会话走，直播或记录里出现前一直留着
@@ -1746,7 +1766,12 @@ function scheduleFlowRefresh() {
   clearTimeout(flowTimer);
   flowTimer = setTimeout(() => { flowTimer = null; if (S.flowId) refreshFlow() }, 1000);
 }
+const compare = comparePage({ $, el, api, NAME, markdown, copyButton, open, putBack, readLocal, storeLocal, row, time,
+  enter: id => enterFlows('compare', id), renderList, reload: () => { lazyThreads(); lazyInbox() } });
+$('back-compare').onclick = () => compare.show(S.run.compareId);
 function leaveFlows() {
+  compare.leave();
+  $('back-compare').hidden = true;
   cancelFlowRefresh();
   Object.assign(S, { flowView: '', flowId: null, flow: null });
   $('settings').hidden = $('flows').hidden = true;
@@ -1757,10 +1782,11 @@ function enterFlows(view, id) {
   silence();
   storeLocal('thread', '');
   saveDraft(); saveView(); leaveFlows(); dropHold();
-  Object.assign(S, { cur: null, thread: null, items: [], older: false, newer: false, run: null, newChat: false, fromFlow: null, flowView: view, flowId: id || null, flow: null });
+  Object.assign(S, { cur: null, thread: null, items: [], older: false, newer: false, run: null, newChat: false, fromFlow: null, flowView: view, flowId: view === 'compare' ? null : id || null, flow: null });
   document.body.classList.add('reading');
   finishName(false); actions.hidePopover();
   $('head').hidden = $('newbox').hidden = $('stage').hidden = $('foot').hidden = $('latest').hidden = true;
+  if (view === 'compare') { ++S.token; return }
   if (view === 'settings') { renderList(); return }
   $('flows').hidden = false;
   $('flows-btn').setAttribute('aria-current', 'true');
@@ -1960,6 +1986,8 @@ const lazyThreads = later(loadThreads, 800), lazyRefresh = later(refresh, 250), 
 let resuming = null;
 function connect() {
   const es = new EventSource('/api/events');
+  es.addEventListener('compare', e => { const { id, ended } = JSON.parse(e.data); compare.schedule(); lazyThreads(); lazyInbox(); if (ended) notifyEnd(id) });
+  for (const name of ['open', 'resync']) es.addEventListener(name, () => { compare.schedule(); lazyThreads() });
   es.addEventListener('thread.updated', e => { lazyThreads(); lazyStatus(); const id = JSON.parse(e.data).threadId; if (resuming?.id === id) resuming.changed = true; if (id === S.cur) lazyRefresh(); if (S.flowId) scheduleFlowRefresh() });
   es.addEventListener('progress', () => { lazyStatus(); lazyThreads() });
   es.addEventListener('resync', () => { reloadItems(); reloadSettings(); lazyThreads(); lazyStatus(); lazyRefresh(); if (S.cur) loadRun(S.cur, S.token); if (S.flowId) scheduleFlowRefresh() });
@@ -1967,6 +1995,7 @@ function connect() {
   es.addEventListener('quota', () => { lazyStatus(); if (S.cur && S.run?.runs?.[0]?.status === 'error') loadRun(S.cur, S.token) }); // 出错后才查到额度满了，那张卡片也要跟着变
   es.addEventListener('live', e => {
     const { threadId, active } = JSON.parse(e.data);
+    if (compare.id) compare.live(threadId, active);
     if (resuming?.id === threadId) resuming.changed = true;
     setRunning(threadId, !!active);
     if (threadId !== S.cur || S.newChat) return;
@@ -1983,6 +2012,7 @@ function connect() {
   let resyncing = false;
   es.addEventListener('delta', e => {
     const d = JSON.parse(e.data);
+    if (compare.id) compare.delta(d);
     if (d.threadId !== S.cur || S.newChat) return;
     const act = S.run?.active, b = act?.live?.[d.i];
     if (act && act.runId === d.runId && b && b.text.length === d.at) { b.text += d.text; latest(true); scheduleLive(); return }
@@ -1995,6 +2025,7 @@ function connect() {
     lazyInbox();
     if (S.flowId) scheduleFlowRefresh();
     const { threadId, ended } = JSON.parse(e.data);
+    if (compare.id) compare.schedule(threadId);
     if (ended) notifyEnd(ended);
     lazyThreads();
     if (threadId === S.cur && !S.newChat) { loadRun(threadId, S.token); lazyRefresh() }
@@ -2172,10 +2203,10 @@ document.addEventListener('keydown', e => {
   if (!e.altKey && !(focus === q && dir === 1 || focus.matches('#list .row'))) return;
   const rows = [...$('list').querySelectorAll('.row')];
   const hit = listCache.get('s:' + S.cur + ':' + S.openOrd)?.node;
-  const index = e.altKey ? rowIndex(rows, hit, S.cur) : rows.indexOf(focus);
+  const index = e.altKey ? rowIndex(rows, hit, S.cur || compare.id) : rows.indexOf(focus);
   e.preventDefault();
   if (e.altKey && index < 0) {
-    const group = [...listCache.values()].find(c => c.ids?.includes(S.cur));
+    const group = [...listCache.values()].find(c => c.ids?.includes(S.cur || compare.id));
     if (group) {
       const pos = rows.findIndex(r => group.node.compareDocumentPosition(r) & Node.DOCUMENT_POSITION_FOLLOWING);
       rows[(pos < 0 ? rows.length : pos) - (dir < 0 ? 1 : 0)]?.click();
@@ -2253,7 +2284,7 @@ $('list').oncontextmenu = e => {
   const node = e.target.closest('.row'); if (!node) return;
   e.preventDefault();
   const id = node.dataset.id, t = S.threads.find(x => x.id === id);
-  const entries = [
+  const entries = node.dataset.compare ? [['打开对比', 'O', 'compare', () => compare.show(id)]] : [
     t && [t.pinned ? '取消置顶' : '置顶', 'P', t.pinned ? 'pinned' : 'pin', () => patch({ pinned: !t.pinned }, id)],
     marks.get(id) !== 'running' && (unread.has(id) ? ['标记为已读', 'U', 'check', () => setUnread(id, false)] : ['标记为未读', 'U', 'unread', () => setUnread(id, true)]),
     ['改名', 'R', 'edit', viaHead('rename')],
@@ -2347,16 +2378,16 @@ async function notifyEnd(id) {
   if (!settings.notify || window.Notification?.permission !== 'granted') return;
   try {
     const { items } = await api('/api/inbox');
-    const item = items.find(i => i.runId === id);
+    const item = items.find(i => (i.compareId || i.runId) === id);
     if (!item) return;
-    const watching = S.cur === item.threadId && !document.hidden && document.hasFocus() &&
-      !$('stage').hidden && $('stage').getClientRects().length && !$('inbox').open;
+    const watching = !document.hidden && document.hasFocus() && !$('inbox').open && (item.compareId ? compare.id === id :
+      S.cur === item.threadId && !$('stage').hidden && $('stage').getClientRects().length);
     const body = notificationBody(item.kind, settings.notify, !!watching, notified.has(id + item.kind));
     notified.add(id + item.kind); // 做完之后又要你定，还得再说一声
     if (notified.size > 500) notified.delete(notified.values().next().value);
     if (!body) return;
     const n = new Notification(item.title || '新会话', { body, tag: id });
-    n.onclick = () => { window.focus(); n.close(); $('inbox').close(); open(item.threadId) };
+    n.onclick = () => { window.focus(); n.close(); $('inbox').close(); item.compareId ? compare.show(id) : open(item.threadId) };
   } catch { }
 }
 let runningChanges = null, inboxVersion = 0, itemsToRead = [];
@@ -2383,8 +2414,8 @@ function showInbox() {
   const labels = { needs_you: '要你定', error: '出了错', done: '已完成' };
   for (const i of itemsToRead) {
     const b = el('button', 'flow-row');
-    b.append(el('strong', 'flow-title', i.title || '未命名'), el('span', 'flow-meta', [labels[i.kind], NAME[i.provider], time(i.at)].join(' · ')), el('span', '', i.text));
-    b.onclick = () => { $('inbox').close(); open(i.threadId) };
+    b.append(el('strong', 'flow-title', i.title || '未命名'), el('span', 'flow-meta', [labels[i.kind], NAME[i.provider], time(i.at)].filter(Boolean).join(' · ')), el('span', '', i.text));
+    b.onclick = () => { $('inbox').close(); i.compareId ? compare.show(i.compareId) : open(i.threadId) };
     box.append(b);
   }
   if (!itemsToRead.length) box.append(el('p', 'note', '都处理好了。'));
@@ -2448,6 +2479,7 @@ function renderWelcome() {
 async function resume() {
   const id = readLocal('thread');
   if (S.token || document.activeElement === $('q')) return;
+  if (id?.startsWith('compare.')) return compare.show(id.slice(8));
   if (id === '__new__') return openNewChat();
   if (!id || !/^[\w.-]+$/.test(id)) return;
   try {
