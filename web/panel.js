@@ -1,0 +1,1052 @@
+import { tokens, csv, references, locationOf, products, changedWords } from './code.js'
+
+export function sidePanel({ $, el, api, NAME, markdown, undoRun, readLocal, storeLocal, running, folder, quote }) {
+  const root = $('panel'), toggle = $('panel-toggle'), shade = $('panel-shade'), main = $('main')
+  const sessions = new Map(), labels = ['成品','改动','文件','任务']
+  const button = (name, click, icon) => {
+    const b = el('button', icon ? 'ico' : '', name)
+    b.type = 'button'
+    b.onclick = click
+    if (icon) {
+      b.dataset.icon = icon
+      b.title = name
+      b.setAttribute('aria-label', name)
+    }
+    return b
+  }
+  function field(name, type = 'text') {
+    const input = el('input')
+    input.type = type
+    input.placeholder = name
+    input.setAttribute('aria-label', name)
+    return input
+  }
+  const row = (...items) => {
+    const bar = el('div','panel-row')
+    bar.append(...items)
+    return bar
+  }
+  const hint = text => el('p','panel-hint',text)
+  const encode = encodeURIComponent
+  const grip = el('div','panel-grip'), tabs = el('div','panel-row panel-tabs')
+  const zoom = button('放大', () => maximize(!large), 'enlarge')
+  const close = button('关闭面板', hide, 'close')
+  const sections = labels.map((label,i) => {
+    const tab = button(label, () => select(i))
+    tab.setAttribute('role','tab')
+    tab.id = 'panel-tab-'+i
+    tabs.append(tab)
+    return tab
+  })
+  tabs.setAttribute('role','tablist')
+  tabs.setAttribute('aria-label','面板内容')
+  root.append(grip, row(tabs,zoom,close))
+  let current, opened = false, large = false, width = Number(readLocal('panel-width')) || 45
+  let epoch = 0, narrow = false, picking
+  const menu = el('div','panel-menu')
+  menu.popover = 'auto'
+  menu.setAttribute('role','menu')
+  document.body.append(menu)
+  menu.onkeydown = e => {
+    if (e.key === 'Escape') {
+      e.preventDefault()
+      menu.hidePopover()
+      menu.back?.focus()
+    } else if (['ArrowUp','ArrowDown'].includes(e.key)) {
+      e.preventDefault()
+      const actions = [...menu.querySelectorAll('button')]
+      actions.at((actions.indexOf(e.target)+(e.key === 'ArrowDown' ? 1 : -1)) % actions.length)?.focus()
+    }
+  }
+  let selection
+  const ask = button('问 AI', () => insert(selection))
+  ask.className = 'panel-ask'
+  ask.hidden = true
+  root.append(ask)
+
+  function layout() {
+    const available = document.body.clientWidth - main.offsetLeft
+    narrow = available < 900
+    const size = large || innerWidth <= 600 ? available : narrow ? available * .88 :
+      Math.max(340, Math.min(available - 420, available * width / 100))
+    document.body.style.setProperty('--panel-width',size+'px')
+    document.body.classList.toggle('panel-open', opened)
+    document.body.classList.toggle('panel-overlay', narrow || large)
+    shade.hidden = !opened || !(narrow || large)
+    grip.hidden = narrow || large
+    root.inert = !opened
+    toggle.setAttribute('aria-expanded',opened)
+  }
+  function maximize(value) {
+    large = value
+    zoom.textContent = zoom.title = value ? '缩小' : '放大'
+    zoom.setAttribute('aria-label',zoom.title)
+    zoom.dataset.icon = value ? 'restore' : 'enlarge'
+    layout()
+  }
+  function resize(value) {
+    width = Math.max(25,Math.min(75,value))
+    storeLocal('panel-width',String(width))
+    layout()
+  }
+  grip.onpointerdown = e => grip.setPointerCapture(e.pointerId)
+  grip.onpointermove = e => {
+    if (grip.hasPointerCapture(e.pointerId)) resize(100*(innerWidth-e.clientX)/(innerWidth-main.offsetLeft))
+  }
+  grip.ondblclick = () => resize(45)
+  window.addEventListener('resize',layout)
+  shade.onclick = hide
+  toggle.onclick = () => opened ? hide() : show()
+  function hide() {
+    epoch++
+    pick(false)
+    opened = false
+    if (current) rest(current)
+    ask.hidden = true
+    if (menu.matches(':popover-open')) menu.hidePopover()
+    maximize(false)
+    if (root.contains(document.activeElement) || document.activeElement === document.body) toggle.focus()
+  }
+  function session(id) {
+    if ((current?.id ?? null) === id) return
+    if (current) {
+      current.resume = opened
+      hide()
+      current.box.remove()
+      // 只保留最近使用的会话，未保存的文件始终留着。
+      if (![...current.docs.values()].some(d => d.dirty) && sessions.size > 12) sessions.delete(current.id)
+    }
+    current = null
+    toggle.hidden = !id
+    toggle.classList.remove('has-news','has-draft')
+    if (!id) return
+    if (!sessions.has(id)) sessions.set(id, create(id))
+    current = sessions.get(id)
+    current.wasRunning = running()
+    root.append(current.box)
+    current.faint.forEach((v,i) => sections[i].classList.toggle('dim',v))
+    badge()
+    if (current.resume) show()
+    else layout()
+  }
+  function create(id) {
+    const box = el('div','panel-stack')
+    const panes = labels.map((label,i) => {
+      const pane = el('div','panel-pane')
+      pane.setAttribute('role','tabpanel')
+      pane.setAttribute('aria-labelledby',sections[i].id)
+      pane.id = 'pane-'+i
+      box.append(pane)
+      return pane
+    })
+    const s = { id, box, panes, tab:0, docs:new Map(), faint:[true,true,false,true], runs:[], urls:new Set(), pending:new Map(), cache:new Map() }
+    setupFiles(s)
+    setupChanges(s)
+    setupProducts(s)
+    return s
+  }
+  // 四个页签是所有会话共用的，哪个该淡每个会话自己记
+  function faint(s,i,empty) {
+    s.faint[i] = empty
+    if (s === current) sections[i].classList.toggle('dim',empty)
+  }
+  // 面板收起来，网页和音视频也停下；再打开时重新载入
+  function rest(s) {
+    if (s.product.querySelector('iframe,video,audio')) { s.displayed = null; s.product.replaceChildren() }
+    for (const d of s.docs.values()) if (!d.dirty && d.area?.querySelector('iframe,video,audio')) { d.failed = true; d.area.replaceChildren() }
+  }
+  window.addEventListener('beforeunload', e => {
+    if ([...sessions.values()].some(s => [...s.docs.values()].some(d => d.dirty))) e.preventDefault()
+  })
+  function badge() {
+    toggle.classList.toggle('has-news',!!current.news)
+    toggle.classList.toggle('has-draft',[...current.docs.values()].some(d => d.dirty))
+  }
+  function show(tab = current?.tab) {
+    if (!current) return
+    opened = true
+    current.news = false
+    badge()
+    layout()
+    select(tab)
+  }
+  function select(index) {
+    const s = current
+    pick(false)
+    ask.hidden = true
+    s.tab = index
+    s.panes.forEach((pane,i) => {
+      pane.hidden = i !== index
+      sections[i].setAttribute('aria-selected', i === index)
+      sections[i].setAttribute('aria-controls',pane.id)
+      sections[i].tabIndex = i === index ? 0 : -1
+    })
+    if (index === 0 && (s.chosen || s.products?.length)) s.openProduct(s.chosen || s.products[0])
+    if (index === 1 && s.diffKey && !s.diff.hidden && !s.diff.lastChild.childElementCount) {
+      const params = new URLSearchParams(s.diffKey.split('?')[1])
+      showDiff(s,params.get('run'),params.get('path'))
+      return
+    }
+    if (index === 2) {
+      if (!s.tree.childElementCount || s.tree.dataset.failed) list(s,'',s.tree)
+      if (s.active) openFile(s,s.active)
+    }
+    refresh(s)
+  }
+  function keydown(e) {
+    if (opened && e.key === 'Escape' && menu.matches(':popover-open')) return true
+    if (e.ctrlKey && e.key === '\\' && current) {
+      e.preventDefault()
+      if (!e.repeat) toggle.click()
+      return true
+    }
+    if (!opened) return false
+    if (e.altKey && ['ArrowLeft','ArrowRight'].includes(e.key)) {
+      e.preventDefault()
+      resize(width + (e.key === 'ArrowLeft' ? 3 : -3))
+      return true
+    }
+    if (e.key !== 'Escape') return false
+    if (e.target.closest?.('[role=menu],[popover]')) return false
+    if (document.querySelector(':popover-open,.q-pop:not([hidden])') || !$('mentions').hidden) return false
+    const target = e.target
+    if (target.matches('textarea,input,select,[contenteditable=true]')) {
+      if (!root.contains(target)) return false
+      target.blur()
+    } else if (picking) pick(false)
+    else if (!ask.hidden) ask.hidden = true
+    else if (large) maximize(false)
+    else if (narrow) hide()
+    else return root.contains(target)
+    e.preventDefault()
+    return true
+  }
+  root.addEventListener('keydown', e => {
+    const group = e.target.closest('[role=tablist],[role=tree]')
+    if (!group || !['ArrowDown','ArrowUp','ArrowLeft','ArrowRight','Home','End'].includes(e.key)) return
+    e.preventDefault()
+    const items = [...group.querySelectorAll('[role=tab],[role=treeitem]')].filter(n => n.getClientRects().length)
+    const i = items.indexOf(e.target)
+    const expanded = e.target.getAttribute('aria-expanded')
+    if (expanded != null && (e.key === 'ArrowRight' && expanded === 'false' || e.key === 'ArrowLeft' && expanded === 'true')) {
+      e.target.click()
+      return
+    }
+    const next = e.key === 'Home' ? 0 : e.key === 'End' ? items.length-1 : (i+(/Left|Up/.test(e.key) ? -1 : 1)+items.length)%items.length
+    items[next]?.focus()
+    if (group.getAttribute('role') === 'tablist') items[next]?.click()
+  })
+
+  // 同一会话同一地址只保留一个请求，旧一代的响应不能再写回界面。
+  function request(s, path, target, done, error) {
+    if (!opened || current !== s) return
+    const version = epoch
+    const pending = s.pending.get(path)
+    if (pending?.version === version) {
+      if (pending.target !== target) return pending.promise.then(() => {
+        if (version === epoch && target?.isConnected) return request(s,path,target,done,error)
+      })
+      return pending.promise
+    }
+    const loading = hint('正在读…')
+    const timer = setTimeout(() => {
+      if (version === epoch && target && !target.childElementCount) target.append(loading)
+    },200)
+    const promise = api('/api/threads/'+s.id+'/'+path).then(data => {
+      if (version === epoch) done(data)
+    }).catch(e => {
+      if (version !== epoch) return
+      if (error) error(e)
+      else if (target) {
+        target.dataset.failed = '1'
+        target.replaceChildren(hint(e.message))
+      }
+    }).finally(() => {
+      clearTimeout(timer)
+      loading.remove()
+      if (s.pending.get(path)?.promise === promise) s.pending.delete(path)
+    })
+    s.pending.set(path,{version,promise,target})
+    return promise
+  }
+  function refresh(s) {
+    for (const name of ['changes','tasks']) {
+      const box = name === 'changes' ? s.cards : s.panes[3]
+      request(s,name,box,data => {
+        const signature = JSON.stringify(data)
+        if (s[name] === signature && !box.dataset.failed) return
+        delete box.dataset.failed
+        s[name] = signature
+        const y = box.scrollTop
+        if (name === 'changes') {
+          s.runs = data.changes
+          s.products = products(s.runs)
+          paintChanges(s)
+          paintProducts(s)
+        } else {
+          faint(s,3,!data.items.length)
+          box.replaceChildren(...data.items.map(item => el('div','panel-task '+item.status,
+            ({done:'✓ 已做完',doing:'● 正在做',todo:'○ 待办'})[item.status]+'　'+item.text)))
+          if (!data.items.length) box.append(hint('AI 还没列任务。'))
+        }
+        box.scrollTop = y
+      })
+    }
+  }
+  setInterval(() => {
+    if (!opened || document.hidden) return
+    if (running()) {
+      current.wasRunning = true
+      refresh(current)
+    }
+    if (current.tab === 0 && current.chosen && !picking && !current.product.querySelector('iframe,video,audio')) current.openProduct(current.chosen)
+    if (current.tab === 2 && current.active) checkFile(current,current.docs.get(current.active))
+  },2000)
+  function finished(runId, changed) {
+    if (!current || current.lastRun === runId) return
+    const initial = !current.lastRun
+    current.lastRun = runId
+    if (!current) return
+    if (opened) refresh(current)
+    else if (changed && (!initial || current.wasRunning)) { current.news = true; badge() }
+  }
+
+  function insert(text) {
+    if (narrow) hide()
+    else if (large) maximize(false)
+    ask.hidden = true
+    quote(text+'\n')
+    const input = $('input')
+    input.focus()
+    input.setSelectionRange(input.value.length,input.value.length)
+  }
+  function fileButton(path,run,line) {
+    const b = button(path, () => {
+      if (!current) return
+      if (run) showDiff(current,run,path)
+      else go(path,line)
+    })
+    b.className = 'panel-link'
+    b.title = path
+    return b
+  }
+  function link(node) {
+    for (const a of node.querySelectorAll?.('a[href]') || []) {
+      try {
+        const url = new URL(a.href)
+        if (['localhost','127.0.0.1'].includes(url.hostname)) current?.urls.add(url.href)
+      } catch {}
+    }
+    for (const a of node.querySelectorAll?.('a[href]') || []) {
+      const url = new URL(a.href)
+      if (['localhost','127.0.0.1'].includes(url.hostname)) current?.urls.add(url.href)
+      const ref = locationOf(decodePath(url.pathname),folder())
+      if (!ref || !/\.(png|jpe?g|gif|webp|svg|avif|bmp)$/i.test(ref.path)) continue
+      if (url.origin !== location.origin && !['localhost','127.0.0.1'].includes(url.hostname)) continue
+      const b = button(ref.path, () => current?.showImage(ref.path))
+      b.className = 'panel-link'
+      b.textContent = a.textContent
+      a.replaceWith(b)
+    }
+    const walker = document.createTreeWalker(node,NodeFilter.SHOW_TEXT)
+    const nodes = []
+    while (walker.nextNode()) nodes.push(walker.currentNode)
+    for (const t of nodes) {
+      const parent = t.parentElement
+      if (parent?.closest('button,a,textarea')) continue
+      const raw = t.data
+      const address = raw.match(/https?:\/\/(?:localhost|127\.0\.0\.1):\d+(?:\/[^\s<>"'，。]*)?/gi)
+      for (const url of address || []) current?.urls.add(url)
+      const title = parent?.closest('code[title]')?.title
+      const exact = title && locationOf(decodePath(title),folder())
+      const refs = exact ? [{...exact,index:0,label:raw}] : references(raw,folder())
+      if (!refs.length) continue
+      const fragment = document.createDocumentFragment()
+      let pos = 0
+      for (const ref of refs) {
+        const b = fileButton(ref.path,null,ref.line)
+        if (!ref.line && /\.(png|jpe?g|gif|webp|bmp|avif|svg|ico)$/i.test(ref.path)) {
+          b.onclick = () => current?.showImage(ref.path)
+        }
+        b.textContent = ref.label
+        fragment.append(raw.slice(pos,ref.index),b)
+        pos = ref.index+ref.label.length
+      }
+      fragment.append(raw.slice(pos))
+      t.replaceWith(fragment)
+    }
+  }
+  function decodePath(text) {
+    try { return decodeURIComponent(text) } catch { return text }
+  }
+  function go(path,line) {
+    if (!current) return
+    show(2)
+    openFile(current,path,line)
+  }
+
+  function setupFiles(s) {
+    const search = field('搜文件名','search'), left = el('div','panel-tree'), right = el('div','panel-column')
+    const tree = s.tree = el('div'), results = el('div')
+    tree.setAttribute('role','tree')
+    tree.setAttribute('aria-label','会话文件')
+    const strip = s.strip = el('div','panel-row panel-strip')
+    const preview = s.preview = el('div','panel-column')
+    strip.setAttribute('role','tablist')
+    strip.setAttribute('aria-label','打开的文件')
+    left.append(search,tree,results)
+    right.append(strip,preview)
+    s.panes[2].classList.add('panel-files')
+    s.panes[2].append(left,right)
+    let timer
+    search.oninput = () => {
+      clearTimeout(timer)
+      const query = search.value.trim()
+      results.hidden = !query
+      tree.hidden = !!query
+      if (query) timer = setTimeout(() => request(s,'find?q='+encode(query),results,data => {
+        if (query !== search.value.trim()) return
+        results.replaceChildren(...data.results.filter(f => !f.dir).map(f => entry(s,f.path,f.path)))
+        if (!data.results.length) results.append(hint('没找到。'))
+        if (data.truncated) results.append(hint('只列了一部分。'))
+      }),220)
+    }
+  }
+  function entry(s,path,label) {
+    const b = button(label, () => openFile(s,path))
+    b.title = path
+    b.className = 'panel-entry'
+    b.oncontextmenu = e => {
+      e.preventDefault()
+      const copy = button('复制路径', async () => {
+        try { await navigator.clipboard.writeText(path); menu.hidePopover() }
+        catch { copy.textContent = '请手动复制：'+path }
+      })
+      const reveal = button('在资源管理器里显示', () => {
+        menu.replaceChildren(hint('在资源管理器地址栏粘贴这个路径：'))
+        const address = field('文件路径')
+        address.value = [folder(),path].filter(Boolean).join('\\').replaceAll('/','\\')
+        menu.append(address)
+        address.select()
+      })
+      for (const action of [copy,reveal]) action.setAttribute('role','menuitem')
+      menu.replaceChildren(copy,reveal)
+      menu.back = b
+      menu.showPopover()
+      menu.style.left = Math.max(0,Math.min(innerWidth-menu.offsetWidth,e.clientX))+'px'
+      menu.style.top = Math.max(0,Math.min(innerHeight-menu.offsetHeight,e.clientY))+'px'
+      copy.focus()
+    }
+    return b
+  }
+  function list(s,dir,group) {
+    request(s,'files?dir='+encode(dir),group,data => {
+      delete group.dataset.failed
+      if (!dir) faint(s,2,!data.files.length)
+      group.replaceChildren()
+      for (const f of data.files) {
+        const path = dir ? dir+'/'+f.name : f.name
+        const b = entry(s,path,f.name)
+        b.setAttribute('role','treeitem')
+        b.classList.toggle('dim',!!f.quiet)
+        if (f.changed.length) {
+          b.classList.add('p-'+f.changed[0])
+          b.title += ' · '+f.changed.map(p => NAME[p]).join('、')
+        }
+        group.append(b)
+        if (!f.dir) continue
+        const sub = el('div','panel-branch')
+        sub.hidden = true
+        sub.setAttribute('role','group')
+        b.setAttribute('aria-expanded','false')
+        b.dataset.icon = 'chevron'
+        b.oncontextmenu = null
+        b.onclick = () => {
+          sub.hidden = !sub.hidden
+          b.setAttribute('aria-expanded',!sub.hidden)
+          if (!sub.hidden && (!sub.childElementCount || sub.dataset.failed)) list(s,path,sub)
+        }
+        group.append(sub)
+      }
+      if (!data.files.length) group.append(hint('文件夹是空的。'))
+      if (data.truncated) group.append(hint('只列了前 2000 项。'))
+    })
+  }
+  function titles(s) {
+    for (const [path,d] of s.docs) {
+      d.tab.textContent = (d.dirty ? '● ' : '')+path.split('/').at(-1)
+      d.tab.setAttribute('aria-selected',s.active === path)
+      d.tab.tabIndex = s.active === path ? 0 : -1
+      d.box.hidden = s.active !== path
+    }
+    if (current === s) badge()
+  }
+  function openFile(s,path,line) {
+    let doc = s.docs.get(path)
+    if (!doc) {
+      const tab = button('', () => openFile(s,path)), box = el('div','panel-column')
+      tab.title = path
+      tab.setAttribute('role','tab')
+      const item = row(tab,button('关闭 '+path, () => {
+        if (doc.dirty && !confirm('放弃对 '+path+' 的修改？')) return
+        s.docs.delete(path)
+        item.remove()
+        box.remove()
+        if (s.active === path) {
+          s.active = [...s.docs.keys()].at(-1)
+          if (s.active) openFile(s,s.active)
+        }
+        titles(s)
+      },'close'))
+      s.strip.append(item)
+      s.preview.append(box)
+      doc = { path,tab,box }
+      s.docs.set(path,doc)
+    }
+    s.active = path
+    if (line) {
+      doc.jump = line
+      if (doc.data && !doc.scroll && !doc.dirty && doc.data.text != null) {
+        doc.raw = true
+        drawFile(s,doc)
+      }
+    }
+    titles(s)
+    doc.tab.scrollIntoView({block:'nearest',inline:'nearest'})
+    doc.scroll?.()
+    checkFile(s,doc)
+  }
+  function checkFile(s,d) {
+    if (!d || d.saving) return
+    request(s,'file?path='+encode(d.path),d.box,data => {
+      if (s.docs.get(d.path) !== d || d.saving) return
+      if (d.data?.hash === data.hash && !d.failed) {
+        if (d.asked) { d.asked = null; d.note.textContent = ''; d.box.querySelector('.panel-latest')?.remove() }
+        return
+      }
+      d.failed = false
+      if (d.dirty || d.editor === document.activeElement) {
+        d.latest = data
+        conflict(s,d)
+      } else {
+        const top = d.area?.querySelector('.panel-code')?.scrollTop || d.area?.scrollTop || 0
+        d.data = data
+        drawFile(s,d)
+        if (top && !d.jump) {
+          const view = d.area.querySelector('.panel-code') || d.area
+          view.scrollTop = top
+          view.paint?.()
+        }
+      }
+    }, e => {
+      d.failed = true
+      if (d.note) d.note.textContent = e.message
+      else d.box.replaceChildren(hint(e.message))
+    })
+  }
+  function conflict(s,d) {
+    // 看的是哪一版，「采用」和「盖掉」就只对那一版；又变了要重新看
+    const latest = d.latest
+    if (d.asked === latest.hash) return
+    d.asked = latest.hash
+    d.box.querySelector('.panel-latest')?.remove()
+    d.note.replaceChildren('文件变了。', button('看看新的', () => {
+      const view = el('div','panel-latest')
+      view.append(row(button('回去修改', () => view.remove()),button('采用新版', () => {
+        d.dirty = false
+        d.data = latest
+        d.asked = null
+        drawFile(s,d)
+        titles(s)
+      })))
+      if (latest.text != null) view.append(codeView(latest.text,d.path))
+      else view.append(hint('新版不是文字。'))
+      d.box.append(view)
+      view.querySelector('.panel-code')?.paint()
+    }),button('用我的盖掉', () => save(s,d,latest.hash)))
+  }
+  async function save(s,d,hash = d.data.hash) {
+    if (d.saving || !d.dirty || !opened || s !== current) return
+    if (s.docs.get(d.path) !== d) return
+    const text = d.editor.value
+    d.saving = true
+    d.save.disabled = true
+    try {
+      const result = await api('/api/threads/'+s.id+'/file',{path:d.path,hash,text},'POST')
+      // 中途关了面板、切了会话也要记下来，不然回来会把自己存的当成别人改的
+      Object.assign(d.data,result,{text})
+      d.asked = null
+      d.box.querySelector('.panel-latest')?.remove()
+      d.dirty = d.editor.value !== text
+      d.save.hidden = !d.dirty
+      d.note.textContent = '已保存'
+      titles(s)
+    } catch (e) {
+      d.note.textContent = e.message
+      d.asked = null
+      d.saving = false
+      if (e.status === 409) checkFile(s,d)
+    } finally {
+      d.saving = false
+      d.save.disabled = false
+    }
+  }
+  function drawFile(s,d) {
+    const f = d.data, tools = el('div','panel-row'), area = d.area = el('div','panel-area')
+    d.note = el('div','panel-note')
+    d.note.setAttribute('role','status')
+    d.box.replaceChildren(tools,d.note,area)
+    d.editor = null
+    d.scroll = null
+    if (f.truncated) d.note.textContent = '只显示开头，不能改。'
+    else if (f.mixed) d.note.textContent = '这份文件里有两种换行，改了会弄乱，只能看。'
+    if (f.text != null) {
+      const rendered = ['markdown','html','csv','image'].includes(f.kind) && (f.url || ['markdown','csv'].includes(f.kind))
+      if (rendered) tools.append(button(d.raw ? '看预览' : '看原文', () => {
+        d.raw = !d.raw
+        drawFile(s,d)
+      }))
+      if (!d.raw && rendered && !d.jump) { preview(s,area,f); return }
+      const showCode = () => {
+        const code = codeView(f.text,d.path)
+        d.scroll = () => {
+          if (d.jump) {
+            code.scrollTop = Math.max(0,(d.jump-6)*23)
+            code.mark = d.jump
+            d.jump = 0
+            code.querySelector('.here')?.classList.remove('here')
+            code.querySelector('[data-line="'+code.mark+'"]')?.classList.add('here')
+          }
+          code.paint()
+        }
+        area.replaceChildren(code)
+        d.scroll()
+      }
+      showCode()
+      if (!f.truncated && !f.mixed) tools.append(button('编辑', e => {
+        const editor = d.editor = el('textarea','panel-editor')
+        editor.value = f.text
+        editor.wrap = 'off'
+        editor.spellcheck = false
+        editor.dataset.path = d.path
+        editor.setAttribute('aria-label',d.path)
+        const top = area.firstChild.scrollTop
+        area.replaceChildren(editor)
+        editor.scrollTop = top
+        editor.focus()
+        d.scroll = () => {
+          if (d.jump) { editor.scrollTop = (d.jump-1)*23; d.jump = 0 }
+        }
+        const saveBtn = d.save = button('保存', () => save(s,d))
+        saveBtn.hidden = true
+        tools.replaceChildren(saveBtn,button('看代码', () => {
+          if (d.dirty) {
+            const code = codeView(editor.value,d.path)
+            area.append(code)
+            editor.hidden = true
+            const back = button('继续编辑', () => {
+              code.remove()
+              editor.hidden = false
+              back.replaceWith(editBack)
+              editor.focus()
+            })
+            const editBack = tools.lastChild
+            editBack.replaceWith(back)
+          } else drawFile(s,d)
+        }))
+        editor.oninput = () => {
+          d.dirty = editor.value !== d.data.text.replace(/\r\n?/g,'\n')
+          saveBtn.hidden = !d.dirty
+          titles(s)
+        }
+        editor.onkeydown = event => {
+          if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 's') {
+            event.preventDefault()
+            save(s,d)
+          }
+        }
+      }))
+    } else preview(s,area,f)
+  }
+
+  // 固定行高，视窗两边各留几行。滚动时保留重叠的节点和选区。
+  function codeView(text,path) {
+    const view = el('div','panel-code'), sheet = el('div','panel-sheet')
+    const lines = text.split(/\r\n?|\n/)
+    sheet.style.height = lines.length*23+'px'
+    view.tabIndex = 0
+    view.dataset.path = path
+    view.append(sheet)
+    const visible = new Map()
+    view.paint = () => {
+      const first = Math.max(0,Math.floor(view.scrollTop/23)-12)
+      const last = Math.min(lines.length,first+Math.ceil(view.clientHeight/23)+26)
+      for (const [i,node] of visible) if (i<first || i>=last) { node.remove(); visible.delete(i) }
+      for (let i=first;i<last;i++) {
+        if (visible.has(i)) continue
+        const line = el('div','panel-line')
+        line.dataset.line = i+1
+        if (view.mark === i+1) line.classList.add('here')
+        line.style.top = i*23+'px'
+        for (const [kind,value] of tokens(lines[i],path)) {
+          if (kind) line.append(el('span','tok-'+kind,value))
+          else line.append(value)
+        }
+        sheet.insertBefore(line,visible.get(i+1) || null)
+        visible.set(i,line)
+      }
+    }
+    view.onscroll = view.paint
+    view.paint()
+    return view
+  }
+  new ResizeObserver(() => root.querySelectorAll('.panel-code').forEach(v => v.paint())).observe(root)
+  root.onmouseup = event => {
+    if (event.target === ask) return
+    if (document.activeElement === ask) return
+    const editor = document.activeElement
+    if (editor.matches('.panel-editor') && editor.selectionEnd > editor.selectionStart) {
+      const line = editor.value.slice(0,editor.selectionStart).split('\n').length
+      selection = editor.dataset.path+':'+line+'\n'+editor.value.slice(editor.selectionStart,editor.selectionEnd).split('\n').map(t => '> '+t).join('\n')
+      ask.hidden = false
+      ask.style.left = Math.min(innerWidth-85,editor.getBoundingClientRect().right-84)+'px'
+      ask.style.top = Math.max(0,editor.getBoundingClientRect().top-36)+'px'
+      return
+    }
+    ask.hidden = true
+    const sel = getSelection()
+    if (!sel?.rangeCount) return
+    if (!sel?.rangeCount) return
+    const node = sel.rangeCount ? sel.getRangeAt(0).startContainer.parentElement : null
+    const source = node?.closest('[data-path]')
+    ask.hidden = true
+    if (!source || !root.contains(source) || sel.isCollapsed) return
+    const line = node.closest('[data-line]')?.dataset.line || 1
+    selection = source.dataset.path+':'+line+'\n'+sel.toString().split('\n').map(l => '> '+l).join('\n')
+    const rect = sel.getRangeAt(0).getBoundingClientRect()
+    ask.hidden = false
+    ask.style.left = Math.max(root.offsetLeft, Math.min(innerWidth-85,rect.right))+'px'
+    ask.style.top = Math.max(0,rect.top-36)+'px'
+  }
+
+  function setupChanges(s) {
+    const latest = button('这一轮', () => filter(true)), all = button('整个会话', () => filter(false))
+    const cards = s.cards = el('div','panel-area')
+    const diff = s.diff = el('div','panel-column')
+    diff.hidden = true
+    s.panes[1].append(row(latest,all),cards,diff)
+    function filter(one) {
+      s.one = one
+      latest.setAttribute('aria-pressed',one)
+      all.setAttribute('aria-pressed',!one)
+      diff.hidden = true
+      cards.hidden = false
+      paintChanges(s)
+    }
+    filter(true)
+  }
+  function paintChanges(s) {
+    faint(s,1,!s.runs.length)
+    const cards = s.one ? s.runs.slice(0,1) : s.runs
+    const nodes = cards.map(r => {
+      const key = JSON.stringify(r)
+      if (s.cache.has(key)) return s.cache.get(key)
+      const card = el('article','panel-card')
+      const who = el('b','p-'+r.provider,NAME[r.provider] || r.provider)
+      const header = row(who,el('small','',new Date(r.at).toLocaleString()))
+      if (r.canUndo) header.append(button('撤回这一轮',async e => {
+        await undoRun(r.runId,e.currentTarget)
+        refresh(s)
+      }))
+      if (r.undone) header.append('已撤回')
+      card.append(header,el('p','',r.summary || '这轮没有说明。'))
+      if (r.source === 'tools') card.append(el('small','','从操作记录还原，可能不全'))
+      for (const f of r.files) {
+        const b = fileButton(f.path,r.runId)
+        const item = row(el('small','',({new:'新',gone:'删',edit:'改'})[f.status]),b,
+          el('span','panel-plus','+'+f.add),el('span','panel-minus','−'+f.del))
+        card.append(item)
+      }
+      if (!r.files.length) card.append(hint('这轮没改文件。'))
+      s.cache.set(key,card)
+      return card
+    })
+    if (!nodes.length) nodes.push(hint('还没看到改动。'))
+    s.cards.replaceChildren(...nodes)
+    for (const [key,node] of s.cache) if (!s.cards.contains(node)) s.cache.delete(key)
+  }
+  function showDiff(s,run,path) {
+    s.diff.hidden = true
+    show(1)
+    s.cards.hidden = true
+    s.diff.hidden = false
+    const key = 'diff?run='+encode(run)+'&path='+encode(path)
+    s.diffKey = key
+    const back = button('回到清单', () => {
+      s.diff.hidden = true
+      s.cards.hidden = false
+    },'back')
+    const area = el('div','panel-area')
+    area.dataset.path = path
+    s.diff.replaceChildren(row(back,button(path, () => go(path))),area)
+    request(s,key,area,d => {
+      if (s.diffKey !== key) return
+      if (d.before || d.after) {
+        const pair = el('div','panel-pair'), range = field('左右对比','range')
+        for (const [label,url] of [['改前',d.before],['改后',d.after]]) {
+          const part = el('div','',label)
+          if (url) part.append(image(url,label))
+          else part.append(hint('没有图片'))
+          pair.append(part)
+        }
+        range.oninput = () => pair.style.gridTemplateColumns = range.value+'fr '+(100-range.value)+'fr'
+        area.append(pair,range)
+      } else if (d.binary) area.append(hint('这个文件没法按行对比。'))
+      else {
+        for (const h of d.hunks) {
+          const block = el('div','panel-hunk')
+          block.append(el('small','','第 '+h.oldStart+' 行 → 第 '+h.newStart+' 行'))
+          let old = h.oldStart, next = h.newStart
+          for (let i=0;i<h.lines.length;) {
+            const removed = [], added = [], context = []
+            while (h.lines[i]?.[0] === ' ') context.push(h.lines[i++][1])
+            if (context.length) {
+              const fold = el('details')
+              fold.append(el('summary','',context.length+' 行没改'))
+              for (const text of context) {
+                fold.append(diffLine(' ',old++,[[false,text]]))
+                next++
+              }
+              block.append(fold)
+              continue
+            }
+            while (h.lines[i]?.[0] === '-') removed.push(h.lines[i++][1])
+            while (h.lines[i]?.[0] === '+') added.push(h.lines[i++][1])
+            if (!removed.length && !added.length) { i++; continue }
+            const pairs = Array.from({length:Math.min(removed.length,added.length)},(_,n) => changedWords(removed[n],added[n]))
+            removed.forEach((v,n) => block.append(diffLine('-',old++,pairs[n]?.[0] || [[false,v]])))
+            added.forEach((v,n) => block.append(diffLine('+',next++,pairs[n]?.[1] || [[false,v]])))
+          }
+          area.append(block)
+        }
+        if (!d.hunks.length) area.append(hint('没有可以对比的文字。'))
+      }
+      if (d.truncated) area.append(hint('只显示了部分改动。'))
+    })
+  }
+  function diffLine(sign,num,parts) {
+    const line = el('div','panel-diff '+(sign === '+' ? 'added' : sign === '-' ? 'removed' : ''))
+    line.dataset.line = num
+    line.dataset.sign = sign
+    for (const [change,text] of parts) line.append(change ? el('mark','',text) : text)
+    return line
+  }
+
+  function setupProducts(s) {
+    const cards = s.gallery = el('div','panel-row panel-strip')
+    const area = s.product = el('div','panel-column')
+    s.panes[0].append(cards,area)
+    s.showImage = path => {
+      s.extraImage = path
+      s.chosen = path
+      show(0)
+    }
+    s.openProduct = path => {
+      if (s.chosen !== path) pick(false)
+      s.chosen = path
+      for (const b of cards.children) b.setAttribute('aria-pressed',b.title === path)
+      request(s,'file?path='+encode(path),area,f => {
+        if (s.chosen !== path || s.displayed?.path === path && s.displayed.hash === f.hash) return
+        s.displayed = f
+        area.replaceChildren()
+        preview(s,area,f)
+      },e => {
+        if (s.chosen === path) { s.displayed = null; area.replaceChildren(hint(e.message)) }
+      })
+    }
+  }
+  function paintProducts(s) {
+    const paths = s.extraImage ? [s.extraImage,...s.products.filter(path => path !== s.extraImage)] : s.products
+    if (s.chosen && !paths.includes(s.chosen) && !s.extraImage) {
+      s.chosen = null
+      s.displayed = null
+      s.product.replaceChildren()
+    }
+    faint(s,0,!paths.length)
+    const x = s.gallery.scrollLeft
+    s.gallery.replaceChildren(...paths.map(path => {
+      const b = button(path.split('/').at(-1), () => s.openProduct(path))
+      b.title = path
+      return b
+    }))
+    s.gallery.scrollLeft = x
+    if (!paths.length && !s.chosen) s.product.replaceChildren(hint('还没有网页、图片或文档。'))
+    else if (s.tab === 0 && !s.chosen && paths.length) s.openProduct(paths[0])
+  }
+  function image(url,name) {
+    const img = el('img')
+    img.alt = name
+    img.src = url
+    return img
+  }
+  function preview(s,area,f) {
+    if (f.truncated) area.append(hint('只显示开头。'))
+    if (f.kind === 'markdown') {
+      const article = el('article','body panel-markdown')
+      article.append(markdown(f.text))
+      area.append(article)
+    } else if (f.kind === 'csv') table(area,f.text)
+    else if (f.kind === 'html' && f.url) browser(s,area,f)
+    else if (!f.url) area.append(hint('这个文件没法预览。'))
+    else if (f.kind === 'image') {
+      const canvas = el('div','panel-canvas'), img = image(f.url,f.path)
+      let scale = 1, drag
+      const zoomTo = value => {
+        scale = Math.max(.1,Math.min(8,value))
+        img.style.width = img.naturalWidth*scale+'px'
+        img.style.maxWidth = 'none'
+      }
+      img.draggable = false
+      canvas.onpointerdown = e => {
+        drag = [e.clientX+canvas.scrollLeft,e.clientY+canvas.scrollTop]
+        canvas.setPointerCapture(e.pointerId)
+      }
+      canvas.onpointermove = e => {
+        if (canvas.hasPointerCapture(e.pointerId)) canvas.scrollTo(drag[0]-e.clientX,drag[1]-e.clientY)
+      }
+      canvas.append(img)
+      area.append(row(button('缩小', () => zoomTo(scale/1.25),'minus'),button('原尺寸', () => zoomTo(1)),
+        button('放大', () => zoomTo(scale*1.25),'plus'), button('适合窗口', () => { img.removeAttribute('style'); scale = img.width/img.naturalWidth })),canvas)
+    } else if (['audio','video'].includes(f.kind)) {
+      const player = el(f.kind)
+      player.src = f.url
+      player.controls = true
+      area.append(player)
+    } else if (f.kind === 'pdf') {
+      const frame = el('iframe')
+      frame.title = f.path
+      frame.src = f.url
+      area.append(frame)
+    } else area.append(hint('这个文件没法预览。'))
+  }
+  function table(area,text) {
+    const [header,...rows] = csv(text)
+    if (!header) { area.append(hint('表里还没有内容。')); return }
+    const filter = field('筛选表格','search'), table = el('table'), head = table.createTHead().insertRow()
+    const body = table.createTBody(), scroll = el('div','panel-area')
+    scroll.append(table)
+    area.append(filter,scroll)
+    let column, order = 1
+    const compare = new Intl.Collator('zh',{numeric:true})
+    header.forEach((value,i) => {
+      const th = el('th')
+      th.append(button(value || '第 '+(i+1)+' 列', () => {
+        order = column === i ? -order : 1
+        column = i
+        rows.sort((a,b) => order*compare.compare(a[i] || '',b[i] || ''))
+        for (const cell of head.cells) cell.removeAttribute('aria-sort')
+        th.setAttribute('aria-sort',order > 0 ? 'ascending' : 'descending')
+        draw()
+      }))
+      head.append(th)
+    })
+    function draw() {
+      const q = filter.value.toLowerCase()
+      const matches = rows.filter(r => !q || r.some(v => v.toLowerCase().includes(q)))
+      body.replaceChildren()
+      let i = 0
+      function batch() {
+        const end = Math.min(matches.length,i+100)
+        while (i<end) {
+          const tr = body.insertRow()
+          for (const value of matches[i++]) tr.insertCell().textContent = value
+        }
+      }
+      scroll.onscroll = () => { if (scroll.scrollTop+scroll.clientHeight >= scroll.scrollHeight-100) batch() }
+      batch()
+    }
+    filter.oninput = draw
+    draw()
+  }
+  function browser(s,area,f) {
+    const frame = el('iframe'), address = field('输入网址'), form = el('form','panel-row panel-bar')
+    const choices = el('datalist'), origin = new URL(f.url).origin
+    let current = f.url
+    choices.id = 'panel-urls-'+crypto.randomUUID()
+    for (const url of s.urls) choices.append(new Option(url,url))
+    address.setAttribute('list',choices.id)
+    const kept = s.view?.path === f.path ? s.view : s.view = { path:f.path, address:f.path, size:0 }
+    address.value = kept.address // 真地址带一长串随机字，只在里面用
+    // 不许弹窗、不许把整个总管带走
+    frame.setAttribute('sandbox','allow-scripts allow-same-origin allow-forms allow-modals')
+    frame.title = f.path
+    frame.referrerPolicy = 'no-referrer'
+    const external = button('在浏览器里打开', () => window.open(current,'_blank','noopener,noreferrer'),'outside')
+    const point = button('指一处，告诉 AI 改哪里', () => pick(picking?.frame === frame ? false : { frame,origin,point,path:f.path }),'target')
+    const load = () => {
+      try {
+        const text = address.value.trim()
+        const url = new URL(text === f.path ? f.url : text.includes('://') ? text : (/^(localhost|127\.0\.0\.1)(:|\/|$)/.test(text) ? 'http://' : 'https://')+text)
+        if (url.protocol !== 'https:' && !(url.protocol === 'http:' && ['localhost','127.0.0.1'].includes(url.hostname))) throw new Error()
+        pick(false)
+        point.hidden = url.origin !== origin
+        frame.src = current = url.href
+        kept.address = text
+        address.setCustomValidity('')
+      } catch { address.setCustomValidity('请填本机地址或 HTTPS 网址。'); address.reportValidity() }
+    }
+    address.oninput = () => address.setCustomValidity('')
+    form.onsubmit = e => { e.preventDefault(); load() }
+    const widths = el('div','panel-seg'), viewport = el('div','panel-viewport')
+    widths.setAttribute('role','group')
+    widths.setAttribute('aria-label','按多宽来看')
+    let size = kept.size
+    // 面板比要看的宽度窄时，整页等比缩小，看到的还是那个宽度下的排版
+    const fit = () => {
+      const scale = size ? Math.min(1,viewport.clientWidth/size) : 1
+      frame.style.width = size ? size+'px' : '100%'
+      frame.style.height = 100/scale+'%'
+      frame.style.transform = scale < 1 ? 'scale('+scale+')' : ''
+      frame.style.marginInline = scale < 1 ? '0' : 'auto'
+    }
+    for (const [name,value,icon] of [['跟面板一样宽',0,'fit'],['手机宽度',390,'phone'],['平板宽度',768,'tablet'],['电脑宽度',1280,'screen']]) {
+      const b = button(name, () => {
+        size = kept.size = value
+        fit()
+        for (const x of widths.children) x.setAttribute('aria-pressed',x === b)
+      },icon)
+      b.setAttribute('aria-pressed',value === size)
+      widths.append(b)
+    }
+    form.append(button('刷新',load,'refresh'),address,choices,widths,point,external)
+    viewport.append(frame)
+    area.append(form,viewport)
+    new ResizeObserver(fit).observe(viewport)
+    load()
+  }
+  function pick(value) {
+    if (picking) {
+      picking.frame.contentWindow?.postMessage({hub:'pick-off'},picking.origin)
+      picking.point.setAttribute('aria-pressed','false')
+    }
+    picking = value
+    if (value) {
+      value.frame.contentWindow.postMessage({hub:'pick-on'},value.origin)
+      value.point.setAttribute('aria-pressed','true')
+    }
+  }
+  window.addEventListener('message', e => {
+    if (!opened || !picking || !picking.frame.getClientRects().length ||
+        e.source !== picking.frame.contentWindow || e.origin !== picking.origin) return
+    const d = e.data
+    if (d?.hub === 'pick-cancel') return pick(false)
+    if (d?.hub !== 'pick' || ![d.tag,d.text,d.selector].every(v => typeof v === 'string')) return
+    // 网页自己也能发这种消息，只收短的一行，文件名用我们自己记的
+    const [tag,text,selector] = [[d.tag,30],[d.text,120],[d.selector,200]].map(([v,n]) => v.replace(/\s+/g,' ').trim().slice(0,n))
+    const path = picking.path
+    pick(false)
+    insert(path+' 中的 <'+tag+'> '+text+'\n选择器：'+selector)
+  })
+  layout()
+  return { session, keydown, finished, link, fileButton }
+}

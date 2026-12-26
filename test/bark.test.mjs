@@ -14,6 +14,8 @@ test('地址可以整条粘贴，也可以只填密钥，自建服务可以带�
   assert.deepEqual(address(secret),target)
   assert.deepEqual(address('https://api.day.app/'+secret+'/标题/正文?group=abc'),target)
   assert.deepEqual(address('https://example.org/a/b/'+secret+'/'),{server:'https://example.org/a/b',key:secret})
+  assert.deepEqual(address('https://example.org/'+secret+'/test'),{server:'https://example.org',key:secret}) // 带示例文字也要认对
+  assert.equal(address('https://example.org/abc/test'),null) // 分不清就不收
   for(const value of ['http://example.org/'+secret,'http://127.0.0.1.example.org/key','https://example.org/','https://a:b@example.org/key','file:///key',null])
     assert.equal(address(value),null)
 })
@@ -191,4 +193,15 @@ test('失败隔 30 秒只再试一次，错误里没有地址和密钥',async t=
   await step(90)
   assert.equal(sent.length,2)
   assert.deepEqual(bark.view().last,last)
+})
+
+test('没发出去的半分钟里已经处理掉了，就不再补发',async t=>{
+  const {step,add,sent,items}=rig(t,{barkWhen:'always'},()=>{throw Error('断网')})
+  add('needs_you')
+  await step()
+  await step(20)
+  assert.equal(sent.length,1)
+  items.length=0
+  await step(30)
+  assert.equal(sent.length,1)
 })

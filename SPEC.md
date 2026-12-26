@@ -406,3 +406,30 @@ Claude、Gemini 各出方案后合并（2026-12-26）。群聊就是一条普通
 - **离开**：网页在有操作（按键、点击、滚动、窗口获得焦点）时最多每 30 秒 `POST /api/presence` 一次；最近 2 分钟没有就算离开。没有打开任何窗口也算离开。
 - 发不出去：5 秒超时，隔 30 秒再试一次，还不行记在 `last`，设置里能看到，不弹窗打扰。不能影响聊天。关总管时不等它。
 - 界面：设置「通知」里加一段：粘地址（密码框，存好后显示「已设好 ····ab12」和「换一个 / 删掉」）、开关、什么时候推、推哪些、安静时段、「发一条试试」及上次结果。没设地址时开关不可用并说明「先在手机装 Bark，把它给你的地址粘进来」。
+
+## 里程碑 14：侧边面板
+会话旁边打开成品、改动、文件、任务。不懂代码的人先看到结果，再看到改了什么，最后才是代码。真终端留到软件化那步做。
+
+### 后台（server/files.mjs、server/preview.mjs）
+路径一律相对会话的文件夹（threads 当前 native 的 cwd），用 realpath 校验在文件夹里（链接、目录联接、`..`、盘符、UNC、`:` 数据流、设备名都不能跑出去），出去一律 403。会话没有文件夹返回 404 和说明。
+- `GET /api/threads/:id/files?dir=`：一层目录，文件夹在前，`{name,dir,size,mtime,changed:[provider…]}`；`node_modules .git .venv __pycache__ dist build` 等标 `quiet:true`。最多 2000 条并注明截断。
+- `GET /api/threads/:id/find?q=`：按文件名找（子序列匹配，文件名命中排前），跳过 quiet 目录，最多扫 20000 个、300ms，返回 50 条。不能阻塞事件循环。
+- `GET /api/threads/:id/file?path=`：`{path,kind,size,mtime,hash,text?,truncated,encoding,eol,url?}`。kind：`text code markdown html csv image pdf audio video binary`。文字最多 2MB，超过只给前面并标 truncated（不能编辑）；认 UTF-8（带不带 BOM）、UTF-16、GBK。二进制类给 url（预览端口上的地址）。
+- `POST /api/threads/:id/file {path,text,hash}`：只能改已存在、没截断的文字文件，hash 对不上返回 409；先写临时文件再改名，保留原编码、BOM、换行。这个文件夹里有 AI 在写文件时返回 409「它正在改文件，等它停下再存」。
+- `GET /api/threads/:id/changes`：按轮从新到旧，最多 30 轮：`{runId, provider, at, endedAt, summary, files:[{path,status:'new'|'edit'|'gone',add,del}], canUndo, undone, source}`。source=`snapshot` 时用影子仓库 before_ref/after_ref 比；没有快照的轮次（在原厂应用里聊的）从 Claude 的 Edit/Write/MultiEdit、Codex 的 FileChange 工具记录里还原，source=`tools`，标明「从操作记录还原，可能不全」。summary 用那一轮 AI 最后一条发言的第一段（去掉 markdown，前 160 字），不另外调 AI。
+- `GET /api/threads/:id/diff?run=&path=`：`{path,status,hunks:[{oldStart,newStart,lines:[[' '|'+'|'-',文字]]}],binary,truncated,before?,after?}`，最多 5000 行；图片给改前改后的 url。
+- `GET /api/threads/:id/tasks`：最近一次 AI 列的任务清单 `{provider,at,items:[{text,status:'todo'|'doing'|'done'}]}`，从工具记录里取（Claude 的 TodoWrite 和 mcp__ccd_turn__update_plan、TaskCreate/TaskUpdate；Codex 的计划更新，若记录里有）。没有就空。
+- **预览服务器**：另开随机端口，只绑 127.0.0.1，地址 `http://127.0.0.1:<端口>/<随机令牌>/<相对路径>`，令牌每个文件夹一个、每次启动都换、只从主接口拿到。只有 GET/HEAD；同样的越界检查；支持 Range；`Cache-Control: no-store`、`X-Content-Type-Options: nosniff`、`Referrer-Policy: no-referrer`；校验 Host。html 注入一小段脚本（指着元素问），脚本只向父窗口发消息。历史图片（改前）用 `/<令牌>/.hub-blob/<run>/before/<路径>` 之类的只读地址。隐私文件（`.env*`、`*.pem`、`id_rsa*`、`.git/`）预览服务器不给。
+- 主页面 CSP 加 `frame-src http://127.0.0.1:* http://localhost:* https:`，`img-src`、`media-src` 加 `http://127.0.0.1:*`。其他安全规则不变。
+
+### 界面（web/panel.js、web/panel.css、web/code.js）
+- **打开**：标题栏一个「面板」图标按钮（Ctrl+\）；点消息里的文件路径、工具卡片里的文件名、「改了 n 个文件」里的文件、图片，都在面板里打开对应内容（带行号就跳到那行）。**绝不自己弹出**，只在按钮上亮一个小点（这一轮有新成品或新改动）。
+- **布局**：面板在右边，左缘拖动调宽（双击回默认 45%，记住），Alt+箭头键能调；有「放大」（盖住对话，Esc 退回）和关闭。主区宽 < 900 时变成从右滑出的抽屉（宽 88%，点空白或 Esc 关）；手机宽度占满。开合有 180ms 过渡，尊重 prefers-reduced-motion。每个会话记住自己开着什么。
+- **顶上四个页签**：成品、改动、文件、任务。没有内容的变淡但能点，里面说明为什么空。
+  - **成品**：这个会话里产出的能看的东西（html、图片、md、pdf、csv、音视频），从改动里挑，新的在前，做成一排小卡片，点开看大的。html 是真的网页：地址栏、刷新、手机/平板/电脑宽度、外面浏览器打开；地址栏能填 `localhost:3000` 或网址，会话里出现过的本机地址做成建议；网站不让嵌入时给出「在浏览器里打开」。图片能放大、拖、看原尺寸、棋盘底。CSV 做成表格（能排序、能筛）。
+  - **改动**：每轮一张卡：哪家（颜色）、什么时候、一句话说明（summary）、文件清单（新 / 改 / 删，+n −n）、「撤回这一轮」（沿用现有 undoRun）。点文件看对比：上下对照式，改的词标出来，没动的行收起来；图片是改前改后并排加滑块。最上面可以切「这一轮 / 整个会话」。
+  - **文件**：左边树（窄时在上面），顶上搜文件名；打开过的文件是一排小页签，可关。代码有行号、简单着色；Markdown 默认排好版，能切「看原文」；文字能改，改了出现「保存」，Ctrl+S 存；409 时给「看看新的 / 用我的盖掉」。外部改动时没在编辑就自动换新，在编辑就提示。右键：复制路径、在资源管理器里显示。
+  - **任务**：AI 列的清单，做完的打勾，正在做的亮着，跟着更新。
+- **和对话互动**：在代码、文字、对比里选中几行，旁边出小按钮「问 AI」：把 `文件:行号` 和选中内容引用进输入框，光标放后面，不自动发。网页预览里点「指一处」，鼠标移到哪描框，点一下把那个元素（标签、文字、选择器、文件）引用进输入框。
+- 颜色按哪家改的走；十种风格都要顺眼；读屏能用（页签、树用正确的角色，方向键能走）；切会话时旧请求作废。
+- 代码着色自己写：注释、字符串、数字、关键字四类，支持 js/ts/json/css/html/py/c/cpp/java/go/rust/sh/ps1/sql/yaml/toml/matlab 够用就行，一万行不卡（只画看得见的行）。

@@ -8,6 +8,7 @@ import {attachment} from './attach.mjs'
 import {exportThread,readItems} from './export.mjs'
 import {usageApi} from './usage.mjs'
 import {Bark} from './bark.mjs'
+import {panel} from './files.mjs'
 
 const web=fileURLToPath(new URL('../web/',import.meta.url))
 const types={'.html':'text/html','.js':'text/javascript','.mjs':'text/javascript','.css':'text/css','.svg':'image/svg+xml','.png':'image/png','.ico':'image/x-icon'}
@@ -73,6 +74,7 @@ function full(i){
 }
 export function api(db,chat,home){
   const usage=usageApi(db)
+  const files=chat&&panel(db,chat,home)
   const claims=new Map() // 哪个窗口领走了哪批没发出的话
   const P=sql=>db.prepare(sql)
   const clients=new Map(),flow=flows(db)
@@ -123,7 +125,7 @@ export function api(db,chat,home){
         if(!file.startsWith(fs.realpathSync(web)+path.sep))return send(404)
         const data=fs.readFileSync(file)
         res.writeHead(200,{'Content-Type':types[path.extname(file)]||'application/octet-stream',
-          'Content-Security-Policy':"default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; frame-ancestors 'none'",
+          'Content-Security-Policy':"default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: http://127.0.0.1:*; media-src 'self' http://127.0.0.1:*; frame-src http://127.0.0.1:* http://localhost:* https:; frame-ancestors 'none'",
           'X-Content-Type-Options':'nosniff'})
         return res.end(data)
       }catch{return send(404)}
@@ -133,6 +135,20 @@ export function api(db,chat,home){
     const reviewStop=route==='threads'&&id&&action==='review'&&extra==='stop'&&pathname.split('/').length===6
     const clear=route==='runs'&&id&&action==='unsent'&&extra==='clear'&&pathname.split('/').length===6
     if(extra!==undefined&&!reviewStop&&!clear)return send(404)
+    if(files&&route==='threads'&&id&&['files','find','file','changes','tasks','diff'].includes(action)){
+      if(get)return files.handle(id,action,q,null,send)
+      if(action!=='file'||req.method!=='POST')return send(405)
+      const chunks=[]
+      let size=0
+      for await(const chunk of req){
+        size+=chunk.length
+        if(size>13*1024*1024)return send(413,{message:'文件太大了。'})
+        chunks.push(chunk)
+      }
+      const body=JSON.parse(Buffer.concat(chunks).toString())
+      if(!body||typeof body!=='object')return send(400,{message:'请填文件路径和内容。'})
+      return files.handle(id,action,q,body,send)
+    }
     if(!get){
       const phone=chat&&req.method==='POST'&&!action&&(route==='bark'&&(!id||id==='test')||route==='presence'&&!id)
       const comparePost=route==='compares'&&(!id&&!action||id&&['stop','retry','pick','seen'].includes(action))
@@ -340,6 +356,6 @@ export function api(db,chat,home){
       for(const res of clients.keys())res.write('event: progress\ndata: '+JSON.stringify(p)+'\n\n')
       flush()
     },
-    stop(){clearInterval(timer);clearInterval(phoneTimer);bark?.stop();for(const res of clients.keys())res.end();return usage.stop()}
+    stop(){clearInterval(timer);clearInterval(phoneTimer);bark?.stop();for(const res of clients.keys())res.end();return Promise.all([usage.stop(),files?.stop()])}
   }
 }
