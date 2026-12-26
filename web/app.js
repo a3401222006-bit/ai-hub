@@ -403,6 +403,7 @@ function icon(label, click, b = el('button')) {
   b.title = label;
   b.setAttribute('aria-label', label);
   b.innerHTML = '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round" aria-hidden="true"><path d="' + paths[label] + '"/></svg>';
+  if (label === '复制') b.dataset.icon = 'check'; // 复制好了换成对勾
   if (click) b.onclick = click;
   return b;
 }
@@ -487,7 +488,8 @@ function togglePin(i) {
 function renderPins() {
   const list = S.thread ? pins() : [], box = $('pin-list');
   $('pins').hidden = !list.length;
-  $('pins').textContent = '钉住 ' + list.length;
+  $('pins').textContent = list.length;
+  $('pins').setAttribute('aria-label', '钉住的消息，' + list.length + ' 条');
   box.replaceChildren();
   if (!list.length) box.hidePopover();
   for (const p of list) {
@@ -942,7 +944,7 @@ function renderHead() {
   $('pin').hidden = $('rename').hidden = $('archive').hidden = false;
   $('title').textContent = t.title || '未命名'; $('title').title = t.title || ''; document.title = (t.title || '未命名') + ' · AI 总管';
   $('meta').textContent = [NAME[t.provider], FROM[t.origin], t.project].filter(Boolean).join(' · ');
-  $('pin').textContent = t.pinned ? '取消置顶' : '置顶'; $('archive').textContent = t.archived ? '取消归档' : '归档';
+  $('pin').textContent = t.pinned ? '取消置顶' : '置顶'; $('pin').dataset.icon = t.pinned ? 'pinned' : 'pin'; $('archive').textContent = t.archived ? '取消归档' : '归档';
 }
 const atEnd = () => { const m = $('msgs'); return m.scrollHeight - m.scrollTop - m.clientHeight < 120 };
 let runVersion = 0;
@@ -2130,24 +2132,24 @@ $('list').oncontextmenu = e => {
   e.preventDefault();
   const id = node.dataset.id, t = S.threads.find(x => x.id === id);
   const entries = [
-    t && [t.pinned ? '取消置顶' : '置顶', 'P', () => patch({ pinned: !t.pinned }, id)],
-    marks.get(id) !== 'running' && (unread.has(id) ? ['标记为已读', 'U', () => setUnread(id, false)] : ['标记为未读', 'U', () => setUnread(id, true)]),
-    ['改名', 'R', viaHead('rename')],
-    ['标签', 'T', viaHead('tags')],
+    t && [t.pinned ? '取消置顶' : '置顶', 'P', t.pinned ? 'pinned' : 'pin', () => patch({ pinned: !t.pinned }, id)],
+    marks.get(id) !== 'running' && (unread.has(id) ? ['标记为已读', 'U', 'check', () => setUnread(id, false)] : ['标记为未读', 'U', 'unread', () => setUnread(id, true)]),
+    ['改名', 'R', 'edit', viaHead('rename')],
+    ['标签', 'T', 'tag', viaHead('tags')],
     null,
-    ['另开会话', 'F', viaHead('another')],
-    ['导出', 'E', viaHead('export')],
+    ['另开会话', 'F', 'fork', viaHead('another')],
+    ['导出', 'E', 'export', viaHead('export')],
     t && null,
-    t && [t.archived ? '取消归档' : '归档', 'A', async () => {
+    t && [t.archived ? '取消归档' : '归档', 'A', 'archive', async () => {
       if (await patch({ archived: !t.archived }, id) && !t.archived) $('notice').textContent = '已归档。勾上「显示定时和已归档」能找回。';
     }]
   ];
   rowMenu.replaceChildren(...entries.filter(x => x !== undefined && x !== false).map(x => {
     if (!x) return el('hr');
     const b = el('button', '', x[0]);
-    b.type = 'button'; b.setAttribute('role', 'menuitem'); b.dataset.key = x[1].toLowerCase();
+    b.type = 'button'; b.setAttribute('role', 'menuitem'); b.dataset.key = x[1].toLowerCase(); b.dataset.icon = x[2];
     b.append(el('kbd', '', x[1]));
-    b.onclick = () => { rowMenu.hidePopover(); x[2](id) };
+    b.onclick = () => { rowMenu.hidePopover(); x[3](id) };
     return b;
   }));
   rowMenu.back = node;

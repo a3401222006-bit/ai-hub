@@ -10,12 +10,13 @@
 <link rel="stylesheet" href="/quota.css">
 <link rel="stylesheet" href="/themes.css">
 <link rel="stylesheet" href="/settings.css">
+<link rel="stylesheet" href="/icons.css">
 </head>
 <body>
 <aside id="side" aria-label="会话">
-  <header><strong>AI 总管</strong><button id="newchat" title="新会话（Ctrl+Shift+O）" type="button">新会话</button><button id="settings-btn" type="button">设置</button></header>
-  <button id="inbox-btn" type="button" hidden aria-haspopup="dialog"></button>
-  <button id="flows-btn" type="button">AI 之间</button>
+  <header><strong>AI 总管</strong><button id="newchat" data-icon="plus" title="新会话（Ctrl+Shift+O）" type="button">新会话</button><button id="settings-btn" class="ico" data-icon="gear" title="设置" type="button">设置</button></header>
+  <button id="inbox-btn" data-icon="bell" type="button" hidden aria-haspopup="dialog"></button>
+  <button id="flows-btn" data-icon="flow" type="button">AI 之间</button>
   <label class="search"><span class="vh">搜索会话</span><input id="q" type="search" placeholder="搜索会话和内容（Ctrl+K）" autocomplete="off"></label>
   <div class="filters" id="filters" role="group" aria-label="按 AI 筛选"></div>
   <div class="filters" id="tag-filter" role="group" aria-label="按标签筛选" hidden></div>
@@ -35,25 +36,25 @@
   </dialog>
   <div class="top">
   <header id="head" hidden>
-    <button id="back" type="button">会话</button>
+    <button id="back" class="ico" data-icon="back" title="回到会话列表" type="button">会话</button>
     <h1 id="title"></h1>
     <input id="rename-input" aria-label="会话名" hidden>
     <button id="members" type="button" hidden aria-haspopup="dialog"></button>
     <span id="meta"></span>
     <span id="context" tabindex="0" hidden></span>
     <button id="parent" hidden></button>
-    <button id="another" hidden>另开会话</button>
+    <button id="another" class="ico" data-icon="fork" title="另开会话：带上摘要，原来的不变" hidden>另开会话</button>
     <button id="back-flow" type="button" hidden>回到流程图</button>
-    <button id="open-flow" type="button" hidden>派活</button>
-    <button id="pins" popovertarget="pin-list" hidden></button>
+    <button id="open-flow" class="ico" data-icon="flow" title="看这个会话派了哪些活" type="button" hidden>派活</button>
+    <button id="pins" data-icon="pinned" title="钉住的消息" popovertarget="pin-list" hidden></button>
     <div id="pin-list" popover></div>
-    <button id="more" aria-label="会话操作" aria-haspopup="menu" aria-expanded="false" popovertarget="actions" hidden>&ctdot;</button>
+    <button id="more" class="ico" data-icon="dots" title="更多" aria-label="会话操作" aria-haspopup="menu" aria-expanded="false" popovertarget="actions" hidden></button>
     <div id="actions" popover role="menu">
-    <button role="menuitem" id="tags" aria-haspopup="dialog">标签</button>
-    <button role="menuitem" id="export" aria-haspopup="dialog">导出</button>
-    <button role="menuitem" id="pin" type="button">置顶</button>
-    <button role="menuitem" id="rename" type="button">改名</button>
-    <button role="menuitem" id="archive" type="button">归档</button>
+    <button role="menuitem" data-icon="tag" id="tags" aria-haspopup="dialog">标签</button>
+    <button role="menuitem" data-icon="export" id="export" aria-haspopup="dialog">导出</button>
+    <button role="menuitem" data-icon="pin" id="pin" type="button">置顶</button>
+    <button role="menuitem" data-icon="edit" id="rename" type="button">改名</button>
+    <button role="menuitem" data-icon="archive" id="archive" type="button">归档</button>
     </div>
   </header>
   <div id="quota"></div>
@@ -148,9 +149,9 @@
         <label class="check" id="cooperate" title="也可以在设置里改"><input type="checkbox" id="auto-review"> 自动复核（所有会话）</label>
         <span id="group-state" role="status" hidden></span>
         <div class="acts">
-          <button id="stop" title="Esc" type="button" hidden>停止</button>
+          <button id="stop" class="ico" data-icon="stop" title="停止（输入框空着时按 Esc）" type="button" hidden>停止</button>
           <select id="mode" aria-label="运行中发送方式" hidden></select>
-          <button id="send" type="submit">发送</button>
+          <button id="send" class="ico" data-icon="send" title="发送" type="submit">发送</button>
         </div>
       </div>
     </form>

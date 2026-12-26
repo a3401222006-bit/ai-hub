@@ -1,0 +1,49 @@
+/* 图标用遮罩画，颜色跟着文字走，十种风格都能用；代码改按钮文字也不会把图标冲掉 */
+[data-icon=plus]{--i:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M12 5v14M5 12h14'/%3E%3C/svg%3E")}
+[data-icon=gear]{--i:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M4 7h9M19 7h1M4 17h1M11 17h9'/%3E%3Ccircle cx='16' cy='7' r='3'/%3E%3Ccircle cx='8' cy='17' r='3'/%3E%3C/svg%3E")}
+[data-icon=bell]{--i:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M6 16V11a6 6 0 0 1 12 0v5l2 2H4zM10 21h4'/%3E%3C/svg%3E")}
+[data-icon=flow]{--i:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Ccircle cx='5' cy='12' r='2.5'/%3E%3Ccircle cx='19' cy='5.500' r='2.5'/%3E%3Ccircle cx='19' cy='18.500' r='2.5'/%3E%3Cpath d='M7.500 11l9-4.500M7.500 13l9 4.500'/%3E%3C/svg%3E")}
+[data-icon=back]{--i:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M20 12H5M11 6l-6 6 6 6'/%3E%3C/svg%3E")}
+[data-icon=fork]{--i:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M3 12h6l9-8M13 4h5v5M12 14l6 6M13 20h5v-5'/%3E%3C/svg%3E")}
+[data-icon=dots]{--i:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M5 12h.01M12 12h.01M19 12h.01' stroke-width='3'/%3E%3C/svg%3E")}
+[data-icon=pin]{--i:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M14 3l7 7-3 .5-3.500 3.500.5 4-2 2-9-9 2-2 4 .5L13.500 6zM8.500 15.500L3 21'/%3E%3C/svg%3E")}
+[data-icon=pinned]{--i:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath fill='%23000' d='M14 3l7 7-3 .5-3.500 3.500.5 4-2 2-9-9 2-2 4 .5L13.500 6zM8.500 15.500L3 21'/%3E%3C/svg%3E")}
+[data-icon=tag]{--i:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M3 4v7l10 10 8-8L11 3H4zM8 8h.01'/%3E%3C/svg%3E")}
+[data-icon=export]{--i:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M12 3v12M7 10l5 5 5-5M4 20h16'/%3E%3C/svg%3E")}
+[data-icon=edit]{--i:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M4 20l1-5L16 4a2.100 2.100 0 0 1 4 4L9 19z'/%3E%3C/svg%3E")}
+[data-icon=archive]{--i:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M3 4h18v5H3zM5 9v11h14V9M10 13h4'/%3E%3C/svg%3E")}
+[data-icon=unread]{--i:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Ccircle cx='12' cy='12' r='8'/%3E%3Ccircle cx='12' cy='12' r='3' fill='%23000'/%3E%3C/svg%3E")}
+[data-icon=send]{--i:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M12 20V5M6 11l6-6 6 6'/%3E%3C/svg%3E")}
+[data-icon=stop]{--i:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Crect x='7' y='7' width='10' height='10' rx='1.500' fill='%23000'/%3E%3C/svg%3E")}
+[data-icon=check]{--i:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M5 13l5 5L20 7'/%3E%3C/svg%3E")}
+[data-icon]::before{content:"";flex:none;width:16px;height:16px;background:currentColor;-webkit-mask:var(--i) center/contain no-repeat;mask:var(--i) center/contain no-repeat}
+button[data-icon]:not([hidden]){display:inline-flex;align-items:center;gap:7px}
+.tools button[data-icon]:not([hidden]){justify-content:center;gap:0}
+/* 只剩图标：字还在，读屏和悬停说明照用 */
+button.ico,#head button.ico,#side header button.ico{font-size:0;gap:0;justify-content:center;width:32px;height:32px;min-height:0;padding:0;border-color:transparent;color:var(--mu);flex:none}
+button.ico::before{width:18px;height:18px}
+button.ico:hover:not(:disabled),button.ico[aria-expanded=true]{color:var(--tx)}
+#side header .ico{margin-left:auto}
+#pins{color:var(--mu);border-color:transparent;gap:4px}
+#pins:hover{color:var(--tx)}
+#inbox-btn:not([hidden]),#flows-btn{display:flex;border-color:transparent;background:transparent}
+#inbox-btn:hover,#flows-btn:hover{background:var(--card)}
+#inbox-btn,#flows-btn{margin-bottom:2px;font-size:14px;font-weight:500}
+#flows-btn{margin-bottom:8px}
+#compose .acts button.ico{width:36px;height:36px;border-radius:min(50%,calc(var(--radius)*9))}
+#compose #send.ico,#compose #send.ico:hover:not(:disabled){color:var(--bg)}
+#compose #stop.ico{color:var(--err);border-color:var(--err)}
+#actions button:not([hidden]),#row-menu button{display:flex;align-items:center;gap:9px;justify-content:flex-start}
+#row-menu kbd{margin-left:auto;padding-left:2em}
+#actions [data-icon]::before,#row-menu [data-icon]::before{color:var(--mu);background:currentColor}
+/* 点一下要有反应，但不抢戏 */
+button{transition:background-color .12s,color .12s,border-color .12s,opacity .12s,transform .12s}
+button.ico:active:not(:disabled),.tools button:active{transform:scale(.88)}
+.row:active,#flows-btn:active,#inbox-btn:active{transform:scale(.99)}
+.tools{transition:opacity .12s}
+.tools svg{transition:fill .15s}
+.tools .copy-btn[data-label=已复制] svg{display:none}
+.tools .copy-btn[data-label=已复制]{color:var(--tx)}
+.tools .copy-btn[data-label=已复制]::before{content:"";width:16px;height:16px}
+@media(prefers-reduced-motion:reduce){button,.tools,.tools svg{transition:none}button:active{transform:none!important}}
+@media(pointer:coarse){button.ico,#head button.ico{width:40px;height:40px}}
