@@ -23,13 +23,14 @@ class Quota {
     public DateTime Reset { get { try { return new DateTime(1970,1,1,0,0,0,DateTimeKind.Utc).AddMilliseconds(resetsAt ?? 0).ToLocalTime(); } catch(ArgumentOutOfRangeException) { return DateTime.MaxValue; } } }
     public bool Expired { get { return resetsAt > 0 && Reset <= DateTime.Now; } }
 }
-class Item { public string provider, title; }
+class Item { public string provider, title,threadId; }
 class Link { public string from, to; }
 class State {
     public string[] providers = {"claude","codex","antigravity"};
     public Quota[] quotas = {};
     public Item[] running = {}, pending = {};
     public Link[] links = {};
+    public Detail detail;
     public bool offline;
     public static readonly string[] Scenes = {"空闲","在干活","两家","三家","四家","一家问两家","等你定","做完","额度很低","额度用完"};
     public static State Demo(int scene, int turn) {
@@ -1273,11 +1274,19 @@ class Feed {
     public volatile bool paused,closing;
     Process child;
     public void Stop() {
-        closing=true;
+        closing=true; wake.Set();
         lock(this) if(child!=null) try { child.StandardInput.Close(); } catch(IOException) {} catch(InvalidOperationException) {}
     }
     public Feed(string address) { url=address; }
-    // 每秒向助手要一次；助手是只读的，这边一退出它也跟着退。
+    public volatile string want;
+    readonly Queue<Tuple<object,Action<Reply>>> queue=new Queue<Tuple<object,Action<Reply>>>();
+    readonly AutoResetEvent wake=new AutoResetEvent(false);
+    public void Ask(object command,Action<Reply> callback) {
+        lock(queue) queue.Enqueue(Tuple.Create(command,callback));
+        wake.Set();
+    }
+    public void Refresh() { wake.Set(); }
+    // 每秒向助手要一次；动作和查询共用一条管道，这边一退出它也跟着退。
     public void Listen(Action<State> send) {
         string script=Path.Combine(AppDomain.CurrentDomain.BaseDirectory,"server","overlay.mjs"),previous=null;
         while(!closing) {
@@ -1287,24 +1296,37 @@ class Feed {
                 using(var node=Process.Start(info)) {
                     try {
                         lock(this) child=node;
+                        var js=new JavaScriptSerializer();
+                        var writer=new StreamWriter(node.StandardInput.BaseStream,new System.Text.UTF8Encoding(false));
                         while(!closing) {
-                            if(!paused) {
-                                node.StandardInput.WriteLine();
-                                var line=node.StandardOutput.ReadLineAsync();
-                                if(!line.Wait(10000)) break;
-                                string json=line.Result;
-                                if(json==null) break;
-                                if(json!=previous) send(new JavaScriptSerializer().Deserialize<State>(json));
-                                previous=json;
+                            Tuple<object,Action<Reply>> job=null;
+                            lock(queue) if(queue.Count!=0) job=queue.Dequeue();
+                            if(job!=null || !paused) {
+                                Reply reply=new Reply{message="未收到确认，请查看总管"};
+                                try {
+                                    string key=want;
+                                    writer.WriteLine(job!=null?js.Serialize(job.Item1):key==null?"":js.Serialize(new {want=key}));
+                                    writer.Flush();
+                                    var line=node.StandardOutput.ReadLineAsync();
+                                    if(!line.Wait(job==null?10000:18000) || line.Result==null) break;
+                                    string json=line.Result;
+                                    if(job!=null) reply=js.Deserialize<Reply>(json)??reply;
+                                    else {
+                                        if(json!=previous || key!=null) send(js.Deserialize<State>(json));
+                                        previous=json;
+                                    }
+                                } finally {
+                                    if(job!=null) job.Item2(reply);
+                                }
                             }
-                            Thread.Sleep(1000);
+                            if(job==null) wake.WaitOne(1000);
                         }
                     } finally { lock(this) child=null; try { node.Kill(); } catch(InvalidOperationException) {} catch(System.ComponentModel.Win32Exception) {} }
                 }
             } catch(AggregateException) {} catch(IOException) {} catch(System.ComponentModel.Win32Exception) {} catch(ArgumentException) {} catch(InvalidOperationException) {}
             previous=null;
             try { send(new State{offline=true}); } catch(InvalidOperationException) { return; } // 窗口已经关了
-            Thread.Sleep(5000);
+            wake.WaitOne(5000);
         }
     }
 }
@@ -1438,43 +1460,6 @@ class MenuSkin : ToolStripRenderer {
         Stroke(e.Graphics,e.Item.Enabled?Text:Dim,1.5f*u,new PointF(x-2*u,y-4*u),new PointF(x+2*u,y),new PointF(x-2*u,y+4*u));
     }
 }
-class Card : QuietForm {
-    public List<string> rows=new List<string>();
-    public List<int> clicks=new List<int>();
-    public int line;
-    public Action open;
-    public Card() {
-        BackColor=Color.FromArgb(38,38,36); DoubleBuffered=true;
-    }
-    public void Place(Rectangle anchor,double scale) {
-        line=(int)Math.Round(27*scale);
-        Size=new Size((int)(270*scale),line*rows.Count+line/2);
-        var screen=Screen.FromRectangle(anchor).WorkingArea;
-        int x=Math.Max(screen.Left,Math.Min(screen.Right-Width,anchor.Left+(anchor.Width-Width)/2));
-        int y=anchor.Bottom+Height<=screen.Bottom?anchor.Bottom:anchor.Top-Height;
-        Location=new Point(x,Math.Max(screen.Top,y));
-        using(var path=new System.Drawing.Drawing2D.GraphicsPath()) {
-            int r=line;
-            path.AddArc(0,0,r,r,180,90); path.AddArc(Width-r,0,r,r,270,90);
-            path.AddArc(Width-r,Height-r,r,r,0,90); path.AddArc(0,Height-r,r,r,90,90);
-            path.CloseFigure();
-            var old=Region; Region=new Region(path); if(old!=null) old.Dispose();
-        }
-        Invalidate(); Show();
-    }
-    protected override void OnPaint(PaintEventArgs e) {
-        using(var font=new Font("Microsoft YaHei UI",line*.47f,FontStyle.Regular,GraphicsUnit.Pixel))
-        for(int i=0;i<rows.Count;i++)
-            TextRenderer.DrawText(e.Graphics,rows[i],font,new Rectangle(line/2,line/4+i*line,Width-line,line),
-                clicks.Contains(i)?Color.FromArgb(151,197,254):Color.WhiteSmoke,
-                TextFormatFlags.VerticalCenter|TextFormatFlags.SingleLine|TextFormatFlags.EndEllipsis|TextFormatFlags.NoPrefix);
-    }
-    protected override void OnMouseUp(MouseEventArgs e) {
-        if(clicks.Contains((e.Y-line/4)/line)) { Hide(); open(); }
-    }
-}
-
-
 class Board : QuietForm {
     IntPtr dc,bits,dib,original;
     Size size;
@@ -1580,7 +1565,24 @@ class Overlay : Board {
         edgeTimer.Tick+=Edge;
         idleTimer.Tick+=IdleCheck;
         sweep.Tick+=Sweep;
-        card.open=Open;
+        card.closeCard=Dismiss;
+        card.refresh=RefreshPanel;
+        card.request=delegate(object command,Action<Reply> callback) {
+            if(demo || feed==null) { callback(new Reply{message="演示中"}); return; }
+            feed.Ask(command,reply=>{
+                try { BeginInvoke(new Action(delegate { if(ready) callback(reply); })); }
+                catch(InvalidOperationException) {}
+            });
+        };
+        card.act=delegate(string op,string id) {
+            if(op=="hub") { Open(); return; }
+            if(op=="select") { selected=water.drops.FirstOrDefault(a=>a.id==id); overview=false; if(selected!=null) PanelFor(selected,false); return; }
+            if(id==null) return;
+            card.request(new { @do=op,id },delegate(Reply r) {
+                if(!r.done) card.ShowReason(r.message);
+                else if(op=="open") { if(r.windows==0) Open(); else Dismiss(); }
+            });
+        };
         animation.Tick+=Tick;
         check.Tick+=Check;
         hover.Tick+=delegate {
@@ -1588,9 +1590,11 @@ class Overlay : Board {
             if(pointed!=null && !card.Visible && !Capture && Hit()==pointed) PanelFor(pointed,true);
         };
         outside.Tick+=delegate {
-            if(!card.Visible) { outside.Stop(); return; }
+            if(!card.ActiveCard) { outside.Stop(); return; }
+            if((Native.GetAsyncKeyState(27)&0x8001)!=0 || card.anchorDrop!=null &&
+                Water.Len(card.anchorDrop.x*water.Scale-card.origin.X,card.anchorDrop.y*water.Scale-card.origin.Y)>60*water.Scale) { Dismiss(); return; }
             Point p=Cursor.Position;
-            if((!overview && selected==null) ? Hit()!=pointed || Capture :
+            if((!overview && selected==null) ? Hit()!=pointed && !card.Bounds.Contains(p) || Capture :
                ((Native.GetAsyncKeyState(1)<0 || Native.GetAsyncKeyState(2)<0) && !card.Bounds.Contains(p) && !boards.Any(b=>b.Handle==Native.WindowFromPoint(p)))) Dismiss();
         };
         var menu=new ContextMenuStrip();
@@ -1694,8 +1698,7 @@ class Overlay : Board {
     void Scene() { // 每种状态停三拍，说话的那家轮着换
         UpdateState(State.Demo(turn/3,turn%3));
         if(hidden) return;
-        card.rows.Clear(); card.clicks.Clear(); card.rows.Add("演示　"+State.Scenes[turn/3]);
-        card.Place(new Rectangle(Center(),new Size(1,(int)(35*water.Scale))),water.Scale);
+        overview=true; overviewPoint=Center(); OverviewRows();
     }
     void Save() {
         prefs.x=(int)Math.Round(water.ax*water.Scale); prefs.y=(int)Math.Round(water.ay*water.Scale);
@@ -1739,7 +1742,7 @@ class Overlay : Board {
         water.right=Screen.FromPoint(p).Bounds.Right/z;
     }
     protected override void OnFormClosed(FormClosedEventArgs e) {
-        Hot(false); edgeTimer.Stop(); idleTimer.Stop(); ready=false; if(feed!=null) feed.Stop(); animation.Stop(); sweep.Stop(); check.Stop(); cycle.Stop(); Dismiss();
+        Hot(false); edgeTimer.Stop(); idleTimer.Stop(); ready=false; if(feed!=null) feed.Stop(); animation.Stop(); sweep.Stop(); check.Stop(); cycle.Stop(); Dismiss(); card.Dispose();
         foreach(var b in boards.Where(b=>b!=this)) b.Dispose();
         water.DisposeFish();
         base.OnFormClosed(e);
@@ -1762,10 +1765,7 @@ class Overlay : Board {
     void UpdateState(State state) {
         water.animateFish=motion;
         water.Apply(state,!motion && !water.free && !water.Travel && !dragging);
-        if(overview && card.Visible) {
-            OverviewRows();
-        }
-        if(selected!=null && card.Visible) PanelFor(selected,false);
+        if(card.ActiveCard) RefreshPanel();
         Render();
     }
     Timer edgeTimer=new Timer{Interval=40},idleTimer=new Timer{Interval=100};
@@ -1809,28 +1809,20 @@ class Overlay : Board {
     void Overview() {
         if(pressed || ContextMenuStrip.Visible) return;
         if(demo) Demo(false);
-        if(overview && card.Visible) { Dismiss(); Fold(); return; }
-        Dismiss();
+        if(overview && card.ActiveCard) { Dismiss(); Fold(); return; }
+        selected=null; pointed=null; hover.Stop();
         Point p=Cursor.Position;
         MonitorAt(p);
         water.Expand(true,p.X/water.Scale,p.Y/water.Scale);
         overview=true; overviewPoint=p; OverviewRows();
-        outside.Start(); Render();
+        if(!outside.Enabled) { Native.GetAsyncKeyState(27); outside.Start(); }
+        Render();
     }
     Point overviewPoint;
     void OverviewRows() {
-        card.rows.Clear(); card.clicks.Clear();
-        foreach(var d in water.drops.Take(3))
-            card.rows.Add(d.name+"　"+(d.hour==null?"暂无数据":"5 小时剩 "+d.hour.Left+"%")+"　"+(d.week==null?"暂无数据":"每周剩 "+d.week.Left+"%"));
-        foreach(var items in new[]{water.data.running,water.data.pending}) {
-            if(items.Length==0) continue;
-            card.rows.Add(items==water.data.running?"正在运行":"等你定");
-            foreach(var item in items.Take(3)) {
-                card.clicks.Add(card.rows.Count);
-                card.rows.Add(String.IsNullOrWhiteSpace(item.title)?"未命名会话":item.title.Replace('\n',' ').Replace('\r',' '));
-            }
-        }
-        card.Place(new Rectangle(overviewPoint,new Size(1,(int)(90*water.Scale))),water.Scale);
+        if(feed!=null) feed.want=null;
+        card.Present(water.data,water.drops,null,false,water.Scale,new Rectangle(overviewPoint,new Size(1,(int)(90*water.Scale))),
+            water.drops.Select(BallBounds).ToArray(),motion);
     }
     void Check(object sender,EventArgs e) {
         bool full=Native.Full(Screen.FromPoint(Center()).Bounds);
@@ -1915,7 +1907,7 @@ class Overlay : Board {
         if(motion) water.Wake(.7); else water.glow=on?1:0;
         Render();
     }
-    void Dismiss() { overview=false; card.Hide(); outside.Stop(); hover.Stop(); selected=null; pointed=null; }
+    void Dismiss() { overview=false; if(feed!=null) feed.want=null; card.FoldCard(); outside.Stop(); hover.Stop(); selected=null; pointed=null; }
     void Sweep(object sender,EventArgs e) {
         Point p=Cursor.Position;
         long now=watch.ElapsedMilliseconds;
@@ -1981,9 +1973,8 @@ class Overlay : Board {
             Render(); return;
         }
         Drop d=Hit();
-        bool close=selected==d && card.Visible;
-        Dismiss();
-        if(!close && d!=null) { selected=d; PanelFor(d,false); }
+        if(d==null || selected==d && card.ActiveCard) { Dismiss(); return; }
+        overview=false; pointed=null; selected=d; PanelFor(d,false);
     }
     void Lost(Board b) {
         if(!pressed || b!=source || b.Capture) return;
@@ -1991,30 +1982,21 @@ class Overlay : Board {
         if(dragging) { dragging=false; water.Cancel(); Render(); }
     }
     protected override void OnMouseCaptureChanged(EventArgs e) { Lost(this); }
-    static string QuotaText(Quota q) {
-        return q==null?"暂无数据":"剩余 "+q.Left+"%"+(q.resetsAt>0 && q.Reset!=DateTime.MaxValue && !q.Expired?"　"+q.Reset.ToString("MM月dd日 HH:mm")+" 重置":"　重置时间未知");
+    Rectangle BallBounds(Drop d) {
+        int radius=(int)Math.Ceiling(24*water.Scale);
+        return new Rectangle((int)(d.x*water.Scale)-radius,(int)(d.y*water.Scale)-radius,2*radius,2*radius);
+    }
+    void RefreshPanel() {
+        if(overview) OverviewRows();
+        else if(selected!=null) PanelFor(selected,false);
+        else if(pointed!=null) PanelFor(pointed,true);
     }
     void PanelFor(Drop d,bool tip) {
         if(!water.drops.Contains(d)) { Dismiss(); return; }
-        card.rows.Clear(); card.clicks.Clear();
-        card.rows.Add(d.name+(water.data.offline?"　总管没开，双击打开":tip?"　"+QuotaText(d.hour??d.week):""));
-        if(!tip) {
-            card.rows.Add("5 小时　"+QuotaText(d.hour));
-            card.rows.Add("每周　"+QuotaText(d.week));
-            foreach(var items in new[]{water.data.running,water.data.pending}) {
-                card.rows.Add(items==water.data.running?"正在运行":"等你定");
-                foreach(var item in items.Where(i=>i.provider==d.id).Take(3)) {
-                    card.clicks.Add(card.rows.Count);
-                    card.rows.Add(String.IsNullOrWhiteSpace(item.title)?"未命名会话":item.title.Replace('\n',' ').Replace('\r',' '));
-                }
-                if(!card.clicks.Contains(card.rows.Count-1)) card.rows.Add("暂无");
-            }
-        }
-        int radius=(int)(24*water.Scale);
-        card.Place(new Rectangle((int)(d.x*water.Scale)-radius,(int)(d.y*water.Scale)-radius,2*radius,2*radius),water.Scale);
-        outside.Start();
+        if(feed!=null && feed.want!=d.id) { feed.want=d.id; feed.Refresh(); }
+        card.Present(water.data,water.drops,d,tip,water.Scale,BallBounds(d),water.drops.Where(a=>a!=d).Select(BallBounds).ToArray(),motion);
+        if(!outside.Enabled) { Native.GetAsyncKeyState(27); outside.Start(); }
     }
-
 
     static void Dpi() {
         try { if(Native.SetProcessDpiAwarenessContext((IntPtr)(-4))) return; } catch(EntryPointNotFoundException) {}
@@ -2287,6 +2269,7 @@ class Overlay : Board {
     }
     static int Selftest() {
         try {
+            CardChecks.Run(null);
             var w=new Water(); w.Resize(1); w.Apply(new State{offline=true},true);
             var a=w.drops[0]; var b=w.drops[1]; var c=w.drops[2];
             w.Mode(true); a.x=20; b.x=2540; c.x=1250; c.y=500;
@@ -2528,6 +2511,7 @@ class Overlay : Board {
         bool bench=false,demo=false;
         for(int i=0;i<args.Length;i++) {
             switch(args[i]) {
+                case "--cards": CardChecks.Run(args[++i]); return 0;
                 case "--frames": frames=args[++i]; break;
                 case "--selftest": return Selftest();
                 case "--bench": bench=true; break;
