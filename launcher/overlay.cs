@@ -5,7 +5,6 @@ using System.Drawing;
 using System.Drawing.Imaging;
 using System.IO;
 using System.Linq;
-using System.Net;
 using System.Runtime.InteropServices;
 using System.Threading;
 using System.Web.Script.Serialization;
@@ -38,7 +37,7 @@ class State {
         var links = new List<Link>();
         for(int i=0;i<edges;i++) links.Add(new Link {from=s.providers[scene==5?0:i],to=s.providers[(i+1)%s.providers.Length]});
         s.links=links.ToArray();
-        if(scene==1 || edges>0) s.running=new[]{new Item{provider=s.providers[edges==0?0:turn%(scene==2?2:s.providers.Length)],title="整理会话记录"}};
+        if(scene==1 || scene==7 && turn==0 || edges>0) s.running=new[]{new Item{provider=s.providers[edges==0?0:turn%(scene==2?2:s.providers.Length)],title="整理会话记录"}};
         if(scene==6) s.pending=new[]{new Item{provider="codex",title="复核后有分歧"}};
         s.quotas=s.providers.Select((p,i)=>new Quota{provider=p,pool="演示/300m",usedPct=scene==8?97:new[]{47,35,10,58}[i]}).ToArray();
         return s;
@@ -82,33 +81,39 @@ class Water {
     readonly Random random=new Random(123);
     double Rand(double a,double b) { return a+(b-a)*random.NextDouble(); }
     double settle;
+    public List<string> order=new List<string>();
+    public Drop held; // 正被拖着的那颗
+    public double hx,hy,glow;
+    public bool near; // 鼠标在上面，露出底下那块托盘
+    public void Wake(double seconds) { settle=Math.Max(settle,seconds); }
+    double Slot(int i) { return 115+(i-(drops.Length-1)*.5)*53; }
+    // 拖动时限定在托盘里，往外拽越来越紧；占到谁的位置谁就让开。
+    public void Drag(double x,double y) {
+        double a=vertical?y:x,b=(vertical?x:y)-45,lo=Slot(0),hi=Slot(drops.Length-1);
+        if(a<lo) a=lo-12*(1-Math.Exp((a-lo)/40)); else if(a>hi) a=hi+12*(1-Math.Exp((hi-a)/40));
+        b=14*Math.Tanh(b/40);
+        hx=vertical?45+b:a; hy=vertical?a:45+b;
+        int to=Math.Max(0,Math.Min(drops.Length-1,(int)Math.Round((a-Slot(0))/53))),from=Array.IndexOf(drops,held);
+        if(to!=from) {
+            var list=drops.ToList(); list.Remove(held); list.Insert(to,held); drops=list.ToArray();
+            order=drops.Select(d=>d.id).Concat(order).Distinct().ToList();
+            Arrange();
+        }
+        Wake(1);
+    }
+    public void Release() { held=null; Wake(3.6); }
     public bool Moving {
-        get { return !data.offline && (settle>0 || drops.Any(d=>d.busy || d.wait || d.bubbles.Count>0)); }
+        get { return !data.offline && (settle>0 || held!=null || drops.Any(d=>d.busy || d.wait || d.bubbles.Count>0)); }
     }
     public void Apply(State s,bool snap) {
         var old=drops;
         var ids=s.offline && old.Length>0 ? old.Select(d=>d.id).ToArray() : s.providers;
-        drops=ids.Select(id=>old.FirstOrDefault(d=>d.id==id) ?? new Drop(id)).ToArray();
+        drops=ids.OrderBy(id=>{ int at=order.IndexOf(id); return at<0?99:at; }).Select(id=>old.FirstOrDefault(d=>d.id==id) ?? new Drop(id)).ToArray();
+        if(held!=null && !drops.Contains(held)) held=null;
         data=s;
-        var group=drops.Where(d=>s.links.Any(l=>l.from==d.id || l.to==d.id)).ToList();
-        var hub=group.FirstOrDefault(d=>group.Count==3 && s.links.Select(l=>l.from==d.id?l.to:l.to==d.id?l.from:null).Where(p=>p!=null).Distinct().Count()==2);
-        if(group.Count==3 && group.All(d=>s.links.Any(l=>l.from==d.id || l.to==d.id)) &&
-           s.links.Select(l=>String.CompareOrdinal(l.from,l.to)<0?l.from+l.to:l.to+l.from).Distinct().Count()>=3) hub=null;
-        if(hub!=null) { group.Remove(hub); group.Insert(1,hub); }
-        double center=group.Count==0?0:group.Average(d=>Array.IndexOf(drops,d)-(drops.Length-1)*.5)*53;
+        Arrange();
         for(int i=0;i<drops.Length;i++) {
             Drop d=drops[i];
-            int j=group.IndexOf(d);
-            double a=(i-(drops.Length-1)*.5)*53,b=0;
-            if(j>=0) {
-                a=center+(j-(group.Count-1)*.5)*18.4;
-                if(group.Count==3) {
-                    a=center+(j-1)*(hub==null?18.4:28.52);
-                    b=(j==1?-1:1)*(hub==null?14.72:11.41);
-                }
-                if(group.Count==4) { a=center+(j<2?-18.4:18.4); b=j==1||j==2?-18.4:18.4; }
-            }
-            d.tx=vertical?45-b:115+a; d.ty=vertical?115+a:45+b;
             d.hour=s.quotas.FirstOrDefault(q=>q.provider==d.id && q.usedPct.HasValue && q.pool.EndsWith("/300m"));
             d.week=s.quotas.FirstOrDefault(q=>q.provider==d.id && q.usedPct.HasValue && q.pool.EndsWith("/10080m"));
             var q1=d.hour??d.week;
@@ -116,7 +121,7 @@ class Water {
             double goal=q1==null ? .6:q1.Left*.01;
             if(goal!=d.target) { d.start=d.level; d.target=goal; d.ease=0; }
             bool active=s.running.Any(r=>r.provider==d.id);
-            if(d.busy && !active && !s.offline) d.Push(d.x,85);
+            if(d.busy && !active && !s.offline) { d.Push(d.x,110); d.v2+=2.2; } // 做完，晃一下
             d.busy=active;
             d.wait=s.pending.Any(r=>r.provider==d.id);
             if(snap || !old.Contains(d)) {
@@ -128,15 +133,46 @@ class Water {
         }
         settle=snap?0:3.6;
     }
+    void Arrange() { // 每颗该待在哪
+        var group=drops.Where(d=>data.links.Any(l=>l.from==d.id || l.to==d.id)).ToList();
+        var hub=group.FirstOrDefault(d=>group.Count==3 && data.links.Select(l=>l.from==d.id?l.to:l.to==d.id?l.from:null).Where(p=>p!=null).Distinct().Count()==2);
+        if(group.Count==3 && group.All(d=>data.links.Any(l=>l.from==d.id || l.to==d.id)) &&
+           data.links.Select(l=>String.CompareOrdinal(l.from,l.to)<0?l.from+l.to:l.to+l.from).Distinct().Count()>=3) hub=null;
+        if(hub!=null) { group.Remove(hub); group.Insert(1,hub); }
+        // 聚在一起的挨着排；没参与的如果夹在中间，就让到旁边去。
+        double middle=group.Count==0?0:group.Average(d=>Array.IndexOf(drops,d));
+        var line=drops.Where((d,i)=>!group.Contains(d) && i<middle).Concat(group).ToList();
+        line.AddRange(drops.Where(d=>!line.Contains(d)));
+        double center=group.Count==0?0:group.Average(d=>line.IndexOf(d)-(drops.Length-1)*.5)*53;
+        for(int i=0;i<drops.Length;i++) {
+            Drop d=drops[i];
+            int j=group.IndexOf(d);
+            double a=(line.IndexOf(d)-(drops.Length-1)*.5)*53,b=0;
+            if(j>=0) {
+                a=center+(j-(group.Count-1)*.5)*18.4;
+                if(group.Count==3) {
+                    a=center+(j-1)*(hub==null?18.4:28.52);
+                    b=(j==1?-1:1)*(hub==null?14.72:11.41);
+                }
+                if(group.Count==4) { a=center+(j<2?-18.4:18.4); b=j==1||j==2?-18.4:18.4; }
+            }
+            d.tx=vertical?45-b:115+a; d.ty=vertical?115+a:45+b;
+        }
+    }
     const double dt=1.0/120;
     public void Step() {
-        time+=dt; settle-=dt;
+        time+=dt; settle-=dt; glow+=((near || held!=null?1:0)-glow)*dt*10;
         for(int i=0;i<drops.Length;i++) {
             Drop d=drops[i];
             bool join=data.links.Length>0;
             double k=join?30:40,c=join?8.2:9;
-            d.vx+=((d.tx-d.x)*k-d.vx*c)*dt;
-            d.vy+=((d.ty-d.y)*k-d.vy*c)*dt;
+            double gx=d.tx,gy=d.ty;
+            if(d==held) { // 紧跟手指，跑得快时顺着方向拉长一点
+                gx=hx; gy=hy; k=520; c=38;
+                d.v2+=Math.Max(-1,Math.Min(1,(Math.Abs(d.vx)-Math.Abs(d.vy))/500))*20*dt;
+            } else if(held!=null) { k=120; c=17; }
+            d.vx+=((gx-d.x)*k-d.vx*c)*dt;
+            d.vy+=((gy-d.y)*k-d.vy*c)*dt;
             d.x+=d.vx*dt; d.y+=d.vy*dt;
             d.stir+=((d.busy?1:0)-d.stir)*dt*2;
             d.talk+=((d.busy?1:0)-d.talk)*dt*3;
@@ -201,21 +237,41 @@ class Water {
     static int Pack(double r,double g,double b,double a) {
         return ((int)(255*a+.5)<<24)|((int)(r*a+.5)<<16)|((int)(g*a+.5)<<8)|(int)(b*a+.5);
     }
+    void Over(int at,int top) {
+        int below=pixels[at];
+        if(below==0) { pixels[at]=top; return; }
+        int keep=255-(int)((uint)top>>24),sum=0;
+        for(int k=0;k<32;k+=8) sum|=Math.Min(255,((top>>k)&255)+((below>>k)&255)*keep/255)<<k;
+        pixels[at]=sum;
+    }
+    // 托盘平时看不见，但中线附近留了一点点不透明度，好让人按得住、拖得走。
+    void Tray() {
+        double z=Scale,lo=Slot(0),hi=Slot(drops.Length-1);
+        for(int j=0;j<H;j++) for(int i=0;i<W;i++) {
+            double a=(vertical?j:i)/z,b=(vertical?i:j)/z-45;
+            double over=a<lo?lo-a:a>hi?a-hi:0,dist=Math.Sqrt(over*over+b*b);
+            double show=glow*Clamp((27-dist)*z+.5);
+            if(show>.01) pixels[j*W+i]=Pack(255*.55,255*.55,255*.55,.22*show);
+            else if(dist<12) pixels[j*W+i]=1<<24;
+        }
+    }
     public Point Bead(Drop d) {
         return new Point((int)Math.Round(d.x*Scale),(int)Math.Round((d.y-27+1.4*Math.Sin(time*2))*Scale));
     }
     public void Draw() {
         Array.Clear(pixels,0,pixels.Length);
+        Tray();
         foreach(var d in drops) {
-            if(!data.links.Any(l=>l.from==d.id || l.to==d.id)) Paint(new[]{d});
+            if(d!=held && !data.links.Any(l=>l.from==d.id || l.to==d.id)) Paint(new[]{d});
         }
         if(data.links.Length>0) Paint(drops.Where(d=>data.links.Any(l=>l.from==d.id || l.to==d.id)).ToArray());
+        if(held!=null && !data.links.Any(l=>l.from==held.id || l.to==held.id)) Paint(new[]{held});
         foreach(var d in drops) if(d.wait) {
             Point p=Bead(d);
             for(int y=Math.Max(0,p.Y-(int)(4*Scale));y<=Math.Min(H-1,p.Y+4*Scale);y++)
             for(int x=Math.Max(0,p.X-(int)(4*Scale));x<=Math.Min(W-1,p.X+4*Scale);x++) {
                 double a=Clamp(3.2*Scale+.5-Math.Sqrt((x-p.X)*(x-p.X)+(y-p.Y)*(y-p.Y)));
-                if(a>0) pixels[y*W+x]=Pack(242,193,78,a);
+                if(a>0) Over(y*W+x,Pack(242,193,78,a));
             }
         }
     }
@@ -266,7 +322,7 @@ class Water {
                 double rear=Clamp(.5+(y-back/total)*z)*(1-water);
                 double tint=(.29+.71*water+.4*rear)*(1-light)/total;
                 double white=255*light;
-                pixels[j*W+k]=Pack(r*tint+white,g*tint+white,b*tint+white,aa*(.82+.18*water)*alpha/total);
+                Over(j*W+k,Pack(r*tint+white,g*tint+white,b*tint+white,aa*(.82+.18*water)*alpha/total));
             }
         }
     }
@@ -281,47 +337,33 @@ class Water {
 
 class Feed {
     readonly string url;
+    public volatile bool paused;
     public Feed(string address) { url=address; }
-    HttpWebResponse Get(string path,int timeout) {
-        var req=(HttpWebRequest)WebRequest.Create(url+"api/"+path);
-        req.Proxy=null; req.AllowAutoRedirect=false; req.Timeout=5000; req.ReadWriteTimeout=timeout;
-        try { return (HttpWebResponse)req.GetResponse(); }
-        catch(WebException e) { if(e.Response!=null) e.Response.Close(); throw; }
-    }
+    // 每秒向助手要一次；助手是只读的，这边一退出它也跟着退。
     public void Listen(Action<State> send) {
-        int failures=0;
+        string script=Path.Combine(AppDomain.CurrentDomain.BaseDirectory,"server","overlay.mjs"),previous=null;
         for(;;) {
             try {
-                // 先订阅再拿快照，这样两步之间结束的会话也能收到。
-                using(var response=Get("events",45000))
-                using(var input=new StreamReader(response.GetResponseStream())) {
-                    if(!response.ContentType.StartsWith("text/event-stream")) throw new IOException();
-                    bool dirty=true;
-                    var clock=Stopwatch.StartNew();
-                    long last=-60000;
-                    string previous=null;
-                    for(;;) {
-                        if(dirty || clock.ElapsedMilliseconds-last>=60000) {
-                            string json;
-                            using(var r=Get("overlay",5000))
-                            using(var reader=new StreamReader(r.GetResponseStream())) json=reader.ReadToEnd();
-                            var state=new JavaScriptSerializer().Deserialize<State>(json);
-                            if(state==null || state.providers==null || state.providers.Length==0) throw new IOException();
-                            // 心跳只保活，额度跨过重置时间才需要再画。
-                            if(json!=previous || state.quotas.Any(q=>q.resetsAt>0 && q.Expired && (DateTime.Now-q.Reset).TotalMilliseconds<clock.ElapsedMilliseconds-last))
-                                send(state);
-                            previous=json; last=clock.ElapsedMilliseconds; dirty=false;
-                            if(last>30000) failures=0;
+                var info=new ProcessStartInfo("node","--no-warnings \""+script+"\" "+url){UseShellExecute=false,CreateNoWindow=true,
+                    RedirectStandardInput=true,RedirectStandardOutput=true,StandardOutputEncoding=System.Text.Encoding.UTF8};
+                using(var node=Process.Start(info)) {
+                    try {
+                        for(;;) {
+                            if(!paused) {
+                                node.StandardInput.WriteLine();
+                                string json=node.StandardOutput.ReadLine();
+                                if(json==null) break;
+                                if(json!=previous) send(new JavaScriptSerializer().Deserialize<State>(json));
+                                previous=json;
+                            }
+                            Thread.Sleep(1000);
                         }
-                        string line=input.ReadLine();
-                        if(line==null) throw new EndOfStreamException();
-                        if(line.StartsWith("event:") && line.Substring(6).Trim()!="live") dirty=true;
-                    }
+                    } finally { try { node.Kill(); } catch(InvalidOperationException) {} catch(System.ComponentModel.Win32Exception) {} }
                 }
-            } catch(Exception) {
-                send(new State{offline=true});
-                Thread.Sleep(new[]{2,5,10,30}[Math.Min(3,failures++)]*1000);
-            }
+            } catch(IOException) {} catch(System.ComponentModel.Win32Exception) {} catch(ArgumentException) {} catch(InvalidOperationException) {}
+            previous=null;
+            try { send(new State{offline=true}); } catch(InvalidOperationException) { return; } // 窗口已经关了
+            Thread.Sleep(5000);
         }
     }
 }
@@ -347,14 +389,32 @@ class Native {
     [DllImport("user32.dll",CharSet=CharSet.Unicode)] public static extern int GetClassName(IntPtr handle,System.Text.StringBuilder name,int count);
     [DllImport("user32.dll")] public static extern short GetAsyncKeyState(int key);
     [DllImport("user32.dll")] public static extern IntPtr WindowFromPoint(Point p);
-    public static bool Full() {
+    [DllImport("user32.dll")] public static extern bool SetForegroundWindow(IntPtr handle);
+    [DllImport("user32.dll")] public static extern bool ShowWindow(IntPtr handle,int how);
+    [DllImport("user32.dll")] public static extern bool IsIconic(IntPtr handle);
+    [DllImport("user32.dll")] static extern bool IsWindowVisible(IntPtr handle);
+    [DllImport("user32.dll",CharSet=CharSet.Unicode)] static extern int GetWindowText(IntPtr handle,System.Text.StringBuilder text,int count);
+    delegate bool Each(IntPtr handle,IntPtr data);
+    [DllImport("user32.dll")] static extern bool EnumWindows(Each each,IntPtr data);
+    public static IntPtr Hub() {
+        IntPtr found=IntPtr.Zero;
+        EnumWindows(delegate(IntPtr h,IntPtr x) {
+            var text=new System.Text.StringBuilder(512);
+            if(!IsWindowVisible(h) || GetClassName(h,text,512)==0 || text.ToString()!="Chrome_WidgetWin_1") return true;
+            GetWindowText(h,text,512);
+            if(text.ToString()!="AI 总管" && !text.ToString().EndsWith(" · AI 总管")) return true;
+            found=h; return false;
+        },IntPtr.Zero);
+        return found;
+    }
+    public static bool Full(Rectangle mine) {
         var h=GetForegroundWindow();
         var name=new System.Text.StringBuilder(256);
         GetClassName(h,name,256);
         if(new[]{"Progman","WorkerW","Shell_TrayWnd","Shell_SecondaryTrayWnd"}.Contains(name.ToString())) return false;
         Box b;
         Rectangle r=Screen.FromHandle(h).Bounds;
-        return h!=IntPtr.Zero && GetWindowRect(h,out b) && b.left<=r.Left && b.top<=r.Top && b.right>=r.Right && b.bottom>=r.Bottom;
+        return h!=IntPtr.Zero && r==mine && GetWindowRect(h,out b) && b.left<=r.Left && b.top<=r.Top && b.right>=r.Right && b.bottom>=r.Bottom;
     }
 }
 
@@ -410,22 +470,25 @@ class Card : QuietForm {
 }
 
 
-class Settings { public int? x,y; public bool vertical,animate=true; }
+class Settings { public int? x,y; public bool vertical,animate=true; public List<string> order; }
 
 class Overlay : QuietForm {
     readonly string config,url;
     Settings prefs=new Settings();
     Water water=new Water();
-    Timer animation=new Timer{Interval=33}, check=new Timer{Interval=1500}, hover=new Timer{Interval=600},
-        outside=new Timer{Interval=80}, single=new Timer{Interval=SystemInformation.DoubleClickTime};
+    Timer animation=new Timer{Interval=15}, check=new Timer{Interval=1500}, hover=new Timer{Interval=600},
+        outside=new Timer{Interval=80};
     Card card=new Card();
-    Drop pointed,selected;
+    Drop pointed,selected,grabbed;
     Point down,origin;
-    bool dragging,hidden,motion,ready;
+    bool pressed,dragging,hidden,motion,ready;
     Stopwatch clock=new Stopwatch();
     double carry;
-    int scene,turn;
+    int turn;
     bool demo;
+    State real=new State{offline=true};
+    Feed feed;
+    Timer cycle=new Timer{Interval=1900};
     [StructLayout(LayoutKind.Sequential)]
     struct Position { public int x,y; }
     protected override CreateParams CreateParams {
@@ -435,7 +498,7 @@ class Overlay : QuietForm {
         config=file; url=address; demo=showDemo;
         try { prefs=new JavaScriptSerializer().Deserialize<Settings>(File.ReadAllText(file))??new Settings(); }
         catch(IOException) {} catch(UnauthorizedAccessException) {} catch(ArgumentException) {} catch(InvalidOperationException) {}
-        water.vertical=prefs.vertical;
+        water.vertical=prefs.vertical; water.order=prefs.order??water.order;
         Location=prefs.x.HasValue && prefs.y.HasValue?new Point(prefs.x.Value,prefs.y.Value):Screen.PrimaryScreen.Bounds.Location;
         card.open=Open;
         animation.Tick+=Tick;
@@ -450,40 +513,42 @@ class Overlay : QuietForm {
             if(selected==null ? Hit()!=pointed || Capture :
                ((Native.GetAsyncKeyState(1)<0 || Native.GetAsyncKeyState(2)<0) && !card.Bounds.Contains(p) && Native.WindowFromPoint(p)!=Handle)) Dismiss();
         };
-        single.Tick+=delegate {
-            single.Stop();
-            if(selected!=null) PanelFor(selected,false);
-        };
         var menu=new ContextMenuStrip();
         menu.Items.Add("打开 AI 总管",null,delegate { Open(); });
         var toggle=menu.Items.Add("",null,delegate { prefs.animate=!prefs.animate; Save(); RefreshMotion(); });
+        var show=menu.Items.Add("",null,delegate { Demo(!demo); });
         var layout=menu.Items.Add("",null,delegate { Rotate(!water.vertical); Fit(false); Save(); });
         menu.Items.Add("退出",null,delegate { Close(); });
-        menu.Opening+=delegate { Dismiss(); toggle.Text=prefs.animate?"隐藏动画":"显示动画"; layout.Text=water.vertical?"横排":"竖排"; };
+        menu.Opening+=delegate { if(!demo) Dismiss(); toggle.Text=prefs.animate?"关掉动画":"打开动画"; show.Text=demo?"停止演示":"看演示"; layout.Text=water.vertical?"横排":"竖排"; };
         ContextMenuStrip=menu;
     }
     protected override void OnShown(EventArgs e) {
         base.OnShown(e);
         ready=true; ResizePixels(); Fit(!prefs.x.HasValue);
-        water.Apply(demo?State.Demo(0,0):new State{offline=true},true);
+        water.Apply(real,true);
         RefreshMotion(); check.Start();
-        if(demo) {
-            var cycle=new Timer{Interval=1900};
-            cycle.Tick+=delegate {
-                turn++;
-                if(turn%4==0) scene=(scene+1)%State.Scenes.Length;
-                UpdateState(State.Demo(scene,turn%4));
-            };
-            cycle.Start(); FormClosed+=delegate { cycle.Dispose(); };
-        } else {
-            var thread=new Thread(delegate() {
-                new Feed(url).Listen(s=>BeginInvoke(new Action<State>(UpdateState),s));
-            });
-            thread.IsBackground=true; thread.Start();
-        }
+        cycle.Tick+=delegate {
+            if(++turn>=State.Scenes.Length*3) Demo(false); else Scene();
+        };
+        if(demo) Demo(true);
+        feed=new Feed(url);
+        var thread=new Thread(delegate() {
+            feed.Listen(s=>BeginInvoke(new Action(delegate { real=s; if(!demo) UpdateState(s); })));
+        });
+        thread.IsBackground=true; thread.Start();
+    }
+    void Demo(bool on) {
+        demo=on; turn=0; Dismiss();
+        if(on) { Scene(); cycle.Start(); } else { cycle.Stop(); UpdateState(real); }
+    }
+    void Scene() { // 每种状态停三拍，说话的那家轮着换
+        UpdateState(State.Demo(turn/3,turn%3));
+        if(hidden) return;
+        card.rows.Clear(); card.clicks.Clear(); card.rows.Add("演示　"+State.Scenes[turn/3]);
+        card.Place(Bounds,water.Scale);
     }
     void Save() {
-        prefs.x=Left; prefs.y=Top; prefs.vertical=water.vertical;
+        prefs.x=Left; prefs.y=Top; prefs.vertical=water.vertical; prefs.order=water.order;
         try {
             Directory.CreateDirectory(Path.GetDirectoryName(config));
             File.WriteAllText(config,new JavaScriptSerializer().Serialize(prefs));
@@ -491,16 +556,15 @@ class Overlay : QuietForm {
     }
     void Open() {
         Dismiss();
-        try {
-            foreach(string folder in new[]{Environment.GetFolderPath(Environment.SpecialFolder.ProgramFilesX86),Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles)}) {
-                string edge=Path.Combine(folder,@"Microsoft\Edge\Application\msedge.exe");
-                if(!File.Exists(edge)) continue;
-                string profile=Path.Combine(Path.GetDirectoryName(config),"window");
-                Process.Start(new ProcessStartInfo(edge,"--app=\""+url+"\" --user-data-dir=\""+profile+"\" --no-first-run --no-default-browser-check --window-size=1280,860"){UseShellExecute=false});
-                return;
-            }
-            Process.Start(new ProcessStartInfo(url){UseShellExecute=true});
-        } catch(System.ComponentModel.Win32Exception) {}
+        IntPtr hub=Native.Hub();
+        if(hub!=IntPtr.Zero) {
+            if(Native.IsIconic(hub)) Native.ShowWindow(hub,9);
+            Native.SetForegroundWindow(hub);
+            return;
+        }
+        string exe=Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile),"ai-hub","AI 总管.exe");
+        try { Process.Start(new ProcessStartInfo(File.Exists(exe)?exe:url){UseShellExecute=true}); }
+        catch(System.ComponentModel.Win32Exception) {}
     }
     void ResizePixels() {
         double scale;
@@ -545,9 +609,9 @@ class Overlay : QuietForm {
         Render();
     }
     void Check(object sender,EventArgs e) {
-        bool full=Native.Full();
+        bool full=Native.Full(Screen.FromControl(this).Bounds);
         if(full!=hidden) {
-            hidden=full;
+            hidden=full; feed.paused=full;
             if(full) { Dismiss(); Hide(); animation.Stop(); }
             else { Show(); Render(); }
         }
@@ -580,38 +644,57 @@ class Overlay : QuietForm {
             if(!animation.Enabled) { clock.Restart(); animation.Start(); }
         } else animation.Stop();
     }
-    Drop Hit() {
-        Point p=PointToClient(Cursor.Position);
+    Drop Hit() { return Hit(Cursor.Position); }
+    Drop Hit(Point p) {
+        p=PointToClient(p);
         double best=double.MaxValue;
         Drop found=null;
         foreach(var d in water.drops) {
             double dist=Math.Pow(p.X/water.Scale-d.x,2)+Math.Pow(p.Y/water.Scale-d.y,2);
             if(dist<best) { found=d; best=dist; }
         }
-        return found;
+        return best<23*23?found:null;
     }
-    void Dismiss() { card.Hide(); outside.Stop(); single.Stop(); hover.Stop(); selected=null; pointed=null; }
+    void Near(bool on) {
+        if(water.near==on) return;
+        water.near=on;
+        if(motion) water.Wake(.7); else water.glow=on?1:0;
+        Render();
+    }
+    void Dismiss() { card.Hide(); outside.Stop(); hover.Stop(); selected=null; pointed=null; }
     protected override void OnMouseDown(MouseEventArgs e) {
         if(e.Button!=MouseButtons.Left) return;
-        down=Cursor.Position; origin=Location; dragging=false; Capture=true;
-        hover.Stop(); single.Stop();
-        if(e.Clicks==2) { dragging=true; Capture=false; Open(); }
+        down=PointToScreen(e.Location); origin=Location; dragging=false; grabbed=Hit(down); Capture=true; pressed=true;
+        hover.Stop();
+        if(e.Clicks==2) { Capture=false; Open(); }
     }
     protected override void OnMouseMove(MouseEventArgs e) {
-        Point p=Cursor.Position;
-        if(Capture && e.Button==MouseButtons.Left) {
+        Point p=PointToScreen(e.Location);
+        if(pressed) {
             int x=p.X-down.X,y=p.Y-down.Y;
             if(!dragging && Math.Abs(x)+Math.Abs(y)<5*water.Scale) return;
-            dragging=true; Dismiss();
+            if(!dragging) { dragging=true; Dismiss(); water.held=water.drops.Contains(grabbed)?grabbed:null; }
+            if(grabbed!=null) {
+                if(water.held==null) return; // 拖到一半它不见了
+                Point at=PointToClient(p);
+                water.Drag(at.X/water.Scale,at.Y/water.Scale);
+                if(!motion) foreach(var d in water.drops) { d.x=d==water.held?water.hx:d.tx; d.y=d==water.held?water.hy:d.ty; }
+                if(!animation.Enabled) Render();
+                return;
+            }
             Location=new Point(origin.X+x,origin.Y+y);
-        } else if(!card.Visible && pointed!=Hit()) {
+            return;
+        }
+        Near(true);
+        if(!card.Visible && pointed!=Hit()) {
             pointed=Hit(); hover.Stop(); hover.Start();
         }
     }
-    protected override void OnMouseLeave(EventArgs e) { hover.Stop(); pointed=null; }
+    protected override void OnMouseLeave(EventArgs e) { hover.Stop(); pointed=null; Near(false); }
     protected override void OnMouseUp(MouseEventArgs e) {
-        Capture=false;
-        if(e.Button!=MouseButtons.Left) return;
+        if(e.Button!=MouseButtons.Left || !pressed) return;
+        pressed=false; Capture=false;
+        if(dragging && grabbed!=null) { LetGo(); Save(); return; }
         if(dragging) {
             var r=Screen.FromPoint(Cursor.Position).WorkingArea;
             double margin=24*water.Scale;
@@ -619,18 +702,25 @@ class Overlay : QuietForm {
             if(edge!=water.vertical) Rotate(edge);
             Fit(false); Save(); return;
         }
-        Drop d=Hit();
+        Drop d=Hit(PointToScreen(e.Location));
         bool close=selected==d && card.Visible;
         Dismiss();
-        if(!close) { selected=d; single.Start(); }
+        if(!close && d!=null) { selected=d; PanelFor(d,false); }
     }
+    void LetGo() {
+        if(water.held==null) return;
+        water.Release();
+        if(!motion) foreach(var d in water.drops) { d.x=d.tx; d.y=d.ty; }
+        Render();
+    }
+    protected override void OnMouseCaptureChanged(EventArgs e) { if(!Capture) { pressed=false; LetGo(); } } // 拖到一半被系统打断也要归位
     static string QuotaText(Quota q) {
         return q==null?"暂无数据":"剩余 "+q.Left+"%"+(q.resetsAt>0 && !q.Expired?"　"+q.Reset.ToString("MM月dd日 HH:mm")+" 重置":"　重置时间未知");
     }
     void PanelFor(Drop d,bool tip) {
         if(!water.drops.Contains(d)) { Dismiss(); return; }
         card.rows.Clear(); card.clicks.Clear();
-        card.rows.Add(d.name+(water.data.offline?"　未连接":tip?"　"+QuotaText(d.hour??d.week):""));
+        card.rows.Add(d.name+(water.data.offline?"　总管没开，双击打开":tip?"　"+QuotaText(d.hour??d.week):""));
         if(!tip) {
             card.rows.Add("5 小时　"+QuotaText(d.hour));
             card.rows.Add("每周　"+QuotaText(d.week));
@@ -704,7 +794,7 @@ class Overlay : QuietForm {
         }
         if(bench || frames!=null) { Offline(frames,bench); return 0; }
         bool first;
-        using(var mutex=new Mutex(true,@"Local\AIHubDropWindow",out first)) {
+        using(var mutex=new Mutex(true,@"Local\AIHubDropTrial",out first)) {
             if(!first) return 0;
             Dpi();
             Application.EnableVisualStyles();
