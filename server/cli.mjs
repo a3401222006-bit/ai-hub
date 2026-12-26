@@ -5,10 +5,28 @@ import os from 'node:os'
 import net from 'node:net'
 import readline from 'node:readline'
 import {spawn,execFile} from 'node:child_process'
+import {promisify} from 'node:util'
 
 const win=process.platform==='win32'
+const same=d=>d.replace(/[\\/]+$/,'').toLowerCase()
+export const addDirs=(now,more)=>{ // 只往后补没有的，原来的先后不动
+  const have=new Set(now.split(path.delimiter).map(same)),extra=[]
+  for(const d of more)if(path.isAbsolute(d)&&!have.has(same(d))){have.add(same(d));extra.push(d)}
+  return [now,...extra].filter(Boolean).join(path.delimiter)
+}
+export const expand=(s,env=process.env)=>s.replace(/%([^%]+)%/g,(all,k)=>env[Object.keys(env).find(x=>x.toLowerCase()===k.toLowerCase())]??all)
+// 总管开着的时候新装了命令行：自己手里的 PATH 还是旧的，从系统设置里重新拿一遍
+export async function refreshPath(){
+  if(!win)return
+  const reg=path.join(process.env.SystemRoot??'C:\\Windows','System32','reg.exe')
+  const read=key=>promisify(execFile)(reg,['query',key,'/v','Path'],{windowsHide:true,timeout:5000}).then(r=>r.stdout.match(/REG(?:_EXPAND)?_SZ\s+(.*)/)?.[1]??'',()=>'')
+  const got=await Promise.all([read('HKLM\\SYSTEM\\CurrentControlSet\\Control\\Session Manager\\Environment'),read('HKCU\\Environment')])
+  process.env.PATH=addDirs(process.env.PATH??'',got.flatMap(s=>expand(s.trim()).split(';')))
+}
+// 官方安装程序放的地方，有的不会加进 PATH
+const usual=()=>win?[path.join(os.homedir(),'.local','bin'),...process.env.LOCALAPPDATA?[path.join(process.env.LOCALAPPDATA,'Microsoft','WinGet','Links'),path.join(process.env.LOCALAPPDATA,'agy','bin')]:[]]:[]
 function onPath(...names){
-  for(const dir of (process.env.PATH??'').split(path.delimiter))if(path.isAbsolute(dir))for(const n of names){
+  for(const dir of [...(process.env.PATH??'').split(path.delimiter),...usual()])if(path.isAbsolute(dir))for(const n of names){
     const f=path.join(dir,n)
     if(fs.existsSync(f))return f
   }
@@ -23,9 +41,14 @@ function desktopClaude(){ // Claude 桌面版自带的命令行，取版本最�
 }
 // 返回 [程序, ...固定参数]，找不到返回 undefined。一律用绝对路径，免得运行到项目文件夹里的同名程序
 export function find(id){
-  if(id==='claude'){const f=onPath(win?'claude.exe':'claude')??(win?desktopClaude():undefined);return f&&[f]}
+  if(id==='claude'){
+    // npm 装的只有 claude.cmd，真正的程序在旁边的包里
+    const f=onPath(win?'claude.exe':'claude'),shim=!f&&win&&onPath('claude.cmd'),real=shim&&path.join(path.dirname(shim),'node_modules','@anthropic-ai','claude-code','bin','claude.exe')
+    const got=f??(real&&fs.existsSync(real)?real:win?desktopClaude():undefined)
+    return got&&[got]
+  }
   if(id==='antigravity'){const f=onPath(win?'agy.exe':'agy');return f&&[f]}
-  const f=onPath(win?'codex.exe':'codex')
+  const f=win?onPath('codex.exe','codex-x86_64-pc-windows-msvc.exe','codex-aarch64-pc-windows-msvc.exe'):onPath('codex') // 后两个：winget 建不了快捷名时的原名
   if(f)return [f]
   const shim=win&&onPath('codex.cmd'),js=shim&&path.join(path.dirname(shim),'node_modules','@openai','codex','bin','codex.js')
   return js&&fs.existsSync(js)?[process.execPath,js]:undefined

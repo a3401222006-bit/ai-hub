@@ -1,10 +1,10 @@
 import {execFile} from 'node:child_process'
 import {promisify} from 'node:util'
-import {find,childEnv} from './cli.mjs'
+import {find,childEnv,refreshPath} from './cli.mjs'
 
 const providers={
-  claude:['Claude Code','claude',['auth','status'],'claude auth login','npm install -g @anthropic-ai/claude-code'],
-  codex:['Codex','codex',['login','status'],'codex login','npm install -g @openai/codex'],
+  claude:['Claude Code','claude',['auth','status'],'claude auth login','winget install Anthropic.ClaudeCode'],
+  codex:['Codex','codex',['login','status'],'codex login','winget install OpenAI.Codex'],
   antigravity:['Antigravity','agy',['usage'],'agy','winget install Google.AntigravityCLI'],
   git:['Git','git',null,'','winget install Git.Git']
 }
@@ -70,7 +70,8 @@ export function health(db,cli){
   const get=fresh=>{
     if(pending)return pending
     if(!fresh&&cached&&Date.now()-cached.checkedAt<600000)return cached
-    pending=Promise.all([...Object.keys(providers).map(id=>check(db,cli,id)),jev(!Object.keys(cli).length)]).then(items=>{ // 测试里不联网
+    const real=!Object.keys(cli).length // 测试里不碰系统设置
+    pending=(real&&fresh?refreshPath():Promise.resolve()).then(()=>Promise.all([...Object.keys(providers).map(id=>check(db,cli,id)),jev(real)])).then(items=>{ // 测试里不联网
       return cached={checkedAt:Date.now(),items}
     }).finally(()=>{pending=null})
     return pending

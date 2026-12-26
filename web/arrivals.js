@@ -4,7 +4,7 @@ import { inApp, ask } from '/desktop.js';
 // 报到：看三家的命令行装没装、登没登录。有一家到位就能开工。
 export function arrivals({ el, api, NAME, PROVIDERS, onReady, start }) {
   const box = el('dialog'); box.id = 'arrivals'; box.setAttribute('aria-labelledby', 'arr-title');
-  const title = el('h1', '', '先看看哪几位到位了'), cards = el('div', 'arr-cards'), extra = el('p', 'arr-extra'), foot = el('footer');
+  const title = el('h1', '', '先看看哪几位到位了'), cards = el('div', 'arr-cards'), extra = el('div', 'arr-extra'), foot = el('footer');
   title.id = 'arr-title';
   const again = el('button', '', '重新检查'), go = el('button', 'arr-go');
   again.type = go.type = 'button'; again.dataset.icon = 'refresh';
@@ -14,11 +14,16 @@ export function arrivals({ el, api, NAME, PROVIDERS, onReady, start }) {
     hint.textContent = '点命令复制，再点「打开终端」粘贴回车。装好切回来，这里会自己再查一遍。'; foot.append(term);
   }
   foot.append(again, go);
-  box.append(title, el('p', 'arr-sub', 'AI 总管用的是你电脑上装好的命令行和你自己的账号，不经过别的服务器，也不用填密钥。装好一家就能用，另外两家以后再加。'), cards, extra, hint, foot);
+  box.append(title, el('p', 'arr-sub', 'AI 总管用的是你电脑上装好的命令行和你自己的账号，对话直接发给各家官方，不经过我们的服务器。装好一家就能用，另外两家以后再加。'), cards, extra, hint, foot);
   document.body.append(box);
   let last = {}, asking = false, askedAt = 0;
   const ready = i => i && i.state !== 'bad' && !(i.state === 'warn' && !i.version);
 
+  function command(text) {
+    const copy = el('button', 'arr-cmd', text); copy.type = 'button'; copy.title = '点一下复制'; copy.setAttribute('aria-label', '复制命令：' + text);
+    copy.onclick = async () => { try { await navigator.clipboard.writeText(text); copy.dataset.done = '1'; setTimeout(() => delete copy.dataset.done, 1500) } catch { getSelection().selectAllChildren(copy) } };
+    return copy;
+  }
   function card(id) {
     const i = last[id], ok = ready(i), n = el('section', 'arr-card p-' + id + (ok ? ' ok' : ''));
     const mood = !i ? 'listen' : ok ? 'done' : i.version || i.state === 'warn' ? 'wait' : 'sleep';
@@ -26,19 +31,15 @@ export function arrivals({ el, api, NAME, PROVIDERS, onReady, start }) {
     n.append(el('span', 'arr-state', !i ? '正在敲门…' : ok ? '已到位' : i.version ? '差一步登录' : i.state === 'warn' ? '没查成' : '还没装'));
     if (ok) n.append(el('small', '', i.name + ' ' + (i.version || '')));
     else if (i) {
-      n.append(el('small', '', i.version ? '打开「终端」，粘贴这行回车，按提示登录：' : i.state === 'warn' ? i.message : '打开「终端」，粘贴这行回车就能装：'));
-      if (i.fix) {
-        const copy = el('button', 'arr-cmd', i.fix); copy.type = 'button'; copy.title = '点一下复制'; copy.setAttribute('aria-label', '复制命令：' + i.fix);
-        copy.onclick = async () => { try { await navigator.clipboard.writeText(i.fix); copy.dataset.done = '1'; setTimeout(() => delete copy.dataset.done, 1500) } catch { getSelection().selectAllChildren(copy) } };
-        n.append(copy);
-      }
+      n.append(el('small', '', i.version ? '点下面这行复制，到「终端」里粘贴回车，按提示登录：' : i.state === 'warn' ? i.message : '点下面这行复制，到「终端」里粘贴回车就能装：'));
+      if (i.fix) n.append(command(i.fix));
     }
     return n;
   }
   function draw() {
     cards.replaceChildren(...PROVIDERS.map(card));
     const here = PROVIDERS.filter(p => ready(last[p])), git = last.git;
-    extra.textContent = git?.state === 'bad' ? '另外还没装 Git，装了才能撤回 AI 改的文件：' + git.fix : '';
+    extra.replaceChildren(...git?.state === 'bad' ? [el('span', '', '还没装 Git，装了才能撤回 AI 改的文件：'), command(git.fix)] : []);
     again.disabled = asking; again.textContent = asking ? '正在检查…' : '重新检查';
     hint.hidden = here.length === PROVIDERS.length;
     go.textContent = here.length === PROVIDERS.length ? '三家齐了，开工' : here.length ? '先用 ' + here.map(p => NAME[p]).join('、') + ' 开工' : asking ? '先看看界面' : '先看看界面，回头再装';
