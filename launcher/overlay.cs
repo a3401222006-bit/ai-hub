@@ -205,8 +205,9 @@ class Water {
         foreach(var d in drops) d.glued=false;
         free=on; hasCenter=false; Arrange(); Wake(4);
     }
+    public const double Top=2400;
     public void Speed(Drop d,double x,double y) {
-        double f=900/Math.Max(900,Len(x,y)); d.vx=x*f; d.vy=y*f;
+        double f=Top/Math.Max(Top,Len(x,y)); d.vx=x*f; d.vy=y*f;
     }
     public void Sweep(double x,double y,double dx,double dy,double seconds) {
         foreach(var d in drops) {
@@ -410,11 +411,11 @@ class Water {
             }
         }
         double impulse=Math.Max(0,-1.8*((d.vx-e.vx)*x+(d.vy-e.vy)*y)/(a+b));
-        double push=Math.Min(40-r,2)/(a+b);
+        double push=Math.Min(40-r,8)/(a+b);
         d.x+=a*x*push; d.y+=a*y*push; e.x-=b*x*push; e.y-=b*y*push;
         if(a>0) Speed(d,d.vx+x*impulse,d.vy+y*impulse);
         if(b>0) Speed(e,e.vx-x*impulse,e.vy-y*impulse);
-        if(impulse>5) { d.v2+=.9; e.v2+=.9; d.v3+=.7; e.v3-=.7; }
+        if(impulse>5) { double k=Math.Min(1,impulse/300); d.v2+=1.6*k; e.v2+=1.6*k; d.v3+=.9*k; e.v3-=.9*k; }
     }
     const double dt=1.0/120;
     bool Linked(Drop a,Drop b) {
@@ -487,7 +488,8 @@ class Water {
             else if(held!=null) { k=120; c=17; }
             double range=Len(gx-d.x,gy-d.y);
             if(Rolling && (!d.joined || d.glued) && d!=held) {
-                double f=!d.glued && Len(d.vx,d.vy)<3?0:Math.Exp(-.9*dt);
+                // 像台球：快的时候滑得远，慢下来就干脆停住。
+                double v=Len(d.vx,d.vy),f=!d.glued && v<3?0:Math.Exp(-.5*dt)*(v>30?1-90*dt/v:Math.Exp(-2.5*dt));
                 d.vx*=f; d.vy*=f;
             } else if(range>70 && d!=held && !block) {
                 double f=fast?Math.Min(1400/range,5):Math.Min(520/range,3.2);
@@ -511,6 +513,9 @@ class Water {
             d.level=d.start+(d.target-d.start)*d.ease*d.ease*(3-2*d.ease);
             d.v2+=(-190*d.m2-3.4*d.v2)*dt; d.m2+=d.v2*dt;
             d.v3+=(-420*d.m3-4.6*d.v3)*dt; d.m3+=d.v3*dt;
+            // 连着碰会一直累加，不封顶就会撑成好几瓣。
+            if(Math.Abs(d.m2)>.16) { d.m2=Limit(d.m2,-.16,.16); d.v2=0; }
+            if(Math.Abs(d.m3)>.06) { d.m3=Limit(d.m3,-.06,.06); d.v3=0; }
             d.lag+=(d.vx-d.lag)*4*dt;
             double force=Math.Sin(time*2.1+i*1.7)*(4+15*d.stir)-Limit(d.vx-d.lag,-250,250)*1.2;
             double sum=0;
@@ -914,7 +919,7 @@ class Board : QuietForm {
 }
 class Settings {
     public Dictionary<string,int[]> cells;
-    public bool free,tuck=true;
+    public bool free,push,tuck=true;
     public int? x,y;
     public bool vertical {get;set;}
     public bool animate=true;
@@ -980,6 +985,7 @@ class Overlay : Board {
         var menu=new ContextMenuStrip();
         menu.Items.Add("打开 AI 总管",null,delegate { Open(); });
         var roll=menu.Items.Add("自由滚动",null,delegate { if(water.tucked) Expand(); water.Mode(!water.free); water.Fit(); Save(); Render(); }) as ToolStripMenuItem;
+        var push=menu.Items.Add("鼠标扫过推球",null,delegate { prefs.push=!prefs.push; Save(); Render(); }) as ToolStripMenuItem;
         menu.Items.Add("排成一排",null,delegate { Line(false); });
         menu.Items.Add("排成一列",null,delegate { Line(true); });
         var show=menu.Items.Add("",null,delegate { Demo(!demo); });
@@ -990,7 +996,7 @@ class Overlay : Board {
             Save();
         }) as ToolStripMenuItem;
         menu.Items.Add("退出",null,delegate { Close(); });
-        menu.Opening+=delegate { if(!demo) Dismiss(); tuck.Checked=prefs.tuck; roll.Checked=water.free; toggle.Text=prefs.animate?"关掉动画":"打开动画"; show.Text=demo?"停止演示":"看演示"; };
+        menu.Opening+=delegate { if(!demo) Dismiss(); tuck.Checked=prefs.tuck; roll.Checked=water.free; push.Checked=prefs.push; push.Enabled=water.free; toggle.Text=prefs.animate?"关掉动画":"打开动画"; show.Text=demo?"停止演示":"看演示"; };
         // 水滴不抢焦点，菜单就收不到「点了别处」，要自己把它放到前台，再盯着鼠标。
         var away=new Timer{Interval=30};
         menu.Opened+=delegate { Native.SetForegroundWindow(menu.Handle); away.Start(); };
@@ -1045,7 +1051,7 @@ class Overlay : Board {
         try {
             Directory.CreateDirectory(Path.GetDirectoryName(config));
             File.WriteAllText(config,new JavaScriptSerializer().Serialize(new {
-                prefs.x,prefs.y,prefs.cells,prefs.animate,prefs.free,prefs.tuck
+                prefs.x,prefs.y,prefs.cells,prefs.animate,prefs.free,prefs.push,prefs.tuck
             }));
         } catch(IOException) {} catch(UnauthorizedAccessException) {}
     }
@@ -1220,8 +1226,8 @@ class Overlay : Board {
         foreach(var part in parts) boards[i++].Present(water,water.Draw(part));
         while(i<boards.Count) boards[i++].Hide();
         edgeTimer.Enabled=water.tucked;
-        bool rolling=water.free && !water.Travel;
-        if(rolling!=sweep.Enabled) { last=Cursor.Position; lastTime=watch.ElapsedMilliseconds; sweep.Enabled=rolling; }
+        bool rolling=water.free && !water.Travel,push=rolling && prefs.push;
+        if(push!=sweep.Enabled) { last=Cursor.Position; lastTime=watch.ElapsedMilliseconds; sweep.Enabled=push; }
         if((motion || rolling) && water.Moving) {
             animation.Interval=water.tucked && water.OnlyBubbles?50:15;
             if(!animation.Enabled) { clock.Restart(); animation.Start(); }
@@ -1297,7 +1303,7 @@ class Overlay : Board {
             double dt=(b.Item1-a.Item1)*water.Scale/1000;
             if(water.free && water.held!=null) {
                 double f=dt>0?1/dt:0;
-                water.Speed(water.held,(b.Item2.X-a.Item2.X)*f,(b.Item2.Y-a.Item2.Y)*f);
+                water.Speed(water.held,(b.Item2.X-a.Item2.X)*f*1.25,(b.Item2.Y-a.Item2.Y)*f*1.25);
             }
             water.Release(); dragging=false;
             if(!water.free) {
@@ -1448,7 +1454,7 @@ class Overlay : Board {
             Require(ticks>=180 && ticks<600,"merge");
             Console.WriteLine("PASS merge {0:F3} s",ticks/120.0);
             w.Apply(new State{offline=true},false);
-            w.Speed(c,4000,3000); Require(Math.Abs(Water.Len(c.vx,c.vy)-900)<.01,"speed");
+            w.Speed(c,4000,3000); Require(Math.Abs(Water.Len(c.vx,c.vy)-Water.Top)<.01,"speed");
             for(int i=0;i<960;i++) {
                 w.Step();
                 Require(w.drops.All(d=>d.x>=w.L && d.x<=w.R && d.y>=w.T && d.y<=w.B),"bounds");
@@ -1491,6 +1497,31 @@ class Overlay : Board {
             var parsed=Parse(new JavaScriptSerializer().Serialize(settings));
             Require(parsed.free && !parsed.tuck,"roundtrip");
             Console.WriteLine("PASS invalid timestamp and settings");
+            var dice=new Random(7); double worst=0,longest=0;
+            for(int round=0;round<60;round++) {
+                w=new Water(); w.Resize(1); w.Apply(round%3==0?State.Demo(2,0):State.Demo(0,0),true); w.Mode(true);
+                // 三颗挤在墙角，同时乱甩，还有一颗被拖着往里顶。
+                foreach(var d in w.drops) { d.x=20+dice.Next(60); d.y=33+dice.Next(60); w.Speed(d,dice.Next(-2400,2400),dice.Next(-2400,2400)); }
+                double stuck=0;
+                if(round%2==0) w.Begin(w.drops[round%3]);
+                for(int i=0;i<600;i++) {
+                    if(round%2==0 && i<240) w.Drag(20+dice.Next(200),33+dice.Next(200));
+                    if(round%2==0 && i==240) w.Release();
+                    w.Step();
+                    Require(w.drops.All(d=>Math.Abs(d.m2)<=.16 && Math.Abs(d.m3)<=.06 && !Double.IsNaN(d.x)),"shape");
+                    bool over=false;
+                    for(int n=0;n<3;n++) for(int m=0;m<n;m++) {
+                        var d=w.drops[n]; var q=w.drops[m];
+                        if(d.joined && q.joined || d==w.held || q==w.held) continue;
+                        double r=Water.Len(d.x-q.x,d.y-q.y);
+                        if(r<34) { over=true; if(i>300) worst=Math.Max(worst,40-r); }
+                    }
+                    stuck=over?stuck+1:0; longest=Math.Max(longest,stuck);
+                }
+            }
+            Console.WriteLine("jam: longest overlap {0:F2} s, late depth {1:F1}",longest/120,worst);
+            Require(longest<60 && worst<8,"jam");
+            Console.WriteLine("PASS jam in corner");
             V3();
             return 0;
         } catch(Exception e) { Console.WriteLine("FAIL "+e.Message); return 1; }
