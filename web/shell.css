@@ -183,3 +183,5 @@ h1:focus{outline:none}
 .mob-back:not([data-icon])::before{content:"←";font-size:18px}
 .mob-back:not([data-icon]){justify-content:center;align-items:center;background:transparent}
 @media(prefers-reduced-motion:reduce){#busy-go i,.live-dot,.rail-item i{animation:none!important}}
+.more-hits{display:block;margin:0 0 6px 27px;background:transparent;border-color:transparent;color:var(--mu);font-size:12.5px;padding:2px 8px}
+.more-hits:hover{color:var(--tx)}

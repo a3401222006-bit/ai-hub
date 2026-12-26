@@ -44,6 +44,11 @@ test('搜索：中文 2 字与 3 字可命中，含 " % * 的查询返回 200', 
     assert.equal(d3.results.length, 1)
     assert.match(d3.results[0].snippet, /数据库/)
 
+    const one = (await app.req({ path: `/api/search?thread=${d3.results[0].threadId}&q=${encodeURIComponent('数据库')}` })).json()
+    assert.deepEqual(one.results.map(r => r.threadId), [d3.results[0].threadId])
+    assert.equal(d3.results[0].hits, one.results.length)
+    assert.equal((await app.req({ path: `/api/search?thread=nope&q=${encodeURIComponent('数据库')}` })).json().results.length, 0)
+
     const rPct = await app.req({ path: `/api/search?q=${encodeURIComponent('%')}` })
     assert.equal(rPct.status, 200)
     const dPct = rPct.json()

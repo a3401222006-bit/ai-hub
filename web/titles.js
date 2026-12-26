@@ -3,7 +3,7 @@ export function cleanTitle(raw) {
   let s = (raw || '').replace(/\s+/g, ' ').trim();
   if (/^# Files mentioned by the user:/i.test(s)) {
     const asked = /## My request for Codex:\s*(.+)$/i.exec(s);
-    s = asked ? asked[1] : '带文件的提问';
+    s = asked ? asked[1] : (/:\s*##\s*([^:]+)/.exec(s)?.[1].trim() || '') + '（带文件的提问）';
   }
   // @"C:\\…\\图.png" 开头的：有话就留话，没话就留文件名
   const file = /^@"([^"]+)"\s*/.exec(s);

@@ -251,15 +251,27 @@ function renderList() {
   if (S.results) {
     const byId = new Map(S.threads.map(t => [t.id, t.tags]));
     const rs = S.results.map(r => ({ ...r, tags: byId.get(r.threadId) })).filter(matches);
-    const head = rs.length ? `找到 ${rs.length}${S.results.length >= 50 ? '+' : ''} 条` : '没有找到';
+    const head = rs.length ? `${rs.length}${S.results.length >= 50 ? ' 个以上' : ' 个'}会话里有` : '没有找到';
     entries.push({ key: 'head', sig: head, make: () => ({ node: el('h2', '', head) }) });
     for (const r of rs) {
-      const sub = [`${NAME[r.author] || r.author}：`, r.snippet];
-      entries.push({ key: 's:' + r.threadId + ':' + r.ord, sig: [r.title, r.provider, r.tags, r.snippet].join('\0'), make: () => ({ node: row({ ...r, id: r.threadId }, sub, () => open(r.threadId, r.ord)) }) });
+      const more = S.hits?.[r.threadId], list = more || [r];
+      for (const h of list) entries.push({ key: 's:' + r.threadId + ':' + h.ord, sig: [h.title, h.provider, r.tags, h.snippet].join('\0'), make: () => ({ node: row({ ...h, tags: h === list[0] ? r.tags : [], id: h.threadId, updatedAt: h.createdAt }, [`${NAME[h.author] || h.author}：`, h.snippet], () => open(h.threadId, h.ord)) }) });
+      if (r.hits > 1 && !more) entries.push({ key: 'm:' + r.threadId, sig: String(r.hits), make: () => {
+        const b = el('button', 'more-hits', `这个会话里还有 ${r.hits - 1} 处`);
+        b.type = 'button';
+        b.onclick = async () => {
+          const q = S.q; b.disabled = true;
+          try {
+            const { results } = await api('/api/search?mine=1&thread=' + encodeURIComponent(r.threadId) + '&q=' + encodeURIComponent(q));
+            if (q === S.q && S.results) { (S.hits ??= {})[r.threadId] = results; renderList() }
+          } catch { b.disabled = false }
+        };
+        return { node: b };
+      } });
     }
   } else {
     const groups = new Map(), shown = S.threads.concat(comparisons).filter(matches).sort((a, b) => Number(!!b.pinned) - Number(!!a.pinned) || b.updatedAt - a.updatedAt);
-    for (const t of shown) { const k = t.pinned ? '置顶' : t.project || '没有项目'; if (!groups.has(k)) groups.set(k, []); groups.get(k).push(t) }
+    for (const t of shown) { const k = t.pinned ? '置顶' : /^g-p-[0-9a-f]+$/.test(t.project) ? 'ChatGPT 项目' : t.project || '没有项目'; if (!groups.has(k)) groups.set(k, []); groups.get(k).push(t) }
     const keys = [...groups.keys()].sort((a, b) => (b === '置顶') - (a === '置顶'));
     for (const k of keys) {
       const ids = groups.get(k).map(t => t.id), closed = folded.has(k);
@@ -1086,7 +1098,7 @@ function renderHead() {
   $('back-flow').hidden = !S.fromFlow; $('open-flow').hidden = !!S.fromFlow;
   $('pin').hidden = $('rename').hidden = $('archive').hidden = false;
   $('title').textContent = cleanTitle(t.title); $('title').title = t.title || ''; document.title = cleanTitle(t.title) + ' · AI 总管';
-  $('meta').textContent = t.project || ''; $('meta').title = [NAME[t.provider], FROM[t.origin], t.project].filter(Boolean).join(' · ');
+  $('meta').textContent = /^g-p-[0-9a-f]+$/.test(t.project) ? 'ChatGPT 项目' : t.project || ''; $('meta').title = [NAME[t.provider], FROM[t.origin], t.project].filter(Boolean).join(' · ');
   $('pin').textContent = t.pinned ? '取消置顶' : '置顶'; $('pin').dataset.icon = t.pinned ? 'pinned' : 'pin'; $('archive').textContent = t.archived ? '取消归档' : '归档';
 }
 // 标题左边的脸跟着这个会话的状态走
@@ -2585,7 +2597,7 @@ $('latest').onclick = () => {
 $('all').onchange = () => { filterNow(); loadThreads() };
 $('q').oninput = later(async () => {
   const q = $('q').value.trim(); S.q = q; if (q.length < 2) { S.results = null; return renderList() }
-  const r = await api('/api/search?mine=1&q=' + encodeURIComponent(q)); if (q === S.q && q === $('q').value.trim()) { S.results = r.results; renderList() }
+  const r = await api('/api/search?mine=1&q=' + encodeURIComponent(q)); if (q === S.q && q === $('q').value.trim()) { S.results = r.results; S.hits = null; renderList() }
 }, 200);
 let count = ''; // 只去掉自己加的那段，会话名本来就带「(12) 」的不动
 function updateTitle() {

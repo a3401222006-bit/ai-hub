@@ -386,12 +386,13 @@ export function api(db,chat,home){
     if(route==='search'){
       const term=q.get('q')
       if(!term)return send(200,{results:[]})
-      const long=Array.from(term).length>=3
+      const long=Array.from(term).length>=3,one=q.get('thread') // 每个会话先给最近一处，长会话才不会占光名额；带 thread 时列它里面的
       const where=long?'i.n IN (SELECT rowid FROM items_fts WHERE items_fts MATCH ?)':"i.text LIKE ? ESCAPE '\\'"
       const param=long?'"'+term.replaceAll('"','""')+'"':'%'+term.replace(/[%_\\]/g,'\\$&')+'%'
-      const results=P(`SELECT i.id itemId,i.thread_id threadId,i.ord,t.title,v.provider,v.origin,i.author,i.text,i.created_at createdAt
+      const results=P(`SELECT i.id itemId,i.thread_id threadId,i.ord,t.title,v.provider,v.origin,i.author,i.text,${one?'i.created_at':'max(i.created_at)'} createdAt,${one?'1':'count(*)'} hits
         FROM items i JOIN threads t ON t.id=i.thread_id JOIN natives v ON v.id=t.current_ref
-        WHERE t.kind!='compare' AND i.kind='message' AND ${where} ${q.get("mine")==="1"?"AND v.origin IN ('app','scheduled')":""} ORDER BY i.created_at DESC LIMIT 50`).all(param)
+        WHERE t.kind!='compare' AND i.kind='message' AND ${where} ${q.get("mine")==="1"?"AND v.origin IN ('app','scheduled')":""}
+        ${one?'AND i.thread_id=?':'GROUP BY i.thread_id'} ORDER BY createdAt DESC LIMIT 50`).all(...one?[param,one]:[param])
       const hidden=q.get('mine')==='1'?flow.dispatched():new Set()
       for(const r of results){
         const safe=mask(r.text)

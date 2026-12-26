@@ -4,7 +4,7 @@ import { cleanTitle, shortTime } from '../web/titles.js';
 
 test('会话标题去掉系统塞的前缀，不丢用户的话', () => {
   assert.equal(cleanTitle('# Files mentioned by the user: ## a.pdf: C:/a.pdf ## My request for Codex: 帮我看看'), '帮我看看');
-  assert.equal(cleanTitle('# Files mentioned by the user: ## 00_项目交'), '带文件的提问');
+  assert.equal(cleanTitle('# Files mentioned by the user: ## 00_项目交'), '00_项目交（带文件的提问）');
   assert.equal(cleanTitle('## 背景'), '背景');
   assert.equal(cleanTitle('@"C:\\a b\\图.png" 这是什么'), '这是什么');
   assert.equal(cleanTitle('@"C:\\a b\\图.png"'), '图.png');
