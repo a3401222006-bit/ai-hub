@@ -57,13 +57,20 @@ export function hint(key, value) {
   return '';
 }
 
-export function initSettings(api, $, el, changed, show, providers) {
+export function initSettings(api, $, el, changed, show, providers, openMemory) {
   const page = $('settings'), error = el('div', 'alert'), controls = [];
   error.setAttribute('role', 'alert');
   error.hidden = true;
   const back = el('button', 'mob-back', '会话'), head = el('div', 'flow-head');
   back.onclick = () => document.body.classList.remove('reading');
   head.append(back, el('h1', '', '设置'));
+  if (openMemory) {
+    const memBtn = el('button', 'mem-entry', '记忆和规则');
+    memBtn.type = 'button';
+    memBtn.dataset.icon = 'memory';
+    memBtn.onclick = openMemory;
+    head.append(memBtn);
+  }
   const search = el('input'), nav = el('nav'), content = el('div', 'preferences');
   search.type = 'search';
   search.placeholder = '找设置';
@@ -484,8 +491,8 @@ export function initSettings(api, $, el, changed, show, providers) {
   }
   retry.onclick = () => check(true);
   function open(target) {
+    if (show() === false) return;
     phoneRequest();
-    show();
     if (!pending.length) error.hidden = true;
     page.hidden = false;
     if (target === health) search.value = '';
@@ -503,5 +510,5 @@ export function initSettings(api, $, el, changed, show, providers) {
   reload();
   check();
   setInterval(check, 600000);
-  return { reload, save, optionsChanged: () => editors.forEach(draw => draw()) };
+  return { reload, save, open: () => open(page), optionsChanged: () => editors.forEach(draw => draw()) };
 }

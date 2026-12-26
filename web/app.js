@@ -9,6 +9,7 @@ import { usagePage } from '/usage.js';
 import { sidePanel } from '/panel.js';
 import { filename } from '/filename.js';
 import { decisionsFeature, firstSentence, parseCarriedBlock } from '/decisions.js';
+import { memoryPage } from '/memory.js';
 const $ = id => document.getElementById(id);
 const NAME = { claude: 'Claude', codex: 'GPT', antigravity: 'Gemini', jev: 'Jev', user: '你', peer: '别的会话', system: '系统' };
 const JEV = { pass: 'Jev 放行', check: 'Jev 要人看', fail: 'Jev 判没交出结果', none: 'Jev 没跑' };
@@ -124,7 +125,7 @@ async function api(path, body, method = body !== undefined ? 'PATCH' : 'GET') {
   const opts = method === 'GET' ? { headers: { 'x-ai-hub': '1' } } : { method, headers: { 'x-ai-hub': '1', ...(body !== undefined ? { 'content-type': 'application/json' } : {}) }, ...(body !== undefined ? { body: JSON.stringify(body) } : {}) };
   const r = await fetch(path, opts);
   const data = await r.json().catch(() => ({}));
-  if (!r.ok) throw Object.assign(new Error(data.message || 'HTTP ' + r.status), { status: r.status, error: data.error, files: data.files, unsent: data.unsent, given: data.given });
+  if (!r.ok) throw Object.assign(new Error(data.message || 'HTTP ' + r.status), { status: r.status, error: data.error, files: data.files, unsent: data.unsent, given: data.given, data });
   return data;
 }
 async function withForce(fn, lost) {
@@ -395,6 +396,7 @@ function renderNewChat() {
   });
 }
 function openNewChat() {
+  if (!memory.confirmLeave()) return;
   storeLocal('thread', '__new__');
   saveDraft(); saveView();
   leaveFlows(); dropHold();
@@ -1060,6 +1062,7 @@ async function loadRun(id, token) {
   } catch { }
 }
 async function open(id, ord, fromFlow = null, initial = null) {
+  if (!memory.confirmLeave()) return;
   S.openOrd = ord;
   setUnread(id, false);
   storeLocal('thread', id);
@@ -1836,22 +1839,25 @@ const compare = comparePage({ $, el, api, NAME, markdown, copyButton, open, putB
     decisions.hint({ key: 'compare:' + compareId + ':' + provider, summary: '选了 ' + NAME[provider] + '：' + pickText, text: pickText, threadId, provider });
   } });
 $('back-compare').onclick = () => compare.show(S.run.compareId);
-const usage = usagePage({ $, el, api, NAME, PROVIDERS, readLocal, storeLocal, enter: () => enterFlows('usage', null) });
-const decisions = decisionsFeature({ $, el, api, NAME, PROVIDERS, settings, enter: () => enterFlows('decisions', null),
+const usage = usagePage({ $, el, api, NAME, PROVIDERS, readLocal, storeLocal, enter: () => enterFlows('usage', null, true) });
+const decisions = decisionsFeature({ $, el, api, NAME, PROVIDERS, settings, enter: () => enterFlows('decisions', null, true),
   open, notify, noticeDelay, storeLocal, currentThread: () => S.thread, currentItems: () => S.items,
   currentProject, getFolders: () => S.options?.folders || [], isNewChat: () => S.newChat, isComparing: comparing, draftKey });
+const memory = memoryPage({ $, el, api, NAME, markdown, enter: () => enterFlows('memory', null),
+  notify, storeLocal, openSettings: () => openSettingsPage() });
 const panel = sidePanel({ $, el, api, NAME, markdown, undoRun, readLocal, storeLocal,
   running: () => S.running.has(S.cur),
   folder: currentProject,
   quote: text => putBack(draftKey(), text) });
 $('quota').addEventListener('click', e => {
-  if (e.target.closest('.q-usage')) usage.show();
+  if (e.target.closest('.q-usage') && memory.confirmLeave()) usage.show();
 });
 function leaveFlows() {
   panel.session(null);
   usage.leave();
   decisions.leave();
   decisions.dismissFloat();
+  memory.leave();
   compare.leave();
   $('back-compare').hidden = true;
   cancelFlowRefresh();
@@ -1860,7 +1866,8 @@ function leaveFlows() {
   $('settings-btn').removeAttribute('aria-current');
   $('flows-btn').removeAttribute('aria-current');
 }
-function enterFlows(view, id) {
+function enterFlows(view, id, confirmed = false) {
+  if (view !== 'memory' && !confirmed && !memory.confirmLeave()) return false;
   silence();
   storeLocal('thread', '');
   saveDraft(); saveView(); leaveFlows(); dropHold();
@@ -1868,12 +1875,13 @@ function enterFlows(view, id) {
   document.body.classList.add('reading');
   finishName(false); actions.hidePopover();
   $('head').hidden = $('newbox').hidden = $('stage').hidden = $('foot').hidden = $('latest').hidden = true;
-  if (view === 'compare') { ++S.token; return }
-  if (view === 'usage' || view === 'decisions') ++S.token;
-  if (view === 'settings' || view === 'usage' || view === 'decisions') { renderList(); return }
+  if (view === 'compare') { ++S.token; return true }
+  if (view === 'usage' || view === 'decisions' || view === 'memory') ++S.token;
+  if (view === 'settings' || view === 'usage' || view === 'decisions' || view === 'memory') { renderList(); return true }
   $('flows').hidden = false;
   $('flows-btn').setAttribute('aria-current', 'true');
   renderList();
+  return true;
 }
 function whoTag(id) {
   const s = el('span', 'who-tag');
@@ -1923,8 +1931,8 @@ function renderFlows(msg) {
   box.replaceChildren(...nodes);
 }
 async function openFlows() {
+  if (!enterFlows('list', null)) return;
   const token = ++S.token;
-  enterFlows('list', null);
   document.title = 'AI 之间 · AI 总管';
   renderFlows(S.flows ? '' : '正在读取…');
   $('flows').scrollTop = 0; $('flows').focus({ preventScroll: true });
@@ -2023,9 +2031,9 @@ function renderFlow(msg) {
   checkClamps();
 }
 async function openFlow(id) {
+  if (!enterFlows('detail', id)) return;
   const token = ++S.token;
   if (S.flowId !== id) S.flowExpanded.clear();
-  enterFlows('detail', id);
   document.title = 'AI 之间 · AI 总管';
   renderFlow('正在读取…');
   $('flows').scrollTop = 0; $('flows').focus({ preventScroll: true });
@@ -2071,6 +2079,7 @@ function connect() {
   const es = new EventSource('/api/events?ui=1');
   es.addEventListener('compare', e => { const { id, ended } = JSON.parse(e.data); compare.schedule(); lazyThreads(); lazyInbox(); if (ended) notifyEnd(id) });
   es.addEventListener('decisions', () => decisions.onUpdate());
+  es.addEventListener('memory', () => memory.onUpdate());
   es.addEventListener('thread.updated', e => { lazyThreads(); lazyStatus(); const id = JSON.parse(e.data).threadId; if (resuming?.id === id) resuming.changed = true; if (id === S.cur) lazyRefresh(); if (S.flowId) scheduleFlowRefresh() });
   es.addEventListener('progress', () => { lazyStatus(); lazyThreads() });
   es.addEventListener('resync', () => { compare.schedule(); reloadItems(); reloadSettings(); lazyThreads(); lazyStatus(); lazyRefresh(); if (S.cur) loadRun(S.cur, S.token); if (S.flowId) scheduleFlowRefresh() });
@@ -2316,7 +2325,7 @@ document.addEventListener('keydown', e => {
 
 $('newchat').onclick = openNewChat;
 $('flows-btn').onclick = openFlows;
-$('decisions-btn').onclick = () => decisions.show();
+$('decisions-btn').onclick = () => { if (memory.confirmLeave()) decisions.show() };
 $('carry-decisions').onclick = () => S.cur && decisions.pickForThread(S.cur, currentProject());
 $('back-flow').onclick = () => S.fromFlow && openFlow(S.fromFlow);
 $('open-flow').onclick = () => S.cur && openFlow(S.cur);
@@ -2537,7 +2546,7 @@ $('stop-all').onclick = async () => {
 };
 window.addEventListener('focus', markSeen);
 document.addEventListener('visibilitychange', markSeen);
-const { reload: reloadSettings, optionsChanged } = initSettings(api, $, el, () => {
+const { reload: reloadSettings, optionsChanged, open: openSettingsPage } = initSettings(api, $, el, () => {
   $('input').placeholder = normalHint();
   if (S.newChat) { S.newProvider = curProvider(); renderNewChat() }
   if (draftKey()) { renderModels(); renderRunControls(); autoGrow() }
@@ -2547,10 +2556,11 @@ const { reload: reloadSettings, optionsChanged } = initSettings(api, $, el, () =
   }
   if (S.quotas) drawQuota($('quota'), S.quotas, settings.lowQuota);
 }, () => {
+  if (!enterFlows('settings', null)) return false;
   silence();
   ++S.token;
-  enterFlows('settings', null);
-}, () => S.options?.providers || []);
+  return true;
+}, () => S.options?.providers || [], () => memory.show());
 const welcomeCache = new Map();
 function renderWelcome() {
   const box = $('welcome');
@@ -2579,6 +2589,7 @@ async function resume() {
   if (id?.startsWith('compare.')) return compare.show(id.slice(8));
   if (id === '__usage__') return usage.show();
   if (id === '__decisions__') return decisions.show();
+  if (id === '__memory__') return memory.show();
   if (id === '__new__') return openNewChat();
   if (!id || !/^[\w.-]+$/.test(id)) return;
   try {

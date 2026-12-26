@@ -16,6 +16,8 @@ html[data-font-size=xlarge]{font-size:19px}
 #settings section{padding-block:1.2rem;border-bottom:1px solid var(--bd)}
 #settings h2{font-size:1.12rem;margin:0 0 .4rem}
 #settings .alert{position:sticky;top:0;z-index:1}
+#settings .flow-head{flex-wrap:wrap}
+#settings .mem-entry{font-size:13.5px;white-space:nowrap;background:var(--card)}
 #settings input:is([type=number],[type=search]){background:var(--card);border:1px solid var(--bd);border-radius:var(--radius);padding:.3rem .6rem;width:6em}
 #settings input[type=search]{margin-left:auto;width:min(55%,20rem);min-width:0}
 .preference,.setting{display:flex;align-items:center;justify-content:space-between;gap:1rem;padding-block:.8rem}

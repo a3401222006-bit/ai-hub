@@ -10,6 +10,7 @@ import {usageApi} from './usage.mjs'
 import {Bark} from './bark.mjs'
 import {panel} from './files.mjs'
 import {decisionsApi} from './decisions.mjs'
+import {memoryApi} from './memory.mjs'
 
 const web=fileURLToPath(new URL('../web/',import.meta.url))
 const types={'.html':'text/html','.js':'text/javascript','.mjs':'text/javascript','.css':'text/css','.svg':'image/svg+xml','.png':'image/png','.ico':'image/x-icon'}
@@ -85,7 +86,9 @@ export function api(db,chat,home){
     for(const res of clients.keys())res.write(msg)
   }
   const decisions=decisionsApi(db,emit)
-  const bark=chat&&new Bark(home??path.dirname(chat.settings.file),chat.settings,()=>chat.reviews.inbox(true).items,()=>clients.size>0)
+  const dataHome=home??(chat&&path.dirname(chat.settings.file))
+  const memory=dataHome&&memoryApi(db,{home:dataHome,sourceHome:chat?.sourceHome,emit})
+  const bark=chat&&new Bark(dataHome,chat.settings,()=>chat.reviews.inbox(true).items,()=>clients.size>0)
   const phoneTimer=setInterval(()=>{
     try{bark?.tick().catch(()=>{})}catch{} // 手机通知出了问题，聊天照常用
   },2000)
@@ -155,6 +158,7 @@ export function api(db,chat,home){
     if(!get){
       const openPost=req.method==='POST'&&route==='open'&&!id&&!action
       const decisionWrite=route==='decisions'&&(req.method==='POST'&&(!id&&!action||id&&action==='delete')||req.method==='PATCH'&&id&&!action)
+      const memoryWrite=memory&&route==='memory'&&(req.method==='POST'&&(!id&&!action||id&&['restore','delete'].includes(action))||req.method==='PATCH'&&id&&!action)
       const phone=chat&&req.method==='POST'&&!action&&(route==='bark'&&(!id||id==='test')||route==='presence'&&!id)
       const comparePost=route==='compares'&&(!id&&!action||id&&['stop','retry','pick','seen'].includes(action))
       const reviewPost=clear?'clearUnsent':reviewStop?'stop':route==='runs'&&action==='review'?'begin':
@@ -163,12 +167,12 @@ export function api(db,chat,home){
       const post=req.method==='POST'&&chat&&(comparePost||reviewPost||(
         route==='chats'&&!id?'create':route==='threads'&&['send','stop','branch','warm','group'].includes(action)?action:route==='runs'&&['undo','queue'].includes(action)?action:null))
       const settings=route==='settings'&&!id&&chat
-      if(!openPost&&!decisionWrite&&!phone&&!post&&(req.method!=='PATCH'||!settings&&(route!=='threads'||!id||action)))return send(405)
+      if(!openPost&&!decisionWrite&&!memoryWrite&&!phone&&!post&&(req.method!=='PATCH'||!settings&&(route!=='threads'||!id||action)))return send(405)
       const chunks=[]
       let size=0
       for await(const chunk of req){
         size+=chunk.length
-        if(size>(post?1048576:65536))return send(413)
+        if(size>(memoryWrite?3*1024*1024:post?1048576:65536))return send(413)
         chunks.push(chunk)
       }
       let body
@@ -196,6 +200,17 @@ export function api(db,chat,home){
         }catch(e){
           if(!e.status)throw e
           return send(e.status,{error:e.code,message:e.message})
+        }
+      }
+      if(memoryWrite){
+        try{
+          if(req.method==='PATCH')return send(...await memory.patch(id,body))
+          if(action==='restore')return send(...await memory.restore(id,body))
+          if(action==='delete')return send(...await memory.remove(id,body))
+          return send(...await memory.create(body))
+        }catch(e){
+          if(!e.status)throw e
+          return send(e.status,e.payload??{error:e.code,message:e.message})
         }
       }
       if(phone){
@@ -276,6 +291,17 @@ export function api(db,chat,home){
     if(route==='decisions'&&!id&&!action){
       try{return send(...decisions.list(q))}
       catch(e){if(!e.status)throw e;return send(e.status,{error:e.code,message:e.message})}
+    }
+    if(memory&&route==='memory'){
+      try{
+        if(!id&&!action)return send(...await memory.list())
+        if(id==='search'&&!action)return send(...await memory.search(q))
+        if(id&&!action)return send(...await memory.get(id))
+        if(id&&action==='history')return send(...await memory.history(id,q))
+      }catch(e){
+        if(!e.status)throw e
+        return send(e.status,e.payload??{error:e.code,message:e.message})
+      }
     }
     if(route==='events'){
       res.writeHead(200,{'Content-Type':'text/event-stream','Cache-Control':'no-cache'})
