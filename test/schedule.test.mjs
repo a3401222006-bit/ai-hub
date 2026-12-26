@@ -188,9 +188,9 @@ test('strip 认得定时任务说明块，导入后保留 origin 与标题，接
   const titleBefore = db.prepare('SELECT title FROM threads WHERE id=?').get(threadId).title
   assert.match(titleBefore, /^晨间巡检 · \d+月\d+日$/)
 
-  writeLines(claudePath(env.sourceHome, 'proj', native.native_id + '.jsonl'), [
-    { type: 'user', uuid: 'u1', cwd, timestamp: '2026-12-27T00:00:01.000Z', message: { role: 'user', content: prompt.text } },
-    { type: 'assistant', uuid: 'a1', timestamp: '2026-12-27T00:00:02.000Z', message: { role: 'assistant', content: [{ type: 'text', text: '昨天没改动。' }] } },
+  writeLines(claudePath(env.sourceHome, cwd.replace(/[^a-zA-Z0-9]/g, '-'), native.native_id + '.jsonl'), [
+    { type: 'user', uuid: 'u1', cwd, timestamp: new Date(Date.now() - 1000).toISOString(), message: { role: 'user', content: prompt.text } },
+    { type: 'assistant', uuid: 'a1', timestamp: new Date().toISOString(), message: { role: 'assistant', content: [{ type: 'text', text: '昨天没改动。' }] } },
   ])
   scan(db, env.sourceHome)
 
