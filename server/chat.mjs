@@ -1,5 +1,6 @@
 // 发话、排队、插话、停止、撤回。每轮启动一次原厂命令行，跑完就退。
 import {Compares} from './compare.mjs'
+import {Schedules} from './schedule.mjs'
 import {Reviews,lastAnswer} from './review.mjs'
 import {mask} from './mask.mjs'
 import {Settings,ROLES} from './settings.mjs'
@@ -52,19 +53,21 @@ function missed(run,reason,queue=waitingWords(run.queue)){
   return {words,error:mask(note||null),json:words.length?JSON.stringify(words):null}
 }
 export class Chat{
-  constructor(db,{home,sourceHome,classify,cli={},runners:injected}){ // injected：测试里换假的 runner
+  constructor(db,{home,sourceHome,classify,cli={},runners:injected,now,minuteMs}){ // injected：测试里换假的 runner
     Object.assign(this,{db,sourceHome,cli,runners:injected??runners,active:new Map(),starts:new Set(),asking:new Set(),folders:new Set(),emit:()=>{}})
     this.classify=classify
     this.attachDir=path.join(home,'attachments')
     this.settings=new Settings(home)
     this.reviews=new Reviews(this)
     this.compares=new Compares(this,check)
+    this.schedules=new Schedules(this,{now,minuteMs})
     this.health=health(db,cli)
     this.snaps=new Snapshots(path.join(home,'snapshots'),sourceHome)
     db.prepare("UPDATE runs SET status='error',error='总管中途退出了，这一轮没跑完',ended_at=? WHERE status='running'").run(Date.now())
   }
   listen(f,watched){
     this.emit=f
+    this.schedules.start()
     this.firstClean=setTimeout(()=>{
       this.clean()
       this.cleanTimer=setInterval(()=>this.clean(),86400000)
@@ -213,8 +216,9 @@ export class Chat{
     return nativeId=>{
       tx(this.db,()=>{
         const ref=uid()
-        this.db.prepare('INSERT INTO threads(id,title,project,machine,created_at,updated_at,current_ref,parent_thread_id) VALUES(?,?,?,?,?,?,?,?)')
-          .run(threadId,Array.from((b.text||'[图片]').replace(/\s+/g,' ').trim()).slice(0,40).join(''),path.basename(cwd),hostname(),now,now,ref,parent)
+        const title=b.title||Array.from((b.text||'[图片]').replace(/\s+/g,' ').trim()).slice(0,40).join('')
+        this.db.prepare('INSERT INTO threads(id,title,title_by_user,project,machine,created_at,updated_at,current_ref,parent_thread_id) VALUES(?,?,?,?,?,?,?,?,?)')
+          .run(threadId,title,b.title?1:0,path.basename(cwd),hostname(),now,now,ref,parent)
         this.db.prepare("INSERT INTO natives(id,thread_id,provider,origin,native_id,machine,cwd,adapter_version,state) VALUES(?,?,?,?,?,?,?,0,'detached')")
           .run(ref,threadId,b.provider,origin,nativeId,hostname(),cwd)
         if(origin==='compare')this.db.prepare("UPDATE threads SET kind='compare' WHERE id=?").run(threadId)
@@ -229,7 +233,8 @@ export class Chat{
     check(b,this.attachDir)
     b={...b,decisions:decisionText(this.db,b.decisions)}
     this.writable(id)
-    if(this.active.get(id)?.o.readOnly)throw new HubError(409,'read_only','复核会话只能看。')
+    const activeRun=this.active.get(id)
+    if(activeRun?.o.readOnly)throw new HubError(409,'read_only',activeRun.o.scheduleId?'定时任务正在只读运行，等它结束或先停止再接着聊。':'复核会话只能看。')
     const grp=this.current(id)?.grp
     if(grp)b=route(this,JSON.parse(grp),b)
     else if(b.grp!=null)throw bad('普通会话不能改成群聊。')
@@ -350,7 +355,7 @@ export class Chat{
     if(this.closing)throw new HubError(503,'closing','总管正在关闭')
     if(this.active.has(o.threadId))throw new HubError(409,'thread_busy','这个会话刚刚已经开始跑了，稍等再发。')
     o.role??=null
-    const unlock=o.compare?()=>{}:this.lock(o.cwd),P=s=>this.db.prepare(s)
+    const unlock=o.compare||(o.scheduleId&&o.readOnly)?()=>{}:this.lock(o.cwd),P=s=>this.db.prepare(s)
     const run={id:uid(),threadId:o.threadId,o,startedAt:Date.now(),status:'starting',live:[{kind:'user',text:o.text||'[图片]'}],queue,block:null,quit:new AbortController()}
     if(o.tail?.length){
       o.relay.first=run.id
@@ -396,7 +401,7 @@ export class Chat{
       if(!o.auto)run.warm=this.warmUp(o,o.model,o.effort,readOnly,run.quit.signal) // 自动选档要等选完才知道模型；手选的现在就能备
       // 选档、发送前快照、备命令行并行。快照必须在命令行动文件之前存好（撤回靠它），下面 await 完才往下走
       const picking=o.auto?auto(this,o).then(p=>{Object.assign(o,p);run.warm=this.warmUp(o,p.model,p.effort,readOnly,run.quit.signal);this.push(run)}):null
-      const taking=o.compare?null:this.snaps.take(o.cwd).then(ref=>{run.before=ref},e=>{if(!o.force||e.code!=='no_snapshot')throw e})
+      const taking=o.compare||(o.scheduleId&&o.readOnly)?null:this.snaps.take(o.cwd).then(ref=>{run.before=ref},e=>{if(!o.force||e.code!=='no_snapshot')throw e})
       const [pk,tk]=await Promise.allSettled([picking,taking])
       for(const x of [pk,tk])if(x.status==='rejected')throw x.reason
       if(run.cancel)await Promise.race([run.warm,new Promise(r=>setTimeout(r,3000))]) // 等预热的进程退干净，再说「已停止」
@@ -407,7 +412,7 @@ export class Chat{
       // Gemini 在只读模式下爱写「实施计划」等人确认（2026-12-27 实测），要说明白；选中后接着聊时会撤掉这段
       const prompt=o.compare&&o.provider==='antigravity'?'这次只是问答：不要写实施计划，不要生成文档，也不要等确认，直接在回复里把完整答案写出来。这里不能运行终端命令、不能改文件，要看文件就用读文件工具。':(role?.prompt.trim()??'')+(role?.readOnly&&o.provider==='antigravity'?'\n这里不能运行终端命令，要看文件就用读文件工具。':'') // 它一碰命令被拒，整轮就白跑
       const name=o.grp?'群规':o.compare?'同题对比':ROLES[o.role]??'普通'
-      run.canAsk=!o.compare&&!o.grp&&this.settings.values.delegate&&!o.reviewId
+      run.canAsk=!o.compare&&!o.grp&&!o.scheduleId&&this.settings.values.delegate&&!o.reviewId
       const hint=run.canAsk?'只有真需要第二意见时，才在最后一个非空行写【请帮忙：'+ROLES.advise+'】一句问题。可请'+Object.values(ROLES).join('、')+'，一次只问一个问题，每句用户消息最多请一次。':''
       const instructions=[prompt,hint,o.grp&&rules(o.grp)].filter(Boolean).join('\n\n')
       // 发回和复核修改沿用原会话的说明，免得下次用户说话又发一遍。
@@ -415,10 +420,11 @@ export class Chat{
       const key=o.reviewId&&o.nativeId?had||null:run.canAsk?'help:'+hash:hash||null
       const off=!run.canAsk&&!o.reviewId&&had?.startsWith('help:')?'之前互相请教的说明不再适用。\n':''
       const intro=key===(had||null)?'':key?rolePrefix(name,off+instructions):roleOff()
-      run.handle=await this.runners[o.provider].run({...o,text:intro+(o.card??'')+(o.decisions??'')+o.text,readOnly,live,onProc,onNative:id=>{o.fresh(id);if(!saved)save()}})
+      run.handle=await this.runners[o.provider].run({...o,text:intro+(o.card??'')+(o.decisions??'')+(o.scheduleIntro??'')+o.text,readOnly,live,onProc,onNative:id=>{o.fresh(id);if(!saved)save()}})
       tx(this.db,()=>{
         this.remember(run)
         if(o.grp){o.relay.given=true;P('UPDATE runs SET relay=? WHERE id=?').run(JSON.stringify(o.relay),run.id)} // 真送到了，没答完也要让别家知道说过这句
+        if(!o.scheduleId&&!o.reviewId&&!o.compare)P("UPDATE natives SET origin='app' WHERE thread_id=? AND origin='scheduled'").run(o.threadId)
         const id=this.other(o.threadId,o.provider)?.id
         if(!id)return
         o.back=o.prior?.back??{...P('SELECT current_ref ref,role FROM threads WHERE id=?').get(o.threadId),id,key:had||null}
@@ -479,11 +485,11 @@ export class Chat{
     const holding=o.grp&&run.queue.length?missed(run,note).json:initial.json
     this.db.prepare('UPDATE runs SET status=?,error=?,after_ref=?,changed_files=?,ended_at=?,text=?,answer=?,sent=?,unsent=?,relay=? WHERE id=?').run(run.stopped?'interrupted':r.status,initial.error,after,JSON.stringify(files),Date.now(),mask(o.text||'[图片]'),answer,+said,holding,o.relay?JSON.stringify(o.relay):null,run.id)
     if(!said&&o.back&&(o.grp||r.status==='error'||!run.queue.length))this.back({...o,joined:o.joined??o.prior?.joined})
-    if(o.readOnly&&!o.compare)this.reviews.changed(run,after,files)
+    if(o.readOnly&&o.job)this.reviews.changed(run,after,files)
     unlock()
     this.active.delete(run.threadId)
     if(o.compare)this.compares.ended(o.compare)
-    else this.reviews?.finished(run,r,files)
+    else if(!o.scheduleId)this.reviews?.finished(run,r,files)
     clearTimeout(run.timer);run.timer=null
     this.emit('live',{threadId:run.threadId,active:null})
     this.emit('run',{threadId:run.threadId,ended:!run.o.compare&&!run.stopped&&(!run.queue.length||r.status==='error')&&run.id})
@@ -681,6 +687,7 @@ export class Chat{
   }
   async close(){
     this.closing=true
+    this.schedules?.shutdown()
     this.reviews?.shutdown()
     clearTimeout(this.firstClean)
     clearInterval(this.cleanTimer)
@@ -693,6 +700,7 @@ export class Chat{
     const down=Promise.allSettled(Object.values(this.runners).map(x=>x.close?.())) // 常驻进程也要退干净
     await Promise.allSettled(all.map(r=>r.finished))
     await down
+    await this.schedules?.idle()
     await this.reviews?.idle()
     await this.cleaning
     await this.health?.idle()

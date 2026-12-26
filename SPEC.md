@@ -493,3 +493,44 @@ project 存会话的文件夹完整路径（natives.cwd），没有就空（算�
 
 ### 测试 `test/board.test.mjs`
 活动判断（总管发的、别处在跑的、等别家的、超时不算）、接力链三家、对比合并、提问算等你、回答后消失、summary 取句、标为看过不误伤后到的、没有东西时四个空数组、只能停自己发的。
+
+## 里程碑 17：定时任务
+到点自动让某一家干一件事，结果照常进「等你处理」和手机通知。只在总管开着时跑；默认只看不改；宁可少跑一次，不能偷偷乱改或把额度跑光。
+
+### 库 v12
+```sql
+CREATE TABLE schedules(id TEXT PRIMARY KEY, name TEXT NOT NULL, text TEXT NOT NULL, provider TEXT NOT NULL,
+  model TEXT, effort TEXT, cwd TEXT NOT NULL, rule TEXT NOT NULL, can_write INTEGER NOT NULL DEFAULT 0,
+  limit_min INTEGER NOT NULL DEFAULT 20, state TEXT NOT NULL DEFAULT 'on' CHECK(state IN ('on','paused')),
+  paused_why TEXT, fails INTEGER NOT NULL DEFAULT 0, next_at INTEGER, created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL);
+CREATE TABLE schedule_runs(id TEXT PRIMARY KEY, schedule_id TEXT NOT NULL REFERENCES schedules(id) ON DELETE CASCADE,
+  due_at INTEGER NOT NULL, at INTEGER NOT NULL, status TEXT NOT NULL CHECK(status IN ('running','done','error','stopped','skipped','missed')),
+  thread_id TEXT REFERENCES threads(id) ON DELETE SET NULL, note TEXT);
+CREATE INDEX schedule_runs_of ON schedule_runs(schedule_id,due_at);
+```
+rule 是 JSON，只有四种：`{type:'daily',time:'08:30'}`、`{type:'weekly',days:[1..7],time}`（1=周一）、`{type:'every',hours:1..168}`（从建好或上次到点算起）、`{type:'once',at:毫秒}`。时间按本机时区；换时区和夏令时按墙上的钟算（那天没有 01:30 就顺延到有的第一刻，那天有两个 01:30 只跑第一次）。
+
+### 后台 `server/schedule.mjs`
+- `nextAt(rule,after)` 纯函数，单独导出好测。
+- 每 20 秒看一次到点的（计时器 unref；`now` 可注入）。到点后先在一个事务里算好并写下 next_at、插 schedule_runs，再启动，免得崩了重跑。
+- 同时最多跑 1 个定时任务，其余排着（同一个任务上一轮还没完就把这次记 skipped「上一次还没跑完」）。
+- 总管没开或电脑睡着错过的：晚了超过 10 分钟算错过。每个任务只记最近一次错过（missed），不自动补；界面上给「现在补跑」。晚 10 分钟以内照跑。
+- 额度：到点时那家 5 小时或每周用量达到提醒线（`settings.lowQuota`）就记 skipped「GPT 额度到 72% 了」，不换家。额度没有数据时照跑。额度过期（resets_at 已过）的数据不算。
+- 跑法：和同题对比一样走 `chat.register` + `chat.start` 开新会话，origin 用 'scheduled'（先查清 importer 会不会改掉它、列表怎么显示它）；标题是「任务名 · 12月27日」；can_write=0 时 readOnly:true，=1 时照普通会话跑（有改动前后快照，能撤回）。结果要进 inbox（needs_you/done/error）和 Bark，能接着聊（接着聊就是普通会话）。
+- 提示词前加一段给 AI 的说明（用和【角色】【交接卡】同类的边界块，`card.mjs` 的 strip 要认）：这是定时任务，没有人在旁边，不要提问，直接做完，最后用三句话以内说结论。
+- 到 limit_min 就停（走 `chat.halt`），记 stopped「超过 20 分钟，停了」。error 和超时算失败；连败 2 次自动暂停并写明原因，进「等你处理」。用户手动停不算失败。成功清零。
+- 重启时把留在 running 的记成 error「总管中途退出了」。
+- 每个任务只留最近 100 条记录（会话本身不删）。
+- 接口（写操作走现有检查）：`GET /api/schedules`（含每个任务最近 10 次、下次时间、现在是否在跑）；`POST /api/schedules` 新建；`PATCH /api/schedules/:id`；`POST /api/schedules/:id/run {provider?}`（马上跑，可临时换家）、`/pause`、`/resume`、`/delete`。校验：名字 1–60 字，内容 1–10000 字，文件夹要存在，最多 50 个任务，every 最短 1 小时，once 必须在将来，limit 1–120。变了发 SSE `schedules {}`。
+- 关总管时停掉计时器和在跑的定时任务。
+
+### 界面 `web/schedules.js`、`web/schedules.css`
+- 入口：左栏「决定」下面加「定时」（图标同一套画法）。占主区，接法同决定墙，记 `__schedules__`。
+- 每个任务一张卡：左边开关；名字；一句话的时间（「每天 08:30」「每周一、三 09:00」「每 6 小时」「12月30日 20:00 一次」）；「2 小时后跑」；哪家（色点）· 文件夹；最近 10 次的小圆点（好 / 没成 / 跳过 / 错过，形状也要不同，不能只靠颜色，悬停说明，点了打开那次的会话）；按钮：马上跑、改、删。错过的显示一条「昨天 08:30 没开着，错过了　现在补跑 / 算了」。自动暂停的写明为什么和「继续」。
+- 新建 / 改用一个弹窗：要做什么（大输入框）、名字（空着就用内容第一句）、哪家、文件夹（复用新会话页的选法）、什么时候（每天 / 每周 / 隔几小时 / 就一次，选完下面实时写出「接下来三次：…」）、「允许它改文件」（默认关，打开时下面写一句「改之前会存一份，可以撤回」）、最多跑几分钟、模型和强度（默认自动）。
+- 空的时候放三个现成例子，点了填进弹窗：早上看看项目昨天改了什么、每周整理没做完的事、隔几小时看看测试过不过。
+- 页面顶上写一句「总管开着的时候才会跑」。
+- 十种风格都顺眼、键盘和读屏能用、窄屏一列；文字用大白话。
+
+### 测试 `test/schedule.test.mjs`
+nextAt 四种规则（跨月、跨年、周几、夏令时两头；用注入的时区或在子进程里设 TZ=Europe/London）、到点跑一次且只一次、并发排队、错过只记一次、额度跳过、连败暂停、超时停、只读真的只读、可改的能撤回、重启收尾、删除不删会话、接口校验、strip 认得说明块。

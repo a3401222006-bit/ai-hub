@@ -350,7 +350,7 @@ test('索引：会话列表的消息数、短词搜索走索引；user_version �
   t.after(()=>{env.cleanup()})
   const names=()=>db.prepare("SELECT name FROM sqlite_master WHERE type='index'").all().map(r=>r.name)
   for(const n of ['items_msg','items_msg_time','items_native_time','items_tool_time'])assert.ok(names().includes(n),n)
-  assert.equal(db.prepare('PRAGMA user_version').get().user_version,11)
+  assert.equal(db.prepare('PRAGMA user_version').get().user_version,12)
   const plan=sql=>db.prepare('EXPLAIN QUERY PLAN '+sql).all().map(r=>r.detail).join('\n')
   assert.match(plan("SELECT count(*) FROM items WHERE thread_id='x' AND kind='message'"),/COVERING INDEX items_msg/)
   assert.match(plan("SELECT i.id FROM items i WHERE i.kind='message' AND i.text LIKE '%ab%' ORDER BY i.created_at DESC LIMIT 50"),/items_msg_time/)

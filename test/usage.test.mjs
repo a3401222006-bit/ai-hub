@@ -93,7 +93,7 @@ test('9 升 10 保留消息和轮次，中断后从上次落盘的位置接着�
   db.exec('DROP TABLE usage; ALTER TABLE natives DROP COLUMN usage_state; ALTER TABLE natives DROP COLUMN usage_offset; PRAGMA user_version=9')
   db.close()
   db=open(env.home)
-  assert.equal(db.prepare('PRAGMA user_version').get().user_version,11)
+  assert.equal(db.prepare('PRAGMA user_version').get().user_version,12)
   assert.equal(backfill(db,chunks,0),true)
   assert.equal(db.prepare('SELECT count(*) n FROM usage').get().n,1)
   db.close()

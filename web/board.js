@@ -12,7 +12,7 @@ export function formatElapsed(since, now = Date.now()) {
 
 export function boardPage({
   $, el, api, reconcile, NAME, PROVIDERS, settings, reading,
-  enter, open, openCompare, openUsage, openNewChat,
+  enter, open, openCompare, openSchedule, openUsage, openNewChat,
   notify, storeLocal, relativeTime, reloadInbox
 }) {
   const root = $('board'), btn = $('board-btn');
@@ -204,7 +204,7 @@ export function boardPage({
           const tag = el('span', 'b-tag', item.kind === 'ask' ? (item.outside ? '别的应用在问你' : '在问你') : '要你定');
           const titleBtn = el('button', 'b-title', item.title || '未命名');
           titleBtn.type = 'button';
-          titleBtn.onclick = () => open(item.threadId);
+          titleBtn.onclick = () => item.scheduleId ? openSchedule(item.scheduleId) : open(item.threadId);
           const tm = el('time', 'b-time', item.at ? relativeTime(item.at) : '');
           if (item.at) { tm.dataset.at = String(item.at); tm.title = new Date(item.at).toLocaleString('zh-CN') }
           head.append(tag, titleBtn, tm);
@@ -237,17 +237,13 @@ export function boardPage({
             }
             const look = el('button', '', '看看');
             look.type = 'button';
-            look.onclick = () => open(item.threadId);
+            look.onclick = () => item.scheduleId ? openSchedule(item.scheduleId) : open(item.threadId);
             acts.append(look);
           } else if (item.outside) {
-            const reply = el('button', '', '去回答');
-            reply.type = 'button';
-            reply.disabled = true;
-            reply.title = '这是别的应用里的会话，请去那边回答';
             const look = el('button', '', '看看');
             look.type = 'button';
             look.onclick = () => open(item.threadId);
-            acts.append(el('span', 'b-out-note', '只能去原应用里回答'), reply, look);
+            acts.append(el('span', 'b-out-note', '只能去原应用里回答'), look);
           } else {
             const reply = el('button', 'b-primary', '去回答');
             reply.type = 'button';

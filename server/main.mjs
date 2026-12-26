@@ -13,10 +13,10 @@ export async function start({
   port=Number(process.env.AI_HUB_PORT??4777),
   home=process.env.AI_HUB_HOME||path.join(os.homedir(),'.ai-hub'),
   sourceHome=process.env.AI_HUB_SOURCE_HOME||os.homedir(),
-  classify,cli // 测试用：{claude:[程序,...参数],…}
+  classify,cli,now,minuteMs // 测试用：{claude:[程序,...参数],…}
 }={}){
   const db=open(home)
-  const chat=new Chat(db,{home,sourceHome,cli,classify})
+  const chat=new Chat(db,{home,sourceHome,cli,classify,now,minuteMs})
   const app=api(db,chat,home)
   const server=createServer(app.handle)
   server.listen(port,'127.0.0.1')

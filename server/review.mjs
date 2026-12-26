@@ -320,7 +320,8 @@ export class Reviews{
     const ids=this.running()
     for(const id of [...this.waiting.keys()])this.drop(id)
     for(const id of ids)this.chat.stop(id)
-    return [200,{stopped:ids.length}]
+    const extra=this.chat.schedules?.stopQueued()??0
+    return [200,{stopped:ids.length+extra}]
   }
   shutdown(){
     for(const id of [...this.waiting.keys()])this.drop(id)
@@ -334,7 +335,7 @@ export class Reviews{
     return [200,{}]
   }
   inbox(unreadOnly=false){
-    const items=this.chat.compares.inbox()
+    const items=[...this.chat.compares.inbox(),...(this.chat.schedules?.inbox()??[])]
     for(const r of this.sql(`SELECT t.id threadId,t.title,n.provider,u.id runId,u.status,u.ended_at,u.answer,u.error,s.at seen,
       v.kind,v.status review,v.updated_at,v.note,v.opinion FROM threads t JOIN natives n ON n.id=t.current_ref
       JOIN runs u ON u.rowid=(SELECT rowid FROM runs WHERE thread_id=t.id ORDER BY started_at DESC,rowid DESC LIMIT 1)
