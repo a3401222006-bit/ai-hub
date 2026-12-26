@@ -3,6 +3,8 @@ using System.Collections.Generic;
 using System.Diagnostics;
 using System.Drawing;
 using System.Drawing.Imaging;
+using System.Drawing.Drawing2D;
+using System.Globalization;
 using System.IO;
 using System.Linq;
 using System.Runtime.InteropServices;
@@ -29,7 +31,7 @@ class State {
     public Item[] running = {}, pending = {};
     public Link[] links = {};
     public bool offline;
-    public static readonly string[] Scenes = {"空闲","在干活","两家","三家","四家","一家问两家","等你定","做完","额度很低"};
+    public static readonly string[] Scenes = {"空闲","在干活","两家","三家","四家","一家问两家","等你定","做完","额度很低","额度用完"};
     public static State Demo(int scene, int turn) {
         var s = new State();
         if (scene==4) s.providers = s.providers.Concat(new[]{"deepseek"}).ToArray();
@@ -39,13 +41,15 @@ class State {
         s.links=links.ToArray();
         if(scene==1 || scene==7 && turn==0 || edges>0) s.running=new[]{new Item{provider=s.providers[edges==0?0:turn%(scene==2?2:s.providers.Length)],title="整理会话记录"}};
         if(scene==6) s.pending=new[]{new Item{provider="codex",title="复核后有分歧"}};
-        s.quotas=s.providers.Select((p,i)=>new Quota{provider=p,pool="演示/300m",usedPct=scene==8?97:new[]{47,35,10,58}[i]}).ToArray();
+        s.quotas=s.providers.Select((p,i)=>new Quota{provider=p,pool="演示/300m",usedPct=scene==9?100:scene==8?97:new[]{47,35,10,58}[i]}).ToArray();
         return s;
     }
 }
 
 class Bubble { public double x,y,r,size,v,phase,w,age; }
 class Drop {
+    public bool dry;
+    public Fish fish;
     public double fade,peek,bounce,alphaFactor=1;
     public bool glued;
     public Point cell; public double lag; public bool joined,swept;
@@ -58,6 +62,7 @@ class Drop {
     public List<Bubble> bubbles=new List<Bubble>();
     public Drop(string key) {
         id=key;
+        if(Fish.Default(key)!=null) fish=new Fish(key);
         switch(key) {
             case "claude": name="Claude"; color=0xd97757; break;
             case "codex": name="GPT"; color=0x6fbf9f; break;
@@ -76,7 +81,173 @@ class Drop {
     }
 }
 
+class FishShape : IDisposable {
+    public string part;
+    public GraphicsPath path=new GraphicsPath();
+    public SolidBrush ink,gray;
+    public Matrix pose=new Matrix();
+    public PointF[] outline,points;
+    public float cx,cy,r;
+    public bool lamp;
+    public int rgb,alpha;
+    public FishShape(string row) {
+        string[] fields=row.Split('|'),tokens=fields[3].Split(' ');
+        part=fields[0]; rgb=Convert.ToInt32(fields[1],16);
+        alpha=(int)Math.Round(255*double.Parse(fields[2],CultureInfo.InvariantCulture));
+        ink=new SolidBrush(Color.FromArgb(alpha<<24|rgb));
+        int v=((rgb>>16)*30+((rgb>>8)&255)*59+(rgb&255)*11)/100;
+        gray=new SolidBrush(Color.FromArgb(alpha,v,v,v));
+        int i=0;
+        Func<float> read=()=>float.Parse(tokens[i++],CultureInfo.InvariantCulture);
+        float x=0,y=0;
+        string op="";
+        while(i<tokens.Length) {
+            if(char.IsLetter(tokens[i][0])) op=tokens[i++];
+            if(op=="Z") { path.CloseFigure(); op=""; continue; }
+            float a=read(),b=read();
+            if(op=="E") {
+                cx=a; cy=b; r=read(); float h=read();
+                path.AddEllipse(a-r,b-h,2*r,2*h);
+                lamp=part=="fin" && Math.Abs(a-109)<1 && Math.Abs(b-14)<1;
+                continue;
+            }
+            if(op=="M") { path.StartFigure(); op="L"; }
+            else if(op=="L") path.AddLine(x,y,a,b);
+            else if(op=="Q") {
+                float u=read(),v1=read();
+                path.AddBezier(x,y,(x+2*a)/3,(y+2*b)/3,(u+2*a)/3,(v1+2*b)/3,u,v1);
+                a=u; b=v1;
+            } else if(op=="C") {
+                float u=read(),v1=read(),p=read(),q=read();
+                path.AddBezier(x,y,a,b,u,v1,p,q); a=p; b=q;
+            } else throw new FormatException(row);
+            x=a; y=b;
+        }
+        using(var flat=(GraphicsPath)path.Clone()) {
+            flat.Flatten(null,.45f); outline=flat.PathPoints; points=new PointF[outline.Length];
+        }
+    }
+    public void Dispose() { path.Dispose(); ink.Dispose(); gray.Dispose(); pose.Dispose(); }
+}
+
+class Fish : IDisposable {
+    public static string Default(string id) {
+        return id=="claude"?"半月":id=="codex"?"折页":id=="antigravity"?"提灯小鱼":null;
+    }
+    public static string Choice(string id,Dictionary<string,string> names) {
+        string name;
+        return names!=null && names.TryGetValue(id,out name) && FishArt.All.Any(a=>a.provider==id && a.name==name)?name:Default(id);
+    }
+    public string name;
+    public FishShape[] parts;
+    FishShape eye,body;
+    SolidBrush dark;
+    Pen lid;
+    Bitmap image;
+    Graphics g;
+    GCHandle pin;
+    public int[] pixels;
+    public int left,top,size;
+    public Fish(string id) { Select(Default(id)); }
+    public void Select(string value) {
+        if(name==value) return;
+        if(parts!=null) foreach(var p in parts) p.Dispose();
+        name=value;
+        parts=FishArt.All.First(a=>a.name==name).shapes.Select(row=>new FishShape(row)).ToArray();
+        eye=parts.First(p=>p.part=="eye");
+        body=parts.First(p=>p.part=="body");
+        dark=parts.Where(p=>p.part=="eye").OrderBy(p=>(p.rgb>>16)+((p.rgb>>8)&255)+(p.rgb&255)).First().ink;
+        if(lid!=null) lid.Dispose();
+        lid=new Pen(dark,3.6f){StartCap=LineCap.Round,EndCap=LineCap.Round};
+    }
+    void Release() {
+        if(g==null) return;
+        g.Dispose(); image.Dispose(); pin.Free(); g=null;
+    }
+    public void Dispose() {
+        Release(); lid.Dispose();
+        foreach(var p in parts) p.Dispose();
+    }
+    public double x,y,vx,vy,angle,face=1,tail,fin,blink=1,fold=1,shine=1,spin,breath,bend,squash;
+    public double swim,done,air,land,phase,rest,height,duration,twist,drift,home,goal=1;
+    public int jumps,groups,sweat;
+    public bool moving,stranded;
+    public double MouthX,MouthY;
+    public void StartJump() { jumps=4; rest=0; moving=true; }
+    public void Draw(Drop d,double z,double ox,double oy,bool offline) {
+        int n=(int)Math.Ceiling(46*z);
+        if(size!=n) {
+            Release(); size=n; pixels=new int[n*n];
+            // 直接画到固定的数组，避免逐帧锁图和复制。
+            pin=GCHandle.Alloc(pixels,GCHandleType.Pinned);
+            image=new Bitmap(n,n,n*4,PixelFormat.Format32bppPArgb,pin.AddrOfPinnedObject());
+            g=Graphics.FromImage(image); g.SmoothingMode=SmoothingMode.AntiAlias;
+        }
+        left=(int)Math.Floor((d.x-ox)*z)-n/2; top=(int)Math.Floor((d.y-oy)*z)-n/2;
+        g.Clear(Color.Transparent);
+        double scale=.30*Water.Limit(.8+d.level*.625,.8,1);
+        double radius=19.6-20*(Math.Abs(d.m2)+Math.Abs(d.m3));
+        foreach(var p in parts) {
+            var m=p.pose; m.Reset();
+            if(p.part=="tail") {
+                m.Translate(36,40); m.Scale((float)(.86+.16*tail),1); m.Rotate((float)(tail*7-bend)); m.Translate(-36,-40);
+            } else {
+                m.Translate(62,40); m.Rotate((float)bend); m.Translate(-62,-40);
+                if(p.part=="fin") {
+                    m.Translate(70,42); m.Rotate((float)fin); m.Scale((float)fold,(float)fold); m.Translate(-70,-42);
+                } else if(p.part=="eye") {
+                    float wide=done>1.3?1.25f:1;
+                    m.Translate(eye.cx,eye.cy); m.Scale(wide,wide*(float)blink); m.Translate(-eye.cx,-eye.cy);
+                }
+            }
+            m.Translate(-62,-40,MatrixOrder.Append);
+            m.Scale((float)(face*(1+.12*squash)),(float)(1+breath-.2*squash),MatrixOrder.Append);
+            m.Rotate((float)(angle+spin),MatrixOrder.Append);
+            if(d.joined && !stranded) continue;
+            // 用轮廓求允许的最大比例，长尾和灯在靠边转身时也能完整留在玻璃里。
+            Array.Copy(p.outline,p.points,p.points.Length); m.TransformPoints(p.points);
+            foreach(var pt in p.points) {
+                double a=pt.X*pt.X+pt.Y*pt.Y,b=x*pt.X+y*pt.Y;
+                if(a*scale*scale+2*b*scale+x*x+y*y>radius*radius)
+                    scale=(Math.Sqrt(b*b+a*(radius*radius-x*x-y*y))-b)/a;
+            }
+        }
+        float px=(float)((d.x+x-ox)*z-left),py=(float)((d.y+y-oy)*z-top);
+        foreach(var p in parts) {
+            var m=p.pose;
+            m.Scale((float)(scale*z),(float)(scale*z),MatrixOrder.Append);
+            m.Translate(px,py,MatrixOrder.Append); g.Transform=m;
+            if(p.part=="eye" && stranded && !offline) continue;
+            if(p.lamp && !offline) p.ink.Color=Color.FromArgb((int)(p.alpha*shine)<<24|p.rgb);
+            g.FillPath(offline?p.gray:p.ink,p.path);
+        }
+        if(stranded && !offline) {
+            g.Transform=eye.pose;
+            float a=eye.cx,b=eye.cy,r=eye.r*1.35f;
+            if(air>0) {
+                g.DrawLine(lid,a-r,b-r,a+r,b); g.DrawLine(lid,a+r,b,a-r,b+r);
+            } else if(land>0) {
+                g.DrawLine(lid,a-r,b-r,a+r,b+r); g.DrawLine(lid,a-r,b+r,a+r,b-r);
+            } else g.FillPie(dark,a-r,b-r,2*r,2*r,180,180);
+            g.Transform=body.pose;
+            float h=air>0?7:(float)(4+breath*65);
+            g.FillEllipse(dark,106,41-h,8,2*h);
+            if(air>0) {
+                g.ResetTransform();
+                double u=air/duration;
+                for(int i=0;i<sweat;i++) {
+                    float sx=px+(float)((i==0?-1:1)*(3+u*8)*z),sy=py-(float)((5+28*u*(1-u)-12*u*u)*z);
+                    if(sy<py+4*z) g.FillEllipse(Brushes.AliceBlue,sx,sy,(float)(2*z),(float)(2.7*z));
+                }
+            }
+        }
+        g.Flush();
+    }
+}
 class Water {
+    public void DisposeFish() {
+        foreach(var d in drops) if(d.fish!=null) d.fish.Dispose();
+    }
     public Drop[] drops={};
     public State data;
     public double ax=62,ay=45,L=20,R=2540,T=33,B=1420;
@@ -256,7 +427,7 @@ class Water {
     }
     public bool Moving {
         get {
-            return settle>0 || returning || block || held!=null || drops.Any(d=>d.busy || d.bounce>0 || d.peek>0 || d.bubbles.Count>0 ||
+            return settle>0 || returning || block || held!=null || drops.Any(d=>d.busy && !d.dry && !data.offline || Live(d) && d.fish.moving || d.bounce>0 || d.peek>0 || d.bubbles.Count>0 ||
                 Len(d.vx,d.vy)>.15 || ((!Rolling || d.joined && !d.glued) && Len(d.x-d.tx,d.y-d.ty)>.1));
         }
     }
@@ -277,6 +448,8 @@ class Water {
             foreach(var d in drops) d.glued=false;
         }
         data=s;
+        foreach(var lost in old.Except(drops)) if(lost.fish!=null) lost.fish.Dispose();
+        Choose();
         var used=new HashSet<Point>(drops.Intersect(old).Select(d=>d.cell));
         foreach(var d in drops.Except(old)) {
             Point p=Point.Empty;
@@ -301,7 +474,17 @@ class Water {
             bool waiting=s.pending.Any(r=>r.provider==d.id);
             change|=d.unknown!=(q1==null) || d.busy!=active || d.wait!=waiting;
             d.unknown=q1==null;
-            double goal=q1==null ? .6:q1.Left*.01;
+            bool dry=!s.offline && (d.hour!=null && d.hour.Left==0 || d.week!=null && d.week.Left==0);
+            if(d.fish!=null) {
+                var f=d.fish;
+                if(dry || active || waiting || d.joined || s.offline) f.swim=0;
+                if(dry) f.done=0;
+                else if(!s.offline && (d.dry || d.busy && !active)) {
+                    f.done=d.dry?1.7:1.3; f.air=f.land=f.rest=0;
+                }
+            }
+            change|=d.dry!=dry; d.dry=dry;
+            double goal=dry?0:q1==null ? .6:q1.Left*.01;
             if(goal!=d.target) { change=true; d.start=d.level; d.target=goal; d.ease=0; }
             if(d.busy && !active && !s.offline) { d.Push(d.x,110); d.v2+=2.2; } // 做完，晃一下
             if(tucked && d.busy && !active && !s.offline) d.peek=1.2;
@@ -314,7 +497,11 @@ class Water {
                 d.start=goal; d.level=goal; d.ease=1; d.talk=active?1:0;
                 d.vx=d.vy=d.m2=d.m3=d.v2=d.v3=0;
                 d.bubbles.Clear(); Array.Clear(d.h,0,24); Array.Clear(d.v,0,24);
-                if(active && snap) d.bubbles.Add(new Bubble{x=0,y=14,r=1.6,size=2});
+                Swim(d,true);
+                if(active && snap && !dry) {
+                    bool mouth=showFish && d.fish!=null;
+                    d.bubbles.Add(new Bubble{x=mouth?d.fish.MouthX:0,y=mouth?d.fish.MouthY:14,r=1.6,size=2});
+                }
             }
         }
         if(tucked) {
@@ -466,6 +653,164 @@ class Water {
             }
         foreach(var d in group) d.glued=true;
     }
+    public bool animateFish=true,showFish=true;
+    public void ShowFish(bool on) {
+        showFish=on;
+        if(on) foreach(var d in drops) Swim(d,true);
+    }
+    public Dictionary<string,string> choices=new Dictionary<string,string>();
+    public void Choose() {
+        foreach(var d in drops) if(d.fish!=null) d.fish.Select(Fish.Choice(d.id,choices));
+    }
+    bool Live(Drop d) { return showFish && d.fish!=null && !data.offline && animateFish && !tucked; }
+    double idleDelay=11,dryDelay;
+    public bool Alarm(double seconds) {
+        bool wake=false;
+        // 同一轮一起醒，避免三只鱼轮番把动画计时器撑满。
+        idleDelay-=seconds;
+        bool round=idleDelay<=0;
+        if(round) idleDelay=Rand(10.5,13.5);
+        dryDelay-=seconds;
+        bool jump=dryDelay<=0;
+        foreach(var d in drops) {
+            var f=d.fish;
+            if(!Live(d) || f.moving) continue;
+            if(d.dry) {
+                if(!jump || !f.stranded || f.groups<4) continue;
+                if(dryDelay<=0) dryDelay=Rand(24,29);
+                f.StartJump();
+            } else {
+                if(!round || d.busy || d.wait || d.joined) continue;
+                f.swim=3; f.moving=true;
+            }
+            wake=true;
+        }
+        return wake;
+    }
+    public bool Touch(Drop d) {
+        if(d==null || !d.dry || !Live(d) || !d.fish.stranded) return false;
+        d.fish.StartJump(); return true;
+    }
+    static double Smooth(double u) { return u*u*(3-2*u); }
+    static double Spring(double x,ref double v,double goal) {
+        v+=((goal-x)*100-18*v)*dt;
+        return x+v*dt;
+    }
+    void Swim(Drop d,bool snap) {
+        Fish f=d.fish;
+        if(f==null || !showFish) return;
+        bool bottom=d.dry && d.level<.08;
+        if(!snap && animateFish && (data.offline || tucked && f.stranded==bottom)) {
+            f.moving=false; return;
+        }
+        bool still=!animateFish || data.offline || tucked;
+        if(still) f.done=f.swim=f.air=f.land=f.rest=0;
+        if(f.done==0) f.spin+=(360*Math.Round(f.spin/360)-f.spin)*dt*10;
+        if(!d.dry) f.stranded=false;
+        if(bottom && !f.stranded) {
+            f.stranded=true; f.groups=0; f.StartJump();
+        }
+        if(still) { f.jumps=0; f.groups=4; }
+        double gx=0,gy=Math.Min(9,Math.Max(0,16.8-33.6*d.level+6)),tilt=0,dir=f.face<0?-1:1;
+        double beat=0,flap=5,fold=1,shine=1,blink=1,breath=0,bend=0,squash=0;
+        bool active=false;
+        if(f.done>0) {
+            active=true;
+            f.done=Math.Max(0,f.done-dt);
+            double u=Limit(1-f.done/1.3,0,1);
+            f.spin=-360*Smooth(u); gy-=Math.Sin(u*Math.PI)*6; beat=13;
+            if(f.name=="半月" && u<.32) flap=26*Math.Sin(u*Math.PI*12.5);
+            if(f.name=="提灯小鱼") shine=.55+.45*Math.Cos(u*6.28);
+            if(f.done==0) {
+                f.spin=0;
+                d.bubbles.Add(new Bubble{x=f.MouthX,y=f.MouthY,r=.4,size=3.6,w=6});
+            }
+        } else if(f.stranded) {
+            gy=9; tilt=20;
+            f.land=Math.Max(0,f.land-dt);
+            if(f.air<=0 && f.jumps>0 && f.land==0 && !still) {
+                f.duration=Rand(.32,.43); f.height=Rand(7,13); f.twist=Rand(25,40)*(random.Next(2)==0?1:-1);
+                f.drift=Rand(-3,3); f.air=f.duration; f.sweat=random.Next(1,3);
+            }
+            if(f.air>0) {
+                f.air=Math.Max(0,f.air-dt);
+                double u=1-f.air/f.duration,h=4*u*(1-u);
+                gx=f.drift*h; gy-=f.height*h; tilt+=f.twist*h; bend=18*h;
+                if(f.air==0) {
+                    d.Push(d.x+f.x,75); f.land=.25;
+                    if(--f.jumps==0) {
+                        f.groups++; f.rest=f.groups<4?Rand(3,5):1.6;
+                        if(f.groups==4 && dryDelay<=0) dryDelay=Rand(23,26);
+                    }
+                }
+            } else if(f.land>0) squash=Math.Sin(Math.PI*f.land/.25);
+            else if(f.rest>0 && !still) {
+                f.rest=Math.Max(0,f.rest-dt);
+                breath=.04*Math.Sin(f.rest*6);
+                if(f.rest<.55 && f.rest>0) beat=14;
+                if(f.rest==0 && f.groups<4) f.jumps=random.Next(3,6);
+            }
+            active=!still && (f.air>0 || f.land>0 || f.jumps>0 || f.rest>0);
+        } else if(d.dry) { gy=Limit(16.8-33.6*d.level+5,0,9); active=true; }
+        else if(d.wait) {
+            gx=0; gy=Limit(16.8-33.6*d.level+7,-9,9); tilt=-16;
+            if(f.name=="折页") fold=.6;
+            if(d.bounce>0) beat=2.6;
+        } else if(d.joined) {
+            double dx=0,dy=0;
+            foreach(var e in drops) if(e!=d && Linked(d,e)) { dx+=e.x-d.x; dy+=e.y-d.y; }
+            if(Math.Abs(dx)>1) dir=Math.Sign(dx);
+            double len=Math.Max(.01,Len(dx,dy));
+            gx=4*dx/len; gy=6*dy/len; tilt=Limit(Math.Atan2(dy,Math.Abs(dx))*180/Math.PI,-50,50);
+            if(d.busy || drops.Any(e=>e.joined && e.busy && !e.dry)) beat=8;
+        } else if(d.busy) {
+            beat=3.4; gx=-2+2*Math.Sin(f.phase*.15); tilt=-9+3*Math.Sin(f.phase*.38);
+            if(f.name=="折页") flap=18;
+            if(f.name=="提灯小鱼") shine=.65+.35*Math.Sin(f.phase*.8);
+        } else if(f.swim>0) {
+            f.swim=Math.Max(0,f.swim-dt);
+            double u=1-f.swim/3;
+            active=true; beat=5;
+            if(f.name=="半月") {
+                tilt=(-82+12*Math.Sin(u*12))*Math.Pow(Math.Sin(u*Math.PI),.4);
+                gx=3*Math.Sin(u*12)*Math.Sin(u*Math.PI);
+            } else {
+                if(u<.55) dir=f.goal;
+                gx=f.goal*5*Smooth(Math.Min(1,u/.7));
+                if(u>=.55) dir=-f.goal;
+            }
+            blink=1-.88*Math.Max(0,1-Math.Abs(u-.48)*40);
+            if(f.swim==0) { f.home=gx; f.goal=-f.goal; }
+        } else gx=f.home;
+        if(still) beat=0;
+        if(!still && !f.stranded) {
+            double inertia=Math.Max(65,Len(d.vx,d.vy)/6);
+            gx-=d.vx/inertia; gy-=d.vy/inertia;
+            tilt+=Limit(d.vy*dir*.04,-18,18);
+        }
+        double length=Math.Max(1,Len(gx,gy)/9);
+        gx/=length; gy/=length;
+        if(snap || still) {
+            f.x=gx; f.y=gy; f.vx=f.vy=0; f.face=dir; f.angle=tilt*dir;
+            f.tail=f.fin=f.spin=0; f.fold=fold; f.blink=f.shine=1;
+        } else {
+            f.x=Spring(f.x,ref f.vx,gx); f.y=Spring(f.y,ref f.vy,gy);
+            double k=Math.Max(1,Len(f.x,f.y)/9);
+            f.x/=k; f.y/=k;
+            f.face+=(dir-f.face)*dt*8; f.angle+=(tilt*f.face-f.angle)*dt*10;
+            f.phase+=dt*beat;
+            f.tail+=((beat>0?Math.Sin(f.phase):0)-f.tail)*dt*25;
+            bool clap=f.name=="半月" && f.done>.884 && f.done<=1.3;
+            f.fin+=((beat>0?(clap?flap:flap*Math.Sin(f.phase*.6+1)):0)-f.fin)*dt*24;
+            f.fold+=(fold-f.fold)*dt*12; f.shine+=(shine-f.shine)*dt*15; f.blink=blink;
+        }
+        f.breath=breath; f.squash=squash;
+        f.bend+=(bend-f.bend)*dt*35;
+        double rad=(f.angle+f.spin)*Math.PI/180,lenM=15*f.face*Limit(.8+d.level*.625,.8,1);
+        f.MouthX=f.x+lenM*Math.Cos(rad); f.MouthY=f.y+lenM*Math.Sin(rad);
+        f.moving=!still && (active || beat>0 || Len(f.x-gx,f.y-gy)>.035 || Len(f.vx,f.vy)>.12 ||
+            Math.Abs(f.angle-tilt*dir)>.2 || Math.Abs(f.face-dir)>.01 || Math.Abs(f.tail)>.02 || Math.Abs(f.fin)>.15);
+    }
     public void Step() {
         if(Rolling && data.links.Length>0) {
             if(!drops.Any(d=>d.glued)) Attract();
@@ -525,6 +870,7 @@ class Water {
             }
             for(int j=0;j<24;j++) sum+=d.h[j]+=d.v[j]*dt;
             for(int j=0;j<24;j++) d.h[j]-=sum/24;
+            Swim(d,false);
             Bubbles(d);
             for(int j=0;j<i;j++) {
                 var e=drops[j];
@@ -554,10 +900,12 @@ class Water {
     }
     void Bubbles(Drop d) {
         d.next-=dt;
-        if(d.busy && d.stir>.3 && d.next<=0) {
+        if(d.busy && !d.dry && !data.offline && d.stir>.3 && d.next<=0) {
             double x=Rand(-8.5,8.5),y=Math.Sqrt(400-x*x)-2;
             int n=random.NextDouble()<.3?3:1;
-            for(int j=0;j<n;j++) d.bubbles.Add(new Bubble{x=x+Rand(-2,2),y=y+j*3,r=.2,
+            bool mouth=showFish && d.fish!=null;
+            if(mouth) { x=d.fish.MouthX; y=d.fish.MouthY; }
+            for(int j=0;j<n && (!mouth || y>d.Surface(d.x+x)-d.y);j++) d.bubbles.Add(new Bubble{x=mouth?x:x+Rand(-2,2),y=mouth?y:y+j*3,r=.2,
                 size=random.NextDouble()<.18?Rand(2,2.95):Rand(.65,1.62),phase=Rand(0,6),w=Rand(5,8)});
             d.next=Rand(.18,.8)*(data.links.Length>0?1.9:1);
         }
@@ -666,6 +1014,7 @@ class Water {
         W=(int)Math.Ceiling((c-a+68)*Scale); H=(int)Math.Ceiling((f-b+68)*Scale);
         if(pixels==null || pixels.Length!=W*H) pixels=new int[W*H]; else Array.Clear(pixels,0,pixels.Length);
         if(!free && !Travel) Tray();
+        if(showFish) foreach(var d in part) if(d.fish!=null) d.fish.Draw(d,Scale,ox,oy,data.offline);
         foreach(var d in part) if(!d.joined && d!=held) Paint(new[]{d});
         Paint(part.Where(d=>d.joined).ToArray());
         if(part.Contains(held) && !held.joined) Paint(new[]{held});
@@ -726,9 +1075,20 @@ class Water {
                 if(aa==0) continue;
                 double water=Clamp(.5+(y-front/total)*z);
                 double rear=Clamp(.5+(y-back/total)*z)*(1-water);
-                double tint=(.29+.71*water+.4*rear)*(1-light)/total;
+                double tint=(.29+.71*water+.4*rear)/total;
+                r*=tint; g*=tint; b*=tint;
+                if(showFish) foreach(var d in group) {
+                    var f=d.fish;
+                    if(f==null || (uint)(k-f.left)>=(uint)f.size || (uint)(j-f.top)>=(uint)f.size) continue;
+                    int col=f.pixels[(j-f.top)*f.size+k-f.left];
+                    if(col==0) continue;
+                    double mix=1-.12*water,keep=1-((uint)col>>24)*mix/255;
+                    r=r*keep+((col>>16)&255)*mix;
+                    g=g*keep+((col>>8)&255)*mix;
+                    b=b*keep+(col&255)*mix;
+                }
                 double white=255*light;
-                Over(j*W+k,Pack(r*tint+white,g*tint+white,b*tint+white,aa*(.82+.18*water)*alpha/total));
+                Over(j*W+k,Pack(r*(1-light)+white,g*(1-light)+white,b*(1-light)+white,aa*(.82+.18*water)*alpha/total));
             }
         }
     }
@@ -918,6 +1278,8 @@ class Board : QuietForm {
     }
 }
 class Settings {
+    public Dictionary<string,string> fish=new Dictionary<string,string>();
+    public bool showFish=true;
     public Dictionary<string,int[]> cells;
     public bool free,push,tuck=true;
     public int? x,y;
@@ -953,7 +1315,18 @@ class Overlay : Board {
     Rectangle area;
     static Settings Parse(string json) {
         try {
-            var v=new JavaScriptSerializer().Deserialize<Settings>(json);
+            var js=new JavaScriptSerializer();
+            var raw=(Dictionary<string,object>)js.DeserializeObject(json);
+            object names,visible;
+            raw.TryGetValue("fish",out names); raw.TryGetValue("showFish",out visible);
+            raw.Remove("fish"); raw.Remove("showFish");
+            var v=js.ConvertToType<Settings>(raw);
+            if(visible is bool) v.showFish=(bool)visible;
+            var map=names as Dictionary<string,object>;
+            if(map!=null) foreach(var a in FishArt.All) {
+                object value;
+                if(map.TryGetValue(a.provider,out value) && value as string==a.name) v.fish[a.provider]=a.name;
+            }
             if(v==null || !v.x.HasValue || !v.y.HasValue || Math.Abs((long)v.x.Value)>1000000 || Math.Abs((long)v.y.Value)>1000000) return new Settings();
             if(v.cells==null) return v;
             var cells=new State().providers.Select(id=>v.cells[id]).ToArray();
@@ -965,6 +1338,7 @@ class Overlay : Board {
     public Overlay(string address,string file,bool showDemo) {
         config=file; url=address; demo=showDemo;
         try { prefs=Parse(File.ReadAllText(file)); } catch(IOException) {} catch(UnauthorizedAccessException) {}
+        water.choices=prefs.fish; water.showFish=prefs.showFish;
         boards.Add(this);
         edgeTimer.Tick+=Edge;
         idleTimer.Tick+=IdleCheck;
@@ -995,6 +1369,27 @@ class Overlay : Board {
             if(!prefs.tuck && water.tucked) Expand();
             Save();
         }) as ToolStripMenuItem;
+        var fish=new ToolStripMenuItem("小鱼");
+        var visible=new ToolStripMenuItem("显示小鱼"){Checked=prefs.showFish};
+        visible.Click+=delegate {
+            visible.Checked=prefs.showFish=!prefs.showFish;
+            water.ShowFish(prefs.showFish); Save(); Render();
+        };
+        fish.DropDownItems.Add(visible);
+        foreach(var id in new State().providers) {
+            var sub=new ToolStripMenuItem(id=="claude"?"Claude":id=="codex"?"GPT":"Gemini");
+            foreach(var art in FishArt.All.Where(a=>a.provider==id)) {
+                var option=new ToolStripMenuItem(art.name){Checked=art.name==Fish.Choice(id,prefs.fish)};
+                option.Click+=delegate {
+                    prefs.fish[id]=art.name;
+                    foreach(ToolStripMenuItem item in sub.DropDownItems) item.Checked=item==option;
+                    water.Choose(); Save(); Render();
+                };
+                sub.DropDownItems.Add(option);
+            }
+            fish.DropDownItems.Add(sub);
+        }
+        menu.Items.Add(fish);
         menu.Items.Add("退出",null,delegate { Close(); });
         menu.Opening+=delegate { if(!demo) Dismiss(); tuck.Checked=prefs.tuck; roll.Checked=water.free; push.Checked=prefs.push; push.Enabled=water.free; toggle.Text=prefs.animate?"关掉动画":"打开动画"; show.Text=demo?"停止演示":"看演示"; };
         // 水滴不抢焦点，菜单就收不到「点了别处」，要自己把它放到前台，再盯着鼠标。
@@ -1002,9 +1397,15 @@ class Overlay : Board {
         menu.Opened+=delegate { Native.SetForegroundWindow(menu.Handle); away.Start(); };
         menu.Closed+=delegate { away.Stop(); };
         away.Tick+=delegate {
-            if((Native.GetAsyncKeyState(1)<0 || Native.GetAsyncKeyState(2)<0) && !menu.Bounds.Contains(Cursor.Position)) menu.Close();
+            if((Native.GetAsyncKeyState(1)<0 || Native.GetAsyncKeyState(2)<0) && !Inside(menu,Cursor.Position)) menu.Close();
         };
         ContextMenuStrip=menu;
+    }
+    static bool Inside(ToolStrip menu,Point p) {
+        if(menu.Bounds.Contains(p)) return true;
+        foreach(ToolStripMenuItem item in menu.Items)
+            if(item.HasDropDownItems && item.DropDown.Visible && Inside(item.DropDown,p)) return true;
+        return false;
     }
     protected override void OnShown(EventArgs e) {
         base.OnShown(e);
@@ -1051,7 +1452,7 @@ class Overlay : Board {
         try {
             Directory.CreateDirectory(Path.GetDirectoryName(config));
             File.WriteAllText(config,new JavaScriptSerializer().Serialize(new {
-                prefs.x,prefs.y,prefs.cells,prefs.animate,prefs.free,prefs.push,prefs.tuck
+                prefs.x,prefs.y,prefs.cells,prefs.animate,prefs.free,prefs.push,prefs.tuck,prefs.showFish,prefs.fish
             }));
         } catch(IOException) {} catch(UnauthorizedAccessException) {}
     }
@@ -1089,6 +1490,7 @@ class Overlay : Board {
     protected override void OnFormClosed(FormClosedEventArgs e) {
         Hot(false); edgeTimer.Stop(); idleTimer.Stop(); ready=false; if(feed!=null) feed.Stop(); animation.Stop(); sweep.Stop(); check.Stop(); cycle.Stop(); Dismiss();
         foreach(var b in boards.Where(b=>b!=this)) b.Dispose();
+        water.DisposeFish();
         base.OnFormClosed(e);
     }
     protected override void WndProc(ref Message m) {
@@ -1107,6 +1509,7 @@ class Overlay : Board {
         if(water.data!=null) UpdateState(water.data);
     }
     void UpdateState(State state) {
+        water.animateFish=motion;
         water.Apply(state,!motion && !water.free && !water.Travel && !dragging);
         if(overview && card.Visible) {
             OverviewRows();
@@ -1185,6 +1588,7 @@ class Overlay : Board {
             if(full) { Dismiss(); foreach(var b in boards) b.Hide(); animation.Stop(); sweep.Stop(); }
             else Render();
         }
+        if(!hidden && water.Alarm(check.Interval*.001)) Render();
         if(water.data.quotas.Any(q=>q.resetsAt>0 && q.Expired && q.usedPct!=0)) {
             foreach(var q in water.data.quotas) if(q.Expired) q.usedPct=0;
             UpdateState(water.data);
@@ -1290,10 +1694,14 @@ class Overlay : Board {
             if(!animation.Enabled || !motion) Render();
             return;
         }
+        var hit=Hit();
+        if(hit!=lastFish && water.Touch(hit)) Render();
+        lastFish=hit;
         Near(true);
         if(!water.returning && !card.Visible && pointed!=Hit()) { pointed=Hit(); hover.Stop(); hover.Start(); }
     }
-    protected override void OnMouseLeave(EventArgs e) { hover.Stop(); pointed=null; Near(false); }
+    Drop lastFish;
+    protected override void OnMouseLeave(EventArgs e) { lastFish=null; hover.Stop(); pointed=null; Near(false); }
     protected override void OnMouseUp(MouseEventArgs e) {
         if(e.Button!=MouseButtons.Left || !pressed) return;
         pressed=false; source.Capture=false;
@@ -1439,6 +1847,99 @@ class Overlay : Board {
         Require(Parse("{\"x\":1,\"y\":2}").tuck,"legacy tuck");
         Console.WriteLine("PASS idle, edges, hover, travel limits, free return, hotkey");
     }
+    static void V4() {
+        var w=new Water();
+        w.Resize(1.5); w.Apply(State.Demo(0,0),true);
+        var d=w.drops[0]; var f=d.fish;
+        Require(f.name=="半月" && w.drops[1].fish.name=="折页" && w.drops[2].fish.name=="提灯小鱼" &&
+            new Drop("deepseek").fish==null,"defaults");
+        var bad=Parse("{\"x\":3,\"y\":2,\"free\":true,\"showFish\":42,\"fish\":{\"claude\":[],\"codex\":\"错\",\"antigravity\":null}}");
+        Require(bad.free && bad.showFish && w.drops.All(a=>Fish.Choice(a.id,bad.fish)==a.fish.name),"bad fish");
+        Require(Parse("{\"x\":3,\"y\":2,\"fish\":false,\"tuck\":false}").tuck==false,"bad map");
+        var good=Parse("{\"x\":3,\"y\":2,\"showFish\":false,\"fish\":{\"claude\":\"慢白\"}}");
+        Require(!good.showFish && Fish.Choice(d.id,good.fish)=="慢白","choice");
+        foreach(var art in FishArt.All) {
+            var a=w.drops.First(e=>e.id==art.provider);
+            w.choices[a.id]=art.name; w.Choose();
+            Require(a.fish.name==art.name && a.fish.parts.Length==art.shapes.Length &&
+                a.fish.parts.All(p=>p.path.PointCount>0),"paths "+art.name);
+            a.fish.Draw(a,1.5,0,0,false);
+            Require(a.fish.pixels.Any(c=>c<0),"ink "+art.name);
+        }
+        Require(FishArt.All.Length==15,"art");
+        w.choices.Clear(); w.Choose();
+        w.ShowFish(false);
+        Require(!w.Alarm(30) && !w.Moving,"hidden fish");
+        w.ShowFish(true);
+        w.Apply(State.Demo(1,0),false);
+        for(int i=0;i<240;i++) w.Step();
+        Require(d.bubbles.Any(b=>b.age==0) && f.angle<0,"mouth");
+        w.Apply(State.Demo(6,0),false);
+        for(int i=0;i<840;i++) w.Step();
+        Require(Math.Abs(w.drops[1].fish.fold-.6)<.01 && !w.Moving,"wait rest");
+        Console.WriteLine("PASS 15 fish, paths, defaults, settings, selection");
+        var s=State.Demo(0,0);
+        var hour=s.quotas[0];
+        hour.usedPct=100; w.Apply(s,true); Require(d.dry && d.target==0,"hour");
+        hour.resetsAt=1; w.Apply(s,true); Require(!d.dry,"expired");
+        hour.resetsAt=null; hour.usedPct=null; w.Apply(s,true); Require(!d.dry && d.unknown,"unknown");
+        hour.usedPct=10;
+        var week=new Quota{provider=d.id,pool="test/10080m",usedPct=100};
+        s.quotas=s.quotas.Concat(new[]{week}).ToArray();
+        w.Apply(s,true); Require(d.dry && d.target==0,"week");
+        week.resetsAt=1; w.Apply(s,true); Require(!d.dry,"expired week");
+        week.resetsAt=null; w.Apply(s,true);
+        s.offline=true; w.Apply(s,true); Require(!d.dry && !w.Moving,"offline");
+        s.offline=false; w.Apply(s,true);
+        week.usedPct=50; w.Apply(s,false);
+        Require(f.done>1.3,"recovery");
+        for(int i=0;i<600;i++) w.Step();
+        Require(!d.dry && !f.stranded && f.done==0 && d.level>.89 && !w.Moving,"refill");
+        w.Apply(State.Demo(9,0),false);
+        for(int i=0;i<120 && d.level>=.08;i++) {
+            Require(!f.stranded,"early jump"); w.Step();
+        }
+        Require(f.stranded && d.level<.08,"water line");
+        w.animateFish=false; w.Apply(State.Demo(9,0),true);
+        Require(!w.Moving && f.stranded && f.air==0 && f.jumps==0,"static");
+        w.animateFish=true; w.Fold(true,true);
+        for(int i=0;i<900;i++) w.Step();
+        Require(!w.Moving && !w.Alarm(40) && !w.Touch(d),"fold");
+        w.DisposeFish();
+        Console.WriteLine("PASS hour, week, expiry, unknown, offline, refill, motion, tuck");
+        foreach(int scene in new[]{0,9}) {
+            w=new Water(); w.Resize(1.5); w.Apply(State.Demo(scene,0),true);
+            int asleep=0,count=0;
+            for(int i=0;i<72000;i++) {
+                if(i%180==0) w.Alarm(1.5);
+                bool moving=w.Moving;
+                if(moving) w.Step();
+                if(scene==0 || w.drops.All(a=>a.fish.groups>=4)) {
+                    count++; if(!moving) asleep++;
+                }
+                foreach(var a in w.drops) {
+                    f=a.fish;
+                    Require(Water.Len(f.x,f.y)<=9.0001 && Math.Abs(f.angle+f.spin)<500 && Math.Abs(f.vx)+Math.Abs(f.vy)<1000,"finite");
+                    if(!moving && i>0) continue;
+                    f.Draw(a,1.5,0,0,false);
+                    for(int k=0;k<f.pixels.Length;k++) if((uint)f.pixels[k]>>24==255) {
+                        double x=(f.left+k%f.size+.5)/1.5-a.x,y=(f.top+k/f.size+.5)/1.5-a.y;
+                        Require(x*x+y*y<=400,"glass "+f.name+" "+i);
+                    }
+                }
+            }
+            double ratio=100.0*asleep/count;
+            Console.WriteLine("600 s {0}: {1:F2}% stopped",scene==0?"idle":"dry after four groups",ratio);
+            Require(count>60000 && ratio>=(scene==0?60:80),"timer");
+            if(scene==9) {
+                for(int i=0;i<1200 && w.Moving;i++) w.Step();
+                Require(!w.Moving,"dry rest");
+                Require(w.Touch(w.drops[0]) && w.Moving,"touch");
+            }
+            w.DisposeFish();
+        }
+        Console.WriteLine("PASS glass, finite poses, sleep, touch");
+    }
     static int Selftest() {
         try {
             var w=new Water(); w.Resize(1); w.Apply(new State{offline=true},true);
@@ -1523,6 +2024,7 @@ class Overlay : Board {
             Require(longest<60 && worst<8,"jam");
             Console.WriteLine("PASS jam in corner");
             V3();
+            V4();
             return 0;
         } catch(Exception e) { Console.WriteLine("FAIL "+e.Message); return 1; }
     }
@@ -1542,6 +2044,7 @@ class Overlay : Board {
                 }
                 Console.WriteLine("{0} 150% DPI, 600 frames, {1:F3} ms/frame",free?"free separated":"docked linked",watch.Elapsed.TotalMilliseconds/600);
             }
+            w.DisposeFish();
             return;
         }
         Directory.CreateDirectory(folder);
@@ -1558,6 +2061,7 @@ class Overlay : Board {
                 w.Draw(w.drops);
                 using(var bmp=w.Image()) bmp.Save(Path.Combine(folder,State.Scenes[i]+"-"+n+".png"),ImageFormat.Png);
             }
+            w.DisposeFish();
         }
         foreach(string name in new[]{"一列","三角","托盘露出","撞墙压扁"}) {
             w=new Water(); w.Resize(1.5); w.Apply(State.Demo(0,0),true);
@@ -1568,6 +2072,7 @@ class Overlay : Board {
             if(name=="撞墙压扁") { w.Mode(true); w.drops[0].x=w.L; w.drops[0].vx=-600; for(int j=0;j<10;j++) w.Step(); }
             w.Draw(w.drops);
             using(var bmp=w.Image()) bmp.Save(Path.Combine(folder,name+".png"),ImageFormat.Png);
+            w.DisposeFish();
         }
         foreach(int scene in new[]{0,1,2,6,-1}) {
             w=Pair(); w.Resize(1.5);
@@ -1601,8 +2106,35 @@ class Overlay : Board {
                     }
                 } else bmp.Save(Path.Combine(folder,label+".png"),ImageFormat.Png);
             }
+            w.DisposeFish();
         }
-        Console.WriteLine("36 PNG");
+        foreach(var art in FishArt.All) {
+            w=new Water(); w.Resize(3);
+            w.choices[art.provider]=art.name;
+            w.Apply(new State{providers=new[]{art.provider},quotas=State.Demo(0,0).quotas},true);
+            w.Draw(w.drops);
+            using(var bmp=w.Image()) bmp.Save(Path.Combine(folder,"小鱼-"+art.name+".png"),ImageFormat.Png);
+            if(art.name!=Fish.Default(art.provider)) { w.DisposeFish(); continue; }
+            w.Apply(new State{providers=new[]{art.provider},quotas=State.Demo(9,0).quotas},true);
+            var a=w.drops.First(d=>d.id==art.provider);
+            foreach(string pose in new[]{"空中","落地","喘气"}) {
+                for(int i=0;i<900;i++) {
+                    w.Step();
+                    var f=a.fish;
+                    if(pose=="空中"?f.air>0 && f.air<=f.duration*.48:pose=="落地"?f.land>.12 && f.land<.14:f.rest>0) break;
+                }
+                w.Draw(new[]{a});
+                using(var bmp=w.Image()) bmp.Save(Path.Combine(folder,"搁浅-"+art.name+"-"+pose+".png"),ImageFormat.Png);
+            }
+            w.DisposeFish();
+        }
+        w=new Water(); w.Resize(2); w.Apply(State.Demo(0,0),true);
+        w.Begin(w.drops[0]); w.Drag(w.ax+110,w.ay+40);
+        for(int i=0;i<12;i++) w.Step();
+        w.Draw(w.drops);
+        using(var bmp=w.Image()) bmp.Save(Path.Combine(folder,"拖动惯性.png"),ImageFormat.Png);
+        w.DisposeFish();
+        Console.WriteLine("{0} PNG",State.Scenes.Length*3+4+5+FishArt.All.Length+9+1);
     }
     [STAThread]
     static int Main(string[] args) {
