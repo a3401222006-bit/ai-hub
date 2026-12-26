@@ -2,6 +2,15 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { preview, modified, matches, hint } from '../web/settings.js'
 
+test('移除失败的角色改动后，下一笔只改自己的字段并保留其他窗口的新值', () => {
+  const saved = { roles: { do: { prompt: '旧', model: 'm' }, review: { prompt: '新' } } }
+  const failed = { roleChange: { key: 'do', change: { prompt: '失败' } } }
+  const next = { roleChange: { key: 'do', change: { model: 'other' } } }
+  assert.equal(preview(saved, [failed, next], saved).roles.do.prompt, '失败')
+  assert.deepEqual(preview(saved, [next], saved).roles, { do: { prompt: '旧', model: 'other' }, review: { prompt: '新' } })
+  assert.equal(saved.roles.do.model, 'm')
+})
+
 test('过滤忽略大小写和两头空格，能找到说明和选项', () => {
   assert.ok(matches('  gEmIni ', 'AI 忙时再发一句', hint('busyMode', 'steer')))
   assert.ok(matches('排队', '聊天', '插话', '排队', '打断'))

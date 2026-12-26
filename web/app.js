@@ -1,6 +1,6 @@
-import { tool, states, canStop, encodeDrafts, decodeDrafts } from '/ui.js';
+import { tool, states, canStop, clean, decodeDrafts, mergeDraft, mergeRunning, afterSend, recent, canResume, rowIndex } from '/ui.js';
 import { settings, initSettings, roles } from '/settings.js';
-import { markdown, copyButton, codeBlock } from '/md.js';
+import { markdown, copyButton, codeBlock, closesFence } from '/md.js';
 import { drawQuota } from '/quota.js';
 import { filename } from '/filename.js';
 const $ = id => document.getElementById(id);
@@ -15,7 +15,7 @@ const S = {
   threads: [], cur: null, thread: null, items: [], older: false, newer: false,
   filter: '', q: '', busy: false, token: 0,
   newChat: false, newProvider: '', newCwd: readLocal('cwd'),
-  options: null, optErr: '', run: null, running: new Set(), drafts: decodeDrafts(readLocal('drafts')), inflight: new Set(), pending: [], hold: null,
+  options: null, optErr: '', run: null, running: new Set(), drafts: new Map(), inflight: new Set(), pending: [], hold: null,
   flowView: '', flowId: null, flow: null, flows: null, flowExpanded: new Set(), fromFlow: null
 };
 const el = (tag, cls, text) => { const n = document.createElement(tag); if (cls) n.className = cls; if (text != null) n.textContent = text; return n };
@@ -25,6 +25,42 @@ function readLocal(key) {
 function storeLocal(key, value) {
   try { localStorage.setItem('hub:' + key, value) } catch { }
 }
+const disk = new Map(), dirty = new Set(), recovered = new Map();
+function removeLocal(key) {
+  try { localStorage.removeItem('hub:' + key) } catch { }
+}
+function loadDrafts() {
+  try {
+    for (const [key, d] of decodeDrafts(readLocal('drafts'))) {
+      if (!readLocal('draft:' + key)) localStorage.setItem('hub:draft:' + key, JSON.stringify({ ...d, savedAt: 0 }));
+    }
+    removeLocal('drafts');
+    for (const name of Object.keys(localStorage)) {
+      if (!name.startsWith('hub:draft:')) continue;
+      const key = name.slice(10), raw = readLocal('draft:' + key);
+      try {
+        const d = clean(key, JSON.parse(raw));
+        if (d) { disk.set(key, raw); S.drafts.set(key, d) }
+      } catch { }
+    }
+    S.drafts = new Map(recent(S.drafts));
+    for (const [key, raw] of disk) {
+      if (!S.drafts.has(key) && readLocal('draft:' + key) === raw) removeLocal('draft:' + key);
+    }
+    for (const name of Object.keys(localStorage)) {
+      if (!name.startsWith('hub:sending:')) continue;
+      const key = name.slice(12), raw = readLocal('sending:' + key);
+      try {
+        const sent = clean(key, JSON.parse(raw));
+        if (!sent) continue;
+        const next = S.drafts.get(key);
+        S.drafts.set(key, mergeDraft(next || { ...sent, text: '' }, sent.text));
+        recovered.set(key, raw);
+      } catch { }
+    }
+  } catch { }
+}
+loadDrafts();
 S.newGroup = S.drafts.get('__new__')?.group;
 const reviewEl = el('div');
 const liveEl = el('div'), pendEl = el('div'), runFootEl = el('div'); liveEl.id = 'live'; pendEl.id = 'pending'; runFootEl.id = 'run-foot';
@@ -119,9 +155,11 @@ function updateMarks() {
   }
 }
 function setRunning(id, on) {
+  runningChanges?.set(id, on);
   if (S.running.has(id) === on) return;
   if (on) { S.running.add(id); marks.set(id, 'running') }
   else { S.running.delete(id); marks = states(itemsToRead, S.running) }
+  $('stop-all').hidden = !S.running.size;
   if (!S.results) {
     const row = listCache.get('r:' + id)?.node;
     if (row) updateRow(row);
@@ -422,7 +460,7 @@ function splitMd(text) {
     const line = text.slice(pos, end), t = line.trim();
     if (!fence && blank && t) { segs.push(text.slice(start, pos)); start = pos }
     if (fence) {
-      if (t.startsWith(fence)) {
+      if (closesFence(t, fence)) {
         fence = null;
         // 围栏合上后就固定这一段，后续文字不再替换代码块。
         if (end < text.length) { segs.push(text.slice(start, end + 1)); start = end + 1 }
@@ -750,6 +788,7 @@ async function loadRun(id, token) {
   } catch { }
 }
 async function open(id, ord, fromFlow = null, initial = null) {
+  S.openOrd = ord;
   storeLocal('thread', id);
   $('branch').close(); $('card').close();
   $('editor').close();
@@ -1064,40 +1103,44 @@ for (const input of [$('input'), $('first')]) {
 document.addEventListener('dragover', e => { if (e.dataTransfer.types.includes('Files')) e.preventDefault() });
 document.addEventListener('drop', e => { if (e.dataTransfer.types.includes('Files')) e.preventDefault() });
 const later = (fn, ms) => { let t; return (...a) => { clearTimeout(t); t = setTimeout(() => fn(...a)?.catch?.(() => { }), ms) } };
-// 发送先清屏，收到回信后才清盘。上一轮自动带出的选项不占草稿名额。
-const diskDrafts = new Map(S.drafts);
-let dirtyDrafts = false;
+// 上一轮自动带出的选项不占草稿名额。
 function flushDrafts() {
-  if (!dirtyDrafts) return;
-  storeLocal('drafts', encodeDrafts(diskDrafts));
-  dirtyDrafts = false;
+  for (const key of dirty) {
+    const name = 'draft:' + key;
+    const raw = disk.get(key);
+    if (raw) storeLocal(name, raw);
+    else removeLocal(name);
+    if (readLocal(name) !== (raw || '')) continue;
+    dirty.delete(key);
+    if (recovered.has(key) && recovered.get(key) === readLocal('sending:' + key)) removeLocal('sending:' + key);
+    recovered.delete(key);
+  }
 }
 const delayDrafts = later(flushDrafts, 300);
 function remember(key, immediate = false) {
   const d = S.drafts.get(key);
-  dirtyDrafts = true;
-  diskDrafts.delete(key);
-  if (d && (d.text || d.who || d.picked && !d.inherited)) {
-    diskDrafts.set(key, { ...d, group: key === '__new__' ? S.newGroup : undefined });
-  }
-  if (immediate) flushDrafts(); else delayDrafts();
+  const value = d && clean(key, { ...d, picked: d.picked && !d.inherited, group: S.newGroup, savedAt: Date.now() });
+  disk.set(key, value && JSON.stringify(value));
+  dirty.add(key);
+  if (immediate || S.inflight.has(key)) flushDrafts(); else delayDrafts();
+}
+function finishDraft(key) {
+  flushDrafts();
+  if (readLocal('draft:' + key) === (disk.get(key) || '')) remember(key, true);
 }
 window.addEventListener('pagehide', flushDrafts);
 
 function saveDraft() {
   const k = draftKey(); if (!k) return;
   const draft = S.drafts.get(k) || {};
-  const changed = draft.text !== $('input').value;
+  const changed = (draft.text || '') !== $('input').value;
   draft.text = $('input').value;
-  if (draft.picked && S.options && (S.thread || S.newChat)) {
-    draft.model = $('model').value;
-    draft.effort = $('effort').hidden ? '' : $('effort').value;
-  }
   S.drafts.set(k, draft);
-  if (changed && (draft.text || !S.inflight.has(k))) remember(k);
+  if (changed && (draft.text || dirty.has(k) || recovered.has(k) || disk.get(k))) remember(k);
 }
 function restoreDraft() {
   const d = S.drafts.get(draftKey()) || {};
+  if (recovered.has(draftKey())) setErr('上次这句没确认发出，先看看会话里有没有再发');
   if (d.err) { setErr(d.err); delete d.err } // 离开时发送失败的原因，回来补上
   showPics(d.pics);
   $('input').value = d.text || '';
@@ -1165,10 +1208,10 @@ function renderComposer() {
 function giveBack(key, text, msg) {
   if (draftKey() === key) {
     const cur = $('input').value;
-    $('input').value = cur ? text + '\n' + cur : text; autoGrow(); saveDraft();
+    $('input').value = mergeDraft({ text: cur }, text).text; autoGrow(); saveDraft();
     if (msg) setErr(msg);
   } else {
-    const d = S.drafts.get(key) || {}; d.text = d.text ? text + '\n' + d.text : text; if (msg) d.err = msg; S.drafts.set(key, d); remember(key);
+    const d = mergeDraft(S.drafts.get(key), text); if (msg) d.err = msg; S.drafts.set(key, d); remember(key);
   }
 }
 // 没发出的话接在草稿后面，隔一行
@@ -1201,13 +1244,15 @@ async function send(e) {
   setErr('');
   const { provider, role } = target(selected());
   if (!S.options) return setErr(S.optErr || '正在检查可用的 AI，请稍等。');
-  const grp = groupInfo();
+  const grp = structuredClone(groupInfo());
   if (grp && (grp.members.length < 2 || !grp.members.includes(grp.host))) return setErr('群聊至少选两家，并从中选主持人。');
   if (!grp && !providerInfo(provider)?.ok) return setErr('请先选一个能用的 AI。');
   if ((S.run?.active || reviewBusy(S.run?.review)) && pendingSwitch()) return setErr('等这一轮做完再换。');
   const model = $('model').value || undefined;
   const effort = !$('effort').hidden && $('effort').value ? $('effort').value : undefined;
-  const picked = S.drafts.get(draftKey())?.picked;
+  const original = S.drafts.get(key);
+  const sent = { ...original, text, group: grp };
+  const picked = sent.picked;
   const choice = grp ? {} : model === 'auto' ? { auto: true } : { model, effort };
   const isNew = S.newChat, targetId = S.cur, token = S.token;
   const cwd = isNew ? $('cwd').value.trim() : '';
@@ -1216,6 +1261,13 @@ async function send(e) {
   const mode = !isNew && !$('mode').hidden && $('mode').value ? $('mode').value : undefined;
   // 先上屏：画上这句、清空输入框、显示「正在启动…」，不等后台（它要等命令行起来才回）
   const p = { id: 'p' + ++pendId, key, text: text || '[图片]', ord: S.items.at(-1)?.ord ?? 0, base: shownUsers.get((text || '[图片]').trim()) || 0 };
+  flushDrafts();
+  const sending = JSON.stringify({ ...clean(key, sent), text, savedAt: Date.now(), id: crypto.randomUUID() });
+  storeLocal('sending:' + key, sending);
+  if (disk.get(key) && readLocal('draft:' + key) === disk.get(key) && readLocal('sending:' + key) === sending) {
+    removeLocal('draft:' + key);
+    disk.delete(key);
+  }
   S.inflight.add(key); S.pending.push(p);
   $('mentions').hidden = true;
   $('input').value = ''; autoGrow();
@@ -1224,23 +1276,27 @@ async function send(e) {
   if (isNew) showCreating();
   renderSwitch(); renderPending();
   $('msgs').scrollTop = $('msgs').scrollHeight;
-  let failed = null;
+  let failed = null, confirmed = false;
   try {
     const changes = grp ? {} : { provider, role }; // 每次都写明：别的窗口可能已经换过人
     const res = await withForce(force => isNew ? api('/api/chats', { ...(grp ? { grp } : changes), cwd, text, images, ...choice, ...(force && { force: true }) }, 'POST')
       : api(`/api/threads/${targetId}/send`, { text, images, ...changes, ...choice, ...(mode && { mode }), ...(force && { force: true }) }, 'POST'), words => putBack(key, words.join('\n\n')));
     if (res != null) {
+      confirmed = true;
       if (isNew) {
         storeLocal('cwd', cwd);
         if (S.newCwd.trim() === cwd) S.newCwd = cwd;
       }
       const draft = S.drafts.get(key);
-      if (draft) delete draft.who;
-      remember(key, true);
+      // 打字只改原对象，重新选择 AI 或模型时会换成新对象。
+      const sameGroup = !isNew || !grp || grp.host === S.newGroup?.host && grp.members.join() === S.newGroup?.members.join();
+      if (draft) S.drafts.set(key, afterSend(draft, sent, isNew, draft === original && sameGroup));
+      finishDraft(key);
+      if (readLocal('sending:' + key) === sending) removeLocal('sending:' + key);
     }
     if (res == null) failed = { silent: true }; // 确认框里点了取消
     else if (isNew) {
-      if (picked) S.drafts.set(res.threadId, { text: '', picked: true, model: model || '', effort: effort || '' });
+      if (picked && !grp && model && !S.drafts.has(res.threadId)) S.drafts.set(res.threadId, { text: '', picked: true, model: model || '', effort: effort || '' });
       setRunning(res.threadId, true); lazyThreads();
       p.key = res.threadId; // 这句话跟着新会话走，直播或记录里出现前一直留着
       if (token === S.token && S.newChat) {
@@ -1257,7 +1313,10 @@ async function send(e) {
         if (S.pending.includes(p)) { await refresh().catch(() => { }); dropPending(p) } // 这一轮已经结束的话，等记录里出现
       }
     }
-  } catch (err) { failed = { given: err?.given, unsent: err?.unsent, message: err?.message || '发送失败。' } }
+  } catch (err) {
+    if (confirmed) dropPending(p);
+    else failed = { given: err?.given, unsent: err?.unsent, message: err?.message || '发送失败。' };
+  }
   S.inflight.delete(key);
   if (failed) {
     dropPending(p);
@@ -1267,8 +1326,11 @@ async function send(e) {
       S.drafts.set(key, d); remember(key);
       if (draftKey() === key) showPics(d.pics);
     }
-    giveBack(key, [...(failed.given ? [] : [text]), ...(failed.unsent || [])].join('\n\n'), failed.message);
-    remember(key, true);
+    const returned = [...(failed.given ? [] : [text]), ...(failed.unsent || [])].join('\n\n');
+    giveBack(key, returned, failed.message);
+    if (returned) remember(key, true);
+    else finishDraft(key);
+    if (!dirty.has(key) && readLocal('sending:' + key) === sending) removeLocal('sending:' + key);
     if (isNew && token === S.token && S.newChat) { $('stage').hidden = true; $('newbox').hidden = false }
   }
   renderSwitch();
@@ -1360,7 +1422,7 @@ $('branch-form').onsubmit = async e => {
       if (draft?.pics) draft.pics = draft.pics.filter(p => !source.pics.includes(p));
       if (draft && same && draft.text === source.text) draft.text = '';
       if (draft && !draft.text && !draft.pics?.length) S.drafts.delete(source.id);
-      remember(source.id, true);
+      finishDraft(source.id);
       if (S.cur === source.id) showPics();
       if (S.cur === source.id && same && $('input').value === source.text) {
         $('input').value = '';
@@ -1597,15 +1659,17 @@ async function renderStatus() {
 
 /* ---- 事件 ---- */
 const lazyThreads = later(loadThreads, 800), lazyRefresh = later(refresh, 250), lazyStatus = later(renderStatus, 500);
+let resuming = null;
 function connect() {
   const es = new EventSource('/api/events');
-  es.addEventListener('thread.updated', e => { lazyThreads(); lazyStatus(); if (JSON.parse(e.data).threadId === S.cur) lazyRefresh(); if (S.flowId) scheduleFlowRefresh() });
+  es.addEventListener('thread.updated', e => { lazyThreads(); lazyStatus(); const id = JSON.parse(e.data).threadId; if (resuming?.id === id) resuming.changed = true; if (id === S.cur) lazyRefresh(); if (S.flowId) scheduleFlowRefresh() });
   es.addEventListener('progress', () => { lazyStatus(); lazyThreads() });
   es.addEventListener('resync', () => { reloadItems(); reloadSettings(); lazyThreads(); lazyStatus(); lazyRefresh(); if (S.cur) loadRun(S.cur, S.token); if (S.flowId) scheduleFlowRefresh() });
   es.addEventListener('settings', reloadSettings);
   es.addEventListener('quota', () => { lazyStatus(); if (S.cur && S.run?.runs?.[0]?.status === 'error') loadRun(S.cur, S.token) }); // 出错后才查到额度满了，那张卡片也要跟着变
   es.addEventListener('live', e => {
     const { threadId, active } = JSON.parse(e.data);
+    if (resuming?.id === threadId) resuming.changed = true;
     setRunning(threadId, !!active);
     if (threadId !== S.cur || S.newChat) return;
     liveSeq++;
@@ -1804,11 +1868,11 @@ document.addEventListener('keydown', e => {
   const dir = key === 'arrowdown' ? 1 : -1;
   if (!e.altKey && !(focus === q && dir === 1 || focus.matches('#list .row'))) return;
   const rows = [...$('list').querySelectorAll('.row')];
-  const index = e.altKey ? rows.findIndex(r => r.dataset.id === S.cur) : rows.indexOf(focus);
+  const hit = listCache.get('s:' + S.cur + ':' + S.openOrd)?.node;
+  const index = e.altKey ? rowIndex(rows, hit, S.cur) : rows.indexOf(focus);
   e.preventDefault();
   if (e.altKey && index < 0) return;
-  let next = index + dir;
-  if (e.altKey) while (rows[next] && rows[next].dataset.id === S.cur) next += dir;
+  const next = index + dir;
   if (e.altKey) rows[next]?.click();
   else if (next < 0) q.focus();
   else rows[next]?.focus();
@@ -1834,7 +1898,7 @@ $('cancel-switch').onclick = () => choose(currentWho());
 function pick() {
   const key = draftKey();
   if (!key) return;
-  S.drafts.set(key, { ...S.drafts.get(key), picked: true, inherited: false });
+  S.drafts.set(key, { ...S.drafts.get(key), picked: true, inherited: false, model: $('model').value, effort: $('effort').hidden ? '' : $('effort').value });
   saveDraft(); remember(key);
 }
 $('model').onchange = () => { renderEfforts(''); pick(); warm() };
@@ -1912,17 +1976,19 @@ async function notifyEnd(id) {
     n.onclick = () => { window.focus(); n.close(); $('inbox').close(); open(item.threadId) };
   } catch { }
 }
-let inboxVersion = 0, itemsToRead = [];
+let runningChanges = null, inboxVersion = 0, itemsToRead = [];
 const lazyInbox = later(syncInbox, 100);
 async function syncInbox() {
   const version = ++inboxVersion;
+  runningChanges = new Map();
   try {
     const { items, running } = await api('/api/inbox');
     if (version !== inboxVersion) return;
     itemsToRead = items;
-    S.running = new Set(running);
+    S.running = mergeRunning(running, runningChanges);
+    runningChanges = null;
     updateMarks(); updateTitle();
-    $('stop-all').hidden = !running.length;
+    $('stop-all').hidden = !S.running.size;
     $('inbox-btn').hidden = !items.length;
     $('inbox-btn').textContent = '等你处理 · ' + items.length;
     if ($('inbox').open) showInbox();
@@ -1975,12 +2041,20 @@ const { reload: reloadSettings, optionsChanged } = initSettings(api, $, el, () =
 }, () => S.options?.providers || []);
 async function resume() {
   const id = readLocal('thread');
+  if (S.token || document.activeElement === $('q')) return;
   if (id === '__new__') return openNewChat();
   if (!id || !/^[\w.-]+$/.test(id)) return;
   try {
-    const data = await api('/api/threads/' + id + '/items?limit=100');
-    if (!S.token && !$('q').value && !document.querySelector('dialog[open]') && data.thread?.id === id) open(id, null, null, data);
-  } catch { }
+    resuming = { id };
+    const url = '/api/threads/' + id + '/items?limit=100';
+    let data;
+    do {
+      resuming.changed = false;
+      data = await api(url);
+      if (!canResume(S.token, $('q').value, document.activeElement === $('q'), document.querySelector('dialog[open]')) || data.thread?.id !== id) return;
+    } while (resuming.changed);
+    open(id, null, null, data);
+  } catch { } finally { resuming = null }
 }
 resume();
 renderFilters(); renderStatus(); connect(); loadOptions();

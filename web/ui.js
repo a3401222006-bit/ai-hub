@@ -105,9 +105,10 @@ export function canStop({ dialog, popup, otherInput, text, pictures, visible, di
 }
 
 const provider = id => ['claude', 'codex', 'antigravity'].includes(id);
-function clean(key, d) {
+export function clean(key, d) {
   if (!d || typeof d.text !== 'string') return;
   const out = { text: d.text };
+  if (Number.isFinite(d.savedAt)) out.savedAt = d.savedAt;
   if (d.picked === true) {
     out.picked = true;
     out.model = typeof d.model === 'string' ? d.model : '';
@@ -123,13 +124,26 @@ function clean(key, d) {
   if (out.text || out.who || out.picked) return out;
 }
 
-function recent(map) {
+export function recent(map) {
   const entries = [];
   for (const [key, value] of map) {
     const draft = clean(key, value);
     if (draft) entries.push([key, draft]);
   }
-  return entries.slice(-50);
+  return entries.sort((a, b) => (a[1].savedAt || 0) - (b[1].savedAt || 0)).slice(-50);
+}
+
+export function mergeDraft(draft, text) {
+  return { ...draft, text: [text, draft?.text].filter(Boolean).join('\n') };
+}
+
+export function mergeRunning(ids, changes) {
+  const result = new Set(ids);
+  for (const [id, on] of changes) {
+    if (on) result.add(id);
+    else result.delete(id);
+  }
+  return result;
 }
 
 export function encodeDrafts(map) {
@@ -143,4 +157,20 @@ export function decodeDrafts(raw) {
       return new Map(recent(Object.entries(data)));
   } catch { }
   return new Map();
+}
+
+export function afterSend(draft, sent, isNew, unchanged) {
+  if (!unchanged || draft.who !== sent.who) return draft;
+  const next = { ...draft };
+  delete next.who;
+  if (isNew && draft.model === sent.model && draft.effort === sent.effort) next.picked = false;
+  return next;
+}
+
+export function rowIndex(rows, hit, id) {
+  return hit ? rows.indexOf(hit) : rows.findIndex(row => row.dataset.id === id);
+}
+
+export function canResume(token, query, focused, dialog) {
+  return !token && !query && !focused && !dialog;
 }

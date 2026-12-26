@@ -34,10 +34,14 @@ export function copyButton(text) {
 }
 
 const fencePattern = /^\s*(`{3,}|~{3,})/;
+export function closesFence(line, fence) {
+  const t = line.trim();
+  return t.startsWith(fence) && [...t].every(c => c === fence[0]);
+}
 export function codeBlock(lines, start = 0) {
   const fence = lines[start].match(fencePattern)[1];
   let i = start + 1;
-  while (i < lines.length && !lines[i].trim().startsWith(fence)) i++;
+  while (i < lines.length && !closesFence(lines[i], fence)) i++;
   return { text: lines.slice(start + 1, i).join('\n'), end: i + 1 };
 }
 

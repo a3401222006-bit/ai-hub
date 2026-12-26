@@ -1,6 +1,52 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { encodeDrafts, decodeDrafts, states, canStop, tool } from '../web/ui.js';
+import { afterSend, mergeDraft, mergeRunning, rowIndex, canResume, recent } from '../web/ui.js';
+import { codeBlock, closesFence } from '../web/md.js';
+
+test('按保存时间取最近五十份，和键的遍历顺序无关', () => {
+  const drafts = new Map(Array.from({ length: 51 }, (_, i) => [String(i), { text: '字', savedAt: 51 - i }]));
+  assert.deepEqual(recent(drafts).map(([id]) => id), [...drafts.keys()].slice(0, 50).reverse());
+});
+
+test('发送成功只清用过的选择，保留下一稿和新选的模型', () => {
+  const sent = { who: 'p:codex', picked: true, model: 'm', effort: 'high', text: '原话' };
+  const next = { ...sent, text: '下一句', model: 'other' };
+  assert.deepEqual(afterSend(next, sent, true, false), next);
+  assert.deepEqual(afterSend({ ...sent, text: '下一句' }, sent, true, true), { text: '下一句', model: 'm', effort: 'high', picked: false });
+  assert.equal(afterSend(sent, sent, false, true).picked, true);
+});
+
+test('恢复和退回只加一次原文，已交付时不添空行，暂时缺的模型和强度保留', () => {
+  const next = { text: '下一句', picked: true, model: 'offline', effort: 'high' };
+  assert.deepEqual(mergeDraft(next, '原文'), { ...next, text: '原文\n下一句' });
+  assert.deepEqual(mergeDraft(next, ''), next);
+  assert.equal(mergeDraft(undefined, '原文').text, '原文');
+  assert.equal(next.text, '下一句');
+});
+
+test('运行和停止都以请求发出后的事件为准', () => {
+  assert.deepEqual(mergeRunning(['a', 'c'], new Map([['a', false], ['b', true]])), new Set(['c', 'b']));
+  assert.equal(mergeRunning(['a'], new Map([['a', false]])).size, 0);
+});
+
+test('搜索框空着但已聚焦或已经切走时放弃恢复', () => {
+  assert.equal(canResume(0, '', false, null), true);
+  assert.equal(canResume(0, '', true, null), false);
+  assert.equal(canResume(1, '', false, null), false);
+});
+
+test('同一会话多次命中时从实际打开的那一行走', () => {
+  const rows = ['a', 'b', 'a', 'a'].map(id => ({ dataset: { id } }));
+  assert.equal(rowIndex(rows, rows[2], 'a'), 2);
+  assert.equal(rowIndex(rows, null, 'a'), 0);
+});
+
+test('围栏必须同符号、足够长，末尾只能有空白', () => {
+  for (const line of ['~~~js', '~~', '```', '~~~ ~']) assert.equal(closesFence(line, '~~~'), false);
+  assert.equal(closesFence('  ~~~~~  ', '~~~'), true);
+  assert.deepEqual(codeBlock(['~~~~js', '~~~', '~~~~x', '~~~~~', '之后']), { text: '~~~\n~~~~x', end: 4 });
+});
 
 test('草稿只留文字和选择，图片、报错和空条目不落盘', () => {
   const draft = { text: '原话', picked: true, model: 'm', effort: 'high', who: 'r:do' };

@@ -18,8 +18,16 @@ export const settings = {
   lowQuota: 70, snapshotDays: 30, roles: defaults
 };
 
+export function mergeRole(roles, { key, change }) {
+  return { roles: { ...roles, [key]: { ...roles[key], ...change } } };
+}
+
 export function preview(saved, pending, original) {
-  const values = Object.assign({}, saved, ...pending);
+  const values = { ...saved };
+  for (const patch of pending) {
+    if (patch.roleChange) Object.assign(values, mergeRole(values.roles ?? original.roles, patch.roleChange));
+    else Object.assign(values, patch);
+  }
   for (const key of Object.keys(values)) values[key] ??= original[key];
   return values;
 }
@@ -264,7 +272,7 @@ export function initSettings(api, $, el, changed, show, providers) {
       return input;
     }
     function update(change) {
-      save('roles', { ...settings.roles, [key]: { ...settings.roles[key], ...change } });
+      save({ roleChange: { key, change } });
     }
     const ai = control('AI'), model = control('模型'), effort = control('强度');
     for (const [id, name] of Object.entries(names)) ai.append(new Option(name, id));
@@ -353,7 +361,14 @@ export function initSettings(api, $, el, changed, show, providers) {
     error.hidden = true;
     while (pending.length) {
       try {
-        const data = await api('/api/settings', pending[0]);
+        let patch = pending[0];
+        if (patch.roleChange) {
+          const latest = await api('/api/settings');
+          if (!latest.settings?.roles) throw new Error();
+          accept(latest);
+          patch = mergeRole(saved.roles, patch.roleChange);
+        }
+        const data = await api('/api/settings', patch, 'POST');
         if (!data.settings) throw new Error();
         accept(data);
       } catch {
