@@ -11,3 +11,6 @@
 @keyframes f-float{50%{transform:translateY(-1.6px)}}
 @keyframes f-talk{50%{transform:scaleY(.82)}}
 }
+/* 浅色底上三家的颜色很深，脸要调淡才看得清五官；直角的风格做成扁平贴纸 */
+:root:is([data-style=claude-light],[data-style=day]) .f-body{fill:color-mix(in srgb,var(--who) 45%,#fff);stroke:color-mix(in srgb,var(--who) 80%,#fff);stroke-width:1.2}
+:root:is([data-style=terminal],[data-style=chart],[data-style=day]) .f-shine{display:none}
