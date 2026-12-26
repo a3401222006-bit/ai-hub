@@ -73,11 +73,11 @@ export class Compares{
       const {provider,threadId,pickedAt,failure}=m
       const run=this.chat.active.get(threadId)
       const active=run?.o.compare===id?run:null
-      const status=active?active.status==='starting'?'starting':'running':failure==='已停止'?'interrupted':failure?'error':m.status||'starting'
+      const status=active?active.status==='starting'?'starting':'running':failure==='已停止'?'interrupted':failure?'error':m.status==='running'?'error':m.status||'starting' // 库里在跑、实际没有：结果没存成
       const base={provider,threadId,status,picked:!!pickedAt,endedAt:m.endedAt??(failure?createdAt:null)}
       if(!detail)return base
       return {...base,model:active?.o.model??m.model,effort:active?.o.effort??m.effort,pick:active?.o.pick??JSON.parse(m.pick),
-        startedAt:active?.startedAt??m.startedAt??createdAt,answer:m.answer??'',error:failure||m.error,live:active?(this.chat.mark(active),this.chat.shape(active)):null}
+        startedAt:active?.startedAt??m.startedAt??createdAt,answer:m.answer??'',error:failure||m.error||(m.status==='running'&&!active?'这一轮的结果没存成，可以重试。':null),live:active?(this.chat.mark(active),this.chat.shape(active)):null}
     })
     const running=members.some(m=>['starting','running'].includes(m.status))
     const updatedAt=Math.max(createdAt,...members.map(m=>m.endedAt||0))
@@ -110,6 +110,7 @@ export class Compares{
     if(action==='stop'&&b.provider===undefined){this.stop(id);return [200,{}]}
     if(!m)throw bad('这家没参加对比。')
     const {provider,threadId}=m
+    if(b.threadId!==undefined&&b.threadId!==threadId)throw busy('这一家刚重新答过，先看看新的回答。')
     if(action==='stop'){this.stop(id,provider);return [200,{}]}
     if(action==='retry'){
       if(!failed(m.status)||m.picked)throw busy('只能重试出错或停下来的那一家。')
@@ -125,7 +126,7 @@ export class Compares{
     const now=Date.now()
     tx(this.chat.db,()=>{
       this.sql('UPDATE compare_members SET picked_at=? WHERE thread_id=?').run(now,threadId)
-      this.sql("UPDATE threads SET kind='single',updated_at=? WHERE id=?").run(now,threadId)
+      this.sql("UPDATE threads SET kind='single' WHERE id=?").run(threadId) // 不动更新时间，免得下一句被当成别处在聊
       this.sql("UPDATE natives SET origin='app' WHERE thread_id=?").run(threadId)
       this.sql('INSERT OR REPLACE INTO seen VALUES(?,?)').run(threadId,now)
       event(this.chat.db,threadId)

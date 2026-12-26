@@ -67,12 +67,14 @@ export function comparePage({ $, el, api, NAME, markdown, copyButton, enter, ope
   // 边答边长的字直接接上，不为几个字把三家的全文重取一遍；对不上才重取。
   function live(threadId, active) {
     const m = data?.members.find(m => m.threadId === threadId);
+    if (m?.picked) return; // 选中后接着聊的是普通会话，不改这里的回看
     if (!m || !active || loading) return schedule(threadId);
     Object.assign(m, { live: active, model: active.model, effort: active.effort, status: active.status === 'starting' ? 'starting' : 'running' });
     paint();
   }
   function delta(d) {
     const m = data?.members.find(m => m.threadId === d.threadId), b = m?.live?.live[d.i];
+    if (m?.picked) return;
     if (!b || loading || m.live.runId !== d.runId || b.text.length !== d.at) return schedule(d.threadId);
     b.text += d.text;
     paint();
@@ -100,12 +102,16 @@ export function comparePage({ $, el, api, NAME, markdown, copyButton, enter, ope
       if (current !== page) return;
       data = result;
       if (!columns.size) build();
+      $('compare-error').textContent = '';
       draw();
       seen();
     } catch (e) {
       if (current !== page) return;
       if (!data) box.replaceChildren(button('没读到，点这里重试', refresh));
-      else $('compare-error').textContent = e.message;
+      else {
+        $('compare-error').textContent = e.message;
+        refreshTimer = setTimeout(refresh, 3000); // 最后一次更新也可能没读到，别停在旧样子
+      }
     } finally {
       if (current === page) {
         loading = null;
@@ -117,7 +123,7 @@ export function comparePage({ $, el, api, NAME, markdown, copyButton, enter, ope
     const current = page;
     b.disabled = true;
     try {
-      const res = await api('/api/compares/' + current.id + '/' + action, m ? { provider: m.provider } : {}, 'POST');
+      const res = await api('/api/compares/' + current.id + '/' + action, m ? { provider: m.provider, threadId: m.threadId } : {}, 'POST');
       reload();
       if (page !== current) return;
       if (action === 'pick') {
@@ -179,7 +185,7 @@ export function comparePage({ $, el, api, NAME, markdown, copyButton, enter, ope
   }
   function footer(m, foot) {
     const action = (title, route, icon) => {
-      const b = button(title, () => act(route, m, b), icon);
+      const b = button(title, () => act(route, data.members.find(x => x.provider === m.provider), b), icon);
       if (route === 'pick') b.className = 'pick';
       foot.append(b);
     };

@@ -448,6 +448,7 @@ export class Chat{
       if(!run.said&&run.o.back)try{this.back({...run.o,joined:run.o.joined??run.o.prior?.joined})}catch{}
       console.error('这一轮的结果没存成 '+(e?.code??'')) // 日志里不放对话内容
       this.emit('live',{threadId:run.threadId,active:null});this.emit('run',{threadId:run.threadId,ended:!run.o.compare&&!run.stopped&&run.id})
+      if(run.o.compare)this.compares.ended(run.o.compare)
     })
     return run
   }

@@ -63,6 +63,7 @@ export const close=()=>pool.closeAll('codex')
 
 export async function run({cmd,cwd,readOnly,nativeId,text,images,model,effort,onNative,onProc,live}){
   const args=await argsOf(cmd,cwd,readOnly),key=keyOf(cmd,args,cwd),want=nativeId?.slice(-36)
+  if(want)await pool.drop('codex',x=>x.key!==key&&x.thread===want) // 只读换可写时，空闲的旧进程还占着写入权
   let e=await grab(key,want,{model,effort}),reused=!!e
   for(;;){
     e??=await open(cmd,args,cwd)

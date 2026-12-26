@@ -248,6 +248,15 @@ test('codex：release 关掉占着这个会话的空闲进程；正在跑的等�
   b.h.stop();await finish(b)
   await until(()=>!alive(pid2),'这一轮完了就关')
 })
+test('codex：只读问完接着可写，先放开占着这个会话的只读进程',async()=>{
+  const c=ctx()
+  const a=await ask('codex',c,{text:'a',readOnly:true});await finish(a)
+  const old=c.events().filter(e=>e.ev==='start').at(-1).pid
+  assert.ok(alive(old))
+  const b=await ask('codex',c,{text:'b',nativeId:a.id})
+  assert.equal(alive(old),false)
+  await finish(b)
+})
 test('codex：插话 steer 走当前这一轮',async()=>{
   const c=ctx()
   const a=await ask('codex',c,{text:'SLOW'})

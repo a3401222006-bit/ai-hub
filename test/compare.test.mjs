@@ -1,6 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import {createServer} from 'node:http'
+import {mkdirSync,writeFileSync} from 'node:fs'
 import {scan} from '../server/importer.mjs'
 import {makeEnv,waitUntil,writeLines,claudePath} from './helper.mjs'
 import {open,uid} from '../server/db.mjs'
@@ -164,6 +165,41 @@ test('答完只提醒一次，停下的那家有内容也能选，藏着时不�
   assert.equal((await req('runs/'+run+'/review',{})).status,409)
   assert.equal((await req(url+'/pick',{provider:a.provider})).threadId,a.threadId)
   assert.equal((await req('threads/'+a.threadId+'/run')).canSend,true)
+})
+
+test('带图的能重试；看过一会儿再选也能马上接着聊；按旧回答点的不算',async t=>{
+  const {chat,db,req,calls,question,env}=await rig(t),id=uid()
+  mkdirSync(env.home+'/attachments',{recursive:true})
+  writeFileSync(env.home+'/attachments/'+id+'.png','x')
+  const url='compares/'+(await req('compares',{...question,images:[id]})).id
+  await waitUntil(()=>calls.length===3)
+  const [a,b]=calls
+  assert.equal(a.images[0].type,'image/png')
+  a.finish('','error');b.finish('答完了')
+  await waitUntil(()=>chat.active.size===1)
+  const seen=await req(url)
+  assert.deepEqual(seen.images,[id])
+  assert.equal((await req(url+'/retry',{provider:a.provider,threadId:a.threadId})).status,202)
+  await waitUntil(()=>calls.length===4)
+  assert.equal(calls[3].images[0].type,'image/png')
+  assert.equal((await req(url+'/stop',{provider:a.provider,threadId:a.threadId})).status,409)
+  db.prepare('UPDATE runs SET ended_at=ended_at-60000 WHERE thread_id=?').run(b.threadId)
+  db.prepare('UPDATE threads SET updated_at=updated_at-60000 WHERE id=?').run(b.threadId)
+  assert.equal((await req(url+'/pick',{provider:b.provider,threadId:b.threadId})).status,200)
+  await waitUntil(()=>!chat.active.size)
+  const sent=await req('threads/'+b.threadId+'/send',{text:'继续'})
+  assert.equal(sent.status,202,sent.message)
+})
+
+test('结果没存成时不会一直显示在跑，能重试',async t=>{
+  const {chat,db,req,calls,create}=await rig(t),url=await create()
+  await waitUntil(()=>calls.length===3)
+  for(const c of calls)c.finish('答完了')
+  await waitUntil(()=>!chat.active.size)
+  db.prepare("UPDATE runs SET status='running',answer=NULL WHERE thread_id=?").run(calls[0].threadId)
+  const r=await req(url)
+  assert.equal(r.members[0].status,'error');assert.match(r.members[0].error,/没存成/);assert.equal(r.running,false)
+  assert.equal((await req(url+'/retry',{provider:r.members[0].provider})).status,202)
 })
 
 test('旧库升级，重开时没有领到编号的也能重试',t=>{
