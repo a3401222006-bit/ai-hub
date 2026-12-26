@@ -28,7 +28,8 @@ const choices={
   style:['claude-dark','claude-light','kanagawa','catppuccin','rose-pine','tokyonight','terminal','rack','chart','day'],
   fontSize:['normal','small','large','xlarge'],density:['comfy','compact'],sendKey:['enter','ctrl-enter'],
   busyMode:['steer','queue','interrupt'],autoPick:[true,false],lowQuota:[70],snapshotDays:[30],
-  notify:[false,true],delegate:[false,true],autoReview:[false,true],reviewer:['auto','claude','codex','antigravity']
+  notify:[false,true],delegate:[false,true],autoReview:[false,true],reviewer:['auto','claude','codex','antigravity'],
+  decisionHint:[true,false]
 }
 const defaults=Object.fromEntries(Object.entries(choices).map(([k,v])=>[k,v[0]]))
 function valid(k,v){

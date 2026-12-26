@@ -38,7 +38,7 @@ test('旧库从第三版升级，手动轮次的选择理由为空',()=>{
     db.exec("DROP TABLE reviews; DROP TABLE seen; DROP INDEX runs_review; ALTER TABLE runs DROP COLUMN review_id; ALTER TABLE runs DROP COLUMN review_round; ALTER TABLE runs DROP COLUMN text; ALTER TABLE runs DROP COLUMN answer; ALTER TABLE runs DROP COLUMN pick; PRAGMA user_version=3; INSERT INTO threads(id,machine) VALUES('t','m'); INSERT INTO runs(id,thread_id,cwd,status,started_at) VALUES('r','t','w','done',1)")
     db.close()
     db=open(env.home)
-    assert.equal(db.prepare('PRAGMA user_version').get().user_version,10)
+    assert.equal(db.prepare('PRAGMA user_version').get().user_version,11)
     assert.equal(db.prepare('SELECT pick FROM runs').get().pick,null)
   }finally{db.close();env.cleanup()}
 })
