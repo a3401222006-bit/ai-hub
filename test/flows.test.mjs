@@ -55,7 +55,7 @@ test('AI 之间：按编号、原文、时间和上级编号对上，主页只�
     assert.deepEqual(mine.map(t => t.title).sort(), ['帮我做事', '我自己问的'].sort())
 
     const { flows } = await get('/api/flows')
-    assert.deepEqual(flows.map(f => [f.title, f.count]), [['帮我做事', 6], ['没对上发起会话的派活', 1]])
+    assert.deepEqual(flows.map(f => [f.title, f.count]), [['帮我做事', 6], ['没认出是谁派的活', 1]])
     assert.deepEqual(flows[0].to, ['codex', 'claude', 'antigravity', 'jev'])
 
     const f = await get('/api/flows/' + flows[0].threadId), [a, b, c, d, e] = f.steps

@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { summary, noteOf, lastError, doing, needHead, fromLive, kindOf, modelName } from '../web/steps.js';
+import { summary, noteOf, lastError, plainError, doing, needHead, fromLive, kindOf, modelName } from '../web/steps.js';
 
 const t = (toolName, o, x = {}) => ({ kind: 'tool', toolName, toolInput: o && JSON.stringify(o), toolStatus: 'done', ...x });
 test('一段过程说成人话，同一个文件只算一次', () => {
@@ -43,4 +43,10 @@ test('隔久了、换人了、换型号了才重新挂头', () => {
 });
 test('型号写得好认', () => {
   assert.deepEqual(['claude-opus-5-5', 'gpt-6.2-sol', 'gemini-4-neon-high', 'claude-haiku-4-5-20251001', 'sonnet'].map(modelName), ['Opus 5.5', '6.2 Sol', '4 Neon High', 'Haiku 4.5', 'Sonnet']);
+});
+test('系统报的错换成人话，认不出的原样留着', () => {
+  assert.match(plainError('spawn C:/x/none.exe ENOENT'), /没装/);
+  assert.match(plainError('connect ECONNREFUSED 127.0.0.1:7897'), /网络/);
+  assert.equal(plainError('额度用完了'), '额度用完了');
+  assert.equal(plainError(null), '');
 });

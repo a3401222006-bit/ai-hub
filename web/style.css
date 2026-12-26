@@ -223,7 +223,6 @@ button.fold{width:100%;border:0;padding:4px 0;text-align:left;color:var(--mu);fo
 .compare-grid footer,.compare-who{font-size:13px;color:var(--mu)}
 .compare-who{display:flex;justify-content:space-between;gap:8px}
 .compare-who span{white-space:nowrap;font-variant-numeric:tabular-nums}
-.compare-grid .pick{border-color:var(--who);color:var(--fg)}
 .compare-question[hidden]{display:none}
 .compare-grid .body{overflow:auto;flex:1;min-height:0;overscroll-behavior:contain;padding:2px 6px 12px 2px}
 .compare-grid footer{border-top:1px solid var(--bd);padding-top:8px}

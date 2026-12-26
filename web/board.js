@@ -1,5 +1,7 @@
 // 工作状态台页面：顶上三家状态与 5 小时余量、等你、正在干（含接力链与二次确认停止）、没做成、刚交卷
 import { cleanTitle } from './titles.js';
+import { face, setMood } from './faces.js';
+import { plainError } from './steps.js';
 
 export function formatElapsed(since, now = Date.now()) {
   if (!since) return '';
@@ -13,7 +15,7 @@ export function formatElapsed(since, now = Date.now()) {
 
 export function boardPage({
   $, el, api, reconcile, NAME, PROVIDERS, settings, reading,
-  enter, open, openCompare, openSchedule, openUsage, openNewChat,
+  enter, open, openCompare, startWith, recent, enabled, openSchedule, openUsage, openNewChat,
   notify, storeLocal, relativeTime, reloadInbox
 }) {
   const root = $('board'), btn = $('board-btn');
@@ -101,11 +103,33 @@ export function boardPage({
   runTitle.append(runCount);
   runHead.append(runTitle);
   const runIdle = el('div', 'b-idle');
-  const idleNew = el('button', 'b-new', '新会话');
-  idleNew.type = 'button';
-  idleNew.dataset.icon = 'plus';
-  idleNew.onclick = () => openNewChat();
-  runIdle.append(el('p', '', '都闲着'), idleNew);
+  // 都闲着：三张脸在长椅上打盹，碰一下就醒，点谁就把活派给谁
+  const bench = el('div', 'b-bench'), say = el('p', 'b-say', '都闲着，等你派活'), ask = el('form', 'b-ask'), line = el('input'), go = el('button', 'ico', '派出去'), chips = el('div', 'b-chips');
+  const beds = new Map(); let picked = '', dozing;
+  function wake(id) {
+    for (const [p, { b, f }] of beds) { const up = p === id; b.classList.toggle('up', up); b.setAttribute('aria-pressed', String(p === picked)); f.classList.toggle('live', up); setMood(f, p, up ? 'listen' : napping(p), p) }
+  }
+  const napping = id => { const q = reading(quotas, id, '300m'); return !q ? 'sleep' : q.used >= 100 ? 'out' : q.used >= 90 ? 'low' : 'sleep' };
+  const doze = () => { clearTimeout(dozing); dozing = setTimeout(() => wake(line.value || document.activeElement === line ? picked : ''), 400) };
+  for (const id of PROVIDERS) {
+    const b = el('button'), f = face(id, 'sleep', { size: 60, key: id });
+    b.type = 'button'; b.setAttribute('aria-label', '派给 ' + NAME[id]); b.title = '派给 ' + NAME[id]; b.append(f, el('span', '', NAME[id]));
+    b.onpointerenter = () => { clearTimeout(dozing); wake(id) }; b.onpointerleave = doze;
+    b.onclick = () => { picked = id; clearTimeout(dozing); line.placeholder = NAME[id] + ' 醒了，要它干什么？'; line.focus(); wake(id) };
+    beds.set(id, { b, f }); bench.append(b);
+  }
+  line.type = 'text'; line.placeholder = '点醒一位，或直接说要干什么'; line.setAttribute('aria-label', '要干什么'); line.autocomplete = 'off';
+  line.onfocus = () => { clearTimeout(dozing); picked ||= enabled()[0] || PROVIDERS[0]; wake(picked) }; line.onblur = doze;
+  go.type = 'submit'; go.dataset.icon = 'send'; go.title = '放进新会话';
+  ask.append(line, go);
+  ask.onsubmit = e => { e.preventDefault(); const text = line.value.trim(); line.value = ''; startWith(picked || enabled()[0] || PROVIDERS[0], text) };
+  runIdle.append(bench, say, ask, chips);
+  function drawChips() {
+    const t = recent(), list = [];
+    if (t) list.push(['继续「' + cleanTitle(t.title) + '」', () => open(t.id)]);
+    if (enabled().length > 1) list.push(['三家同题比一比', () => startWith('compare', '')], ['拉个群商量', () => startWith('group', '')]);
+    chips.replaceChildren(...list.map(([text, click]) => { const b = el('button', '', text); b.type = 'button'; b.title = text; b.onclick = click; return b }));
+  }
   const runList = el('div', 'b-run-list');
   runSec.append(runHead, runIdle, runList);
 
@@ -305,6 +329,8 @@ export function boardPage({
     const items = data.running || [], now = Date.now();
     runCount.textContent = items.length ? String(items.length) : '';
     runIdle.hidden = items.length > 0;
+    runHead.hidden = !items.length;
+    if (!items.length) { drawChips(); if (!bench.matches(':hover') && document.activeElement !== line) wake('') }
     runList.hidden = items.length === 0;
 
     const liveKeys = new Set(items.map(r => r.compareId ? 'cmp:' + r.compareId : 'run:' + r.threadId));
@@ -438,7 +464,8 @@ export function boardPage({
           const tm = el('time', 'b-time', item.at ? relativeTime(item.at) : '');
           if (item.at) { tm.dataset.at = String(item.at); tm.title = new Date(item.at).toLocaleString('zh-CN') }
           head.append(title, tm);
-          const err = el('p', 'b-err', item.summary || item.text || '这一轮出错了');
+          const raw = item.summary || item.text || '这一轮出错了', err = el('p', 'b-err', plainError(raw));
+          err.title = raw;
           const acts = el('div', 'b-acts');
           const look = el('button', '', '看看');
           look.type = 'button';

@@ -1,5 +1,6 @@
 import { compact, modelName, ticks, linePath, dayName } from './usage-fmt.js';
 import { reading, when } from './quota.js';
+import { face } from './faces.js';
 
 export function usagePage({ $, el, api, NAME, PROVIDERS, readLocal, storeLocal, enter }) {
   const root = $('usage'), head = el('div', 'page-top'), back = el('button', 'mob-back', '会话');
@@ -61,13 +62,13 @@ export function usagePage({ $, el, api, NAME, PROVIDERS, readLocal, storeLocal, 
     cards.replaceChildren();
     for (const p of PROVIDERS) {
       const card = el('section', 'p-' + p);
-      card.append(el('b', '', NAME[p]));
+      const name = el('b', 'u-who'); name.append(face(p, 'idle', { size: 26, key: p }), NAME[p]); card.append(name);
       for (const [label, pool] of [['5 小时', '300m'], ['每周', '10080m']]) {
         const q = reading(current, p, pool), row = el('div', 'q-row');
         row.append(el('span', '', label));
         if (q) {
           const bar = el('span', 'q-bar'), fill = el('i');
-          fill.style.width = Math.min(100, Math.max(0, q.used)) + '%';
+          fill.style.width = Math.min(100, Math.max(0, 100 - q.used)) + '%';
           bar.append(fill);
           row.append(bar, el('span', '', '剩 ' + (100 - q.used) + '%'), el('small', '', when(q.resetsAt)));
         } else row.append(el('small', '', '还没查到'));
@@ -78,9 +79,9 @@ export function usagePage({ $, el, api, NAME, PROVIDERS, readLocal, storeLocal, 
         const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
         svg.setAttribute('viewBox', '0 0 300 100'); svg.setAttribute('preserveAspectRatio', 'none');
         const line = document.createElementNS(svg.namespaceURI, 'path');
-        line.setAttribute('d', linePath(segments, start, now)); svg.append(line);
+        line.setAttribute('d', linePath(segments.map(s => s.map(r => ({ ...r, usedPct: 100 - r.usedPct }))), start, now)); svg.append(line);
         const d = new Date(since);
-        card.append(svg, el('small', '', since > start + 86400000 ? '每周额度，从 ' + (d.getMonth() + 1) + '月' + d.getDate() + '日 开始记' : '近 7 天的每周额度'));
+        card.append(svg, el('small', '', since > start + 86400000 ? '每周还剩多少，从 ' + (d.getMonth() + 1) + '月' + d.getDate() + '日 开始记' : '近 7 天，每周额度还剩多少'));
       } else card.append(el('small', '', '还没有每周额度记录'));
       cards.append(card);
     }

@@ -177,7 +177,7 @@ export function flows(db){
     }else if(c.status==='running'&&Date.now()-c.at<3600000)step.status='running'
     return step
   }
-  const LOST='没对上发起会话的派活'
+  const LOST='没认出是谁派的活'
   return {
     dispatched:()=>get().dispatched,
     list(){

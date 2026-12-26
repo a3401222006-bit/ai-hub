@@ -75,6 +75,16 @@ export function lastError(items) {
   return clip((line || '').replace(/^<\w+>|<\/\w+>$/g, ''), 110);
 }
 
+// 系统报的英文错换成人话；认不出的原样给
+export function plainError(text) {
+  const s = String(text || '');
+  if (/spawn .*ENOENT/i.test(s)) return '找不到它的命令行程序，可能没装，或者换了位置。';
+  if (/ENOTFOUND|EAI_AGAIN|ECONNREFUSED|ECONNRESET|ETIMEDOUT|fetch failed/i.test(s)) return '网络没连上，检查一下网络或代理再试。';
+  if (/ENOSPC/.test(s)) return '硬盘满了，写不进去。';
+  if (/\b(EACCES|EPERM)\b/.test(s)) return '没有权限读写，可能被别的程序占着。';
+  return s;
+}
+
 // 直播里的一步：「工具名：说明」→ 正在做什么
 export function doing(text) {
   const m = /^([^：]+)(?:：([\s\S]*))?$/.exec(text || '') || [], name = m[1] || '', note = (m[2] || '').trim(), kind = kindOf(name);

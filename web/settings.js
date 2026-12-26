@@ -1,4 +1,4 @@
-const styles = {
+export const styles = {
   'claude-dark': 'Claude 深色', 'claude-light': 'Claude 浅色', kanagawa: '神奈川',
   catppuccin: '猫布奇诺', 'rose-pine': '玫瑰松', tokyonight: '东京夜',
   terminal: '终端', rack: '机架', chart: '夜图', day: '白昼'
@@ -321,7 +321,7 @@ export function initSettings(api, $, el, changed, show, providers, openMemory) {
     const list = $('key-list');
     list.replaceChildren();
     for (const [action, key] of [['发送', settings.sendKey === 'enter' ? 'Enter' : 'Ctrl / ⌘ + Enter'],
-      ['换行', settings.sendKey === 'enter' ? 'Shift + Enter' : 'Enter'], ['搜索会话', 'Ctrl / ⌘ + K'],
+      ['换行', settings.sendKey === 'enter' ? 'Shift + Enter' : 'Enter'], ['找会话、调命令、派活', 'Ctrl / ⌘ + K'],
       ['新会话', 'Ctrl / ⌘ + Shift + O'], ['切换会话', 'Alt + ↑ / ↓'], ['换谁来答', 'Alt + 1 / 2 / 3'], ['收放左栏', 'Ctrl / ⌘ + B'], ['停止当前任务（输入框为空时）', 'Esc']]) {
       const tr = el('tr');
       tr.append(el('th', '', action), el('td', '', key));

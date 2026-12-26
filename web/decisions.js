@@ -98,14 +98,14 @@ export function decisionsFeature({
   const oldCheck = el('input');
   oldCheck.type = 'checkbox';
   oldCheck.onchange = () => { filterAll = oldCheck.checked; loadWall() };
-  oldLabel.append(oldCheck, '看以前的');
+  oldLabel.append(oldCheck, '连改掉的一起看');
   bar.append(search, projSel, oldLabel);
 
   const wallStatus = el('div', 'd-empty');
   wallStatus.setAttribute('role', 'status');
   wallStatus.hidden = true;
   const grid = el('div', 'd-grid');
-  root.append(top, bar, wallStatus, grid);
+  root.append(top, el('p', 'd-sub', '定下来的事记在这里。开新会话时可以带给 AI，省得每次重说。'), bar, wallStatus, grid);
 
   function iconBtn(label, iconName, click, extraCls = '') {
     const b = el('button', 'ico' + (extraCls ? ' ' + extraCls : ''), label);

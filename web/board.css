@@ -53,15 +53,15 @@
 .b-clamp{margin:0;font-size:13.5px;color:var(--mu);line-height:1.5;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:3;overflow:hidden;overflow-wrap:anywhere}
 .b-acts{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-top:2px}
 .b-acts button{font-size:13px;padding:3px 10px}
-.b-primary{background:var(--tx);color:var(--bg);border-color:var(--tx);font-weight:500}
-.b-primary:hover:not(:disabled){opacity:.9;background:var(--tx)}
+.b-primary{background:var(--accent);color:var(--bg);border-color:transparent;font-weight:500}
+.b-primary:hover:not(:disabled){opacity:.9;background:var(--accent)}
 .b-out-note{font-size:12.5px;color:var(--mu);margin-right:auto}
 
 /* 3. 正在干 */
 .b-idle{background:var(--card);border:1px solid var(--bd);border-radius:var(--radius);padding:26px 16px;text-align:center;color:var(--mu);display:flex;flex-direction:column;align-items:center;gap:10px}
 .b-idle p{margin:0;font-size:14.5px}
-.b-new{background:var(--tx);color:var(--bg);border-color:var(--tx);font-size:13.5px;font-weight:500}
-.b-new:hover:not(:disabled){opacity:.9;background:var(--tx)}
+.b-new{background:var(--accent);color:var(--bg);border-color:transparent;font-size:13.5px;font-weight:500}
+.b-new:hover:not(:disabled){opacity:.9;background:var(--accent)}
 
 .b-run-list{display:flex;flex-direction:column;gap:8px}
 .b-run{background:var(--card);border:1px solid var(--bd);border-left:3px solid var(--who,var(--focus));border-radius:var(--radius);padding:10px 12px;display:flex;flex-direction:column;gap:8px;min-width:0}

@@ -1,0 +1,57 @@
+import { face } from '/faces.js';
+
+// 报到：看三家的命令行装没装、登没登录。有一家到位就能开工。
+export function arrivals({ el, api, NAME, PROVIDERS, onReady, start }) {
+  const box = el('dialog'); box.id = 'arrivals'; box.setAttribute('aria-labelledby', 'arr-title');
+  const title = el('h1', '', '先看看哪几位到位了'), cards = el('div', 'arr-cards'), extra = el('p', 'arr-extra'), foot = el('footer');
+  title.id = 'arr-title';
+  const again = el('button', '', '重新检查'), go = el('button', 'arr-go');
+  again.type = go.type = 'button'; again.dataset.icon = 'refresh';
+  const hint = el('p', 'arr-hint', '不知道终端在哪？按 Win 键，输入「终端」，回车。装好切回来，这里会自己再查一遍。');
+  foot.append(again, go);
+  box.append(title, el('p', 'arr-sub', 'AI 总管用的是你电脑上装好的命令行和你自己的账号，不经过别的服务器，也不用填密钥。装好一家就能用，另外两家以后再加。'), cards, extra, hint, foot);
+  document.body.append(box);
+  let last = {}, asking = false, askedAt = 0;
+  const ready = i => i && i.state !== 'bad' && !(i.state === 'warn' && !i.version);
+
+  function card(id) {
+    const i = last[id], ok = ready(i), n = el('section', 'arr-card p-' + id + (ok ? ' ok' : ''));
+    const mood = !i ? 'listen' : ok ? 'done' : i.version || i.state === 'warn' ? 'wait' : 'sleep';
+    n.append(face(id, mood, { size: 72, key: id, live: true }), el('h2', '', NAME[id]));
+    n.append(el('span', 'arr-state', !i ? '正在敲门…' : ok ? '已到位' : i.version ? '差一步登录' : i.state === 'warn' ? '没查成' : '还没装'));
+    if (ok) n.append(el('small', '', i.name + ' ' + (i.version || '')));
+    else if (i) {
+      n.append(el('small', '', i.version ? '打开「终端」，粘贴这行回车，按提示登录：' : i.state === 'warn' ? i.message : '打开「终端」，粘贴这行回车就能装：'));
+      if (i.fix) {
+        const copy = el('button', 'arr-cmd', i.fix); copy.type = 'button'; copy.title = '点一下复制'; copy.setAttribute('aria-label', '复制命令：' + i.fix);
+        copy.onclick = async () => { try { await navigator.clipboard.writeText(i.fix); copy.dataset.done = '1'; setTimeout(() => delete copy.dataset.done, 1500) } catch { getSelection().selectAllChildren(copy) } };
+        n.append(copy);
+      }
+    }
+    return n;
+  }
+  function draw() {
+    cards.replaceChildren(...PROVIDERS.map(card));
+    const here = PROVIDERS.filter(p => ready(last[p])), git = last.git;
+    extra.textContent = git?.state === 'bad' ? '另外还没装 Git，装了才能撤回 AI 改的文件：' + git.fix : '';
+    again.disabled = asking; again.textContent = asking ? '正在检查…' : '重新检查';
+    hint.hidden = here.length === PROVIDERS.length;
+    go.textContent = here.length === PROVIDERS.length ? '三家齐了，开工' : here.length ? '先用 ' + here.map(p => NAME[p]).join('、') + ' 开工' : asking ? '先看看界面' : '先看看界面，回头再装';
+    go.classList.toggle('main', here.length > 0);
+  }
+  async function check(fresh) {
+    if (asking) return;
+    asking = true; askedAt = Date.now(); if (fresh !== 'quiet') draw();
+    try {
+      const { items } = await api('/api/health' + (fresh ? '?fresh=1' : ''));
+      last = Object.fromEntries(items.map(i => [i.id, i]));
+      if (PROVIDERS.some(p => ready(last[p]))) onReady();
+    } catch (e) { extra.textContent = e.message || '没查成，再点一次「重新检查」。'; asking = false; again.disabled = false; again.textContent = '重新检查'; return }
+    asking = false; draw();
+  }
+  again.onclick = () => check(true);
+  go.onclick = () => { box.close(); start(PROVIDERS.find(p => ready(last[p]))) };
+  // 装好、登好切回来，自己再看一遍
+  window.addEventListener('focus', () => { if (box.open && Date.now() - askedAt > 4000 && PROVIDERS.some(p => !ready(last[p]))) check('quiet') });
+  return { show() { if (box.open) return; box.showModal(); draw(); check(false); go.focus() } };
+}

@@ -9,6 +9,7 @@ export function cleanTitle(raw) {
   const file = /^@"([^"]+)"\s*/.exec(s);
   if (file) s = s.slice(file[0].length) || file[1].split(/[\\/]/).pop();
   else if (/^@"/.test(s)) s = '带文件的提问';
+  if ((s.match(/\ufffd/g) || []).length > 3) return '未命名（开头是乱码）';
   return s.replace(/^#{1,6}\s+/, '').trim() || '未命名';
 }
 const pad = n => String(n).padStart(2, '0');

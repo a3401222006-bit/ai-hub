@@ -10,8 +10,8 @@
 #usage section{border:1px solid var(--bd);padding:14px;border-radius:var(--radius);background:var(--card);min-width:0}
 #usage .q-row{grid-template-columns:44px minmax(0,1fr) auto}
 #usage .q-row small{grid-column:1/-1}
-.u-cards svg{display:block;width:100%;height:50px;overflow:visible;margin:10px 0;stroke:var(--who);stroke-width:2;stroke-linecap:round;stroke-linejoin:round;fill:none;border-bottom:1px solid var(--bd)}
-.u-cards path{vector-effect:non-scaling-stroke}
+.u-cards section>svg{display:block;width:100%;height:50px;overflow:visible;margin:10px 0;stroke:var(--who);stroke-width:2;stroke-linecap:round;stroke-linejoin:round;fill:none;border-bottom:1px solid var(--bd)}
+.u-cards section>svg path{vector-effect:non-scaling-stroke}
 .u-row{margin:12px 0}
 .u-row h2{margin:0!important}
 .u-row select{max-width:100%;background:var(--card);padding:5px 10px;border:1px solid var(--bd);border-radius:var(--radius);font-size:14px}

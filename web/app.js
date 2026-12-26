@@ -1,7 +1,7 @@
 import { foldedGroups, flowGroups, hiddenSteps, noticeDelay } from '/ui.js';
 import { tool, states, canStop, clean, decodeDrafts, mergeDraft, mergeRunning, afterSend, recent, canResume, rowIndex } from '/ui.js';
 import { relativeTime, speechText, quoteText, undoMatch } from '/ui.js';
-import { settings, initSettings, roles } from '/settings.js';
+import { settings, initSettings, roles, styles } from '/settings.js';
 import { comparePage } from '/compare.js';
 import { markdown, copyButton, codeBlock, closesFence } from '/md.js';
 import { drawQuota, reading as quotaReading } from '/quota.js';
@@ -16,6 +16,8 @@ import { decisionsFeature, firstSentence, parseCarriedBlock } from '/decisions.j
 import { boardPage } from '/board.js';
 import { schedulesFeature } from '/schedules.js';
 import { memoryPage } from '/memory.js';
+import { commandPalette } from '/palette.js';
+import { arrivals } from '/arrivals.js';
 const $ = id => document.getElementById(id);
 const NAME = { claude: 'Claude', codex: 'GPT', antigravity: 'Gemini', jev: 'Jev', user: '你', peer: '别的会话', system: '系统' };
 const JEV = { pass: 'Jev 放行', check: 'Jev 要人看', fail: 'Jev 判没交出结果', none: 'Jev 没跑' };
@@ -349,6 +351,7 @@ async function loadThreads() {
   if (version !== listVersion) return;
   comparisons = compares; updateMarks();
   S.threads = threads; S.loaded = true; renderWelcome();
+  if (!threads.length && !readLocal('arrived') && !document.querySelector('dialog[open]')) arrive.show(); // 头一回打开
   const counts = new Map();
   for (const t of threads) for (const tag of t.tags) counts.set(tag, (counts.get(tag) || 0) + 1);
   const top = [...counts.keys()].sort((a, b) => counts.get(b) - counts.get(a)).slice(0, 12);
@@ -533,6 +536,18 @@ function openNewChat() {
   decisions.onNewChatCwd($('cwd').value, true);
   setErr(''); restoreDraft(); renderComposer();
   loadOptions();
+  $('input').focus();
+}
+
+// 从别的页面带着话开新会话；now 才直接发，本来就有草稿时只放进去
+async function startWith(kind, text, now = false) {
+  openNewChat();
+  if (!S.newChat) return; // 别的页有没存的东西，人选了留下
+  if (!S.options) await loadOptions();
+  if (!S.newChat) return;
+  choose(PROVIDERS.includes(kind) ? 'p:' + kind : kind);
+  const draft = $('input').value.trim();
+  if (text) { insertText(text + (draft ? '\n\n' : '')); if (now && !draft) $('compose').requestSubmit() }
   $('input').focus();
 }
 
@@ -1171,7 +1186,7 @@ function renderRunFoot() {
     for (const run of earlier) {
       const line = modelNote(run);
       line.prepend(time(run.startedAt) + ' · ');
-      if (run.error) line.append(el('span', 'bad', ' · ' + run.error));
+      if (run.error) line.append(el('span', 'bad', ' · ' + steps.plainError(run.error)));
       const changed = el('details', 'run-files');
       changed.append(el('summary', '', '改了 ' + run.changedFiles.length + ' 个文件'));
       for (const f of run.changedFiles) changed.append(panel.fileButton(f.path, run.id));
@@ -1189,7 +1204,7 @@ function renderRunFoot() {
     card.append(history);
   }
   if (r.status === 'error') card.classList.add('wrong');
-  if (r.status === 'error' && !r.quota) card.append(el('p', 'bad', r.error || '这一轮出错了。'));
+  if (r.status === 'error' && !r.quota) card.append(el('p', 'bad', steps.plainError(r.error) || '这一轮出错了。'));
   else { // 停止或正常结束的，也可能有没发出去的话要告诉用户
     if (r.status === 'interrupted') card.append(el('p', 'run-note', '已停止'));
     if (r.error) card.append(el('p', 'bad', r.error));
@@ -1467,9 +1482,10 @@ function mentionMenu() {
   mentionIndex = 0; mentionStart = match.index;
   for (const id of g.members) {
     if (!NAME[id].toLowerCase().startsWith(match[1].toLowerCase())) continue;
-    const button = el('button', 'p-' + id, NAME[id]);
+    const button = el('button', 'p-' + id), first = !menu.childElementCount;
+    button.append(face(id, first ? 'listen' : 'idle', { size: 26, key: id, live: first }), NAME[id]);
     button.type = 'button';
-    button.setAttribute('aria-pressed', String(!menu.childElementCount));
+    button.setAttribute('aria-pressed', String(first));
     button.onclick = () => {
       if (ta.selectionStart !== caret) return mentionMenu(); // 光标挪走了，别盖掉中间的字
       ta.setRangeText('@' + NAME[id] + ' ', mentionStart, ta.selectionEnd, 'end');
@@ -1488,6 +1504,10 @@ function mentionKey(e) {
     list[mentionIndex].setAttribute('aria-pressed', 'false');
     mentionIndex = (mentionIndex + (e.key === 'ArrowDown' ? 1 : -1) + list.length) % list.length;
     list[mentionIndex].setAttribute('aria-pressed', 'true');
+    for (const b of list) { // 点到谁谁竖起耳朵
+      const on = b === list[mentionIndex], id = PROVIDERS.find(p => b.classList.contains('p-' + p)), f = b.querySelector('.face');
+      f.classList.toggle('live', on); setMood(f, id, on ? 'listen' : 'idle', id);
+    }
   } else return false;
   e.preventDefault(); return true;
 }
@@ -2081,7 +2101,8 @@ const decisions = decisionsFeature({ $, el, api, NAME, PROVIDERS, settings, ente
   currentProject, getFolders: () => S.options?.folders || [], isNewChat: () => S.newChat, isComparing: comparing, draftKey });
 const board = boardPage({ $, el, api, reconcile, NAME, PROVIDERS, settings, reading: quotaReading,
   enter: () => enterFlows('board', null), open, openCompare: id => compare.show(id), openSchedule: id => schedules.show(id),
-  openUsage: () => usage.show(), openNewChat, notify, storeLocal, relativeTime, reloadInbox: () => lazyInbox() });
+  openUsage: () => usage.show(), openNewChat, notify, storeLocal, relativeTime, reloadInbox: () => lazyInbox(),
+  startWith, enabled: availableMembers, recent: () => S.threads[0] });
 const schedules = schedulesFeature({ $, el, api, NAME, PROVIDERS, enter: () => enterFlows('schedules', null),
   open, notify, storeLocal, readLocal, currentProject, getOptions: () => S.options, loadOptions });
 const memory = memoryPage({ $, el, api, NAME, markdown, enter: () => enterFlows('memory', null),
@@ -2138,14 +2159,15 @@ function enterFlows(view, id) {
 }
 function whoTag(id) {
   const s = el('span', 'who-tag');
-  s.append(el('span', 'dot' + (id ? ' p-' + id : '')), NAME[id] || id || '');
+  s.append(PROVIDERS.includes(id) ? face(id, 'idle', { size: 24, key: id }) : el('span', 'dot' + (id ? ' p-' + id : '')), NAME[id] || id || '');
   return s;
 }
 function flowRoute(from, to) {
   const box = el('span', 'flow-route'), list = [...new Set((to || []).filter(Boolean))];
+  if (from && list.length === 1 && list[0] === from) { box.append(whoTag(from), el('span', 'to', '另开了几个自己分头干')); return box }
   if (from) box.append(whoTag(from));
-  if (from && list.length) box.append(' → ');
-  list.forEach((x, i) => { if (i) box.append('、'); box.append(whoTag(x)) });
+  if (from && list.length) box.append(el('span', 'to', '→'));
+  list.forEach(x => box.append(whoTag(x)));
   return box;
 }
 const openMonths = new Set();
@@ -2255,7 +2277,7 @@ function stepNode(s, path) {
 function renderFlow(msg) {
   const box = $('flows'), id = S.flowId, f = S.flow, top = el('div', 'page-top'), back = el('button', 'ico', '返回');
   back.type = 'button'; back.dataset.icon = 'back'; back.title = '返回'; back.onclick = openFlows;
-  top.append(back, el('h1', '', id === 'unlinked' ? '没对上发起会话的' : f ? cleanTitle(f.title) : 'AI 之间')); pageHead(top);
+  top.append(back, el('h1', '', id === 'unlinked' ? '没认出是谁派的' : f ? cleanTitle(f.title) : 'AI 之间')); pageHead(top);
   if (id && id !== 'unlinked') {
     const ob = el('button', '', '打开原对话'); ob.type = 'button';
     ob.onclick = () => open(id, null, S.flow?.steps?.length ? id : null);
@@ -2533,9 +2555,7 @@ document.addEventListener('keydown', e => {
   const mod = e.ctrlKey || e.metaKey, key = e.key.toLowerCase();
   if (mod && !e.altKey && !e.shiftKey && key === 'k') {
     e.preventDefault();
-    if (!$('side').getClientRects().length) document.body.classList.remove('reading');
-    if (railed()) showSide(true);
-    q.focus(); q.select(); return;
+    palette.show(); return;
   }
   if (e.altKey && !mod && !e.shiftKey && /^Digit[123]$/.test(e.code) && !document.querySelector('dialog[open]') && !$('foot').hidden && !$('compose').hidden) {
     const id = PROVIDERS[e.code.at(-1) - 1];
@@ -2610,6 +2630,7 @@ $('side').addEventListener('click', e => {
   if (document.body.classList.contains('side-over') && e.target.closest('.row,#nav button,#newchat,#side-foot button,#busy-go') && !e.target.closest('.row-more')) showSide(false);
 });
 $('busy-go').onclick = () => board.show();
+$('pal-btn').onclick = () => palette.show($('q').value);
 $('usage-btn').onclick = () => usage.show();
 $('newchat').onclick = openNewChat;
 $('board-btn').onclick = () => board.show();
@@ -2838,7 +2859,7 @@ $('stop-all').onclick = async () => {
 };
 window.addEventListener('focus', markSeen);
 document.addEventListener('visibilitychange', markSeen);
-const { reload: reloadSettings, optionsChanged, open: openSettingsPage } = initSettings(api, $, el, () => {
+const { reload: reloadSettings, optionsChanged, save: saveSetting, open: openSettingsPage } = initSettings(api, $, el, () => {
   $('input').placeholder = normalHint();
   if (S.newChat) { S.newProvider = curProvider(); renderNewChat() }
   if (draftKey()) { renderModels(); renderRunControls(); autoGrow() }
@@ -2854,6 +2875,27 @@ const { reload: reloadSettings, optionsChanged, open: openSettingsPage } = initS
   ++S.token;
   return true;
 }, () => S.options?.providers || [], () => memory.show());
+const arrive = arrivals({ el, api, NAME, PROVIDERS, onReady: () => loadOptions(true), start: p => { storeLocal('arrived', '1'); if (p) startWith(p, ''); else openNewChat() } });
+const palette = commandPalette({ $, el, api, NAME, enabled: availableMembers, startWith,
+  threads: () => [...S.threads, ...comparisons].sort((a, b) => b.updatedAt - a.updatedAt),
+  waiting: () => itemsToRead.filter(i => i.kind !== 'done' && i.threadId).map(i => S.threads.find(t => t.id === i.threadId)).filter(Boolean),
+  open: (t, ord) => t.members ? compare.show(t.id) : open(t.id, ord),
+  commands: () => [
+    { title: '新会话', icon: 'plus', key: 'Ctrl+Shift+O', run: openNewChat },
+    { title: '状态台', icon: 'board', also: '在忙 进度', run: () => board.show() },
+    { title: '开群聊', icon: 'flow', also: '三家一起', run: () => startWith('group', '') },
+    { title: '同题对比', icon: 'compare', also: '比一比', run: () => startWith('compare', '') },
+    { title: 'AI 之间', icon: 'flow', also: '派活 复核 流程', run: () => $('flows-btn').click() },
+    { title: '决定', icon: 'decision', also: '决定墙', run: () => decisions.show() },
+    { title: '定时任务', icon: 'clock', run: () => schedules.show() },
+    { title: '用量统计', icon: 'chart', also: '额度', run: () => usage.show() },
+    { title: '记忆和规则', icon: 'memory', run: () => memory.show() },
+    { title: '设置', icon: 'gear', run: () => openSettingsPage() },
+    { title: '看三家到位没有', icon: 'eye', also: '报到 登录 安装 自检', run: () => arrive.show() },
+    { title: '收放左栏', icon: 'sidebar', key: 'Ctrl+B', run: () => $('side-toggle').click() },
+    ...S.thread && !S.newChat ? [{ title: '导出这个会话', icon: 'export', run: () => $('export').click() }, { title: '给这个会话改名', icon: 'edit', run: () => $('rename').click() }] : [],
+    ...Object.entries(styles).map(([key, name]) => ({ title: '换成「' + name + '」', icon: 'eye', also: '风格 主题 颜色 皮肤', run: () => saveSetting('style', key) }))
+  ] });
 const welcomeCache = new Map();
 function renderWelcome() {
   const box = $('welcome');

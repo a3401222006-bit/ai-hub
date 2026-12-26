@@ -21,6 +21,7 @@
 <link rel="stylesheet" href="/shell.css">
 <link rel="stylesheet" href="/composer.css">
 <link rel="stylesheet" href="/chat.css">
+<link rel="stylesheet" href="/extras.css">
 </head>
 <body>
 <aside id="side" aria-label="会话">
@@ -36,7 +37,8 @@
     <button id="schedules-btn" data-icon="clock" title="定时" type="button">定时</button>
   </nav>
   <div class="search">
-    <label><span class="vh">搜索会话</span><input id="q" type="search" placeholder="搜索会话和内容" title="Ctrl+K" autocomplete="off"></label>
+    <label><span class="vh">搜索会话</span><input id="q" type="search" placeholder="搜索会话和内容" autocomplete="off"></label>
+    <button id="pal-btn" type="button" title="找会话、调命令、派活" aria-label="打开命令面板">Ctrl K</button>
     <button id="filter-btn" class="ico" data-icon="filter" title="筛选" aria-label="筛选" popovertarget="filter-pop" type="button"></button>
   </div>
   <div id="filter-pop" popover>

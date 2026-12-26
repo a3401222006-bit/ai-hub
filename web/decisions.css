@@ -2,14 +2,14 @@
 #flows-btn{margin-bottom:2px}
 
 #decisions{position:relative;flex:1;min-width:0;overflow:auto;overflow-anchor:none;padding:18px max(16px,calc((100% - 1040px)/2)) 48px;container-type:inline-size}
-.d-add{background:var(--tx);color:var(--bg);border-color:var(--tx);font-size:13.5px;font-weight:500}
-.d-add:hover:not(:disabled){opacity:.9;background:var(--tx)}
+.d-add{background:var(--accent);color:var(--bg);border-color:transparent;font-size:13.5px;font-weight:500}
+.d-add:hover:not(:disabled){opacity:.9;background:var(--accent)}
 .d-bar{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:16px}
 .d-bar input[type=search]{flex:1 1 180px;min-width:0;background:var(--card);border:1px solid var(--bd);border-radius:var(--radius);padding:6px 10px}
 .d-bar select{max-width:260px;background:var(--card);border:1px solid var(--bd);border-radius:var(--radius);padding:6px 10px}
 .d-old-check{display:inline-flex;align-items:center;gap:6px;font-size:13px;color:var(--mu);cursor:pointer;white-space:nowrap}
 
-.d-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px;align-items:start}
+.d-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px;align-items:stretch}
 @container(max-width:920px){.d-grid{grid-template-columns:repeat(2,minmax(0,1fr))}}
 @container(max-width:580px){.d-grid{grid-template-columns:minmax(0,1fr)}}
 
@@ -46,8 +46,8 @@
 .d-dialog textarea,.d-dialog select{background:var(--card);color:var(--tx);border:1px solid var(--bd);border-radius:var(--radius);padding:8px;width:100%;font-size:14px}
 .d-dialog textarea{resize:vertical}
 .d-dialog .d-foot{display:flex;align-items:center;gap:8px;justify-content:flex-end;margin-top:4px}
-.d-dialog .d-primary{background:var(--tx);color:var(--bg);border-color:var(--tx);font-weight:500}
-.d-dialog .d-primary:hover:not(:disabled){opacity:.9;background:var(--tx)}
+.d-dialog .d-primary{background:var(--accent);color:var(--bg);border-color:transparent;font-weight:500}
+.d-dialog .d-primary:hover:not(:disabled){opacity:.9;background:var(--accent)}
 .d-dialog .d-err{color:var(--err);font-size:13px;min-height:1.2em}
 .d-dialog .d-replacing{font-size:13px;color:var(--mu);background:var(--side);border:1px solid var(--bd);border-radius:var(--radius);padding:6px 10px;overflow-wrap:anywhere}
 
