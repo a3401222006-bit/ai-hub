@@ -55,7 +55,7 @@ class Drop {
     public Point cell; public double lag; public bool joined,swept;
     public string id,name;
     public int color; public double front,back,dx;
-    public double x,y,tx,ty,vx,vy,m2,m3,v2,v3,stir,next,talk,level,target,start,ease;
+    public double x,y,tx,ty,vx,vy,m2,m3,v2,v3,n2,w2,stir,next,talk,level,target,start,ease;
     public bool busy,wait,unknown;
     public Quota hour,week;
     public double[] h=new double[24], v=new double[24];
@@ -186,7 +186,7 @@ class Fish : IDisposable {
         left=(int)Math.Floor((d.x-ox)*z)-n/2; top=(int)Math.Floor((d.y-oy)*z)-n/2;
         g.Clear(Color.Transparent);
         double scale=.30*Water.Limit(.8+d.level*.625,.8,1);
-        double radius=19.6-20*(Math.Abs(d.m2)+Math.Abs(d.m3));
+        double radius=19.6-20*(Water.Len(d.m2,d.n2)+Math.Abs(d.m3));
         foreach(var p in parts) {
             var m=p.pose; m.Reset();
             if(p.part=="tail") {
@@ -495,7 +495,7 @@ class Water {
             if(snap || !old.Contains(d)) {
                 if(snap && !Travel && (!free || d.joined)) { d.x=d.tx; d.y=d.ty; }
                 d.start=goal; d.level=goal; d.ease=1; d.talk=active?1:0;
-                d.vx=d.vy=d.m2=d.m3=d.v2=d.v3=0;
+                d.vx=d.vy=d.m2=d.m3=d.v2=d.v3=d.n2=d.w2=0;
                 d.bubbles.Clear(); Array.Clear(d.h,0,24); Array.Clear(d.v,0,24);
                 Swim(d,true);
                 if(active && snap && !dry) {
@@ -582,7 +582,7 @@ class Water {
         }
     }
     void Collide(Drop d,Drop e) {
-        if(d.joined && e.joined) return;
+        if(d.joined && e.joined && !(d.glued && e.glued && !Linked(d,e))) return; // 都跟着同一颗的两颗，彼此只会撞开
         double x=d.x-e.x,y=d.y-e.y,r=Len(x,y);
         if(r>=40) return;
         if(r<.0001) { x=1; y=0; } else { x/=r; y/=r; }
@@ -597,22 +597,80 @@ class Water {
                 Speed(other,other.vx-side*dy*90/len,other.vy+side*dx*90/len);
             }
         }
-        double impulse=Math.Max(0,-1.8*((d.vx-e.vx)*x+(d.vy-e.vy)*y)/(a+b));
-        double push=Math.Min(40-r,8)/(a+b);
-        d.x+=a*x*push; d.y+=a*y*push; e.x-=b*x*push; e.y-=b*y*push;
-        if(a>0) Speed(d,d.vx+x*impulse,d.vy+y*impulse);
-        if(b>0) Speed(e,e.vx-x*impulse,e.vy-y*impulse);
-        if(impulse>5) { double k=Math.Min(1,impulse/300); d.v2+=1.6*k; e.v2+=1.6*k; d.v3+=.9*k; e.v3-=.9*k; }
+        // 软球：先压扁，越压越硬，慢慢把劲传过去；硬弹开会像台球。
+        double hit=(d.vx-e.vx)*x+(d.vy-e.vy)*y,deep=40-r;
+        bool pushed=a==0 || b==0;
+        if(hit<-20 && r-hit*dt>=40) {
+            double k=2.6*Math.Min(1,-hit/400),along=k*(x*x-y*y),cross=k*2*x*y; // 顺着撞的方向扁下去再弹回来
+            d.v2-=along; e.v2-=along; d.w2-=cross; e.w2-=cross;
+            d.Push(d.x-x*20,-30*Math.Min(1,-hit/400)); e.Push(e.x+x*20,-30*Math.Min(1,-hit/400));
+        }
+        double soft=Math.Max(0,420*deep/(1-Math.Min(deep,10)/13)-(pushed?30:12)*hit)*dt/(a+b);
+        if(deep>12) { // 压到底了，只能一起走
+            double push=Math.Min(deep-12,20)/(a+b);
+            d.x+=a*x*push; d.y+=a*y*push; e.x-=b*x*push; e.y-=b*y*push;
+            soft=Math.Max(soft,-hit/(a+b));
+        }
+        // 被手推着的那颗，最多比手快一点点。
+        if(pushed) soft=Math.Min(soft,Math.Max(0,Math.Min(80,700-Math.Abs(a==0?d.vx*x+d.vy*y:e.vx*x+e.vy*y))-hit));
+        if(a>0) Speed(d,d.vx+x*soft,d.vy+y*soft);
+        if(b>0) Speed(e,e.vx-x*soft,e.vy-y*soft);
     }
     const double dt=1.0/120;
     bool Linked(Drop a,Drop b) {
         return data.links.Any(l=>l.from==a.id && l.to==b.id || l.to==a.id && l.from==b.id);
     }
+    // 只把相邻的连成一串，不要求两两贴紧，拉成什么形状就留在什么形状。
+    List<Drop[]> bonds=new List<Drop[]>();
+    bool Bonded(Drop a,Drop b) { return bonds.Any(p=>p[0]==a && p[1]==b || p[0]==b && p[1]==a); }
+    void Bond() {
+        var pairs=new List<Tuple<double,Drop[]>>();
+        for(int i=0;i<drops.Length;i++) for(int j=0;j<i;j++) {
+            Drop a=drops[i],b=drops[j];
+            // 已经连着的占一点便宜，免得来回换。
+            if(a.joined && b.joined && Linked(a,b)) pairs.Add(Tuple.Create(Len(a.x-b.x,a.y-b.y)-(Bonded(a,b)?8:0),new[]{a,b}));
+        }
+        var group=drops.ToDictionary(d=>d,d=>d);
+        bonds=new List<Drop[]>();
+        // 拖着一颗走时它只牵最近的一颗，其余的接在后面成一串，不会又挤回三角。
+        var lead=pairs.Where(p=>p.Item2.Contains(held)).OrderBy(p=>p.Item1).FirstOrDefault();
+        foreach(var p in pairs.OrderBy(p=>p.Item1+(p!=lead && p.Item2.Contains(held)?1000:0))) {
+            Drop a=group[p.Item2[0]],b=group[p.Item2[1]];
+            if(a==b) continue;
+            bonds.Add(p.Item2);
+            foreach(var d in drops) if(group[d]==b) group[d]=a;
+        }
+    }
+    // 被拖着走时，后面的绕到前一颗的身后。
+    void Trail() {
+        if(held==null || !held.glued) return;
+        var seen=new List<Drop>{held};
+        for(int i=0;i<seen.Count;i++) {
+            Drop a=seen[i];
+            double speed=Len(a.vx,a.vy);
+            var next=drops.Where(d=>!seen.Contains(d) && Bonded(a,d)).ToArray();
+            seen.AddRange(next);
+            if(speed<8) continue;
+            // 离正后方差多少角度。两颗都跟着同一颗时左右分开，刚好不挤。
+            Func<Drop,double> off=d=>Math.Atan2(a.vy*(a.x-d.x)-a.vx*(a.y-d.y),a.vx*(a.x-d.x)+a.vy*(a.y-d.y));
+            next=next.OrderByDescending(off).ToArray();
+            for(int n=0;n<next.Length;n++) {
+                var b=next[n];
+                double x=b.x-a.x,y=b.y-a.y,len=Math.Max(.001,Len(x,y)); x/=len; y/=len;
+                double now=-off(b),want=(n-(next.Length-1)*.5)*1.2,gap=Math.IEEERemainder(now-want,2*Math.PI),turn=Math.Sin(gap);
+                // 正好挡在前面时两边一样远，要先偏向一边。
+                if(Math.Abs(gap)>Math.PI/2 && Math.Abs(turn)<.4) turn=gap<0?-.4:.4;
+                double add=(speed*(Math.Sin(now)-3.2*turn)-(b.vy*x-b.vx*y))*Math.Min(1,speed/80)*25*dt;
+                b.vx-=y*add; b.vy+=x*add;
+            }
+        }
+    }
     void Springs(bool constrain) {
         for(int i=0;i<drops.Length;i++) for(int j=0;j<i;j++) {
             Drop a=drops[i],b=drops[j];
             if(!a.glued || !b.glued) continue;
-            bool link=Linked(a,b);
+            if(!Linked(a,b)) continue;
+            bool link=Bonded(a,b);
             double x=b.x-a.x,y=b.y-a.y,r=Len(x,y);
             if(r<.00001) { x=1; y=0; } else { x/=r; y/=r; }
             double u=a==held?0:1,v=b==held?0:1;
@@ -627,8 +685,8 @@ class Water {
                     a.vx+=x*loss*u; a.vy+=y*loss*u;
                     b.vx-=x*loss*v; b.vy-=y*loss*v;
                 }
-            } else if(link || r<46) {
-                double force=400*(r-(link?36.5:46));
+            } else if(link || r<36.5) {
+                double force=400*(r-36.5);
                 double fx=(force*x+14*dx)*dt,fy=(force*y+14*dy)*dt;
                 a.vx+=fx*u; a.vy+=fy*u; b.vx-=fx*v; b.vy-=fy*v;
             }
@@ -640,14 +698,14 @@ class Water {
         if(group.Length==0) return;
         // 过早截断低速会把弹簧卡在受力位置。
         foreach(var a in group) foreach(var b in group)
-            if(Linked(a,b) && Math.Abs(Len(a.x-b.x,a.y-b.y)-36.5)>.02) return;
+            if(Bonded(a,b) && Math.Abs(Len(a.x-b.x,a.y-b.y)-36.5)>.02) return;
         foreach(var d in group) d.vx=d.vy=0;
     }
     void Attract() {
         var group=drops.Where(d=>d.joined).ToArray();
         if(group.Length<2) return;
         foreach(var a in group) foreach(var b in group)
-            if(Linked(a,b) && Len(a.x-b.x,a.y-b.y)>=50) {
+            if(Bonded(a,b) && Len(a.x-b.x,a.y-b.y)>=50) {
                 if(held!=null && held.joined) Arrange();
                 return;
             }
@@ -813,8 +871,9 @@ class Water {
     }
     public void Step() {
         if(Rolling && data.links.Length>0) {
+            Bond();
             if(!drops.Any(d=>d.glued)) Attract();
-            Springs(false);
+            Springs(false); Trail();
         }
         time+=dt; settle-=dt; glow+=((!free && (near || block || held!=null)?1:0)-glow)*dt*10;
         for(int i=0;i<drops.Length;i++) {
@@ -858,6 +917,8 @@ class Water {
             d.level=d.start+(d.target-d.start)*d.ease*d.ease*(3-2*d.ease);
             d.v2+=(-190*d.m2-3.4*d.v2)*dt; d.m2+=d.v2*dt;
             d.v3+=(-420*d.m3-4.6*d.v3)*dt; d.m3+=d.v3*dt;
+            d.w2+=(-190*d.n2-3.4*d.w2)*dt; d.n2+=d.w2*dt;
+            if(Math.Abs(d.n2)>.16) { d.n2=Limit(d.n2,-.16,.16); d.w2=0; }
             // 连着碰会一直累加，不封顶就会撑成好几瓣。
             if(Math.Abs(d.m2)>.16) { d.m2=Limit(d.m2,-.16,.16); d.v2=0; }
             if(Math.Abs(d.m3)>.06) { d.m3=Limit(d.m3,-.06,.06); d.v3=0; }
@@ -1035,6 +1096,13 @@ class Water {
         double z=Scale;
         int left=Math.Max(0,(int)((group.Min(d=>d.x)-ox-25)*z)),right=Math.Min(W,(int)((group.Max(d=>d.x)-ox+25)*z+1));
         int top=Math.Max(0,(int)((group.Min(d=>d.y)-oy-25)*z)),bottom=Math.Min(H,(int)((group.Max(d=>d.y)-oy+25)*z+1));
+        bool apart=group.Any(d=>group.Any(e=>d!=e && !Linked(d,e)));
+        var link=new bool[group.Length,group.Length];
+        for(int n=0;n<group.Length;n++) for(int m=0;m<group.Length;m++) link[n,m]=Linked(group[n],group[m]);
+        var edges=new double[group.Length];
+        var press=group.Select(d=>free && !Travel?drops.Where(e=>e!=d && !(d.joined && e.joined && Linked(d,e)))
+            .Select(e=>{ double r=Len(e.x-d.x,e.y-d.y); return new[]{(e.x-d.x)/Math.Max(.01,r),(e.y-d.y)/Math.Max(.01,r),Math.Min(8,(40-r)*.5)}; })
+            .Where(q=>q[2]>0).ToArray():new double[0][]).ToArray();
         // 每列只插值一次。距离权重在整块玻璃里连续，接缝两侧用同一条水面。
         for(int k=left;k<right;k++) {
             double x=ox+(k+.5)/z;
@@ -1045,17 +1113,35 @@ class Water {
             }
             for(int j=top;j<bottom;j++) {
                 double y=oy+(j+.5)/z,dist=1000,total=0,front=0,back=0,r=0,g=0,b=0,light=0,alpha=0;
-                foreach(var d in group) {
+                for(int n=0;n<group.Length;n++) {
+                    var d=group[n];
+                    double dx=d.dx,dy=y-d.y;
+                    double len=Math.Sqrt(dx*dx+dy*dy),u=dx/(len+.000001);
+                    edges[n]=len-20-(len>14?20*(d.m2*(2*u*u-1)+d.n2*2*u*dy/(len+.000001)+d.m3*u*(4*u*u-3)):0);
+                    foreach(var q in press[n]) {
+                        double flat=dx*q[0]+dy*q[1]-20+q[2],round=edges[n]-q[2]*.22,f=4-Math.Abs(flat-round);
+                        edges[n]=Math.Max(flat,round)+(f>0?f*f/16:0);
+                    }
+                    double h=6-Math.Abs(edges[n]-dist);
+                    if(!apart) dist=Math.Min(dist,edges[n])-(h>0?h*h/24:0);
+                }
+                if(apart) for(int n=0;n<group.Length;n++) {
+                    dist=Math.Min(dist,edges[n]);
+                    for(int m=0;m<n;m++) if(link[n,m]) {
+                        double h=6-Math.Abs(edges[n]-edges[m]);
+                        dist=Math.Min(dist,Math.Min(edges[n],edges[m])-(h>0?h*h/24:0));
+                    }
+                }
+                if(dist*z>=.5) continue;
+                for(int n=0;n<group.Length;n++) {
+                    var d=group[n];
                     double dx=d.dx,dy=y-d.y,q=dx*dx+dy*dy;
-                    double len=Math.Sqrt(q),u=dx/(len+.000001);
-                    double sd=len-20;
-                    if(len>14) sd-=20*(d.m2*(2*u*u-1)+d.m3*u*(4*u*u-3));
-                    double h=6-Math.Abs(sd-dist);
-                    dist=Math.Min(dist,sd)-(h>0?h*h/24:0);
                     double w=1;
                     if(group.Length>1) {
                         double fall=1+q*.0028;
                         w=(1+2.4*d.talk)/(fall*fall*fall);
+                        // 没有直接合作的颜色不能串到对方身上。
+                        if(apart) for(int m=0;m<group.Length;m++) if(m!=n && !link[n,m]) w*=Clamp((edges[m]-edges[n]+8)/16);
                     }
                     total+=w;
                     front+=d.front*w; back+=d.back*w;
@@ -1799,7 +1885,8 @@ class Overlay : Board {
         Require(Math.Abs(a.vx-b.vx)<5 && a.vx>50,"throw together");
         c.x=b.x+41; c.y=b.y; w.Speed(c,-500,0);
         double momentum=a.vx+b.vx+c.vx;
-        for(int i=0;i<8;i++) w.Step();
+        for(int i=0;i<16;i++) w.Step();
+        Console.WriteLine("momentum {0:F0} -> {1:F0} {2:F0} {3:F0}",momentum,a.vx,b.vx,c.vx);
         Require(c.vx>0 && Math.Abs(a.vx+b.vx+c.vx-momentum)<.15*Math.Abs(momentum),"momentum");
         foreach(int scene in new[]{3,5}) {
             w=new Water(); w.Apply(State.Demo(scene,0),true); w.Mode(true);
@@ -1810,6 +1897,78 @@ class Overlay : Board {
             for(int i=0;i<120;i++) w.Step();
             Require(w.drops.All(d=>w.drops.All(e=>d==e || Water.Len(d.x-e.x,d.y-e.y)>40)),"split");
         }
+        // 从各个角度开始拖，跟着的那颗都要绕到身后。
+        double slowest=0;
+        for(int angle=0;angle<360;angle+=15) foreach(double speed in new[]{250.0,700.0}) {
+            w=Pair(); a=w.drops[0]; b=w.drops[1]; w.drops[2].y=1200;
+            a.x=400; a.y=500; b.x=400+36.5*Math.Cos(angle*Math.PI/180); b.y=500+36.5*Math.Sin(angle*Math.PI/180);
+            w.Begin(a); double moved=-1;
+            for(int i=1;i<=600/speed*120;i++) {
+                w.Drag(400+speed*i/120,500);
+                double px=b.x,py=b.y; w.Step();
+                Require(Water.Len(b.x-px,b.y-py)<=20.1,"trail jump");
+                if(b.x<a.x && Math.Abs(b.y-a.y)<12) { if(moved<0) moved=a.x-400; } else moved=-1;
+            }
+            Require(moved>=0,"trail "+angle+" "+speed);
+            slowest=Math.Max(slowest,moved);
+        }
+        Console.WriteLine("trail: behind after {0:F0} units",slowest);
+        // 三家互连：拉直了就该一直是直的，不弹回三角。
+        w=new Water{ax=400,ay=500,right=2560}; w.Resize(1);
+        w.Apply(State.Demo(3,0),true); w.Mode(true); w.Apply(new State{links=w.data.links},false);
+        for(int i=0;i<900;i++) w.Step();
+        a=w.drops[0]; w.Begin(a); start=a.x; double level=a.y;
+        for(int i=1;i<=240;i++) { w.Drag(start+500*Math.Min(i,200)/200.0,level); w.Step(); }
+        w.Release();
+        Func<double> spread=()=>w.drops.Max(d=>w.drops.Max(e=>Water.Len(d.x-e.x,d.y-e.y)));
+        double shape=spread(); Require(shape>60,"line "+shape); Console.WriteLine("line: {0:F1}",shape);
+        for(int i=0;i<1200;i++) w.Step();
+        Require(!w.Moving && w.drops.All(d=>d.glued) && spread()>60,"keep shape "+spread());
+        // 拖着撞：慢慢加速，不会一下弹飞；两颗自由的相撞各分一半。
+        foreach(double speed in new[]{300.0,900.0,2000.0}) {
+            w=new Water{ax=300,ay=300,right=2560}; w.Resize(1); w.Apply(new State(),true); w.Mode(true);
+            a=w.drops[0]; b=w.drops[1]; w.drops[2].y=1300;
+            a.x=300; a.y=600; b.x=700; b.y=600; b.vx=b.vy=0; w.Begin(a);
+            double top=0,jolt=0,near=99;
+            for(int i=1;i<=600/speed*120;i++) {
+                double was=b.vx; w.Drag(300+speed*i/120,600); w.Step();
+                top=Math.Max(top,b.vx); jolt=Math.Max(jolt,b.vx-was); near=Math.Min(near,Water.Len(a.x-b.x,a.y-b.y));
+            }
+            Console.WriteLine("push {0}: top {1:F0}, biggest step {2:F0}, gap {3:F1}",speed,top,jolt,near);
+            Require(top<Math.Min(speed*1.35,1000) && top>150 && near>20,"soft push");
+            w.Release();
+        }
+        w=new Water{ax=300,ay=300,right=2560}; w.Resize(1); w.Apply(new State(),true); w.Mode(true);
+        a=w.drops[0]; b=w.drops[1]; w.drops[2].y=1300;
+        a.x=300; a.y=600; b.x=400; b.y=600; b.vx=b.vy=0; w.Speed(a,900,0);
+        for(int i=0;i<60;i++) w.Step();
+        Console.WriteLine("free hit: {0:F0} / {1:F0}",a.vx,b.vx);
+        Require(b.vx>a.vx+20 && b.vx<650 && a.vx>0,"soft hit");
+        // 一家带两家：两颗都到身后、互不相融，稳定跟着时不抖，猛地掉头会互相撞开。
+        w=new Water{ax=400,ay=500,right=2560}; w.Resize(1);
+        w.Apply(State.Demo(5,0),true); w.Mode(true); w.Apply(new State{links=w.data.links},false);
+        for(int i=0;i<900;i++) w.Step();
+        var hubs=w.drops.First(d=>w.data.links.All(l=>l.from==d.id || l.to==d.id));
+        var tail=w.drops.Where(d=>d!=hubs).ToArray();
+        w.Begin(hubs); start=hubs.x; level=hubs.y; double closest=99,shake=0; int hits=0;
+        for(int i=1;i<=960;i++) {
+            double t=i/120.0;
+            w.Drag(t<3?start+300*t:start+900-900*Math.Abs(Math.Sin((t-3)*2)),level+(t<3?0:120*Math.Sin((t-3)*5)));
+            double rx=tail[0].vx-tail[1].vx,ry=tail[0].vy-tail[1].vy;
+            w.Step();
+            double sep=Water.Len(tail[0].x-tail[1].x,tail[0].y-tail[1].y);
+            closest=Math.Min(closest,sep);
+            if(sep<41 && Water.Len(tail[0].vx-tail[1].vx-rx,tail[0].vy-tail[1].vy-ry)>30) hits++;
+            if(i>240 && i<=360) {
+                Require(tail.All(d=>d.x<hubs.x-15),"both behind");
+                shake=Math.Max(shake,Water.Len(tail[0].vx-tail[1].vx,tail[0].vy-tail[1].vy));
+            }
+        }
+        Console.WriteLine("star: closest {0:F1}, steady shake {1:F1}, hits {2}",closest,shake,hits);
+        Require(closest>27 && shake<15 && hits>0,"star");
+        w.Release(); for(int i=0;i<1200;i++) w.Step();
+        Require(!w.Moving,"star rest");
+        Console.WriteLine("PASS trail behind, keep shape, star");
         Console.WriteLine("PASS glue, drag, throw, momentum, triangles, split");
         foreach(bool free in new[]{false,true}) {
             w=new Water{ax=800,ay=400,right=2560};
@@ -2009,7 +2168,7 @@ class Overlay : Board {
                     if(round%2==0 && i<240) w.Drag(20+dice.Next(200),33+dice.Next(200));
                     if(round%2==0 && i==240) w.Release();
                     w.Step();
-                    Require(w.drops.All(d=>Math.Abs(d.m2)<=.16 && Math.Abs(d.m3)<=.06 && !Double.IsNaN(d.x)),"shape");
+                    Require(w.drops.All(d=>Math.Abs(d.m2)<=.16 && Math.Abs(d.n2)<=.16 && Math.Abs(d.m3)<=.06 && !Double.IsNaN(d.x)),"shape");
                     bool over=false;
                     for(int n=0;n<3;n++) for(int m=0;m<n;m++) {
                         var d=w.drops[n]; var q=w.drops[m];
@@ -2074,10 +2233,31 @@ class Overlay : Board {
             using(var bmp=w.Image()) bmp.Save(Path.Combine(folder,name+".png"),ImageFormat.Png);
             w.DisposeFish();
         }
+        for(int n=0;n<6;n++) { // 斜着撞上去的连续画面
+            w=new Water{ax=300,ay=300,right=2560}; w.Resize(2); w.Apply(State.Demo(0,0),true); w.Mode(true);
+            var hit=w.drops[1]; w.drops[2].y=1300;
+            w.drops[0].x=560; w.drops[0].y=560; hit.x=600; hit.y=590; w.Speed(w.drops[0],620,465);
+            for(int j=0;j<2+n*5;j++) w.Step();
+            using(var image=new Bitmap(400,340)) using(var g=Graphics.FromImage(image)) {
+                g.Clear(Color.FromArgb(31,31,29));
+                foreach(var board in w.Boards()) { var pos=w.Draw(board); using(var layer=w.Image()) g.DrawImage(layer,pos.X-1080,pos.Y-1060); }
+                image.Save(Path.Combine(folder,"撞击-"+n+".png"));
+            }
+        }
+        foreach(int scene in new[]{3,5}) { // 一串跟着走；一家带两家
+            w=new Water{ax=400,ay=500,right=2560}; w.Resize(2);
+            w.Apply(State.Demo(scene,0),true); w.Mode(true);
+            for(int j=0;j<900;j++) w.Step();
+            var lead=w.drops.OrderByDescending(d=>w.data.links.Count(l=>l.from==d.id)).First();
+            w.Begin(lead);
+            for(int j=1;j<=360;j++) { w.Drag(400+2*j,500); w.Step(); }
+            w.Draw(w.Boards().First());
+            using(var bmp=w.Image()) bmp.Save(Path.Combine(folder,scene==3?"跟成一串.png":"带着两家.png"));
+        }
         foreach(int scene in new[]{0,1,2,6,-1}) {
             w=Pair(); w.Resize(1.5);
             if(scene<0) {
-                w.Begin(w.drops[1]); w.Drag(900,500);
+                w.drops[2].y=1300; w.Begin(w.drops[1]); w.Drag(900,500);
                 for(int j=0;j<15;j++) w.Step();
             } else {
                 w.Fold(true,true); w.Apply(State.Demo(scene,0),false);
@@ -2121,7 +2301,7 @@ class Overlay : Board {
                 for(int i=0;i<900;i++) {
                     w.Step();
                     var f=a.fish;
-                    if(pose=="空中"?f.air>0 && f.air<=f.duration*.48:pose=="落地"?f.land>.12 && f.land<.14:f.rest>0) break;
+                    if(pose=="空中"?f.air>0 && f.air<=f.duration*.48:pose=="落地"?f.land>.12 && f.land<.14:f.rest>1 && f.rest<2.2 && f.land==0) break;
                 }
                 w.Draw(new[]{a});
                 using(var bmp=w.Image()) bmp.Save(Path.Combine(folder,"搁浅-"+art.name+"-"+pose+".png"),ImageFormat.Png);
@@ -2134,7 +2314,7 @@ class Overlay : Board {
         w.Draw(w.drops);
         using(var bmp=w.Image()) bmp.Save(Path.Combine(folder,"拖动惯性.png"),ImageFormat.Png);
         w.DisposeFish();
-        Console.WriteLine("{0} PNG",State.Scenes.Length*3+4+5+FishArt.All.Length+9+1);
+        Console.WriteLine("{0} PNG",State.Scenes.Length*3+4+5+FishArt.All.Length+9+1+8);
     }
     [STAThread]
     static int Main(string[] args) {
