@@ -4,11 +4,12 @@ import { relativeTime, speechText, quoteText, undoMatch } from '/ui.js';
 import { settings, initSettings, roles } from '/settings.js';
 import { comparePage } from '/compare.js';
 import { markdown, copyButton, codeBlock, closesFence } from '/md.js';
-import { drawQuota } from '/quota.js';
+import { drawQuota, reading } from '/quota.js';
 import { usagePage } from '/usage.js';
 import { sidePanel } from '/panel.js';
 import { filename } from '/filename.js';
 import { decisionsFeature, firstSentence, parseCarriedBlock } from '/decisions.js';
+import { boardPage } from '/board.js';
 const $ = id => document.getElementById(id);
 const NAME = { claude: 'Claude', codex: 'GPT', antigravity: 'Gemini', jev: 'Jev', user: '你', peer: '别的会话', system: '系统' };
 const JEV = { pass: 'Jev 放行', check: 'Jev 要人看', fail: 'Jev 判没交出结果', none: 'Jev 没跑' };
@@ -194,6 +195,7 @@ function setRunning(id, on) {
   if (on) { S.running.add(id); marks.set(id, 'running') }
   else { S.running.delete(id); marks = currentMarks() }
   $('stop-all').hidden = !S.running.size;
+  board.updateButton({ waiting: itemsToRead.length, running: S.running.size });
   if (!S.results) {
     const row = listCache.get('r:' + id)?.node;
     if (row) updateRow(row);
@@ -1840,6 +1842,9 @@ const usage = usagePage({ $, el, api, NAME, PROVIDERS, readLocal, storeLocal, en
 const decisions = decisionsFeature({ $, el, api, NAME, PROVIDERS, settings, enter: () => enterFlows('decisions', null),
   open, notify, noticeDelay, storeLocal, currentThread: () => S.thread, currentItems: () => S.items,
   currentProject, getFolders: () => S.options?.folders || [], isNewChat: () => S.newChat, isComparing: comparing, draftKey });
+const board = boardPage({ $, el, api, reconcile, NAME, PROVIDERS, settings, reading,
+  enter: () => enterFlows('board', null), open, openCompare: id => compare.show(id),
+  openUsage: () => usage.show(), openNewChat, notify, storeLocal, relativeTime, reloadInbox: () => lazyInbox() });
 const panel = sidePanel({ $, el, api, NAME, markdown, undoRun, readLocal, storeLocal,
   running: () => S.running.has(S.cur),
   folder: currentProject,
@@ -1850,6 +1855,7 @@ $('quota').addEventListener('click', e => {
 function leaveFlows() {
   panel.session(null);
   usage.leave();
+  board.leave();
   decisions.leave();
   decisions.dismissFloat();
   compare.leave();
@@ -1869,8 +1875,8 @@ function enterFlows(view, id) {
   finishName(false); actions.hidePopover();
   $('head').hidden = $('newbox').hidden = $('stage').hidden = $('foot').hidden = $('latest').hidden = true;
   if (view === 'compare') { ++S.token; return }
-  if (view === 'usage' || view === 'decisions') ++S.token;
-  if (view === 'settings' || view === 'usage' || view === 'decisions') { renderList(); return }
+  if (view === 'usage' || view === 'decisions' || view === 'board') ++S.token;
+  if (view === 'settings' || view === 'usage' || view === 'decisions' || view === 'board') { renderList(); return }
   $('flows').hidden = false;
   $('flows-btn').setAttribute('aria-current', 'true');
   renderList();
@@ -2059,7 +2065,7 @@ async function renderStatus() {
     if (s.scanning) line('正在读取会话', `${s.filesDone} / ${s.filesTotal}`);
     const errors = s.sources.reduce((n, x) => n + (x.errors || 0), 0), unknown = s.sources.reduce((n, x) => n + (x.unknown || 0), 0);
     if (errors) line('读取出错', errors + ' 处', true); if (unknown) line('不认识的记录', unknown + ' 条', true);
-    S.quotas = q.quotas; drawQuota($('quota'), S.quotas, settings.lowQuota);
+    S.quotas = q.quotas; drawQuota($('quota'), S.quotas, settings.lowQuota); board.setQuotas(S.quotas);
     f.hidden = !f.children.length; // 平时不占地方
   } catch { $('status').hidden = false; $('status').textContent = '后台没有响应，确认它还开着。' }
 }
@@ -2069,11 +2075,11 @@ const lazyThreads = later(loadThreads, 800), lazyRefresh = later(refresh, 250), 
 let resuming = null;
 function connect() {
   const es = new EventSource('/api/events?ui=1');
-  es.addEventListener('compare', e => { const { id, ended } = JSON.parse(e.data); compare.schedule(); lazyThreads(); lazyInbox(); if (ended) notifyEnd(id) });
+  es.addEventListener('compare', e => { const { id, ended } = JSON.parse(e.data); compare.schedule(); board.schedule(); lazyThreads(); lazyInbox(); if (ended) notifyEnd(id) });
   es.addEventListener('decisions', () => decisions.onUpdate());
-  es.addEventListener('thread.updated', e => { lazyThreads(); lazyStatus(); const id = JSON.parse(e.data).threadId; if (resuming?.id === id) resuming.changed = true; if (id === S.cur) lazyRefresh(); if (S.flowId) scheduleFlowRefresh() });
-  es.addEventListener('progress', () => { lazyStatus(); lazyThreads() });
-  es.addEventListener('resync', () => { compare.schedule(); reloadItems(); reloadSettings(); lazyThreads(); lazyStatus(); lazyRefresh(); if (S.cur) loadRun(S.cur, S.token); if (S.flowId) scheduleFlowRefresh() });
+  es.addEventListener('thread.updated', e => { lazyThreads(); lazyStatus(); board.schedule(); const id = JSON.parse(e.data).threadId; if (resuming?.id === id) resuming.changed = true; if (id === S.cur) lazyRefresh(); if (S.flowId) scheduleFlowRefresh() });
+  es.addEventListener('progress', () => { lazyStatus(); lazyThreads(); board.schedule() });
+  es.addEventListener('resync', () => { compare.schedule(); board.schedule(); reloadItems(); reloadSettings(); lazyThreads(); lazyStatus(); lazyRefresh(); if (S.cur) loadRun(S.cur, S.token); if (S.flowId) scheduleFlowRefresh() });
   es.addEventListener('settings', reloadSettings);
   es.addEventListener('quota', () => { lazyStatus(); if (S.cur && S.run?.runs?.[0]?.status === 'error') loadRun(S.cur, S.token) }); // 出错后才查到额度满了，那张卡片也要跟着变
   es.addEventListener('live', e => {
@@ -2081,6 +2087,7 @@ function connect() {
     if (compare.id) compare.live(threadId, active);
     if (resuming?.id === threadId) resuming.changed = true;
     setRunning(threadId, !!active);
+    board.schedule();
     if (threadId !== S.cur || S.newChat) return;
     liveSeq++;
     if (!S.run) S.run = { canSend: true, reason: '', active: null, runs: [] };
@@ -2112,10 +2119,11 @@ function connect() {
       } catch { }
       return;
     }
-    compare.schedule(); lazyThreads(); syncInbox(); reloadSettings(); if (S.cur) loadRun(S.cur, S.token);
+    compare.schedule(); board.schedule(); lazyThreads(); syncInbox(); reloadSettings(); if (S.cur) loadRun(S.cur, S.token);
   });
   es.addEventListener('run', e => {
     lazyInbox();
+    board.schedule();
     if (S.flowId) scheduleFlowRefresh();
     const { threadId, ended } = JSON.parse(e.data);
     if (compare.id) compare.schedule(threadId);
@@ -2315,6 +2323,7 @@ document.addEventListener('keydown', e => {
 });
 
 $('newchat').onclick = openNewChat;
+$('board-btn').onclick = () => board.show();
 $('flows-btn').onclick = openFlows;
 $('decisions-btn').onclick = () => decisions.show();
 $('carry-decisions').onclick = () => S.cur && decisions.pickForThread(S.cur, currentProject());
@@ -2477,14 +2486,14 @@ async function notifyEnd(id) {
     const { items } = await api('/api/inbox');
     const item = items.find(i => (i.compareId || i.runId) === id);
     if (!item) return;
-    const watching = !document.hidden && document.hasFocus() && !$('inbox').open && (item.compareId ? compare.id === id :
+    const watching = !document.hidden && document.hasFocus() && (item.compareId ? compare.id === id :
       S.cur === item.threadId && !$('stage').hidden && $('stage').getClientRects().length);
     const body = notificationBody(item.kind, settings.notify, !!watching, notified.has(id + item.kind));
     notified.add(id + item.kind); // 做完之后又要你定，还得再说一声
     if (notified.size > 500) notified.delete(notified.values().next().value);
     if (!body) return;
     const n = new Notification(item.title || '新会话', { body, tag: id });
-    n.onclick = () => { window.focus(); n.close(); $('inbox').close(); item.compareId ? compare.show(id) : open(item.threadId) };
+    n.onclick = () => { window.focus(); n.close(); item.compareId ? compare.show(id) : item.threadId ? open(item.threadId) : board.show() };
   } catch { }
 }
 let runningChanges = null, inboxVersion = 0, itemsToRead = [];
@@ -2500,31 +2509,15 @@ async function syncInbox() {
     runningChanges = null;
     updateMarks(); updateTitle(); renderWelcome();
     $('stop-all').hidden = !S.running.size;
-    $('inbox-btn').hidden = !items.length;
-    $('inbox-btn').textContent = '等你处理 · ' + items.length;
-    if ($('inbox').open) showInbox();
+    board.updateButton({ waiting: itemsToRead.length, running: S.running.size });
   } catch { }
-}
-function showInbox() {
-  const box = $('inbox-items');
-  box.replaceChildren();
-  const labels = { needs_you: '要你定', error: '出了错', done: '已完成' };
-  for (const i of itemsToRead) {
-    const b = el('button', 'flow-row');
-    b.append(el('strong', 'flow-title', i.title || '未命名'), el('span', 'flow-meta', [labels[i.kind], NAME[i.provider], time(i.at)].filter(Boolean).join(' · ')), el('span', '', i.text));
-    b.onclick = () => { $('inbox').close(); i.compareId ? compare.show(i.compareId) : open(i.threadId) };
-    box.append(b);
-  }
-  if (!itemsToRead.length) box.append(el('p', 'note', '都处理好了。'));
 }
 function markSeen() {
   const id = S.cur;
   if (!id || !S.thread || !S.run || S.run.active || reviewBusy(S.run.review) ||
-    document.hidden || !document.hasFocus() || $('stage').hidden || !$('stage').getClientRects().length || $('inbox').open) return;
+    document.hidden || !document.hasFocus() || $('stage').hidden || !$('stage').getClientRects().length) return;
   api('/api/threads/' + id + '/seen', { at: S.run.seenAt }, 'POST').then(lazyInbox).catch(() => {});
 }
-$('inbox-btn').onclick = () => { showInbox(); $('inbox').showModal() };
-$('dismiss').onclick = () => $('inbox').close();
 $('stop-all').onclick = async () => {
   const btn = $('stop-all');
   btn.disabled = true;
@@ -2546,6 +2539,7 @@ const { reload: reloadSettings, optionsChanged } = initSettings(api, $, el, () =
     previewBranch();
   }
   if (S.quotas) drawQuota($('quota'), S.quotas, settings.lowQuota);
+  board.onSettings();
 }, () => {
   silence();
   ++S.token;
@@ -2562,7 +2556,7 @@ function renderWelcome() {
     } }];
   if (itemsToRead.length) entries.push({ key: 'inbox', sig: itemsToRead.length, make: () => {
     const node = el('button', '', '等你处理 · ' + itemsToRead.length);
-    node.dataset.icon = 'bell'; node.onclick = () => $('inbox-btn').click(); return { node };
+    node.dataset.icon = 'board'; node.onclick = () => board.show(); return { node };
   } });
   for (const t of S.threads.slice(0, 3)) {
     const who = t.grp ? t.grp.members.map(p => NAME[p]).join(' / ') : NAME[t.provider] || t.provider;
@@ -2578,6 +2572,7 @@ async function resume() {
   if (S.token || document.activeElement === $('q')) return;
   if (id?.startsWith('compare.')) return compare.show(id.slice(8));
   if (id === '__usage__') return usage.show();
+  if (id === '__board__') return board.show();
   if (id === '__decisions__') return decisions.show();
   if (id === '__new__') return openNewChat();
   if (!id || !/^[\w.-]+$/.test(id)) return;

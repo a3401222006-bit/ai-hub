@@ -10,6 +10,7 @@ import {usageApi} from './usage.mjs'
 import {Bark} from './bark.mjs'
 import {panel} from './files.mjs'
 import {decisionsApi} from './decisions.mjs'
+import {board} from './activity.mjs'
 
 const web=fileURLToPath(new URL('../web/',import.meta.url))
 const types={'.html':'text/html','.js':'text/javascript','.mjs':'text/javascript','.css':'text/css','.svg':'image/svg+xml','.png':'image/png','.ico':'image/x-icon'}
@@ -273,6 +274,7 @@ export function api(db,chat,home){
       return send(200,await usage.query({quota,days:Number(days),who}))
     }
     if(route==='inbox'&&!id&&chat)return send(200,chat.reviews.inbox())
+    if(route==='board'&&!id&&!action&&chat)return send(200,board(db,chat))
     if(route==='decisions'&&!id&&!action){
       try{return send(...decisions.list(q))}
       catch(e){if(!e.status)throw e;return send(e.status,{error:e.code,message:e.message})}

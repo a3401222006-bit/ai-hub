@@ -14,11 +14,12 @@
 <link rel="stylesheet" href="/icons.css">
 <link rel="stylesheet" href="/panel.css">
 <link rel="stylesheet" href="/decisions.css">
+<link rel="stylesheet" href="/board.css">
 </head>
 <body>
 <aside id="side" aria-label="会话">
   <header><strong>AI 总管</strong><button id="newchat" data-icon="plus" title="新会话（Ctrl+Shift+O）" type="button">新会话</button><button id="settings-btn" class="ico" data-icon="gear" title="设置" type="button">设置</button></header>
-  <button id="inbox-btn" data-icon="bell" type="button" hidden aria-haspopup="dialog"></button>
+  <button id="board-btn" data-icon="board" type="button">状态台</button>
   <button id="flows-btn" data-icon="flow" type="button">AI 之间</button>
   <button id="decisions-btn" data-icon="decision" type="button">决定</button>
   <label class="search"><span class="vh">搜索会话</span><input id="q" type="search" placeholder="搜索会话和内容（Ctrl+K）" autocomplete="off"></label>
@@ -34,10 +35,6 @@
     <button type="button" id="stop-all" hidden>全部停止</button>
     <span role="status" id="notice"></span>
   </div>
-  <dialog id="inbox" aria-labelledby="inbox-heading">
-    <header><h2 id="inbox-heading">等你处理</h2><button id="dismiss" type="button">关闭</button></header>
-    <div id="inbox-items" class="flow-list"></div>
-  </dialog>
   <div class="top">
   <header id="head" hidden>
     <button id="back" class="ico" data-icon="back" title="回到会话列表" type="button">会话</button>
@@ -131,6 +128,7 @@
   </section>
   <section id="compare" hidden aria-label="同题对比"></section>
   <section id="usage" hidden aria-label="用量统计"></section>
+  <section id="board" hidden aria-label="工作状态台"></section>
   <section id="decisions" hidden aria-label="决定墙"></section>
   <section id="flows" hidden tabindex="0" aria-label="AI 之间"></section>
   <div id="stage">

@@ -203,11 +203,7 @@ details.act details>summary{cursor:pointer;overflow-wrap:anywhere}
 @media(max-width:760px){body{grid-template-columns:minmax(0,1fr)}main{display:none}body.reading #side{display:none}body.reading main{display:flex}#back,.mob-back{display:block}#meta{display:none}#title{flex:1 1 120px;min-width:0;margin-right:auto}#head{padding:8px 10px;gap:6px;flex-wrap:wrap}.msg.user{margin-left:6%}#foot{padding:8px 10px 10px}#newbox{padding:16px 12px}#msgs,#flows,#settings{padding:14px 12px 48px}}
 @media(max-width:760px),(pointer:coarse){button,select,#cwd,#q{min-height:36px}#head button{padding:3px 8px}.f-more{min-height:28px}}
 
-#inbox-btn{margin:0 14px 8px;text-align:left;background:var(--card);padding:6px 10px}
-#inbox{background:var(--bg);color:var(--tx);border:1px solid var(--bd);border-radius:var(--radius);width:min(560px,92vw);max-height:80dvh;overflow-wrap:anywhere}
-#inbox header,.review-actions,#global-actions{display:flex;align-items:center;flex-wrap:wrap;gap:8px}
-#inbox header{justify-content:space-between;margin-bottom:10px}
-#inbox h2{margin:0;font-size:18px}
+.review-actions,#global-actions{display:flex;align-items:center;flex-wrap:wrap;gap:8px}
 #global-actions:has(button[hidden]):has(span:empty){display:none}
 #global-actions{align-self:flex-end;padding:4px 12px;font-size:13px}
 #stop-all{color:var(--err);border-color:currentColor}

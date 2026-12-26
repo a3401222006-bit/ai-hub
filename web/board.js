@@ -1,0 +1,602 @@
+// 工作状态台页面：顶上三家状态与 5 小时余量、等你、正在干（含接力链与二次确认停止）、没做成、刚交卷
+
+export function formatElapsed(since, now = Date.now()) {
+  if (!since) return '';
+  const sec = Math.max(0, Math.floor((now - since) / 1000));
+  if (sec < 60) return sec + ' 秒';
+  const min = Math.floor(sec / 60), s = sec % 60;
+  if (min < 60) return `${min} 分 ${String(s).padStart(2, '0')} 秒`;
+  const hr = Math.floor(min / 60), m = min % 60;
+  return `${hr} 小时 ${String(m).padStart(2, '0')} 分`;
+}
+
+export function boardPage({
+  $, el, api, reconcile, NAME, PROVIDERS, settings, reading,
+  enter, open, openCompare, openUsage, openNewChat,
+  notify, storeLocal, relativeTime, reloadInbox
+}) {
+  const root = $('board'), btn = $('board-btn');
+  let isOpen = false, reqToken = 0, data = { waiting: [], running: [], done: [], failed: [] };
+  let quotas = [], lastFetch = 0, fetchTimer = null, fetching = false, needAgain = false;
+  let clockTimer = null;
+  const armTimers = new Map(); // key -> { timer, reset }
+
+  /* ---- 左侧入口按钮：文字 + 轻活动点 + 待处理数字 ---- */
+  const btnText = el('span', 'b-btn-tx', '状态台');
+  const btnDot = el('span', 'b-dot');
+  btnDot.hidden = true;
+  btnDot.setAttribute('aria-hidden', 'true');
+  const btnBadge = el('span', 'b-badge');
+  btnBadge.hidden = true;
+  btn.replaceChildren(btnText, btnDot, btnBadge);
+
+  function updateButton({ waiting = 0, running = 0 } = {}) {
+    btnDot.hidden = running <= 0;
+    btnBadge.hidden = waiting <= 0;
+    btnBadge.textContent = waiting > 0 ? String(waiting) : '';
+    const parts = ['状态台'];
+    if (waiting > 0) parts.push(`${waiting} 件等你`);
+    if (running > 0) parts.push(`${running} 件正在干`);
+    btn.setAttribute('aria-label', parts.join('，'));
+  }
+
+  /* ---- 页面骨架 ---- */
+  const top = el('div', 'b-top');
+  const back = el('button', 'mob-back', '会话');
+  back.type = 'button';
+  back.onclick = () => document.body.classList.remove('reading');
+  const heading = el('h1', '', '工作状态台');
+  heading.tabIndex = -1;
+  top.append(back, heading);
+
+  const statusLine = el('div', 'b-status');
+  statusLine.setAttribute('role', 'status');
+  statusLine.hidden = true;
+
+  // 1. 三家概览
+  const provStrip = el('div', 'b-providers');
+  provStrip.setAttribute('aria-label', '三家当前状态与额度');
+  const provCards = new Map();
+  for (const id of PROVIDERS) {
+    const card = el('button', 'b-prov p-' + id);
+    card.type = 'button';
+    card.onclick = () => openUsage();
+    const head = el('div', 'b-prov-head');
+    const name = el('span', 'b-prov-name');
+    name.append(el('span', 'dot p-' + id), NAME[id]);
+    const busyTx = el('span', 'b-prov-busy', '闲着');
+    head.append(name, busyTx);
+    const meter = el('div', 'b-prov-meter');
+    const bar = el('span', 'b-bar'), fill = el('i');
+    bar.append(fill);
+    const leftTx = el('span', 'b-prov-left', '5 小时额度还没查到');
+    meter.append(bar, leftTx);
+    card.append(head, meter);
+    provStrip.append(card);
+    provCards.set(id, { card, busyTx, bar, fill, leftTx });
+  }
+
+  // 2. 等你（无内容整块隐藏）
+  const waitSec = el('section', 'b-sec b-wait-sec');
+  waitSec.id = 'b-waiting';
+  waitSec.hidden = true;
+  const waitHead = el('div', 'b-sec-head');
+  const waitCount = el('span', 'b-cnt');
+  const waitTitle = el('h2', '', '等你');
+  waitTitle.append(waitCount);
+  waitHead.append(waitTitle);
+  const waitList = el('div', 'b-wait-grid');
+  waitSec.append(waitHead, waitList);
+
+  // 3/4/5 下半区：宽屏左宽右窄
+  const cols = el('div', 'b-cols');
+
+  // 3. 正在干
+  const runSec = el('section', 'b-sec b-run-sec');
+  runSec.id = 'b-running';
+  const runHead = el('div', 'b-sec-head');
+  const runCount = el('span', 'b-cnt');
+  const runTitle = el('h2', '', '正在干');
+  runTitle.append(runCount);
+  runHead.append(runTitle);
+  const runIdle = el('div', 'b-idle');
+  const idleNew = el('button', 'b-new', '新会话');
+  idleNew.type = 'button';
+  idleNew.dataset.icon = 'plus';
+  idleNew.onclick = () => openNewChat();
+  runIdle.append(el('p', '', '都闲着'), idleNew);
+  const runList = el('div', 'b-run-list');
+  runSec.append(runHead, runIdle, runList);
+
+  const sideCol = el('div', 'b-side');
+
+  // 4. 没做成
+  const failSec = el('section', 'b-sec b-fail-sec');
+  failSec.id = 'b-failed';
+  failSec.hidden = true;
+  const failHead = el('div', 'b-sec-head');
+  const failCount = el('span', 'b-cnt');
+  const failTitle = el('h2', '', '没做成');
+  failTitle.append(failCount);
+  failHead.append(failTitle);
+  const failList = el('div', 'b-stack');
+  failSec.append(failHead, failList);
+
+  // 5. 刚交卷
+  const doneSec = el('section', 'b-sec b-done-sec');
+  doneSec.id = 'b-done';
+  const doneHead = el('div', 'b-sec-head');
+  const doneCount = el('span', 'b-cnt');
+  const doneTitle = el('h2', '', '刚交卷');
+  doneTitle.append(doneCount);
+  const seenAllBtn = el('button', 'b-seen-all', '都看过了');
+  seenAllBtn.type = 'button';
+  seenAllBtn.hidden = true;
+  seenAllBtn.onclick = markAllSeen;
+  doneHead.append(doneTitle, seenAllBtn);
+  const doneEmpty = el('p', 'b-muted', '最近做完的都看过了');
+  const doneList = el('div', 'b-stack');
+  doneSec.append(doneHead, doneEmpty, doneList);
+
+  sideCol.append(failSec, doneSec);
+  cols.append(runSec, sideCol);
+  root.append(top, statusLine, provStrip, waitSec, cols);
+
+  const waitCache = new Map(), runCache = new Map(), failCache = new Map(), doneCache = new Map();
+
+  /* ---- 辅助渲染 ---- */
+  function whoBadge(provider, providers) {
+    const span = el('span', 'b-who');
+    if (providers?.length) {
+      for (const p of providers) span.append(el('span', 'dot p-' + p));
+      span.append('同题对比');
+    } else if (provider) {
+      span.classList.add('p-' + provider);
+      span.append(el('span', 'dot p-' + provider), NAME[provider] || provider);
+    }
+    return span;
+  }
+
+  function renderProviders() {
+    const busy = Object.fromEntries(PROVIDERS.map(p => [p, 0]));
+    for (const r of data.running || []) {
+      const list = r.activeProviders || r.providers || (r.provider ? [r.provider] : []);
+      for (const p of list) if (p in busy) busy[p]++;
+    }
+    const low = settings.lowQuota ?? 70;
+    for (const id of PROVIDERS) {
+      const c = provCards.get(id), n = busy[id];
+      c.busyTx.textContent = n > 0 ? `在忙 ${n} 件` : '闲着';
+      c.busyTx.classList.toggle('is-busy', n > 0);
+      const q = reading(quotas, id, '300m');
+      c.bar.classList.remove('warn', 'full');
+      c.leftTx.classList.remove('warn', 'full');
+      if (q) {
+        const left = Math.max(0, 100 - q.used);
+        c.fill.style.width = Math.max(left, left > 0 ? 3 : 0) + '%';
+        c.bar.hidden = false;
+        const cls = q.used >= 90 ? 'full' : q.used >= low ? 'warn' : '';
+        if (cls) { c.bar.classList.add(cls); c.leftTx.classList.add(cls) }
+        c.leftTx.textContent = `5 小时剩 ${left}%`;
+        c.card.setAttribute('aria-label', `${NAME[id]}，${n > 0 ? `在忙 ${n} 件` : '闲着'}，5 小时剩 ${left}%，点开看用量统计`);
+      } else {
+        c.fill.style.width = '0%';
+        c.bar.hidden = true;
+        c.leftTx.textContent = '5 小时额度还没查到';
+        c.card.setAttribute('aria-label', `${NAME[id]}，${n > 0 ? `在忙 ${n} 件` : '闲着'}，5 小时额度还没查到，点开看用量统计`);
+      }
+    }
+  }
+
+  function renderWaiting() {
+    const items = data.waiting || [];
+    waitSec.hidden = !items.length;
+    waitCount.textContent = items.length ? String(items.length) : '';
+    const entries = items.map(item => {
+      const key = item.kind === 'needs_you' ? 'ny:' + (item.reviewId || item.threadId) : 'ask:' + item.threadId;
+      const sig = JSON.stringify([item.kind, item.provider, item.title, item.text, item.at, item.reviewId, item.canFix, item.outside]);
+      return {
+        key, sig,
+        make: () => {
+          const card = el('article', 'b-card b-wait' + (item.provider ? ' p-' + item.provider : ''));
+          const head = el('div', 'b-card-head');
+          head.append(whoBadge(item.provider));
+          const tag = el('span', 'b-tag', item.kind === 'ask' ? (item.outside ? '别的应用在问你' : '在问你') : '要你定');
+          const titleBtn = el('button', 'b-title', item.title || '未命名');
+          titleBtn.type = 'button';
+          titleBtn.onclick = () => open(item.threadId);
+          const tm = el('time', 'b-time', item.at ? relativeTime(item.at) : '');
+          if (item.at) { tm.dataset.at = String(item.at); tm.title = new Date(item.at).toLocaleString('zh-CN') }
+          head.append(tag, titleBtn, tm);
+          card.append(head);
+
+          if (item.text) card.append(el('p', 'b-clamp', item.text));
+
+          const acts = el('div', 'b-acts');
+          if (item.kind === 'needs_you') {
+            if (item.reviewId) {
+              const postResolve = (label, action, primary) => {
+                const b = el('button', primary ? 'b-primary' : '', label);
+                b.type = 'button';
+                b.onclick = async () => {
+                  const allBtns = acts.querySelectorAll('button');
+                  allBtns.forEach(x => { x.disabled = true });
+                  try {
+                    await api('/api/reviews/' + item.reviewId + '/resolve', { action }, 'POST');
+                    reloadInbox();
+                    load();
+                  } catch (e) {
+                    notify(e.message || '没处理成，再试一次。');
+                    allBtns.forEach(x => { x.disabled = false });
+                  }
+                };
+                acts.append(b);
+              };
+              postResolve('就这样', 'accept', true);
+              if (item.canFix) postResolve('让它按意见改', 'fix', false);
+            }
+            const look = el('button', '', '看看');
+            look.type = 'button';
+            look.onclick = () => open(item.threadId);
+            acts.append(look);
+          } else if (item.outside) {
+            const reply = el('button', '', '去回答');
+            reply.type = 'button';
+            reply.disabled = true;
+            reply.title = '这是别的应用里的会话，请去那边回答';
+            const look = el('button', '', '看看');
+            look.type = 'button';
+            look.onclick = () => open(item.threadId);
+            acts.append(el('span', 'b-out-note', '只能去原应用里回答'), reply, look);
+          } else {
+            const reply = el('button', 'b-primary', '去回答');
+            reply.type = 'button';
+            reply.onclick = async () => {
+              await open(item.threadId);
+              const inp = $('input');
+              if (inp && !inp.closest('[hidden]')) inp.focus();
+            };
+            acts.append(reply);
+          }
+          card.append(acts);
+          return { node: card };
+        }
+      };
+    });
+    reconcile(waitList, entries, waitCache);
+  }
+
+  function renderChain(box, chain) {
+    box.replaceChildren();
+    if (!chain || chain.length < 2) { box.hidden = true; return }
+    box.hidden = false;
+    chain.forEach((hop, idx) => {
+      if (idx > 0) {
+        const arrow = el('span', 'b-arrow');
+        arrow.setAttribute('aria-hidden', 'true');
+        arrow.append(el('i', 'b-travel'));
+        box.append(arrow);
+      }
+      const isLast = idx === chain.length - 1;
+      const chip = el('span', 'b-hop p-' + hop.provider + (isLast ? ' b-live' : ''));
+      chip.append(el('span', 'dot p-' + hop.provider), NAME[hop.provider] || hop.provider);
+      if (hop.title) chip.title = hop.title;
+      box.append(chip);
+    });
+  }
+
+  function clearArm(key) {
+    const entry = armTimers.get(key);
+    if (!entry) return;
+    clearTimeout(entry.timer);
+    armTimers.delete(key);
+    entry.reset();
+  }
+
+  function clearAllArms() {
+    for (const k of [...armTimers.keys()]) clearArm(k);
+  }
+
+  function runSummaryText(item, now) {
+    const who = item.compareId ? '同题对比' : (NAME[item.provider] || item.provider || '');
+    const act = [item.activity, item.note].filter(Boolean).join(' ');
+    const dur = formatElapsed(item.since, now);
+    return [who, item.title || '未命名', act ? '正在' + act : '', dur ? '已用 ' + dur : ''].filter(Boolean).join('，');
+  }
+
+  function renderRunning() {
+    const items = data.running || [], now = Date.now();
+    runCount.textContent = items.length ? String(items.length) : '';
+    runIdle.hidden = items.length > 0;
+    runList.hidden = items.length === 0;
+
+    const liveKeys = new Set(items.map(r => r.compareId ? 'cmp:' + r.compareId : 'run:' + r.threadId));
+    for (const k of [...armTimers.keys()]) if (!liveKeys.has(k)) clearArm(k);
+
+    const entries = items.map(item => {
+      const key = item.compareId ? 'cmp:' + item.compareId : 'run:' + item.threadId;
+      const struct = `${item.compareId ? 'c' : 't'}:${item.mine ? 1 : 0}`;
+      const sig = JSON.stringify([item.title, item.project, item.provider, item.providers, item.finished, item.activity, item.note, item.since, item.queued, item.chain]);
+
+      const apply = rec => {
+        rec.item = item;
+        rec.node.className = 'b-run' + (item.compareId ? ' b-cmp' : item.provider ? ' p-' + item.provider : '');
+        rec.titleBtn.textContent = item.title || '未命名';
+        rec.titleBtn.title = item.title || '未命名';
+        const metaParts = [];
+        if (item.compareId && item.providers?.length) {
+          metaParts.push(item.providers.map(p => NAME[p] || p).join(' / '));
+        } else if (item.provider) {
+          metaParts.push(NAME[item.provider] || item.provider);
+        }
+        if (item.project) metaParts.push(item.project);
+        if (item.finished) metaParts.push('已出 ' + item.finished);
+        if (item.queued > 0) metaParts.push('排队 ' + item.queued);
+        if (!item.mine) metaParts.push('别的应用');
+        rec.meta.textContent = metaParts.join(' · ');
+
+        const actText = [item.activity, item.note].filter(Boolean).join(' · ');
+        rec.act.textContent = actText || '正在处理';
+        rec.act.title = actText;
+        rec.clock.textContent = formatElapsed(item.since, now);
+        rec.sr.textContent = runSummaryText(item, now);
+        renderChain(rec.chainBox, item.chain);
+      };
+
+      return {
+        key, sig, struct,
+        update: apply,
+        make: () => {
+          const row = el('article', 'b-run');
+          const sr = el('span', 'vh');
+          const main = el('div', 'b-run-main');
+          const info = el('div', 'b-run-info');
+          const titleBtn = el('button', 'b-title');
+          titleBtn.type = 'button';
+          titleBtn.onclick = () => {
+            const cur = rec.item;
+            if (cur.compareId) openCompare(cur.compareId);
+            else open(cur.threadId);
+          };
+          const meta = el('div', 'b-run-meta');
+          info.append(titleBtn, meta);
+
+          const act = el('div', 'b-run-act');
+          const right = el('div', 'b-run-right');
+          const clock = el('span', 'b-clock');
+          clock.setAttribute('aria-hidden', 'true');
+          right.append(clock);
+
+          let stopBtn = null;
+          if (item.mine) {
+            stopBtn = el('button', 'ico b-stop', '停止');
+            stopBtn.type = 'button';
+            stopBtn.dataset.icon = 'stop';
+            stopBtn.title = '停止';
+            stopBtn.setAttribute('aria-label', '停止 ' + (item.title || '任务'));
+            const resetStop = () => {
+              stopBtn.className = 'ico b-stop';
+              stopBtn.dataset.icon = 'stop';
+              stopBtn.textContent = '停止';
+              stopBtn.title = '停止';
+              stopBtn.setAttribute('aria-label', '停止 ' + (rec.item.title || '任务'));
+            };
+            stopBtn.onclick = async () => {
+              if (!armTimers.has(key)) {
+                stopBtn.className = 'b-stop b-arm';
+                delete stopBtn.dataset.icon;
+                stopBtn.textContent = '停？';
+                stopBtn.title = '再点一次确认停止';
+                stopBtn.setAttribute('aria-label', '再次点击确认停止 ' + (rec.item.title || '任务'));
+                const timer = setTimeout(() => {
+                  armTimers.delete(key);
+                  resetStop();
+                }, 2000);
+                armTimers.set(key, { timer, reset: resetStop });
+                return;
+              }
+              clearArm(key);
+              stopBtn.disabled = true;
+              const cur = rec.item;
+              try {
+                const url = cur.compareId ? '/api/compares/' + cur.compareId + '/stop' : '/api/threads/' + cur.threadId + '/stop';
+                await api(url, {}, 'POST');
+                reloadInbox();
+                schedule();
+              } catch (e) {
+                notify(e.message || '没停下来，再试一次。');
+                stopBtn.disabled = false;
+              }
+            };
+            right.append(stopBtn);
+          }
+
+          main.append(info, act, right);
+          const chainBox = el('div', 'b-chain');
+          chainBox.hidden = true;
+          row.append(sr, main, chainBox);
+          const rec = { node: row, sr, titleBtn, meta, act, clock, stopBtn, chainBox, item };
+          apply(rec);
+          return rec;
+        }
+      };
+    });
+    reconcile(runList, entries, runCache);
+  }
+
+  function renderFailed() {
+    const items = data.failed || [];
+    failSec.hidden = !items.length;
+    failCount.textContent = items.length ? String(items.length) : '';
+    const entries = items.map(item => {
+      const key = 'f:' + (item.compareId || item.threadId);
+      const sig = JSON.stringify([item.title, item.provider, item.providers, item.summary, item.text, item.at]);
+      return {
+        key, sig,
+        make: () => {
+          const card = el('article', 'b-card b-fail' + (item.provider ? ' p-' + item.provider : ''));
+          const head = el('div', 'b-card-head');
+          head.append(whoBadge(item.provider, item.providers));
+          const title = el('span', 'b-card-title', item.title || '未命名');
+          const tm = el('time', 'b-time', item.at ? relativeTime(item.at) : '');
+          if (item.at) { tm.dataset.at = String(item.at); tm.title = new Date(item.at).toLocaleString('zh-CN') }
+          head.append(title, tm);
+          const err = el('p', 'b-err', item.summary || item.text || '这一轮出错了');
+          const acts = el('div', 'b-acts');
+          const look = el('button', '', '看看');
+          look.type = 'button';
+          look.onclick = () => item.compareId ? openCompare(item.compareId) : open(item.threadId);
+          acts.append(look);
+          card.append(head, err, acts);
+          return { node: card };
+        }
+      };
+    });
+    reconcile(failList, entries, failCache);
+  }
+
+  function renderDone() {
+    const items = data.done || [];
+    doneCount.textContent = items.length ? String(items.length) : '';
+    seenAllBtn.hidden = !items.length;
+    doneEmpty.hidden = items.length > 0;
+    const entries = items.map(item => {
+      const key = 'd:' + (item.compareId || item.threadId);
+      const sig = JSON.stringify([item.title, item.provider, item.providers, item.summary, item.files, item.at]);
+      return {
+        key, sig,
+        make: () => {
+          const card = el('button', 'b-card b-done' + (item.provider ? ' p-' + item.provider : ''));
+          card.type = 'button';
+          card.onclick = () => item.compareId ? openCompare(item.compareId) : open(item.threadId);
+          const head = el('div', 'b-card-head');
+          head.append(whoBadge(item.provider, item.providers));
+          const title = el('span', 'b-card-title', item.title || '未命名');
+          const tm = el('time', 'b-time', item.at ? relativeTime(item.at) : '');
+          if (item.at) { tm.dataset.at = String(item.at); tm.title = new Date(item.at).toLocaleString('zh-CN') }
+          head.append(title, tm);
+          card.append(head);
+          if (item.summary) card.append(el('p', 'b-sum', item.summary));
+          if (item.files > 0) card.append(el('span', 'b-files', `改了 ${item.files} 个文件`));
+          return { node: card };
+        }
+      };
+    });
+    reconcile(doneList, entries, doneCache);
+  }
+
+  function render() {
+    renderProviders();
+    renderWaiting();
+    renderRunning();
+    renderFailed();
+    renderDone();
+  }
+
+  function tickClocks() {
+    if (!isOpen || document.hidden) return;
+    const now = Date.now();
+    for (const rec of runCache.values()) {
+      if (!rec.item) continue;
+      rec.clock.textContent = formatElapsed(rec.item.since, now);
+      rec.sr.textContent = runSummaryText(rec.item, now);
+    }
+    for (const tm of root.querySelectorAll('time[data-at]')) {
+      const at = Number(tm.dataset.at);
+      if (at) tm.textContent = relativeTime(at, now);
+    }
+  }
+
+  async function markAllSeen() {
+    const list = [...(data.done || [])];
+    if (!list.length) return;
+    seenAllBtn.disabled = true;
+    try {
+      await Promise.allSettled(list.map(item => item.compareId
+        ? api('/api/compares/' + item.compareId + '/seen', { at: item.at }, 'POST')
+        : api('/api/threads/' + item.threadId + '/seen', { at: item.at }, 'POST')));
+      reloadInbox();
+      await load();
+    } catch (e) {
+      notify(e.message || '没标成已看，再试一次。');
+    } finally {
+      seenAllBtn.disabled = false;
+    }
+  }
+
+  async function load() {
+    if (!isOpen || document.hidden) return;
+    const token = ++reqToken;
+    fetching = true;
+    lastFetch = Date.now();
+    try {
+      const next = await api('/api/board');
+      if (token !== reqToken || !isOpen) return;
+      data = next;
+      statusLine.hidden = true;
+      render();
+    } catch (e) {
+      if (token !== reqToken || !isOpen) return;
+      statusLine.hidden = false;
+      statusLine.textContent = e.message || '没读到工作状态，稍后再试。';
+    } finally {
+      fetching = false;
+      if (needAgain && isOpen && !document.hidden) {
+        needAgain = false;
+        schedule();
+      }
+    }
+  }
+
+  // 事件合并到最多每秒一次；页面没显示时不取
+  function schedule() {
+    if (!isOpen || document.hidden) return;
+    if (fetching) { needAgain = true; return }
+    if (fetchTimer) return;
+    const wait = Math.max(0, 1000 - (Date.now() - lastFetch));
+    fetchTimer = setTimeout(() => { fetchTimer = null; load() }, wait);
+  }
+
+  document.addEventListener('visibilitychange', () => {
+    if (isOpen && !document.hidden) {
+      tickClocks();
+      schedule();
+    }
+  });
+
+  function show() {
+    enter();
+    storeLocal('thread', '__board__');
+    isOpen = true;
+    root.hidden = false;
+    btn.setAttribute('aria-current', 'true');
+    document.title = '工作状态台 · AI 总管';
+    renderProviders();
+    heading.focus({ preventScroll: true });
+    clearInterval(clockTimer);
+    clockTimer = setInterval(tickClocks, 1000);
+    load();
+  }
+
+  function leave() {
+    isOpen = false;
+    ++reqToken;
+    clearTimeout(fetchTimer); fetchTimer = null;
+    clearInterval(clockTimer); clockTimer = null;
+    needAgain = false;
+    clearAllArms();
+    root.hidden = true;
+    btn.removeAttribute('aria-current');
+  }
+
+  function setQuotas(list) {
+    quotas = list || [];
+    if (isOpen) renderProviders();
+  }
+
+  function onSettings() {
+    if (isOpen) renderProviders();
+  }
+
+  return { show, leave, schedule, updateButton, setQuotas, onSettings, get isOpen() { return isOpen } };
+}
