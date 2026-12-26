@@ -145,8 +145,8 @@ class InkLayer {
         if(g==null) return;
         g.Dispose(); image.Dispose(); pin.Free(); g=null;
     }
-    protected void Prepare(Drop d,double z,double ox,double oy) {
-        int n=(int)Math.Ceiling(46*z);
+    protected void Prepare(Drop d,double z,double ox,double oy,double box=46) {
+        int n=(int)Math.Ceiling(box*z);
         if(size!=n) {
             Release(); size=n; pixels=new int[n*n];
             // 直接画到固定的数组，避免逐帧锁图和复制。
@@ -1143,9 +1143,10 @@ class Water {
         if(!free && !Travel) Tray();
         if(faces) foreach(var d in part) d.face.Draw(d,Scale,ox,oy);
         if(showFish) foreach(var d in part) if(d.fish!=null) d.fish.Draw(d,Scale,ox,oy,data.offline);
-        foreach(var d in part) if(!d.joined && d!=held) Paint(new[]{d});
+        foreach(var d in part) if(!d.joined && d!=held) { Paint(new[]{d}); Wear(d); }
         Paint(part.Where(d=>d.joined).ToArray());
-        if(part.Contains(held) && !held.joined) Paint(new[]{held});
+        foreach(var d in part) if(d.joined) Wear(d);
+        if(part.Contains(held) && !held.joined) { Paint(new[]{held}); Wear(held); }
         foreach(var d in part) if(d.wait) {
             Point p=Bead(d);
             for(int y=Math.Max(0,p.Y-(int)(4*Scale));y<=Math.Min(H-1,p.Y+4*Scale);y++)
@@ -1157,6 +1158,19 @@ class Water {
         pos.Offset((int)Math.Round((a+c)*.5*(original-Scale)),(int)Math.Round((b+f)*.5*(original-Scale)));
         Scale=original;
         return pos;
+    }
+    // 表情比球大一点，盖在玻璃上面才看得清。
+    void Wear(Drop d) {
+        if(!faces) return;
+        var f=d.face;
+        double alpha=Math.Min(1,d.alphaFactor);
+        for(int j=Math.Max(0,f.top);j<Math.Min(H,f.top+f.size);j++)
+        for(int k=Math.Max(0,f.left);k<Math.Min(W,f.left+f.size);k++) {
+            int c=f.pixels[(j-f.top)*f.size+k-f.left];
+            if(c==0) continue;
+            double a=(uint)c>>24;
+            Over(j*W+k,Pack(((c>>16)&255)*255/a,((c>>8)&255)*255/a,(c&255)*255/a,a/255*alpha));
+        }
     }
     void Paint(Drop[] group) {
         if(group.Length==0) return;
@@ -1230,12 +1244,12 @@ class Water {
                 double rear=Clamp(.5+(y-back/total)*z)*(1-water);
                 double tint=(.29+.71*water+.4*rear)/total;
                 r*=tint; g*=tint; b*=tint;
-                if(showFish || faces) foreach(var d in group) {
-                    InkLayer f=faces?(InkLayer)d.face:d.fish;
+                if(showFish) foreach(var d in group) {
+                    InkLayer f=d.fish;
                     if(f==null || (uint)(k-f.left)>=(uint)f.size || (uint)(j-f.top)>=(uint)f.size) continue;
                     int col=f.pixels[(j-f.top)*f.size+k-f.left];
                     if(col==0) continue;
-                    double mix=faces?1:1-.12*water,keep=1-((uint)col>>24)*mix/255;
+                    double mix=1-.12*water,keep=1-((uint)col>>24)*mix/255;
                     r=r*keep+((col>>16)&255)*mix;
                     g=g*keep+((col>>8)&255)*mix;
                     b=b*keep+(col&255)*mix;
@@ -1360,6 +1374,70 @@ class QuietForm : Form {
     }
 }
 
+// 右键菜单的样子，跟总管的深色卡片一致。
+class MenuSkin : ToolStripRenderer {
+    static readonly Color Back=Color.FromArgb(38,38,36),Edge=Color.FromArgb(62,61,58),Lit=Color.FromArgb(56,55,52),
+        Text=Color.FromArgb(236,235,230),Dim=Color.FromArgb(122,120,113),Mark=Color.FromArgb(224,139,107);
+    [DllImport("dwmapi.dll")] static extern int DwmSetWindowAttribute(IntPtr h,int key,ref int value,int size);
+    static readonly Font face=new Font("Microsoft YaHei UI",9.5f);
+    public static void Wear(ToolStripDropDown menu) {
+        menu.Renderer=new MenuSkin(); menu.BackColor=Back; menu.ForeColor=Text; menu.Font=face; menu.DropShadowEnabled=true;
+        var list=menu as ToolStripDropDownMenu;
+        if(list!=null) { list.ShowImageMargin=false; list.ShowCheckMargin=true; }
+        menu.HandleCreated+=delegate {
+            int round=2,edge=Edge.R|Edge.G<<8|Edge.B<<16; // Win11 圆角；老系统不认，就是直角
+            DwmSetWindowAttribute(menu.Handle,33,ref round,4); DwmSetWindowAttribute(menu.Handle,34,ref edge,4);
+        };
+    }
+    // 菜单项都加完以后调：每行高一点，子菜单一起换
+    public static void Space(ToolStripDropDown menu) {
+        menu.Padding=new Padding(4,6,4,6);
+        foreach(ToolStripItem item in menu.Items) {
+            var entry=item as ToolStripMenuItem;
+            if(entry==null) { item.Margin=new Padding(0,3,0,3); continue; }
+            entry.Padding=new Padding(2,5,2,5);
+            if(entry.HasDropDownItems) { Wear(entry.DropDown); Space(entry.DropDown); }
+        }
+    }
+    protected override void OnRenderToolStripBackground(ToolStripRenderEventArgs e) { e.Graphics.Clear(Back); }
+    protected override void OnRenderToolStripBorder(ToolStripRenderEventArgs e) {}
+    protected override void OnRenderImageMargin(ToolStripRenderEventArgs e) {}
+    protected override void OnRenderMenuItemBackground(ToolStripItemRenderEventArgs e) {
+        if(!e.Item.Selected || !e.Item.Enabled) return;
+        int r=e.Item.Height/4;
+        var box=new Rectangle(4,1,e.Item.Width-9,e.Item.Height-3);
+        using(var path=new System.Drawing.Drawing2D.GraphicsPath())
+        using(var brush=new SolidBrush(Lit)) {
+            path.AddArc(box.X,box.Y,r,r,180,90); path.AddArc(box.Right-r,box.Y,r,r,270,90);
+            path.AddArc(box.Right-r,box.Bottom-r,r,r,0,90); path.AddArc(box.X,box.Bottom-r,r,r,90,90); path.CloseFigure();
+            e.Graphics.SmoothingMode=System.Drawing.Drawing2D.SmoothingMode.AntiAlias;
+            e.Graphics.FillPath(brush,path);
+        }
+    }
+    protected override void OnRenderItemText(ToolStripItemTextRenderEventArgs e) {
+        e.TextColor=e.Item.Enabled?Text:Dim;
+        e.TextRectangle=new Rectangle(e.TextRectangle.X,0,e.TextRectangle.Width,e.Item.Height); // 跟对勾、箭头对齐
+        e.TextFormat=TextFormatFlags.VerticalCenter|TextFormatFlags.SingleLine|TextFormatFlags.NoPrefix;
+        base.OnRenderItemText(e);
+    }
+    protected override void OnRenderSeparator(ToolStripSeparatorRenderEventArgs e) {
+        int y=e.Item.Height/2;
+        using(var pen=new Pen(Edge)) e.Graphics.DrawLine(pen,12,y,e.Item.Width-12,y);
+    }
+    static void Stroke(Graphics g,Color color,float width,params PointF[] points) {
+        g.SmoothingMode=System.Drawing.Drawing2D.SmoothingMode.AntiAlias;
+        using(var pen=new Pen(color,width){StartCap=System.Drawing.Drawing2D.LineCap.Round,EndCap=System.Drawing.Drawing2D.LineCap.Round,LineJoin=System.Drawing.Drawing2D.LineJoin.Round})
+            g.DrawLines(pen,points);
+    }
+    protected override void OnRenderItemCheck(ToolStripItemImageRenderEventArgs e) {
+        float u=e.Item.Height/30f,x=e.ImageRectangle.X+e.ImageRectangle.Width/2f,y=e.Item.Height/2f;
+        Stroke(e.Graphics,e.Item.Enabled?Mark:Dim,1.8f*u,new PointF(x-4.5f*u,y),new PointF(x-1.2f*u,y+3.4f*u),new PointF(x+5*u,y-3.6f*u));
+    }
+    protected override void OnRenderArrow(ToolStripArrowRenderEventArgs e) {
+        float u=e.Item.Height/30f,x=e.ArrowRectangle.X+e.ArrowRectangle.Width/2f,y=e.Item.Height/2f;
+        Stroke(e.Graphics,e.Item.Enabled?Text:Dim,1.5f*u,new PointF(x-2*u,y-4*u),new PointF(x+2*u,y),new PointF(x-2*u,y+4*u));
+    }
+}
 class Card : QuietForm {
     public List<string> rows=new List<string>();
     public List<int> clicks=new List<int>();
@@ -1516,18 +1594,18 @@ class Overlay : Board {
                ((Native.GetAsyncKeyState(1)<0 || Native.GetAsyncKeyState(2)<0) && !card.Bounds.Contains(p) && !boards.Any(b=>b.Handle==Native.WindowFromPoint(p)))) Dismiss();
         };
         var menu=new ContextMenuStrip();
+        MenuSkin.Wear(menu);
         menu.Items.Add("打开 AI 总管",null,delegate { Open(); });
+        menu.Items.Add(new ToolStripSeparator());
         var roll=menu.Items.Add("自由滚动",null,delegate { if(water.tucked) Expand(); water.Mode(!water.free); water.Fit(); Save(); Render(); }) as ToolStripMenuItem;
         var push=menu.Items.Add("鼠标扫过推球",null,delegate { prefs.push=!prefs.push; Save(); Render(); }) as ToolStripMenuItem;
-        menu.Items.Add("排成一排",null,delegate { Line(false); });
-        menu.Items.Add("排成一列",null,delegate { Line(true); });
-        var show=menu.Items.Add("",null,delegate { Demo(!demo); });
-        var toggle=menu.Items.Add("",null,delegate { prefs.animate=!prefs.animate; Save(); RefreshMotion(); });
         var tuck=menu.Items.Add("空闲时收起",null,delegate {
             prefs.tuck=!prefs.tuck;
             if(!prefs.tuck && water.tucked) Expand();
             Save();
         }) as ToolStripMenuItem;
+        var toggle=menu.Items.Add("动画",null,delegate { prefs.animate=!prefs.animate; Save(); RefreshMotion(); }) as ToolStripMenuItem;
+        menu.Items.Add(new ToolStripSeparator());
         var fish=new ToolStripMenuItem("水滴里");
         foreach(string mode in new[]{"fish","face","none"}) {
             var item=new ToolStripMenuItem(mode=="fish"?"小鱼":mode=="face"?"表情":"什么都不放");
@@ -1558,8 +1636,12 @@ class Overlay : Board {
             fish.DropDownItems.Add(sub);
         }
         menu.Items.Add(fish);
+        menu.Items.Add("排成一排",null,delegate { Line(false); });
+        menu.Items.Add("排成一列",null,delegate { Line(true); });
+        menu.Items.Add(new ToolStripSeparator());
+        var show=menu.Items.Add("",null,delegate { Demo(!demo); });
         menu.Items.Add("退出",null,delegate { Close(); });
-        menu.Opening+=delegate { if(!demo) Dismiss(); tuck.Checked=prefs.tuck; roll.Checked=water.free; push.Checked=prefs.push; push.Enabled=water.free; toggle.Text=prefs.animate?"关掉动画":"打开动画"; show.Text=demo?"停止演示":"看演示"; };
+        menu.Opening+=delegate { if(!demo) Dismiss(); tuck.Checked=prefs.tuck; roll.Checked=water.free; push.Checked=prefs.push; push.Enabled=water.free; toggle.Checked=prefs.animate; show.Text=demo?"停止演示":"看演示"; };
         // 水滴不抢焦点，菜单就收不到「点了别处」，要自己把它放到前台，再盯着鼠标。
         var away=new Timer{Interval=30};
         menu.Opened+=delegate { Native.SetForegroundWindow(menu.Handle); away.Start(); };
@@ -1567,11 +1649,12 @@ class Overlay : Board {
         away.Tick+=delegate {
             if((Native.GetAsyncKeyState(1)<0 || Native.GetAsyncKeyState(2)<0) && !Inside(menu,Cursor.Position)) menu.Close();
         };
+        MenuSkin.Space(menu);
         ContextMenuStrip=menu;
     }
     static bool Inside(ToolStrip menu,Point p) {
         if(menu.Bounds.Contains(p)) return true;
-        foreach(ToolStripMenuItem item in menu.Items)
+        foreach(var item in menu.Items.OfType<ToolStripMenuItem>())
             if(item.HasDropDownItems && item.DropDown.Visible && Inside(item.DropDown,p)) return true;
         return false;
     }
@@ -2424,6 +2507,17 @@ class Overlay : Board {
         using(var bmp=w.Image()) bmp.Save(Path.Combine(folder,"拖动惯性.png"),ImageFormat.Png);
         w.DisposeFish();
         Face.Frames(folder);
+        using(var form=new Overlay("http://127.0.0.1:1/",Path.Combine(folder,"没有.json"),true)) {
+            var menu=form.ContextMenuStrip;
+            Action<ToolStripDropDown,string> shot=(m,name)=>{
+                m.CreateControl(); m.PerformLayout(); m.Size=m.GetPreferredSize(Size.Empty);
+                using(var bmp=new Bitmap(m.Width,m.Height)) { m.DrawToBitmap(bmp,new Rectangle(Point.Empty,m.Size)); bmp.Save(Path.Combine(folder,name),ImageFormat.Png); }
+            };
+            menu.Items[0].Select(); ((ToolStripMenuItem)menu.Items[2]).Checked=true; ((ToolStripMenuItem)menu.Items[5]).Checked=true;
+            foreach(ToolStripItem i in menu.Items) if(i is ToolStripMenuItem && i.Text=="") i.Text="看演示";
+            shot(menu,"菜单.png");
+            shot(menu.Items.OfType<ToolStripMenuItem>().First(i=>i.HasDropDownItems).DropDown,"菜单-水滴里.png");
+        }
         Console.WriteLine("{0} PNG",48+State.Scenes.Length*3+4+5+FishArt.All.Length+9+1+8);
     }
     [STAThread]

@@ -26,6 +26,7 @@ class FaceShape : FishShape {
     public new void Dispose() { base.Dispose(); if(pen!=null) pen.Dispose(); }
 }
 class Face : InkLayer, IDisposable {
+    const float Big=1.4f; // 画稿按球内尺寸画，显示时放大，道具可以稍微出球
     public enum Mood { Offline, Dry, Hit, Drag, Wait, Done, Link, Work, Low, Idle, Sleep }
     public Mood state;
     Mood next;
@@ -185,7 +186,7 @@ class Face : InkLayer, IDisposable {
     }
     public void Draw(Drop d,double z,double ox,double oy) {
         Load(d.id);
-        Prepare(d,z,ox,oy);
+        Prepare(d,z,ox,oy,64);
         var color=state==Mood.Offline?Color.FromArgb(82,84,90):Color.FromArgb((d.color>>16)/4,((d.color>>8)&255)/4,(d.color&255)/4);
         if(art.Count>0) Own(d,z,ox,oy,color); else Plain(d,z,ox,oy,color);
         g.Flush();
@@ -206,7 +207,7 @@ class Face : InkLayer, IDisposable {
             if(state==Mood.Sleep) dy+=.7f*Wave(pulse/1.35*Math.PI);
         }
         g.TranslateTransform((float)((d.x+dx-ox)*z-left),(float)((d.y+dy-oy)*z-top));
-        g.ScaleTransform((float)z,(float)z);
+        g.ScaleTransform((float)z*Big,(float)z*Big);
         g.RotateTransform(lean);
         if(state==Mood.Hit && !still) {
             g.RotateTransform(direction); g.ScaleTransform(1-(float)hit*.38f,1+(float)hit*.2f); g.RotateTransform(-direction);
@@ -267,7 +268,7 @@ class Face : InkLayer, IDisposable {
         if(m==Mood.Done && t<.55f) dy-=3*(float)Math.Sin(t*Math.PI/.55);
         if(m==Mood.Link && !speaker) dy+=wave*1.5f;
         g.TranslateTransform((float)((d.x+dx-ox)*z-left),(float)((d.y+dy-oy)*z-top));
-        g.ScaleTransform((float)z,(float)z);
+        g.ScaleTransform((float)z*Big,(float)z*Big);
         if(m==Mood.Hit) {
             float a=direction;
             g.RotateTransform(a); g.ScaleTransform(1-(float)hit*.38f,1+(float)hit*.2f); g.RotateTransform(-a);
@@ -352,12 +353,12 @@ class Face : InkLayer, IDisposable {
     static readonly string[] labels={"离线","用完","撞击","拖动","等你定","做完","协作","干活","低额度","空闲","睡着"};
     // 三家的画稿总览：每家两行，次序同 Names
     static void Sheets(string folder) {
-        foreach(int unit in new[]{26,34,104})
+        foreach(int unit in new[]{34,44,104})
         using(var sheet=new Bitmap(unit*12,unit*6))
         using(var canvas=Graphics.FromImage(sheet)) {
             for(int row=0;row<3;row++) {
                 var w=new Water{faces=true,showFish=false};
-                double z=unit/46.0;
+                double z=unit/60.0;
                 w.Resize(z); w.Apply(new State{providers=new[]{Owners[row]}},true);
                 var d=w.drops[0];
                 for(int i=0;i<Names.Length;i++) {
@@ -389,7 +390,7 @@ class Face : InkLayer, IDisposable {
             int row=0;
             foreach(string id in new[]{"claude","codex","antigravity","deepseek"}) {
                 var w=new Water{faces=true,showFish=false};
-                double z=unit/52.0;
+                double z=unit/60.0;
                 w.Resize(z); w.Apply(new State{providers=new[]{id}},true);
                 var d=w.drops[0];
                 for(int i=0;i<11;i++) {
@@ -466,7 +467,7 @@ class Face : InkLayer, IDisposable {
             samples.Add(copy);
             f.Draw(d,.5,0,0); check(copy.SequenceEqual(f.pixels),"repeat");
             for(int j=0;j<copy.Length;j++) if((uint)copy[j]>>24>210)
-                check(Water.Len(j%f.size+.5-f.size/2,j/f.size+.5-f.size/2)<=10,"glass");
+                check(Water.Len(j%f.size+.5-f.size/2,j/f.size+.5-f.size/2)<=10*Big,"glass");
         }
         // 连续空闲会自然入睡，额外分段累计十分钟纯空闲，防止睡眠掩盖眨眼耗电。
         int idleRest=0;
@@ -511,7 +512,7 @@ class Face : InkLayer, IDisposable {
         foreach(string n in Names) {
             f.force=n; f.Draw(d,1,0,0);
             for(int j=0;j<f.pixels.Length;j++) if((uint)f.pixels[j]>>24>210)
-                check(Water.Len(j%f.size+.5-f.size/2,j/f.size+.5-f.size/2)<=19.5,id+" glass "+n);
+                check(Water.Len(j%f.size+.5-f.size/2,j/f.size+.5-f.size/2)<=19.5*Big,id+" glass "+n);
             f.Draw(d,.65,0,0);
             var copy=(int[])f.pixels.Clone();
             foreach(var old in seen) check(old.Where((c,k)=>Math.Abs((int)((uint)c>>24)-(int)((uint)copy[k]>>24))+Math.Abs((c&255)-(copy[k]&255))>50).Count()>12,id+" distinct "+n+" vs "+Names[seen.IndexOf(old)]);
@@ -526,7 +527,7 @@ class Face : InkLayer, IDisposable {
                 if(f.Moving) { f.Update(d,false,false,null,true,1/60.0); if(j%6==0) f.Draw(d,1,0,0); } else rest++;
                 shown.Add(f.Name);
                 if(f.Moving && j%6==0) for(int q=0;q<f.pixels.Length;q++) if((uint)f.pixels[q]>>24>210)
-                    check(Water.Len(q%f.size+.5-f.size/2,q/f.size+.5-f.size/2)<=20.5,id+" moving glass "+f.Name);
+                    check(Water.Len(q%f.size+.5-f.size/2,q/f.size+.5-f.size/2)<=20.5*Big,id+" moving glass "+f.Name);
             }
             if(seconds>100) check(rest>=all*.75,id+" rest "+rest*100/all);
         };
