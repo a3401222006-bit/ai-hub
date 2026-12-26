@@ -101,6 +101,7 @@ export function sidePanel({ $, el, api, NAME, markdown, undoRun, readLocal, stor
     epoch++
     pick(false)
     opened = false
+    if (current) rest(current)
     ask.hidden = true
     if (menu.matches(':popover-open')) menu.hidePopover()
     maximize(false)
@@ -123,6 +124,7 @@ export function sidePanel({ $, el, api, NAME, markdown, undoRun, readLocal, stor
     current = sessions.get(id)
     current.wasRunning = running()
     root.append(current.box)
+    current.faint.forEach((v,i) => sections[i].classList.toggle('dim',v))
     badge()
     if (current.resume) show()
     else layout()
@@ -137,12 +139,25 @@ export function sidePanel({ $, el, api, NAME, markdown, undoRun, readLocal, stor
       box.append(pane)
       return pane
     })
-    const s = { id, box, panes, tab:0, docs:new Map(), runs:[], urls:new Set(), pending:new Map(), cache:new Map() }
+    const s = { id, box, panes, tab:0, docs:new Map(), faint:[true,true,false,true], runs:[], urls:new Set(), pending:new Map(), cache:new Map() }
     setupFiles(s)
     setupChanges(s)
     setupProducts(s)
     return s
   }
+  // 四个页签是所有会话共用的，哪个该淡每个会话自己记
+  function faint(s,i,empty) {
+    s.faint[i] = empty
+    if (s === current) sections[i].classList.toggle('dim',empty)
+  }
+  // 面板收起来，网页和音视频也停下；再打开时重新载入
+  function rest(s) {
+    if (s.product.querySelector('iframe,video,audio')) { s.displayed = null; s.product.replaceChildren() }
+    for (const d of s.docs.values()) if (!d.dirty && d.area?.querySelector('iframe,video,audio')) { d.failed = true; d.area.replaceChildren() }
+  }
+  window.addEventListener('beforeunload', e => {
+    if ([...sessions.values()].some(s => [...s.docs.values()].some(d => d.dirty))) e.preventDefault()
+  })
   function badge() {
     toggle.classList.toggle('has-news',!!current.news)
     toggle.classList.toggle('has-draft',[...current.docs.values()].some(d => d.dirty))
@@ -269,7 +284,7 @@ export function sidePanel({ $, el, api, NAME, markdown, undoRun, readLocal, stor
           paintChanges(s)
           paintProducts(s)
         } else {
-          sections[3].classList.toggle('dim', !data.items.length)
+          faint(s,3,!data.items.length)
           box.replaceChildren(...data.items.map(item => el('div','panel-task '+item.status,
             ({done:'✓ 已做完',doing:'● 正在做',todo:'○ 待办'})[item.status]+'　'+item.text)))
           if (!data.items.length) box.append(hint('AI 还没列任务。'))
@@ -427,7 +442,7 @@ export function sidePanel({ $, el, api, NAME, markdown, undoRun, readLocal, stor
   function list(s,dir,group) {
     request(s,'files?dir='+encode(dir),group,data => {
       delete group.dataset.failed
-      if (!dir) sections[2].classList.toggle('dim', !data.files.length)
+      if (!dir) faint(s,2,!data.files.length)
       group.replaceChildren()
       for (const f of data.files) {
         const path = dir ? dir+'/'+f.name : f.name
@@ -505,7 +520,10 @@ export function sidePanel({ $, el, api, NAME, markdown, undoRun, readLocal, stor
     if (!d || d.saving) return
     request(s,'file?path='+encode(d.path),d.box,data => {
       if (s.docs.get(d.path) !== d || d.saving) return
-      if (d.data?.hash === data.hash && !d.failed) return
+      if (d.data?.hash === data.hash && !d.failed) {
+        if (d.asked) { d.asked = null; d.note.textContent = ''; d.box.querySelector('.panel-latest')?.remove() }
+        return
+      }
       d.failed = false
       if (d.dirty || d.editor === document.activeElement) {
         d.latest = data
@@ -527,35 +545,45 @@ export function sidePanel({ $, el, api, NAME, markdown, undoRun, readLocal, stor
     })
   }
   function conflict(s,d) {
+    // 看的是哪一版，「采用」和「盖掉」就只对那一版；又变了要重新看
+    const latest = d.latest
+    if (d.asked === latest.hash) return
+    d.asked = latest.hash
+    d.box.querySelector('.panel-latest')?.remove()
     d.note.replaceChildren('文件变了。', button('看看新的', () => {
-      const latest = el('div','panel-latest')
-      latest.append(button('回去修改', () => latest.remove()),button('采用新版', () => {
+      const view = el('div','panel-latest')
+      view.append(row(button('回去修改', () => view.remove()),button('采用新版', () => {
         d.dirty = false
-        d.data = d.latest
+        d.data = latest
+        d.asked = null
         drawFile(s,d)
-      }))
-      if (d.latest.text != null) latest.append(codeView(d.latest.text,d.path))
-      else latest.append(hint('新版不是文字。'))
-      d.box.append(latest)
-    }),button('用我的盖掉', () => save(s,d,d.latest.hash)))
+        titles(s)
+      })))
+      if (latest.text != null) view.append(codeView(latest.text,d.path))
+      else view.append(hint('新版不是文字。'))
+      d.box.append(view)
+      view.querySelector('.panel-code')?.paint()
+    }),button('用我的盖掉', () => save(s,d,latest.hash)))
   }
   async function save(s,d,hash = d.data.hash) {
     if (d.saving || !d.dirty || !opened || s !== current) return
     if (s.docs.get(d.path) !== d) return
-    const version = epoch, text = d.editor.value
+    const text = d.editor.value
     d.saving = true
     d.save.disabled = true
     try {
       const result = await api('/api/threads/'+s.id+'/file',{path:d.path,hash,text},'POST')
-      if (version !== epoch) return
+      // 中途关了面板、切了会话也要记下来，不然回来会把自己存的当成别人改的
       Object.assign(d.data,result,{text})
+      d.asked = null
+      d.box.querySelector('.panel-latest')?.remove()
       d.dirty = d.editor.value !== text
       d.save.hidden = !d.dirty
       d.note.textContent = '已保存'
       titles(s)
     } catch (e) {
-      if (version !== epoch) return
       d.note.textContent = e.message
+      d.asked = null
       d.saving = false
       if (e.status === 409) checkFile(s,d)
     } finally {
@@ -571,6 +599,7 @@ export function sidePanel({ $, el, api, NAME, markdown, undoRun, readLocal, stor
     d.editor = null
     d.scroll = null
     if (f.truncated) d.note.textContent = '只显示开头，不能改。'
+    else if (f.mixed) d.note.textContent = '这份文件里有两种换行，改了会弄乱，只能看。'
     if (f.text != null) {
       const rendered = ['markdown','html','csv','image'].includes(f.kind) && (f.url || ['markdown','csv'].includes(f.kind))
       if (rendered) tools.append(button(d.raw ? '看预览' : '看原文', () => {
@@ -594,7 +623,7 @@ export function sidePanel({ $, el, api, NAME, markdown, undoRun, readLocal, stor
         d.scroll()
       }
       showCode()
-      if (!f.truncated) tools.append(button('编辑', e => {
+      if (!f.truncated && !f.mixed) tools.append(button('编辑', e => {
         const editor = d.editor = el('textarea','panel-editor')
         editor.value = f.text
         editor.wrap = 'off'
@@ -626,7 +655,7 @@ export function sidePanel({ $, el, api, NAME, markdown, undoRun, readLocal, stor
           } else drawFile(s,d)
         }))
         editor.oninput = () => {
-          d.dirty = editor.value !== f.text.replace(/\r\n?/g,'\n')
+          d.dirty = editor.value !== d.data.text.replace(/\r\n?/g,'\n')
           saveBtn.hidden = !d.dirty
           titles(s)
         }
@@ -717,7 +746,7 @@ export function sidePanel({ $, el, api, NAME, markdown, undoRun, readLocal, stor
     filter(true)
   }
   function paintChanges(s) {
-    sections[1].classList.toggle('dim',!s.runs.length)
+    faint(s,1,!s.runs.length)
     const cards = s.one ? s.runs.slice(0,1) : s.runs
     const nodes = cards.map(r => {
       const key = JSON.stringify(r)
@@ -843,7 +872,7 @@ export function sidePanel({ $, el, api, NAME, markdown, undoRun, readLocal, stor
       s.displayed = null
       s.product.replaceChildren()
     }
-    sections[0].classList.toggle('dim',!paths.length)
+    faint(s,0,!paths.length)
     const x = s.gallery.scrollLeft
     s.gallery.replaceChildren(...paths.map(path => {
       const b = button(path.split('/').at(-1), () => s.openProduct(path))
@@ -946,7 +975,10 @@ export function sidePanel({ $, el, api, NAME, markdown, undoRun, readLocal, stor
     choices.id = 'panel-urls-'+crypto.randomUUID()
     for (const url of s.urls) choices.append(new Option(url,url))
     address.setAttribute('list',choices.id)
-    address.value = f.path // 真地址带一长串随机字，只在里面用
+    const kept = s.view?.path === f.path ? s.view : s.view = { path:f.path, address:f.path, size:0 }
+    address.value = kept.address // 真地址带一长串随机字，只在里面用
+    // 不许弹窗、不许把整个总管带走
+    frame.setAttribute('sandbox','allow-scripts allow-same-origin allow-forms allow-modals')
     frame.title = f.path
     frame.referrerPolicy = 'no-referrer'
     const external = button('在浏览器里打开', () => window.open(current,'_blank','noopener,noreferrer'),'outside')
@@ -959,6 +991,7 @@ export function sidePanel({ $, el, api, NAME, markdown, undoRun, readLocal, stor
         pick(false)
         point.hidden = url.origin !== origin
         frame.src = current = url.href
+        kept.address = text
         address.setCustomValidity('')
       } catch { address.setCustomValidity('请填本机地址或 HTTPS 网址。'); address.reportValidity() }
     }
@@ -967,7 +1000,7 @@ export function sidePanel({ $, el, api, NAME, markdown, undoRun, readLocal, stor
     const widths = el('div','panel-seg'), viewport = el('div','panel-viewport')
     widths.setAttribute('role','group')
     widths.setAttribute('aria-label','按多宽来看')
-    let size = 0
+    let size = kept.size
     // 面板比要看的宽度窄时，整页等比缩小，看到的还是那个宽度下的排版
     const fit = () => {
       const scale = size ? Math.min(1,viewport.clientWidth/size) : 1
@@ -978,11 +1011,11 @@ export function sidePanel({ $, el, api, NAME, markdown, undoRun, readLocal, stor
     }
     for (const [name,value,icon] of [['跟面板一样宽',0,'fit'],['手机宽度',390,'phone'],['平板宽度',768,'tablet'],['电脑宽度',1280,'screen']]) {
       const b = button(name, () => {
-        size = value
+        size = kept.size = value
         fit()
         for (const x of widths.children) x.setAttribute('aria-pressed',x === b)
       },icon)
-      b.setAttribute('aria-pressed',!value)
+      b.setAttribute('aria-pressed',value === size)
       widths.append(b)
     }
     form.append(button('刷新',load,'refresh'),address,choices,widths,point,external)
@@ -1007,10 +1040,12 @@ export function sidePanel({ $, el, api, NAME, markdown, undoRun, readLocal, stor
         e.source !== picking.frame.contentWindow || e.origin !== picking.origin) return
     const d = e.data
     if (d?.hub === 'pick-cancel') return pick(false)
-    if (d?.hub !== 'pick' || ![d.tag,d.text,d.selector,d.path].every(v => typeof v === 'string')) return
-    const path = d.path || picking.path
+    if (d?.hub !== 'pick' || ![d.tag,d.text,d.selector].every(v => typeof v === 'string')) return
+    // 网页自己也能发这种消息，只收短的一行，文件名用我们自己记的
+    const [tag,text,selector] = [[d.tag,30],[d.text,120],[d.selector,200]].map(([v,n]) => v.replace(/\s+/g,' ').trim().slice(0,n))
+    const path = picking.path
     pick(false)
-    insert(path+' 中的 <'+d.tag+'> '+d.text+'\n选择器：'+d.selector)
+    insert(path+' 中的 <'+tag+'> '+text+'\n选择器：'+selector)
   })
   layout()
   return { session, keydown, finished, link, fileButton }

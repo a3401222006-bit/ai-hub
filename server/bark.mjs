@@ -14,7 +14,9 @@ export function address(value){
     if(url.protocol!=='https:'&&!(url.protocol==='http:'&&url.hostname==='127.0.0.1'))return null
     const parts=url.pathname.split('/').filter(Boolean)
     // Bark 复制的地址在密钥后面还带着示例文字。自建地址可以在密钥前加目录。
-    const index=url.hostname==='api.day.app'?0:parts.length-1
+    // 分不清哪段是密钥就不收，免得把密钥当成目录发出去。
+    const index=url.hostname==='api.day.app'?0:parts.length===1?0:parts.findIndex(p=>/^[A-Za-z0-9]{20,}$/.test(p))
+    if(index<0)return null
     const key=decodeURIComponent(parts[index]||'')
     if(!/^[\w-]+$/.test(key))return null
     return {server:url.origin+parts.slice(0,index).map(p=>'/'+p).join(''),key}
@@ -101,7 +103,7 @@ export class Bark{
   current(){
     return new Map(this.inbox().map(item=>[JSON.stringify([item.threadId,item.runId,item.kind,item.at]),item]))
   }
-  async deliver(message,retry=true,test=false){
+  async deliver(message,retry=true,test=false,ids=[]){
     const target=this.target
     if(!target)return
     const signal=AbortSignal.any([this.controller.signal,AbortSignal.timeout(5000)])
@@ -110,7 +112,7 @@ export class Bark{
     try{ok=!!await this.send(target.server+'/push',payload,signal)}catch{}
     if(target!==this.target||this.controller.signal.aborted)return
     this.last={at:this.now(),ok,message:ok?'已发出':retry?'没发出去，30 秒后再试一次。':'还是没发出去，请检查地址和网络。'}
-    if(!ok&&retry)this.retries.push({at:this.now()+30000,message,test})
+    if(!ok&&retry)this.retries.push({at:this.now()+30000,message,test,ids})
   }
   test(){return this.deliver({title:'AI 总管',body:'收到这条通知就可以了。'},true,true)}
   tick(){
@@ -119,14 +121,19 @@ export class Bark{
     const away=!this.online()||now-this.activeAt>=120000
     const allowed=s.barkWhen==='always'||away
     const jobs=[]
+    const current=this.enabled?this.current():new Map()
     this.retries=this.retries.filter(r=>{
       if(!r.test&&!s.bark)return false
       if(now<r.at)return true
-      if(r.test||allowed&&!silent)jobs.push(this.deliver(r.message,false,r.test))
+      if(r.test){jobs.push(this.deliver(r.message,false,true));return false}
+      if(!allowed)return false
+      // 这半分钟里可能已经处理掉了，只补还没看的；赶上安静时段，等你处理的留到结束再说
+      const left=r.ids.filter(id=>current.has(id))
+      if(silent){for(const id of left)if(current.get(id).kind==='needs_you')this.pending.set(id,{since:r.at-30000,held:true})}
+      else if(left.length)jobs.push(this.deliver(notice(left.map(id=>current.get(id)),left.length>1),false))
       return false
     })
     if(!this.enabled)return Promise.all(jobs)
-    const current=this.current()
     for(const id of this.pending.keys())if(!current.has(id))this.pending.delete(id)
     for(const id of current.keys())if(!this.known.has(id))this.pending.set(id,{since:now})
     this.known=new Set(current.keys())
@@ -153,7 +160,7 @@ export class Bark{
     const dispatch=(ids,summary)=>{
       const items=ids.map(id=>current.get(id))
       for(const id of ids)this.pending.delete(id)
-      jobs.push(this.deliver(notice(items,summary)))
+      jobs.push(this.deliver(notice(items,summary),true,false,ids))
     }
     if(held.length)dispatch(held,true)
     // 同一分钟里已经发出去的收不回来，超过三条后把剩下的攒到这一分钟结束。

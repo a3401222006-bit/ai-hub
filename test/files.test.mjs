@@ -205,3 +205,11 @@ test('桌面版清单的「往前一步」接在上一份后面算',async t=>{
   const id=(await app.req({path:'/api/threads'})).json().threads[0].id
   assert.deepEqual((await app.req({path:'/api/threads/'+id+'/tasks'})).json().items.map(x=>x.status),['done','done','doing'])
 })
+
+test('一份文件里两种换行混着，只给看，不让存',async t=>{
+  const {put,req}=await project(t)
+  put('mix.sh','a\r\nb\nc\n')
+  const f=(await req('file?path=mix.sh')).json()
+  assert.equal(f.mixed,true)
+  assert.equal((await req('file',{path:'mix.sh',hash:f.hash,text:'x'})).status,403)
+})

@@ -45,7 +45,7 @@ function picker(){
       parts.unshift(p.localName+':nth-child('+(Array.prototype.indexOf.call(p.parentNode.children,p)+1)+')')
     }
     const path=decodeURIComponent(location.pathname.split('/').slice(2).join('/'))
-    parent.postMessage({hub:'pick',tag,text:(el.innerText||el.textContent||'').trim().slice(0,200),selector:parts.join(' > '),path},'*')
+    parent.postMessage({hub:'pick',tag,text:(el.innerText||el.textContent||'').trim().replace(/\s+/g,' ').slice(0,120),selector:parts.join(' > '),path},'*')
   },true)
   addEventListener('keydown',event=>{
     if(on&&event.key==='Escape'){
@@ -75,36 +75,33 @@ function range(header,size){
 export class Preview{
   constructor(relative,hidden){this.relative=relative;this.hidden=hidden}
   folders=new Map()
-  tokens=new Map()
   async url(box,file,load){
     if(this.closed||this.hidden(file))return
-    if(!this.server){
-      this.server=createServer((req,res)=>this.serve(req,res).catch(e=>{
+    let entry=this.folders.get(box.root)
+    if(!entry){
+      // 每个文件夹单独一个端口：浏览器按端口分开存网页的数据，一个项目的网页读不到另一个项目的。
+      entry={box,token:randomBytes(32).toString('hex'),blobs:new Map()}
+      entry.server=createServer((req,res)=>this.serve(entry,req,res).catch(e=>{
         if(res.headersSent)return res.destroy()
         res.writeHead(e.status===403?403:404).end()
       }))
-      this.server.listen(0,'127.0.0.1')
-      this.ready=once(this.server,'listening')
-    }
-    await this.ready
-    let entry=this.folders.get(box.root)
-    if(!entry){
-      entry={box,token:randomBytes(32).toString('hex'),blobs:new Map()}
+      entry.server.listen(0,'127.0.0.1')
+      entry.ready=once(entry.server,'listening')
       this.folders.set(box.root,entry)
-      this.tokens.set(entry.token,entry)
     }
+    await entry.ready
+    if(this.closed)return
     if(load)entry.blobs.set(file,load)
-    return 'http://127.0.0.1:'+this.server.address().port+'/'+entry.token+'/'+file.split('/').map(encodeURIComponent).join('/')
+    return 'http://127.0.0.1:'+entry.server.address().port+'/'+entry.token+'/'+file.split('/').map(encodeURIComponent).join('/')
   }
-  async serve(req,res){
+  async serve(entry,req,res){
     res.setHeader('Cache-Control','no-store')
     res.setHeader('X-Content-Type-Options','nosniff')
     res.setHeader('Referrer-Policy','no-referrer')
     if(req.headers.host!=='127.0.0.1:'+req.socket.localPort)return res.writeHead(403).end()
     if(!['GET','HEAD'].includes(req.method))return res.writeHead(405).end()
     const [,token,...parts]=req.url.split('?')[0].split('/')
-    const entry=this.tokens.get(token)
-    if(!entry||!req.url.startsWith('/'))return res.writeHead(404).end()
+    if(token!==entry.token||!req.url.startsWith('/'))return res.writeHead(404).end()
     let file
     try{file=this.relative(decodeURIComponent(parts.join('/')))}catch{return res.writeHead(403).end()}
     if(this.hidden(file))return res.writeHead(403).end()
@@ -148,11 +145,12 @@ export class Preview{
   }
   async stop(){
     this.closed=true
-    if(!this.server)return
-    await this.ready.catch(()=>{})
-    this.tokens.clear()
+    const all=[...this.folders.values()]
     this.folders.clear()
-    this.server.closeAllConnections()
-    await new Promise(resolve=>this.server.close(resolve))
+    await Promise.all(all.map(async({server,ready})=>{
+      await ready.catch(()=>{})
+      server.closeAllConnections()
+      await new Promise(resolve=>server.close(resolve))
+    }))
   }
 }

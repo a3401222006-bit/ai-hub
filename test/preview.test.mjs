@@ -10,7 +10,7 @@ async function preview(t){
   const put=(name,bytes)=>writeFile(path.join(cwd,name),bytes)
   put('网页.html',html)
   put('中文.mp4','0123456789')
-  for(const name of ['.env.local','KEY.PEM','id_rsa.pub','.git/config','.ENV','nested/.env'])put(name,'secret')
+  for(const name of ['.env.local','KEY.PEM','id_rsa.pub','.npmrc','id_ed25519','credentials.json','a/server.key','.git/config','.ENV','nested/.env'])put(name,'secret')
   writeLines(claudePath(env.sourceHome,'p','view.jsonl'),[
     {type:'user',uuid:'u',cwd,timestamp:'2026-01-01T00:00:00Z',message:{content:'看网页'}}
   ])
@@ -64,7 +64,23 @@ test('中文名、媒体类型、范围和只读请求',async t=>{
 
 test('拒绝隐私文件和各种越界路径',async t=>{
   const {get}=await preview(t)
-  for(const name of ['.env.local','KEY.PEM','id_rsa.pub','.git/config','.ENV','nested/.env','../x','%2e%2e/x','%5c%5c%3f%5cC%3A','x%3Astream','NUL','a%20/x','a./x','ID_RSA~1','%00','%ff','%2fetc']){
+  for(const name of ['.env.local','KEY.PEM','id_rsa.pub','.npmrc','id_ed25519','credentials.json','a/server.key','.git/config','.ENV','nested/.env','../x','%2e%2e/x','%5c%5c%3f%5cC%3A','x%3Astream','NUL','a%20/x','a./x','ID_RSA~1','%00','%ff','%2fetc']){
     assert.equal((await get(name)).status,403,name)
   }
+})
+test('每个文件夹单独端口，别的端口认不出这边的令牌',async t=>{
+  const env=makeEnv(),ids=[]
+  for(const name of ['甲','乙']){
+    const cwd=path.join(env.root,name)
+    writeFile(path.join(cwd,'a.html'),'<p>'+name)
+    writeLines(claudePath(env.sourceHome,'p',name+'.jsonl'),[{type:'user',uuid:name,cwd,timestamp:'2026-01-01T00:00:00Z',message:{content:name}}])
+  }
+  let app
+  t.after(async()=>{await app?.close();env.cleanup()})
+  app=await startApp(env)
+  for(const x of (await app.req({path:'/api/threads'})).json().threads)
+    ids.push(new URL((await app.req({path:'/api/threads/'+x.id+'/file?path=a.html'})).json().url))
+  assert.notEqual(ids[0].port,ids[1].port)
+  assert.equal((await rawRequest(+ids[0].port,{path:ids[1].pathname})).status,404)
+  assert.equal((await rawRequest(+ids[1].port,{path:ids[1].pathname})).status,200)
 })

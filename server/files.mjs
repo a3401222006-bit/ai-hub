@@ -1,6 +1,7 @@
 import fs from 'node:fs/promises'
 import {constants} from 'node:fs'
 import path from 'node:path'
+import os from 'node:os'
 import {createHash,randomUUID} from 'node:crypto'
 import {setImmediate as pause} from 'node:timers/promises'
 import {execFile} from 'node:child_process'
@@ -26,7 +27,8 @@ function relative(s){
   }
   return parts.join('/')
 }
-const privateName=/^(\.env.*|.*\.pem|id_rsa.*|\.git)$/i
+// 预览里的网页会跑脚本，这些一律不给它读：点开头的（设置、密钥多半在里面）和常见的密钥文件
+const privateName=/^(\.(?!hub-blob$).*|.*\.(pem|key|p12|pfx|ppk|kdbx)|id_(rsa|dsa|ecdsa|ed25519).*|credentials?(\..*)?|secrets?(\..*)?)$/i
 const hidden=file=>file.split('/').some(x=>privateName.test(x))
 const nativeDir=/^\.(claude|codex|gemini|ai-hub)$/i
 async function inspect(file){
@@ -206,9 +208,13 @@ async function read(box,file,preview){
     const decoded=media(ext)&&ext!=='.svg'?null:decode(data,truncated)
     if(decoded){
       const {encoding,bom,text,eol}=decoded
-      Object.assign(view,{encoding,bom:!!bom,text,eol})
+      // 一份文件里两种换行混着，存的时候没法原样放回去，只给看
+      const mixed=new Set(text.match(/\r\n?|\n/g)).size>1
+      Object.assign(view,{encoding,bom:!!bom,text,eol,...mixed&&{mixed}})
     }else if(!media(ext))view.kind='binary'
-    if(preview&&!hidden(file)&&(!decoded||kind==='html'||kind==='image'))view.url=await preview.url(box,file)
+    const home=os.homedir().toLowerCase()===box.root.toLowerCase()
+    // 整个用户文件夹都在脚下时，不让网页跑起来
+    if(preview&&!hidden(file)&&!(home&&kind==='html')&&(!decoded||kind==='html'||kind==='image'))view.url=await preview.url(box,file)
     return {view,info,data}
   }finally{await fd.close()}
 }
@@ -222,7 +228,7 @@ async function save(chat,box,file,body){
     if(typeof body.text!=='string'||!body.text.isWellFormed())throw new HubError(400,'bad_request','请填要保存的文字。')
     const {view,info,data}=await read(box,file)
     if(view.hash!==body.hash)throw conflict()
-    if(view.truncated||view.text==null||mask(view.text)!==view.text)throw new HubError(403,'read_only','这个文件太大、含有遮住的内容，或不是文字，只能看。')
+    if(view.truncated||view.mixed||view.text==null||mask(view.text)!==view.text)throw new HubError(403,'read_only','这个文件太大、含有遮住的内容、换行混着两种，或不是文字，只能看。')
     const text=body.text.replace(/\r\n?|\n/g,view.eol)
     const bytes=view.encoding==='gbk'?await encodeGBK(text):Buffer.from(text,view.encoding==='utf-8'?'utf8':'utf16le')
     if(view.encoding==='utf-16be')bytes.swap16()
