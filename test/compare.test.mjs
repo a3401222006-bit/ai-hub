@@ -94,6 +94,7 @@ test('校验、并行只读、选定和接着聊',async t=>{
   await waitUntil(()=>calls.length===3)
   assert.equal(chat.folders.size,0)
   assert.ok(calls.every(o=>o.readOnly&&o.cwd===question.cwd))
+  assert.deepEqual(calls.map(o=>[o.provider,/不要写实施计划/.test(o.text)]),[['claude',false],['codex',false],['antigravity',true]])
   const [a,b]=calls
   assert.equal((await req(url+'/pick',{provider:a.provider})).status,409)
   assert.equal((await req('threads/'+b.threadId+'/send',{text:'继续'})).status,409)
@@ -109,6 +110,7 @@ test('校验、并行只读、选定和接着聊',async t=>{
   assert.equal((await req('threads/'+a.threadId+'/run')).canSend,true)
   assert.equal((await req('threads/'+a.threadId+'/send',{text:'继续'})).status,202)
   assert.ok(!calls.at(-1).readOnly)
+  assert.doesNotMatch(calls.at(-1).text,/实施计划/)
   assert.ok(snapshots)
   assert.equal(db.prepare('SELECT count(*) n FROM runs WHERE before_ref IS NOT NULL').get().n,0)
 })
