@@ -379,7 +379,7 @@ class Card : QuietForm {
             if(d==null) draft=new Draft();
             else if(!drafts.TryGetValue(d.id,out draft)) drafts[d.id]=draft=new Draft();
             loading=true; input.Text=draft.text; input.SelectionStart=input.TextLength; loading=false;
-            lines=Math.Min(3,1+draft.text.Split('\n').Length);
+            lines=Math.Min(3,draft.text.Split('\n').Length);
         }
         if(!draft.sending && DateTime.UtcNow>=draft.until) draft.status="";
         layout=new LayoutCard(state,drops,d,preview,z,draft,lines);
