@@ -13,10 +13,10 @@
 </head>
 <body>
 <aside id="side" aria-label="会话">
-  <header><strong>AI 总管</strong><button id="newchat" type="button">新会话</button><button id="settings-btn" type="button">设置</button></header>
+  <header><strong>AI 总管</strong><button id="newchat" title="新会话（Ctrl+Shift+O）" type="button">新会话</button><button id="settings-btn" type="button">设置</button></header>
   <button id="inbox-btn" type="button" hidden aria-haspopup="dialog"></button>
   <button id="flows-btn" type="button">AI 之间</button>
-  <label class="search"><span class="vh">搜索会话</span><input id="q" type="search" placeholder="搜索会话和内容" autocomplete="off"></label>
+  <label class="search"><span class="vh">搜索会话</span><input id="q" type="search" placeholder="搜索会话和内容（Ctrl+K）" autocomplete="off"></label>
   <div class="filters" id="filters" role="group" aria-label="按 AI 筛选"></div>
   <div class="filters" id="tag-filter" role="group" aria-label="按标签筛选" hidden></div>
   <label class="check"><input id="all" type="checkbox"> 显示定时和已归档</label>
@@ -129,10 +129,10 @@
         <select id="who" aria-label="谁来答"></select>
         <select id="model" aria-label="选择模型"><option value="">默认模型</option></select>
         <select id="effort" aria-label="选择强度" hidden><option value="">默认强度</option></select>
-        <label class="check" id="cooperate"><input type="checkbox" id="auto-review"> 自动复核</label>
+        <label class="check" id="cooperate" title="也可以在设置里改"><input type="checkbox" id="auto-review"> 自动复核（所有会话）</label>
         <span id="group-state" role="status" hidden></span>
         <div class="acts">
-          <button id="stop" type="button" hidden>停止</button>
+          <button id="stop" title="Esc" type="button" hidden>停止</button>
           <select id="mode" aria-label="运行中发送方式" hidden></select>
           <button id="send" type="submit">发送</button>
         </div>

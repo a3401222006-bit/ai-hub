@@ -1,5 +1,6 @@
+import { tool, states, canStop, encodeDrafts, decodeDrafts } from '/ui.js';
 import { settings, initSettings, roles } from '/settings.js';
-import { markdown } from '/md.js';
+import { markdown, copyButton, codeBlock } from '/md.js';
 import { drawQuota } from '/quota.js';
 import { filename } from '/filename.js';
 const $ = id => document.getElementById(id);
@@ -9,18 +10,22 @@ const FROM = { review: '复核', app: '', ask_gpt: '派活', ask_gemini: '派活
 const PROVIDERS = ['claude', 'codex', 'antigravity'];
 const FORCEABLE = new Set(['no_snapshot', 'recently_active', 'desktop_session', 'changed_since']);
 const FILE_ST = { A: '新增', M: '修改', D: '删除' };
-// 工具名换成人话；没列到的保留原名
-const TOOL = { Bash: '运行命令', PowerShell: '运行命令', CommandExecution: '运行命令', run_command: '运行命令', Read: '读文件', view_file: '读文件', Edit: '改文件', Write: '写文件', FileChange: '改文件', write_to_file: '写文件', write_file: '写文件', read_file: '读文件', edit_file: '改文件', run_shell_command: '运行命令', replace_file_content: '改文件', Grep: '搜索', Glob: '找文件', grep_search: '搜索', list_dir: '看目录', WebSearch: '搜网页', WebFetch: '读网页', ImageView: '看图片', Agent: '派子 agent', ToolSearch: '找工具', SendUserFile: '发文件' };
-const tool = n => TOOL[n] || (n || '工具').replace(/^mcp__(.+?)__/, (_, s) => (/^[0-9a-f-]{36}$/.test(s) ? '' : s.replace(/^plugin_/, '') + '：'));
 const stripReq = s => (s || '').replace(/^<USER_REQUEST>\n?(?:\/plan )?|\n?<\/USER_REQUEST>[\s\S]*$/g, '');
 const S = {
   threads: [], cur: null, thread: null, items: [], older: false, newer: false,
   filter: '', q: '', busy: false, token: 0,
-  newChat: false, newProvider: '', newCwd: '',
-  options: null, optErr: '', run: null, running: new Set(), drafts: new Map(), inflight: new Set(), pending: [], hold: null,
+  newChat: false, newProvider: '', newCwd: readLocal('cwd'),
+  options: null, optErr: '', run: null, running: new Set(), drafts: decodeDrafts(readLocal('drafts')), inflight: new Set(), pending: [], hold: null,
   flowView: '', flowId: null, flow: null, flows: null, flowExpanded: new Set(), fromFlow: null
 };
 const el = (tag, cls, text) => { const n = document.createElement(tag); if (cls) n.className = cls; if (text != null) n.textContent = text; return n };
+function readLocal(key) {
+  try { return localStorage.getItem('hub:' + key) || '' } catch { return '' }
+}
+function storeLocal(key, value) {
+  try { localStorage.setItem('hub:' + key, value) } catch { }
+}
+S.newGroup = S.drafts.get('__new__')?.group;
 const reviewEl = el('div');
 const liveEl = el('div'), pendEl = el('div'), runFootEl = el('div'); liveEl.id = 'live'; pendEl.id = 'pending'; runFootEl.id = 'run-foot';
 // 按 key 复用节点：sig 没变就原样留着（选中、展开、滚动都不受影响），变了才更新或重建。parent 里只放这里管的节点。
@@ -83,19 +88,46 @@ const setErr = msg => { const n = $('err'); n.hidden = !msg; n.textContent = msg
 
 /* ---- 左栏 ---- */
 function row(t, sub, onclick) {
-  const b = el('button', 'row p-' + t.provider + (S.running.has(t.id) ? ' running' : ''));
+  const b = el('button', 'row p-' + t.provider);
   b.type = 'button'; b.dataset.id = t.id;
   const name = el('b'), dot = el('span', 'live-dot');
-  dot.setAttribute('aria-label', '正在运行'); dot.title = '正在运行';
+  dot.setAttribute('role', 'img');
   name.append(el('span', 'dot p-' + t.provider), el('span', 't-name', t.title || '未命名'), dot);
   b.append(name);
   if (t.tags?.length) b.append(el('span', 'tags', t.tags.map(tag => '#' + tag).join(' ')));
-  const s = el('small'); s.append(...sub); b.append(s); b.onclick = onclick; return b;
+  const s = el('small'); s.append(...sub); b.append(s); b.onclick = onclick; updateRow(b); return b;
+}
+const stateLabels = { running: '正在运行', needs_you: '要你定', error: '出了错', done: '做完没看' };
+let marks = new Map();
+function updateRow(row) {
+  const id = row.dataset.id, kind = marks.get(id) || '';
+  if ((row.dataset.state || '') === kind) return;
+  row.dataset.state = kind;
+  row.classList.toggle('running', kind === 'running');
+  const dot = row.querySelector('.live-dot');
+  dot.title = stateLabels[kind] || '';
+  dot.setAttribute('aria-label', dot.title);
+  dot.textContent = { needs_you: '!', error: '×' }[kind] || '';
+}
+function updateMarks() {
+  const next = states(itemsToRead, S.running);
+  const previous = marks;
+  marks = next;
+  for (const { node } of listCache.values()) {
+    const id = node.dataset.id;
+    if (id && previous.get(id) !== next.get(id)) updateRow(node);
+  }
 }
 function setRunning(id, on) {
-  const had = S.running.has(id);
-  if (on) S.running.add(id); else S.running.delete(id);
-  if (had !== on) for (const r of $('list').querySelectorAll('.row')) if (r.dataset.id === id) r.classList.toggle('running', on);
+  if (S.running.has(id) === on) return;
+  if (on) { S.running.add(id); marks.set(id, 'running') }
+  else { S.running.delete(id); marks = states(itemsToRead, S.running) }
+  if (!S.results) {
+    const row = listCache.get('r:' + id)?.node;
+    if (row) updateRow(row);
+  } else {
+    for (const { node } of listCache.values()) if (node.dataset.id === id) updateRow(node);
+  }
 }
 const listCache = new Map();
 function renderList() {
@@ -123,14 +155,13 @@ function renderList() {
   }
   reconcile(list, entries, listCache);
   // 当前项和运行中的标记不进 sig（它们变得勤），这里单独对一遍：只碰有变化的行
-  if (S.results) {
-    for (const r of list.querySelectorAll('.row')) { r.classList.toggle('running', S.running.has(r.dataset.id)); if (r.dataset.id === S.cur) r.setAttribute('aria-current', 'true'); else r.removeAttribute('aria-current') }
-    return;
+  for (const { node } of listCache.values()) {
+    if (!node.dataset.id) continue;
+    const current = node.dataset.id === S.cur;
+    if (current !== node.hasAttribute('aria-current')) {
+      if (current) node.setAttribute('aria-current', 'true'); else node.removeAttribute('aria-current');
+    }
   }
-  for (const r of list.querySelectorAll('.row.running')) if (!S.running.has(r.dataset.id)) r.classList.remove('running');
-  for (const id of S.running) listCache.get('r:' + id)?.node.classList.add('running');
-  for (const r of list.querySelectorAll('[aria-current]')) if (r.dataset.id !== S.cur) r.removeAttribute('aria-current');
-  listCache.get('r:' + S.cur)?.node.setAttribute('aria-current', 'true');
 }
 function renderFilters() {
   const f = $('filters'); f.replaceChildren();
@@ -226,9 +257,12 @@ function renderNewChat() {
   chat.setAttribute('aria-pressed', String(selected() === 'group'));
   chat.onclick = () => choose('group');
   box.append(chat);
-  if (selected() === 'group') groupFields($('new-members'), groupInfo(), g => { S.newGroup = g; renderGroup() });
+  if (selected() === 'group') groupFields($('new-members'), groupInfo(), g => {
+    S.newGroup = g; remember('__new__'); renderGroup();
+  });
 }
 function openNewChat() {
+  storeLocal('thread', '__new__');
   saveDraft(); saveView();
   leaveFlows(); dropHold();
   ++S.token;
@@ -244,9 +278,11 @@ function openNewChat() {
 }
 
 /* ---- 对话 ---- */
+const toolFailed = i => /error|fail/i.test(i.toolStatus || '');
 function toolNode(i) {
-  const d = el('details'), bad = /error|fail/i.test(i.toolStatus || ''), s = el('summary', bad ? 'bad' : '', (i.kind === 'thinking' ? '思考' : tool(i.toolName)) + (bad ? '（出错）' : ''));
+  const d = el('details'), bad = toolFailed(i), s = el('summary', bad ? 'bad' : '', (i.kind === 'thinking' ? '思考' : tool(i.toolName)) + (bad ? '（出错）' : ''));
   d.append(s);
+  if (i.kind === 'tool' && tool(i.toolName) === '其他工具') d.append(el('div', 'note', i.toolName));
   d.ontoggle = () => {
     if (!d.open || d.dataset.done) return; d.dataset.done = 1;
     const fill = x => { d.querySelectorAll('pre').forEach(p => p.remove()); for (const v of i.kind === 'thinking' ? [x.text] : [x.toolInput, x.toolOutput]) if (v) d.append(el('pre', '', v)) };
@@ -283,6 +319,10 @@ function toolGroup(items, old) {
   for (const i of items) { names.push(i.kind === 'thinking' ? '思考' : tool(i.toolName)); g.append(toolNode(i)) }
   const c = new Map(); for (const n of names) c.set(n, (c.get(n) || 0) + 1);
   g.firstChild.textContent = [...c].map(([n, k]) => k > 1 ? `${n} ×${k}` : n).join('、');
+  if (items.some(toolFailed)) {
+    g.firstChild.append('（有出错）');
+    g.firstChild.classList.add('bad');
+  }
   if (old) { // 组里多了一条工具记录要重画，用户展开着的别合上
     g.open = old.open;
     const was = old.querySelectorAll(':scope > details');
@@ -291,11 +331,17 @@ function toolGroup(items, old) {
   return g;
 }
 function messageNode(i, showWho) {
-  const user = i.author === 'user', feedback = user && reviewAuthor(userMessage(i.text));
+  const user = i.author === 'user', intro = user && document.createDocumentFragment();
+  const text = user ? userMessage(i.text, intro) : i.text || '', feedback = user && reviewAuthor(text);
   const m = el('article', feedback ? 'msg feedback' : `msg ${i.author} p-${i.author}`); m.dataset.ord = i.ord;
   if (showWho) { const w = el('div', 'who'); w.append(el('b', '', feedback || NAME[i.author] || i.author), ' ' + time(i.createdAt)); m.append(w) }
-  const b = el('div', 'body'); b.append(markdown(user ? userMessage(i.text, m) : stripReq(i.text))); m.append(b);
-  if (user || PROVIDERS.includes(i.author)) branchButton(m, i.id);
+  const b = el('div', 'body');
+  if (user) m.append(intro);
+  b.append(markdown(user ? text : stripReq(text))); m.append(b);
+  if (user || PROVIDERS.includes(i.author)) {
+    branchButton(m, i.id);
+    m.append(copyButton(text));
+  }
   return m;
 }
 const moreButton = (text, dir) => () => { const b = el('button', '', text); b.type = 'button'; b.onclick = () => more(dir); return { node: b } };
@@ -353,8 +399,20 @@ function splitMd(text) {
     let end = text.indexOf('\n', pos); if (end < 0) end = text.length;
     const line = text.slice(pos, end), t = line.trim();
     if (!fence && blank && t) { segs.push(text.slice(start, pos)); start = pos }
-    if (fence) { if (t.startsWith(fence)) fence = null }
-    else { const f = /^\s*(`{3,}|~{3,})/.exec(line); if (f) fence = f[1] }
+    if (fence) {
+      if (t.startsWith(fence)) {
+        fence = null;
+        // 围栏合上后就固定这一段，后续文字不再替换代码块。
+        if (end < text.length) { segs.push(text.slice(start, end + 1)); start = end + 1 }
+      }
+    }
+    else {
+      const f = /^\s*(`{3,}|~{3,})/.exec(line);
+      if (f) {
+        if (pos > start) { segs.push(text.slice(start, pos)); start = pos }
+        fence = f[1];
+      }
+    }
     blank = !fence && !t;
     pos = end + 1;
   }
@@ -364,13 +422,24 @@ function splitMd(text) {
 function setMd(rec, text) {
   const segs = splitMd(text), old = rec.segs; let i = 0;
   while (i < segs.length - 1 && i < old.length && old[i].text === segs[i]) i++;
+  // 代码还在往下写时保留原来的文本节点和选区。
+  const box = old[i]?.nodes[0];
+  if (box?.classList.contains('code-box') && segs[i]?.startsWith(old[i].text)) {
+    const code = box.querySelector('code'), lines = segs[i].split('\n');
+    const next = codeBlock(lines).text;
+    if (next.startsWith(code.textContent)) {
+      if (code.firstChild) code.firstChild.appendData(next.slice(code.textContent.length));
+      else code.textContent = next;
+      old[i].text = segs[i]; i++;
+    }
+  }
   for (let j = i; j < old.length; j++) for (const n of old[j].nodes) n.remove();
   rec.segs = old.slice(0, i);
   for (let j = i; j < segs.length; j++) { const f = markdown(segs[j]), nodes = [...f.childNodes]; rec.body.append(f); rec.segs.push({ text: segs[j], nodes }) }
 }
 function userBlock(text) {
-  const clean = stripReq(text), a = el('article', reviewAuthor(clean) ? 'msg feedback' : 'msg user p-user'), w = el('div', 'who'), bd = el('div', 'body');
-  w.append(el('b', '', reviewAuthor(clean) || NAME.user)); bd.append(markdown(clean)); a.append(w, bd);
+  const clean = userMessage(text), a = el('article', reviewAuthor(clean) ? 'msg feedback' : 'msg user p-user'), w = el('div', 'who'), bd = el('div', 'body');
+  w.append(el('b', '', reviewAuthor(clean) || NAME.user)); bd.append(markdown(clean)); a.append(w, bd, copyButton(clean));
   return a;
 }
 let lv = { run: null, cache: new Map() }, shownUsers = new Map(), seenFor = null, seenN = 0, seenSet = null, liveFrame = 0;
@@ -649,13 +718,14 @@ async function loadRun(id, token) {
     const draft = S.drafts.get(id);
     if (S.thread && last && !last.pick && !last.auto && !draft?.picked && !draft?.who &&
         !pendingSwitch() && (!last.provider || last.provider === curProvider())) {
-      S.drafts.set(id, { ...draft, text: $('input').value, picked: true, model: last.model || '', effort: last.effort || '' });
+      S.drafts.set(id, { ...draft, text: $('input').value, picked: true, inherited: true, model: last.model || '', effort: last.effort || '' });
       renderModels();
     }
     renderComposer(); renderLive(); renderRunFoot();
   } catch { }
 }
-async function open(id, ord, fromFlow = null) {
+async function open(id, ord, fromFlow = null, initial = null) {
+  storeLocal('thread', id);
   $('branch').close(); $('card').close();
   $('editor').close();
   $('download').close();
@@ -673,7 +743,7 @@ async function open(id, ord, fromFlow = null) {
   if (cached) { const m = $('msgs'); m.scrollTop = cached.end ? m.scrollHeight : cached.y } // 先用上次画好的，下面再更新
   loadRun(id, token);
   try {
-    const r = await api(`/api/threads/${id}/items?limit=100${ord != null ? '&around=' + ord : ''}`); if (token !== S.token) return; // 期间又点了别的会话
+    const r = initial || await api(`/api/threads/${id}/items?limit=100${ord != null ? '&around=' + ord : ''}`); if (token !== S.token) return; // 期间又点了别的会话
     Object.assign(S, { thread: r.thread, items: r.items, older: r.hasOlder, newer: r.hasNewer });
     renderHead(); renderItems(); renderModels(); renderComposer(); renderLive(); renderRunFoot();
     markSeen();
@@ -882,6 +952,7 @@ function choose(who) {
   }
   if (S.newChat) S.newProvider = who === 'group' ? S.newGroup.host : target(who).provider;
   S.drafts.set(draftKey(), { ...S.drafts.get(draftKey()), text: $('input').value, who, picked: false });
+  remember(draftKey());
   if (S.newChat) renderNewChat();
   renderModels(); renderComposer(); warm();
 }
@@ -967,15 +1038,38 @@ for (const input of [$('input'), $('first')]) {
 }
 document.addEventListener('dragover', e => { if (e.dataTransfer.types.includes('Files')) e.preventDefault() });
 document.addEventListener('drop', e => { if (e.dataTransfer.types.includes('Files')) e.preventDefault() });
+const later = (fn, ms) => { let t; return (...a) => { clearTimeout(t); t = setTimeout(() => fn(...a)?.catch?.(() => { }), ms) } };
+// 发送先清屏，收到回信后才清盘。上一轮自动带出的选项不占草稿名额。
+const diskDrafts = new Map(S.drafts);
+let dirtyDrafts = false;
+function flushDrafts() {
+  if (!dirtyDrafts) return;
+  storeLocal('drafts', encodeDrafts(diskDrafts));
+  dirtyDrafts = false;
+}
+const delayDrafts = later(flushDrafts, 300);
+function remember(key, immediate = false) {
+  const d = S.drafts.get(key);
+  dirtyDrafts = true;
+  diskDrafts.delete(key);
+  if (d && (d.text || d.who || d.picked && !d.inherited)) {
+    diskDrafts.set(key, { ...d, group: key === '__new__' ? S.newGroup : undefined });
+  }
+  if (immediate) flushDrafts(); else delayDrafts();
+}
+window.addEventListener('pagehide', flushDrafts);
+
 function saveDraft() {
   const k = draftKey(); if (!k) return;
   const draft = S.drafts.get(k) || {};
+  const changed = draft.text !== $('input').value;
   draft.text = $('input').value;
-  if (draft.picked && S.options) {
+  if (draft.picked && S.options && (S.thread || S.newChat)) {
     draft.model = $('model').value;
     draft.effort = $('effort').hidden ? '' : $('effort').value;
   }
   S.drafts.set(k, draft);
+  if (changed && (draft.text || !S.inflight.has(k))) remember(k);
 }
 function restoreDraft() {
   const d = S.drafts.get(draftKey()) || {};
@@ -1049,13 +1143,13 @@ function giveBack(key, text, msg) {
     $('input').value = cur ? text + '\n' + cur : text; autoGrow(); saveDraft();
     if (msg) setErr(msg);
   } else {
-    const d = S.drafts.get(key) || {}; d.text = d.text ? text + '\n' + d.text : text; if (msg) d.err = msg; S.drafts.set(key, d);
+    const d = S.drafts.get(key) || {}; d.text = d.text ? text + '\n' + d.text : text; if (msg) d.err = msg; S.drafts.set(key, d); remember(key);
   }
 }
 // 没发出的话接在草稿后面，隔一行
 function putBack(key, text) {
   if (draftKey() === key) { $('input').value = [$('input').value, text].filter(Boolean).join('\n\n'); saveDraft(); autoGrow(); $('input').focus() }
-  else { const d = S.drafts.get(key) || {}; d.text = [d.text, text].filter(Boolean).join('\n\n'); S.drafts.set(key, d) }
+  else { const d = S.drafts.get(key) || {}; d.text = [d.text, text].filter(Boolean).join('\n\n'); S.drafts.set(key, d); remember(key) }
 }
 const dropPending = p => { S.pending = S.pending.filter(x => x !== p); renderPending() };
 // 新会话要等命令行启动才有编号：先切到对话区，画上这句话
@@ -1110,9 +1204,17 @@ async function send(e) {
     const changes = grp ? {} : { provider, role }; // 每次都写明：别的窗口可能已经换过人
     const res = await withForce(force => isNew ? api('/api/chats', { ...(grp ? { grp } : changes), cwd, text, images, ...choice, ...(force && { force: true }) }, 'POST')
       : api(`/api/threads/${targetId}/send`, { text, images, ...changes, ...choice, ...(mode && { mode }), ...(force && { force: true }) }, 'POST'), words => putBack(key, words.join('\n\n')));
+    if (res != null) {
+      if (isNew) {
+        storeLocal('cwd', cwd);
+        if (S.newCwd.trim() === cwd) S.newCwd = cwd;
+      }
+      const draft = S.drafts.get(key);
+      if (draft) delete draft.who;
+      remember(key, true);
+    }
     if (res == null) failed = { silent: true }; // 确认框里点了取消
     else if (isNew) {
-      const d = S.drafts.get('__new__'); if (d) delete d.who;
       if (picked) S.drafts.set(res.threadId, { text: '', picked: true, model: model || '', effort: effort || '' });
       setRunning(res.threadId, true); lazyThreads();
       p.key = res.threadId; // 这句话跟着新会话走，直播或记录里出现前一直留着
@@ -1121,7 +1223,6 @@ async function send(e) {
         if (S.pending.includes(p)) { await refresh().catch(() => { }); dropPending(p) }
       } else dropPending(p);
     } else {
-      const d = S.drafts.get(targetId); if (d) delete d.who;
       for (const t of [S.thread, ...S.threads]) if (t?.id === targetId) Object.assign(t, changes);
       if (S.cur === targetId && S.thread) { renderHead(); renderModels(); renderList() }
       setRunning(targetId, true);
@@ -1138,10 +1239,11 @@ async function send(e) {
     if (!failed.given && pics.length) {
       const d = S.drafts.get(key) || {};
       d.pics = pics.concat(d.pics || []);
-      S.drafts.set(key, d);
+      S.drafts.set(key, d); remember(key);
       if (draftKey() === key) showPics(d.pics);
     }
     giveBack(key, [...(failed.given ? [] : [text]), ...(failed.unsent || [])].join('\n\n'), failed.message);
+    remember(key, true);
     if (isNew && token === S.token && S.newChat) { $('stage').hidden = true; $('newbox').hidden = false }
   }
   renderSwitch();
@@ -1233,6 +1335,7 @@ $('branch-form').onsubmit = async e => {
       if (draft?.pics) draft.pics = draft.pics.filter(p => !source.pics.includes(p));
       if (draft && same && draft.text === source.text) draft.text = '';
       if (draft && !draft.text && !draft.pics?.length) S.drafts.delete(source.id);
+      remember(source.id, true);
       if (S.cur === source.id) showPics();
       if (S.cur === source.id && same && $('input').value === source.text) {
         $('input').value = '';
@@ -1289,6 +1392,7 @@ function leaveFlows() {
   $('flows-btn').removeAttribute('aria-current');
 }
 function enterFlows(view, id) {
+  storeLocal('thread', '');
   saveDraft(); saveView(); leaveFlows(); dropHold();
   Object.assign(S, { cur: null, thread: null, items: [], older: false, newer: false, run: null, newChat: false, fromFlow: null, flowView: view, flowId: id || null, flow: null });
   document.body.classList.add('reading');
@@ -1466,7 +1570,6 @@ async function renderStatus() {
 }
 
 /* ---- 事件 ---- */
-const later = (fn, ms) => { let t; return (...a) => { clearTimeout(t); t = setTimeout(() => fn(...a)?.catch?.(() => { }), ms) } };
 const lazyThreads = later(loadThreads, 800), lazyRefresh = later(refresh, 250), lazyStatus = later(renderStatus, 500);
 function connect() {
   const es = new EventSource('/api/events');
@@ -1633,6 +1736,49 @@ $('export').onclick = () => {
   dialog.showModal();
 };
 
+document.addEventListener('keydown', e => {
+  if (e.isComposing || e.keyCode === 229 || e.defaultPrevented || document.querySelector('dialog[open]')) return;
+  if (e.repeat && (e.altKey || !/^Arrow(Up|Down)$/.test(e.key))) return; // 只有在列表里走可以按住
+  const q = $('q'), input = $('input'), stop = $('stop'), focus = document.activeElement;
+  const mod = e.ctrlKey || e.metaKey, key = e.key.toLowerCase();
+  if (mod && !e.altKey && !e.shiftKey && key === 'k') {
+    e.preventDefault();
+    if (!$('side').getClientRects().length) document.body.classList.remove('reading');
+    q.focus(); q.select(); return;
+  }
+  if (mod && !e.altKey && e.shiftKey && key === 'o') {
+    e.preventDefault(); openNewChat(); return;
+  }
+  if (key === 'escape') {
+    if (focus === q) {
+      e.preventDefault(); q.value = S.q = ''; S.results = null; renderList();
+      if (!input.closest('[hidden]')) {
+        document.body.classList.add('reading'); input.focus();
+      }
+      return;
+    }
+    if (canStop({
+      dialog: false, popup: !$('mentions').hidden || !!document.querySelector('.q-pop:not([hidden])'),
+      otherInput: focus !== input && (focus.matches('input,textarea,select') || focus.isContentEditable),
+      text: input.value, pictures: S.drafts.get(draftKey())?.pics?.length,
+      visible: stop.getClientRects().length > 0, disabled: stop.disabled
+    })) { e.preventDefault(); stop.click() }
+    return;
+  }
+  if (mod || e.shiftKey || !['arrowup', 'arrowdown'].includes(key)) return;
+  const dir = key === 'arrowdown' ? 1 : -1;
+  if (!e.altKey && !(focus === q && dir === 1 || focus.matches('#list .row'))) return;
+  const rows = [...$('list').querySelectorAll('.row')];
+  const index = e.altKey ? rows.findIndex(r => r.dataset.id === S.cur) : rows.indexOf(focus);
+  e.preventDefault();
+  if (e.altKey && index < 0) return;
+  let next = index + dir;
+  if (e.altKey) while (rows[next] && rows[next].dataset.id === S.cur) next += dir;
+  if (e.altKey) rows[next]?.click();
+  else if (next < 0) q.focus();
+  else rows[next]?.focus();
+});
+
 $('newchat').onclick = openNewChat;
 $('flows-btn').onclick = openFlows;
 $('back-flow').onclick = () => S.fromFlow && openFlow(S.fromFlow);
@@ -1642,11 +1788,10 @@ $('compose').onsubmit = send;
 $('stop').onclick = stopRun;
 $('input').oninput = () => { mentionMenu(); autoGrow(); saveDraft(); setErr(''); if ($('input').value) warm() };
 $('input').onkeydown = e => {
-  if (!e.isComposing && e.keyCode !== 229 && mentionKey(e)) return;
+  if (e.defaultPrevented || e.isComposing || e.keyCode === 229 || mentionKey(e)) return;
   if (e.key === 'Enter' && !e.shiftKey) {
-    if (e.isComposing || e.keyCode === 229) return;
     if (settings.sendKey === 'ctrl-enter' && !e.ctrlKey && !e.metaKey) return;
-    e.preventDefault(); $('compose').requestSubmit();
+    e.preventDefault(); if (!e.repeat) $('compose').requestSubmit(); // 按住回车不连发，也不留空行
   }
 };
 $('who').onchange = () => choose($('who').value);
@@ -1654,8 +1799,8 @@ $('cancel-switch').onclick = () => choose(currentWho());
 function pick() {
   const key = draftKey();
   if (!key) return;
-  S.drafts.set(key, { ...S.drafts.get(key), picked: true });
-  saveDraft();
+  S.drafts.set(key, { ...S.drafts.get(key), picked: true, inherited: false });
+  saveDraft(); remember(key);
 }
 $('model').onchange = () => { renderEfforts(''); pick(); warm() };
 $('effort').onchange = () => { pick(); warm() };
@@ -1668,7 +1813,7 @@ $('latest').onclick = () => open(S.cur, null, S.fromFlow);
 $('all').onchange = () => loadThreads();
 $('q').oninput = later(async () => {
   const q = $('q').value.trim(); S.q = q; if (q.length < 2) { S.results = null; return renderList() }
-  const r = await api('/api/search?mine=1&q=' + encodeURIComponent(q)); if (q === S.q) { S.results = r.results; renderList() }
+  const r = await api('/api/search?mine=1&q=' + encodeURIComponent(q)); if (q === S.q && q === $('q').value.trim()) { S.results = r.results; renderList() }
 }, 200);
 let count = ''; // 只去掉自己加的那段，会话名本来就带「(12) 」的不动
 function updateTitle() {
@@ -1708,7 +1853,9 @@ async function syncInbox() {
   try {
     const { items, running } = await api('/api/inbox');
     if (version !== inboxVersion) return;
-    itemsToRead = items; updateTitle();
+    itemsToRead = items;
+    S.running = new Set(running);
+    updateMarks(); updateTitle();
     $('stop-all').hidden = !running.length;
     $('inbox-btn').hidden = !items.length;
     $('inbox-btn').textContent = '等你处理 · ' + items.length;
@@ -1777,5 +1924,15 @@ toggle.onchange = async () => {
   finally {
     askingNotify = false; toggle.checked = !!settings.notify; toggle.disabled = false }
 };
+async function resume() {
+  const id = readLocal('thread');
+  if (id === '__new__') return openNewChat();
+  if (!id || !/^[\w.-]+$/.test(id)) return;
+  try {
+    const data = await api('/api/threads/' + id + '/items?limit=100');
+    if (!S.token && !$('q').value && !document.querySelector('dialog[open]') && data.thread?.id === id) open(id, null, null, data);
+  } catch { }
+}
+resume();
 renderFilters(); renderStatus(); connect(); loadOptions();
 loadThreads().catch(() => { $('list').replaceChildren(el('p', 'note', '后台没有响应，确认它还开着。')) });

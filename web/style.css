@@ -240,3 +240,21 @@ details.act details>summary{cursor:pointer;overflow-wrap:anywhere}
 #mentions button[aria-pressed=true]{border-color:var(--who);box-shadow:inset 0 0 0 1px var(--who)}
 #mention{display:none}
 @media(max-width:760px){#mention:not([hidden]){display:block;min-width:42px}#group-state{flex-basis:100%}}
+
+.row[data-state=needs_you] .live-dot,.row[data-state=error] .live-dot,.row[data-state=done] .live-dot{display:inline-block;animation:none;background:currentColor}
+.row[data-state=needs_you] .live-dot,.row[data-state=error] .live-dot{width:16px;height:16px;text-align:center;font:bold 13px/16px sans-serif;background:var(--focus);color:var(--bg)}
+.row[data-state=error] .live-dot{background:transparent;color:var(--err);box-shadow:inset 0 0 0 1.5px currentColor}
+.row[data-state=done] .t-name{font-weight:700}
+[data-style=terminal] .row[aria-current=true] .live-dot{box-shadow:0 0 0 1px var(--bg)}
+.copy-btn{user-select:none;color:var(--mu);opacity:.72;font:12px var(--f-ui);padding:3px 7px}
+.copy-btn::before{content:attr(data-label)}
+.copy-btn:hover,.copy-btn:focus-visible{opacity:1;color:var(--tx)}
+/* 放在两条消息之间的空档里，不多占高度；平时只有最后一条露着 */
+.msg>.copy-btn{position:absolute;right:0;bottom:-20px;min-height:20px;padding:0 7px;border:0;background:transparent;opacity:0}
+.msg:hover>.copy-btn,.msg:focus-within>.copy-btn,.msg:last-of-type>.copy-btn{opacity:.72}
+.msg>.copy-btn:hover,.msg>.copy-btn:focus-visible{opacity:1}
+@media(hover:none){.msg>.copy-btn{opacity:.72}}
+.code-box{position:relative}
+.code-box>.copy-btn{position:absolute;top:5px;right:5px;background:var(--card);opacity:0}
+.code-box:hover>.copy-btn,.code-box>.copy-btn:focus-visible{opacity:1}
+@media(hover:none){.code-box>.copy-btn{opacity:.8}}

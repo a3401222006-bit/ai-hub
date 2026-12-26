@@ -37,7 +37,7 @@ export function drawQuota(root, quotas, lowQuota = 70) {
   const at = Math.max(0, ...quotas.map(q => q.takenAt)); if (at) pop.append(el('small', 'q-at', '最近一次查询：' + new Date(at).toLocaleTimeString('zh-CN', { hour: '2-digit', minute: '2-digit' })));
   const set = on => { pop.hidden = !on; btn.setAttribute('aria-expanded', String(on)) };
   btn.setAttribute('aria-label', '额度：' + said.join('，')); btn.onclick = () => set(pop.hidden); set(open);
-  root.onkeydown = e => { if (e.key === 'Escape' && !pop.hidden) { set(false); btn.focus() } };
+  root.onkeydown = e => { if (e.key === 'Escape' && !pop.hidden && !e.repeat && !e.isComposing && !e.defaultPrevented) { e.preventDefault(); set(false); btn.focus() } };
   root.replaceChildren(btn, pop); if (focused) btn.focus();
 }
 document.addEventListener('pointerdown', e => { const r = document.getElementById('quota'); if (r && !r.contains(e.target)) { const p = r.querySelector('.q-pop'); if (p) { p.hidden = true; r.querySelector('.q-btn').setAttribute('aria-expanded', 'false') } } });

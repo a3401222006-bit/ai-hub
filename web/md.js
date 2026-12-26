@@ -17,16 +17,44 @@ function inline(parent, s) {
 
 const cells = l => l.trim().replace(/^\||\|$/g, '').split('|').map(c => c.trim());
 
+export function copyButton(text) {
+  const b = el('button');
+  b.type = 'button'; b.className = 'copy-btn';
+  const label = value => { b.dataset.label = value; b.setAttribute('aria-label', value) };
+  label('复制');
+  let timer;
+  b.onclick = async e => {
+    e.stopPropagation();
+    try { await navigator.clipboard.writeText(typeof text === 'function' ? text() : text); label('已复制') }
+    catch { label('没复制成') }
+    clearTimeout(timer);
+    timer = setTimeout(() => label('复制'), 1500);
+  };
+  return b;
+}
+
+const fencePattern = /^\s*(`{3,}|~{3,})/;
+export function codeBlock(lines, start = 0) {
+  const fence = lines[start].match(fencePattern)[1];
+  let i = start + 1;
+  while (i < lines.length && !lines[i].trim().startsWith(fence)) i++;
+  return { text: lines.slice(start + 1, i).join('\n'), end: i + 1 };
+}
+
 export function markdown(src) {
   const out = document.createDocumentFragment(), lines = (src || '').split('\n');
   let i = 0, para = [];
   const flush = () => { if (para.length) { const p = el('p'); inline(p, para.join('\n')); out.append(p); para = [] } };
   while (i < lines.length) {
-    const l = lines[i], fence = l.match(/^\s*(`{3,}|~{3,})/);
+    const l = lines[i], fence = l.match(fencePattern);
     if (fence) {
-      flush(); const buf = []; i++;
-      while (i < lines.length && !lines[i].trim().startsWith(fence[1])) buf.push(lines[i++]);
-      i++; const pre = el('pre'); pre.append(el('code', buf.join('\n'))); out.append(pre); continue;
+      flush();
+      const block = codeBlock(lines, i);
+      i = block.end;
+      const pre = el('pre'), box = el('div');
+      pre.append(el('code', block.text));
+      box.className = 'code-box';
+      box.append(pre, copyButton(() => pre.textContent)); out.append(box); continue;
     }
     const h = l.match(/^#{1,6}\s+(.*)/);
     if (h) { flush(); const n = el('h3'); inline(n, h[1]); out.append(n); i++; continue }

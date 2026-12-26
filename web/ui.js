@@ -1,0 +1,146 @@
+const TOOL = {
+  Bash: '运行命令',
+  PowerShell: '运行命令',
+  CommandExecution: '运行命令',
+  run_command: '运行命令',
+  Read: '读文件',
+  view_file: '读文件',
+  Edit: '改文件',
+  Write: '写文件',
+  FileChange: '改文件',
+  write_to_file: '写文件',
+  write_file: '写文件',
+  read_file: '读文件',
+  edit_file: '改文件',
+  run_shell_command: '运行命令',
+  replace_file_content: '改文件',
+  Grep: '搜索',
+  Glob: '找文件',
+  grep_search: '搜索',
+  list_dir: '看目录',
+  WebSearch: '搜网页',
+  WebFetch: '读网页',
+  ImageView: '看图片',
+  Agent: '派子 agent',
+  ToolSearch: '找工具',
+  McpToolCall: '调用外部工具',
+  DynamicToolCall: '调用工具',
+  CollabAgentToolCall: '请其他 AI 帮忙',
+  LocalShellCall: '运行命令',
+  Shell: '运行命令',
+  TaskCreate: '新建任务',
+  TaskUpdate: '更新任务',
+  TaskList: '看任务列表',
+  TaskOutput: '看任务结果',
+  Skill: '使用技能',
+  EnterPlanMode: '开始规划',
+  apply_patch: '改文件',
+  list_files: '列文件',
+  view_file_outline: '看文件结构',
+  view_code_item: '看代码',
+  read_url_content: '读网页',
+  search_web: '搜网页',
+  browser_subagent: '操作浏览器',
+  generate_image: '生成图片',
+  send_message: '发消息',
+  spawn_agent: '请其他 AI 帮忙',
+  wait_agent: '等其他 AI 回答',
+  MultiEdit: '批量改文件',
+  TodoWrite: '更新待办',
+  Task: '分派任务',
+  NotebookEdit: '改笔记本',
+  AskUserQuestion: '问你问题',
+  ExitPlanMode: '结束规划',
+  exec_command: '运行命令',
+  write_stdin: '输入命令',
+  search_files: '搜索文件',
+  list_directory: '看目录',
+  read_many_files: '读多个文件',
+  view_image: '看图片',
+  update_plan: '更新计划',
+  web_search: '搜网页',
+  find_by_name: '找文件',
+  multi_replace_file_content: '批量改文件',
+  command_status: '看命令进度',
+  SendUserFile: '发文件',
+  mcp__ccd_session_mgmt__get_usage: '看额度',
+  Extension: '用插件',
+  SubagentHandback: '子 agent 交回',
+  SubAgentActivity: '子 agent',
+  SendMessage: '发消息',
+  webview_browser: '用浏览器',
+  Artifact: '做网页',
+  update_focus: '更新进度',
+  update_steps: '更新进度',
+  TaskStop: '停止任务',
+  Workflow: '跑流程',
+  Monitor: '盯进度'
+};
+// 外接工具按来源归类，同一来源的动作不必分太细
+const SOURCE = {
+  Claude_Browser: '用浏览器', 'claude-in-chrome': '用浏览器', 'computer-use': '操作电脑', terminal: '用终端',
+  gpt: '请 GPT 帮忙', gemini: '请 Gemini 帮忙', jev: '问 Jev', 'claude-artifacts': '做网页', visualize: '画图',
+  '1a59c906-04da-521d-bda7-7f71b9f9e01c': '写文档', claude_ai_Claude_Docs: '写文档', 'scheduled-tasks': '定时任务',
+  ccd_turn: '更新进度', ccd_view: '切换面板', ccd_session: '管理会话', ccd_session_mgmt: '管理会话', ccd_pr: '看合并请求'
+};
+export function tool(name) {
+  if (!name) return '工具';
+  if (Object.hasOwn(TOOL, name)) return TOOL[name];
+  const from = /^mcp__(.+?)__/.exec(name)?.[1];
+  if (from && Object.hasOwn(SOURCE, from)) return SOURCE[from];
+  return /^[\x20-\x7e]+$/.test(name) ? '其他工具' : name;
+}
+
+export function states(items, running) {
+  const result = new Map(), rank = ['done', 'error', 'needs_you'];
+  for (const { threadId, kind } of items) {
+    if (rank.indexOf(kind) > rank.indexOf(result.get(threadId))) result.set(threadId, kind);
+  }
+  for (const id of running) result.set(id, 'running');
+  return result;
+}
+
+export function canStop({ dialog, popup, otherInput, text, pictures, visible, disabled }) {
+  return visible && !disabled && !dialog && !popup && !otherInput && !text && !pictures;
+}
+
+const provider = id => ['claude', 'codex', 'antigravity'].includes(id);
+function clean(key, d) {
+  if (!d || typeof d.text !== 'string') return;
+  const out = { text: d.text };
+  if (d.picked === true) {
+    out.picked = true;
+    out.model = typeof d.model === 'string' ? d.model : '';
+    out.effort = typeof d.effort === 'string' ? d.effort : '';
+  }
+  if (typeof d.who === 'string' && /^(p:(claude|codex|antigravity)|r:(decide|do|advise|review))$/.test(d.who)) out.who = d.who;
+  const g = d.group;
+  if (key === '__new__' && d.who === 'group' && Array.isArray(g?.members) &&
+      g.members.every(provider) && (g.members.length ? g.members.includes(g.host) : g.host === '')) {
+    out.who = 'group';
+    out.group = { members: [...new Set(g.members)], host: g.host };
+  }
+  if (out.text || out.who || out.picked) return out;
+}
+
+function recent(map) {
+  const entries = [];
+  for (const [key, value] of map) {
+    const draft = clean(key, value);
+    if (draft) entries.push([key, draft]);
+  }
+  return entries.slice(-50);
+}
+
+export function encodeDrafts(map) {
+  return JSON.stringify(Object.fromEntries(recent(map)));
+}
+
+export function decodeDrafts(raw) {
+  try {
+    const data = JSON.parse(raw);
+    if (data && typeof data === 'object' && !Array.isArray(data))
+      return new Map(recent(Object.entries(data)));
+  } catch { }
+  return new Map();
+}
