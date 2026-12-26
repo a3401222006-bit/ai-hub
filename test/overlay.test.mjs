@@ -120,9 +120,9 @@ test('助手串行返回状态、详情和动作，失败发送仅请求一次',
   assert.deepEqual(await ask({do:'stop',id:'t'}),{done:true,message:''})
   const text='第一行\n第二行 🐟'
   assert.deepEqual(await ask({do:'send',thread:'t',text}),{done:false,message:'正在忙，请稍后'})
-  assert.deepEqual(await ask({do:'send',provider:'codex',text}),{done:true,message:''})
+  assert.deepEqual(await ask({do:'send',provider:'codex',text,cwd:'C:/x'}),{done:true,message:''})
   assert.deepEqual(calls,[
     ['POST','/api/open','1',{threadId:'t'}],['POST','/api/threads/t/stop','1',{}],
-    ['POST','/api/threads/t/send','1',{text}],['POST','/api/chats','1',{provider:'codex',text}]
+    ['POST','/api/threads/t/send','1',{text}],['POST','/api/chats','1',{provider:'codex',text,cwd:'C:/x'}]
   ])
 })

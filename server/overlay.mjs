@@ -1,5 +1,6 @@
 // 桌面水滴（试用版）的数据助手：只读总管的库，不改正式版任何东西。
 // 由「水滴试用」启动，从标准输入收到一行就回一行 JSON；对方退出，管道一断它也跟着退。
+import fs from 'node:fs'
 import http from 'node:http'
 import os from 'node:os'
 import path from 'node:path'
@@ -111,19 +112,22 @@ export function detail(db,state,provider,now=Date.now()){
     ORDER BY t.updated_at DESC LIMIT ?`).all(provider,tasks.length+3)
     .filter(r=>!tasks.some(a=>a.threadId===r.threadId)).slice(0,3)
     .map(({status,unread,...r})=>({...r,unread:!!unread,kind:status==='done'?'done':['error','interrupted'].includes(status)?'error':'chat'}))
-  return {provider,model:state.running.find(r=>r.provider===provider&&r.model)?.model??model??
+  // 新会话开在这家最近用的文件夹（还在的那个），卡片上写明是哪
+  const folder=db.prepare(`SELECT v.cwd FROM natives v JOIN threads t ON t.current_ref=v.id WHERE v.provider=? AND v.origin='app' AND v.cwd IS NOT NULL
+    GROUP BY v.cwd ORDER BY max(t.updated_at) DESC LIMIT 5`).all(provider).map(r=>r.cwd).find(d=>fs.existsSync(d))??os.homedir()
+  return {folder,provider,model:state.running.find(r=>r.provider===provider&&r.model)?.model??model??
     db.prepare('SELECT model FROM turns JOIN natives ON natives.id=native_ref WHERE provider=? AND model IS NOT NULL ORDER BY started_at DESC LIMIT 1').get(provider)?.model??null,
     tasks,recent,days,last:tasks[0]?.threadId??recent[0]?.threadId??null}
 }
 
-export async function action(hub,{do:op,id,provider,text,thread}){
+export async function action(hub,{do:op,id,provider,text,thread,cwd}){
   let route
   if(op==='open'&&id)route='open'
   if(op==='stop'&&id)route='threads/'+encodeURIComponent(id)+'/stop'
   if(op==='send'&&typeof text==='string'&&text.trim()&&(thread||provider))
     route=thread?'threads/'+encodeURIComponent(thread)+'/send':'chats'
   if(!route)return {done:false,message:'未知操作'}
-  const body=op==='open'?{threadId:id}:op==='stop'?{}:thread?{text}:{provider,text}
+  const body=op==='open'?{threadId:id}:op==='stop'?{}:thread?{text}:{provider,text,cwd}
   try{
     const res=await fetch(hub+'api/'+route,{method:'POST',redirect:'error',headers:{'x-ai-hub':'1','content-type':'application/json'},
       body:JSON.stringify(body),signal:AbortSignal.timeout(15000)})

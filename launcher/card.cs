@@ -15,7 +15,7 @@ class Work {
 }
 class Day { public string day; public long tokens,count; }
 class Detail {
-    public string provider,model;
+    public string provider,model,folder;
     public string last {get;set;}
     public Work[] tasks={},recent={};
     public Day[] days={};
@@ -154,7 +154,7 @@ class LayoutCard {
         candidate=Default(info);
         previous=candidate??info.recent.FirstOrDefault(r=>r.threadId==info.last);
         var target=draft.chosen?(draft.thread==null?null:new Work{title=draft.title,threadId=draft.thread}):candidate;
-        var tag=Add("tag",14,y,96,height,draft.status!=""?draft.status:target==null?"新会话":"接着："+Title(target.title),accent,"toggle");
+        var tag=Add("tag",14,y,96,height,draft.status!=""?draft.status:target==null?"新开："+(info.folder==null?"会话":Path.GetFileName(info.folder.TrimEnd('\\','/'))):"接着："+Title(target.title),accent,"toggle");
         tag.id=target==null?null:target.threadId;
         Add("input",110,y,212,height,draft.text==""?"跟 "+d.name+" 说一句…":draft.text,Dim,"edit");
         size=new Size(U(336),U(y+height+12));
@@ -299,13 +299,14 @@ class Card : QuietForm {
         try { DwmSetWindowAttribute(Handle,33,ref round,4); DwmSetWindowAttribute(Handle,34,ref edge,4); }
         catch(DllNotFoundException) {} catch(EntryPointNotFoundException) {}
     }
+    string folder;
     void SendText() {
         if(!ActiveCard || !editing || draft.sending || String.IsNullOrWhiteSpace(input.Text)) return;
         var sent=draft;
         int revision=sent.revision;
         string text=input.Text,thread=layout.parts.First(b=>b.kind=="tag").id;
         sent.sending=true; sent.status="发送中"; refresh();
-        request(new { @do="send",provider=current.id,text,thread },delegate(Reply reply) {
+        request(new { @do="send",provider=current.id,text,thread,cwd=folder },delegate(Reply reply) {
             sent.sending=false;
             sent.until=DateTime.UtcNow.AddSeconds(4);
             sent.status=reply.done?(sent.revision==revision?"已发出":""):reply.message;
@@ -381,6 +382,7 @@ class Card : QuietForm {
             loading=true; input.Text=draft.text; input.SelectionStart=input.TextLength; loading=false;
             lines=Math.Min(3,draft.text.Split('\n').Length);
         }
+        folder=d!=null && state.detail!=null && state.detail.provider==d.id?state.detail.folder:null;
         if(!draft.sending && DateTime.UtcNow>=draft.until) draft.status="";
         layout=new LayoutCard(state,drops,d,preview,z,draft,lines);
         var field=layout.parts.FirstOrDefault(b=>b.kind=="input");
