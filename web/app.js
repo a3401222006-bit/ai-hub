@@ -2125,6 +2125,7 @@ actions.ontoggle = e => {
 };
 actions.onclick = () => { actions.hidePopover(); moreBtn.focus() };
 /* 左栏右键菜单 */
+new MutationObserver(later(() => { $('notice').textContent = '' }, 6000)).observe($('notice'), { childList: true }); // 浮着的提示看完就走
 const rowMenu = $('row-menu');
 const viaHead = button => async id => { await open(id); if (S.cur === id && S.thread) $(button).click() };
 $('list').oncontextmenu = e => {
