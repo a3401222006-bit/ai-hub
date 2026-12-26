@@ -230,7 +230,7 @@ test('7 升到 8，旧会话和原话都保留',t=>{
     db.exec("INSERT INTO threads(id,machine) VALUES('t','m'); INSERT INTO runs(id,thread_id,cwd,status,started_at,unsent) VALUES('r','t','w','done',1,'[\"待发\"]'); ALTER TABLE threads DROP COLUMN grp; ALTER TABLE runs DROP COLUMN relay; PRAGMA user_version=7")
     db.close()
     db=open(env.home)
-    assert.equal(db.prepare('PRAGMA user_version').get().user_version,9)
+    assert.equal(db.prepare('PRAGMA user_version').get().user_version,10)
     assert.equal(db.prepare('SELECT grp FROM threads').get().grp,null)
     const r=db.prepare('SELECT relay,unsent FROM runs').get()
     assert.equal(r.relay,null)

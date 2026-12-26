@@ -5,6 +5,7 @@ import { settings, initSettings, roles } from '/settings.js';
 import { comparePage } from '/compare.js';
 import { markdown, copyButton, codeBlock, closesFence } from '/md.js';
 import { drawQuota } from '/quota.js';
+import { usagePage } from '/usage.js';
 import { filename } from '/filename.js';
 const $ = id => document.getElementById(id);
 const NAME = { claude: 'Claude', codex: 'GPT', antigravity: 'Gemini', jev: 'Jev', user: '你', peer: '别的会话', system: '系统' };
@@ -1769,7 +1770,12 @@ function scheduleFlowRefresh() {
 const compare = comparePage({ $, el, api, NAME, markdown, copyButton, open, putBack, readLocal, storeLocal, row, time,
   enter: id => enterFlows('compare', id), renderList, reload: () => { lazyThreads(); lazyInbox() } });
 $('back-compare').onclick = () => compare.show(S.run.compareId);
+const usage = usagePage({ $, el, api, NAME, PROVIDERS, readLocal, storeLocal, enter: () => enterFlows('usage', null) });
+$('quota').addEventListener('click', e => {
+  if (e.target.closest('.q-usage')) usage.show();
+});
 function leaveFlows() {
+  usage.leave();
   compare.leave();
   $('back-compare').hidden = true;
   cancelFlowRefresh();
@@ -1787,7 +1793,8 @@ function enterFlows(view, id) {
   finishName(false); actions.hidePopover();
   $('head').hidden = $('newbox').hidden = $('stage').hidden = $('foot').hidden = $('latest').hidden = true;
   if (view === 'compare') { ++S.token; return }
-  if (view === 'settings') { renderList(); return }
+  if (view === 'usage') ++S.token;
+  if (view === 'settings' || view === 'usage') { renderList(); return }
   $('flows').hidden = false;
   $('flows-btn').setAttribute('aria-current', 'true');
   renderList();
@@ -2480,6 +2487,7 @@ async function resume() {
   const id = readLocal('thread');
   if (S.token || document.activeElement === $('q')) return;
   if (id?.startsWith('compare.')) return compare.show(id.slice(8));
+  if (id === '__usage__') return usage.show();
   if (id === '__new__') return openNewChat();
   if (!id || !/^[\w.-]+$/.test(id)) return;
   try {

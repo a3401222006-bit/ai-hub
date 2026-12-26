@@ -29,7 +29,7 @@ export async function start({
     async close(){
       await chat.close()
       await worker.terminate()
-      app.stop()
+      await app.stop()
       const closed=once(server,'close')
       server.close()
       server.closeAllConnections()

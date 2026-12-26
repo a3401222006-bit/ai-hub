@@ -1,0 +1,36 @@
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import {compact,modelName,ticks,linePath,dayName} from '../web/usage-fmt.js'
+
+test('小数字留全，大数字用万和亿',()=>{
+  assert.equal(compact(1234),'1,234')
+  assert.equal(compact(8200000),'820 万')
+  assert.equal(compact(123000000),'1.2 亿')
+})
+test('模型名和审批',()=>{
+  assert.equal(modelName('gpt-6.2-sol'),'GPT-6.2 Sol')
+  assert.equal(modelName('claude-opus-5-6'),'Claude Opus 5.6')
+  assert.equal(modelName('claude-haiku-4-5-20251001'),'Claude Haiku 4.5 20251001')
+  assert.equal(modelName('gemini-4-neon-high'),'Gemini 4 Neon High')
+  assert.equal(modelName('codex-auto-review'),'自动审批')
+  assert.ok(modelName(null))
+})
+test('刻度等距，空图也能画',()=>{
+  for(const n of [0,1,17,299,34500000]){
+    const grid=ticks(n)
+    assert.ok(grid.at(-1)>=n&&grid[1]>0)
+    grid.forEach((v,i)=>assert.equal(v,i*grid[1]))
+  }
+})
+test('每段额度各起一笔',()=>{
+  const point=(at,usedPct)=>({at,usedPct})
+  assert.equal(linePath([[point(0,10),point(5,90)],[point(10,2)]],0,10),'M0.00 90L150.00 10M300.00 98L300.00 98')
+  assert.equal(linePath([],0,10),'')
+})
+test('日期说人话',()=>{
+  const now=new Date(2026,11,27,3)
+  assert.equal(dayName('2026-12-27',now),'12月27日 今天')
+  assert.equal(dayName('2026-12-26',now),'12月26日 昨天')
+  assert.equal(dayName('2026-12-21',now),'12月21日 周一')
+  assert.equal(dayName('2025-12-31',now),'2025年12月31日 周三')
+})

@@ -8,6 +8,7 @@ import {open,uid,tx,event} from './db.mjs'
 import claude from './adapters/claude.mjs'
 import codex from './adapters/codex.mjs'
 import antigravity from './adapters/antigravity.mjs'
+import {backfill} from './usage.mjs'
 
 const adapters={claude,codex,antigravity}
 const VERSIONS={claude:2,codex:3,antigravity:2} // 转换规则改了就加 1，那一家的旧数据会自动重导
@@ -107,6 +108,7 @@ function ingest(db,{file,provider,origin,size},fd){
         if(reset){
           P('DELETE FROM items WHERE native_ref=?').run(n.id)
           P('DELETE FROM turns WHERE native_ref=?').run(n.id)
+          P('UPDATE natives SET usage_offset=0,usage_state=NULL WHERE id=?').run(n.id) // 文件换过了，用量也从头读
         }
         ord=P('SELECT coalesce(max(ord),0) m FROM items WHERE thread_id=?').get(n.thread_id).m
         event(db,n.thread_id)
@@ -176,14 +178,19 @@ export function scan(db,root,progress=()=>{},quiet=false){
     db.prepare("UPDATE meta SET value=coalesce((SELECT max(seq) FROM events WHERE at<?),value) WHERE key='events_pruned_to'").run(cutoff)
     db.prepare('DELETE FROM events WHERE at<?').run(cutoff)
   })
+  const pending=backfill(db,chunks)
   if(changed||!quiet)report(false) // 没变化就不打扰界面
+  return pending
 }
 const roots=[['.claude/projects','claude','app'],['.codex/sessions','codex','app'],
   ['.claude/codex-gpt/sessions','codex','ask_gpt'],...['antigravity','antigravity-cli'].map(x=>['.gemini/'+x+'/brain','antigravity','app'])]
 if(parentPort&&workerData?.sourceHome){
   const db=open(workerData.home)
   const watches=new Map()
-  let timer,started=false
+  let timer,started=false,more
+  function resume(){
+    if(backfill(db,chunks))more=setTimeout(resume,50)
+  }
   function run(){
     for(const [dir] of roots){
       const file=path.join(workerData.sourceHome,dir)
@@ -197,7 +204,8 @@ if(parentPort&&workerData?.sourceHome){
         watches.set(file,watch)
       }catch{}
     }
-    scan(db,workerData.sourceHome,p=>parentPort.postMessage(p),started)
+    clearTimeout(more)
+    if(scan(db,workerData.sourceHome,p=>parentPort.postMessage(p),started))more=setTimeout(resume,50)
     started=true
   }
   run()

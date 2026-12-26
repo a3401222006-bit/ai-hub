@@ -90,6 +90,20 @@ export function open(home){
         picked_at INTEGER,error TEXT,ord INTEGER NOT NULL,PRIMARY KEY(compare_id,provider));
       PRAGMA user_version=9;`)
   })
+  if(db.prepare('PRAGMA user_version').get().user_version<10)tx(db,()=>{
+    if(db.prepare('PRAGMA user_version').get().user_version>=10)return
+    const names=db.prepare('PRAGMA table_info(natives)').all().map(c=>c.name)
+    if(!names.includes('usage_offset'))db.exec('ALTER TABLE natives ADD COLUMN usage_offset INTEGER NOT NULL DEFAULT 0')
+    if(!names.includes('usage_state'))db.exec('ALTER TABLE natives ADD COLUMN usage_state TEXT')
+    db.exec(`
+      CREATE TABLE IF NOT EXISTS usage(key TEXT,native_ref TEXT REFERENCES natives(id) ON DELETE CASCADE,
+        at INTEGER,model TEXT,effort TEXT,tok_new INTEGER,tok_cache INTEGER,tok_out INTEGER,
+        PRIMARY KEY(key,native_ref));
+      CREATE INDEX IF NOT EXISTS usage_native ON usage(native_ref,at);
+      CREATE INDEX IF NOT EXISTS quotas_time ON quotas(taken_at);
+      INSERT OR IGNORE INTO meta VALUES('usage_revision','0');
+      PRAGMA user_version=10;`)
+  })
   // 查询用的索引：不挂 user_version（老版本打开也无妨，缺了只是慢），每次打开只在缺的时候补
   const have=new Set(db.prepare("SELECT name FROM sqlite_master WHERE type='index'").all().map(r=>r.name))
   for(const [name,on] of Object.entries(INDEXES))if(!have.has(name))db.exec(`CREATE INDEX IF NOT EXISTS ${name} ON ${on}`)

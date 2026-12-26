@@ -6,6 +6,7 @@ import {tx,event} from './db.mjs'
 import {flows} from './flows.mjs'
 import {attachment} from './attach.mjs'
 import {exportThread,readItems} from './export.mjs'
+import {usageApi} from './usage.mjs'
 
 const web=fileURLToPath(new URL('../web/',import.meta.url))
 const types={'.html':'text/html','.js':'text/javascript','.mjs':'text/javascript','.css':'text/css','.svg':'image/svg+xml','.png':'image/png','.ico':'image/x-icon'}
@@ -70,6 +71,7 @@ function full(i){
   }finally{fs.closeSync(fd)}
 }
 export function api(db,chat){
+  const usage=usageApi(db)
   const claims=new Map() // 哪个窗口领走了哪批没发出的话
   const P=sql=>db.prepare(sql)
   const clients=new Map(),flow=flows(db)
@@ -201,6 +203,13 @@ export function api(db,chat){
       flush()
       return thread?send(200,boolThread(thread)):send(404)
     }
+    if(route==='usage'&&!action&&(!id||id==='quota')){
+      const quota=id==='quota',days=q.get('days')??'7',who=q.get('who')??'all'
+      const allowed=quota?['7','30']:['1','7','30','90','0']
+      if(!allowed.includes(days)||!['all','me','ai'].includes(who)||
+        [...q.keys()].some(k=>(k!=='days'&&(quota||k!=='who'))||q.getAll(k).length>1))return send(400)
+      return send(200,await usage.query({quota,days:Number(days),who}))
+    }
     if(route==='inbox'&&!id&&chat)return send(200,chat.reviews.inbox())
     if(route==='events'){
       res.writeHead(200,{'Content-Type':'text/event-stream','Cache-Control':'no-cache'})
@@ -311,6 +320,6 @@ export function api(db,chat){
       for(const res of clients.keys())res.write('event: progress\ndata: '+JSON.stringify(p)+'\n\n')
       flush()
     },
-    stop(){clearInterval(timer);for(const res of clients.keys())res.end()}
+    stop(){clearInterval(timer);for(const res of clients.keys())res.end();return usage.stop()}
   }
 }
