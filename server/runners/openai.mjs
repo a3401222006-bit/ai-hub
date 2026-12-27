@@ -1,0 +1,115 @@
+import fs from 'node:fs'
+import http from 'node:http'
+import * as keys from '../keys.mjs'
+import {read,history,writer} from '../talks.mjs'
+
+const active=new Set()
+class ClientError extends Error{}
+export async function warm(){}
+export async function release(){}
+export async function close(){
+  for(const p of active)p.kill()
+  await Promise.all([...active].map(p=>p.exited))
+}
+async function client({home,keyHome=home,agent}){
+  const base=agent.baseUrl.replace(/\/+$/,''),url=new URL(base)
+  const local=['localhost','127.0.0.1','[::1]'].includes(url.hostname)
+  if((url.protocol!=='https:'&&!(local&&url.protocol==='http:'))||url.username||url.password||url.search||url.hash)throw new ClientError('请检查接口地址')
+  const key=await keys.load(keyHome,agent.id)
+  if(!key&&!local)throw new ClientError('请先填写密钥')
+  const headers={'Content-Type':'application/json'}
+  if(key)headers.Authorization='Bearer '+key
+  return (route,signal,body)=>{
+    // fetch 在调用时取得 dispatcher，马上恢复，避免改到总管的其他请求。
+    const env=local?{...process.env,no_proxy:'*',NO_PROXY:'*'}:process.env
+    const restore=http.setGlobalProxyFromEnv?.(env)
+    try{return fetch(base+route,{headers,signal,redirect:'error',...body&&{method:'POST',body:JSON.stringify(body)}})}
+    finally{restore?.()}
+  }
+}
+export async function models(o){
+  const {agent,signal}=o
+  signal?.throwIfAborted()
+  let ids=agent.models
+  if(!ids?.length)try{
+    const request=await client(o),timeout=AbortSignal.timeout(60000)
+    const r=await request('/models',signal?AbortSignal.any([signal,timeout]):timeout)
+    if(r.ok)ids=(await r.json()).data.map(x=>x.id).filter(x=>typeof x==='string'&&x)
+    else await r.body?.cancel()
+  }catch{signal?.throwIfAborted()}
+  return [...new Set(ids?.length?ids:[agent.model])].map(id=>({id,name:id,efforts:[]}))
+}
+const errors={401:'密钥不对或过期了',403:'密钥不对或过期了',402:'余额不够',429:'太频繁或额度用完'}
+async function stream(request,body,signal,pulse,turn,images){
+  let r=await request('/chat/completions',signal,{...body,stream_options:{include_usage:true}})
+  if(r.status===400){
+    await r.body?.cancel()
+    r=await request('/chat/completions',signal,body)
+  }
+  if(!r.ok){
+    await r.body?.cancel()
+    return {status:'error',error:errors[r.status]??('请求失败（HTTP '+r.status+'）'+(images?'，这个模型可能看不了图':''))}
+  }
+  let pending='',finished=false
+  function event(line){
+    if(!line.startsWith('data:'))return
+    const data=line.slice(5).trim()
+    if(!data)return
+    if(data==='[DONE]')return true
+    const x=JSON.parse(data)
+    if(x.error)throw new Error()
+    const choice=x.choices?.[0],d=choice?.delta
+    if(d?.reasoning_content)turn.chunk('thinking',d.reasoning_content)
+    if(d?.content)turn.chunk('text',d.content)
+    if(choice?.finish_reason)finished=true
+    if(x.usage){
+      turn.flush()
+      const u=x.usage,cache=u.prompt_tokens_details?.cached_tokens??u.prompt_cache_hit_tokens??0
+      turn.put({type:'usage',id:turn.id,model:x.model??body.model,input:Math.max(0,(u.prompt_tokens??0)-cache),cache,output:u.completion_tokens??0})
+    }
+  }
+  for await(const chunk of r.body.pipeThrough(new TextDecoderStream())){
+    pulse()
+    const lines=(pending+chunk).split(/\r?\n/)
+    pending=lines.pop()
+    for(const line of lines)if(event(line))return {status:'done'}
+  }
+  if(event(pending)||finished)return {status:'done'}
+  throw new Error()
+}
+export async function run(o){
+  const {agent,home,text,images=[],model,onProc}=o
+  const control=new AbortController(),{signal}=control
+  let stopped=false,timer,timeout=false,error=''
+  const kill=()=>{stopped=true;control.abort()}
+  const pulse=()=>{
+    clearTimeout(timer)
+    timer=setTimeout(()=>{timeout=true;control.abort()},60000)
+  }
+  const proc={kill,exited:null,errorText:()=>error}
+  const done=(async()=>{
+    let turn
+    try{
+      pulse()
+      const request=await client(o)
+      signal.throwIfAborted()
+      const messages=o.nativeId?history(read(home,agent.id,o.nativeId).rows,60000):[]
+      const content=images.length?[{type:'text',text},...images.map(p=>({type:'image_url',
+        image_url:{url:'data:'+p.type+';base64,'+fs.readFileSync(p.path,'base64')}}))]:text
+      messages.push({role:'user',content})
+      turn=writer(o)
+      turn.put({type:'user',id:turn.id,text})
+      const result=await stream(request,{model:model||agent.model,messages,stream:true},signal,pulse,turn,images.length)
+      return turn.finish(stopped?{status:'interrupted'}:result)
+    }catch(err){
+      error=timeout?'60 秒没有收到数据，请检查网络':err instanceof ClientError?err.message:
+        images.length?'请求失败，这个模型可能看不了图':'连接中断或回复格式有误，请检查地址和网络'
+      const result=stopped?{status:'interrupted'}:{status:'error',error}
+      return turn?turn.finish(result):result
+    }finally{clearTimeout(timer);control.abort();active.delete(proc)}
+  })()
+  proc.exited=done.then(r=>{error=r.error??''})
+  active.add(proc)
+  onProc?.(proc)
+  return {steer:()=>false,stop:kill,kill,done}
+}
