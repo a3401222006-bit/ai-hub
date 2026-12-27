@@ -12,13 +12,14 @@ import {memoryApi} from '../server/memory.mjs'
 import {overwrite} from '../server/files.mjs'
 import {Preview} from '../server/preview.mjs'
 import {Bark} from '../server/bark.mjs'
+import {Agents} from '../server/agents.mjs'
 import {Settings} from '../server/settings.mjs'
 import {makeEnv,writeFile,rawRequest} from './helper.mjs'
 
 function schedules(t){
   const env=makeEnv(),db=open(env.home),started=[]
   let time=Date.parse('2026-06-01T00:00:00Z')
-  const chat={db,settings:new Settings(env.home),emit(){},dir:x=>x}
+  const chat={db,settings:new Settings(env.home),agents:new Agents(env.home),emit(){},dir:x=>x}
   const s=new Schedules(chat,{now:()=>time})
   s.execute=job=>{const p=Promise.withResolvers();started.push({...job,end:p.resolve,fail:p.reject});return p.promise}
   t.after(()=>{s.shutdown();db.close();env.cleanup()})

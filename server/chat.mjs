@@ -54,11 +54,7 @@ export class Chat{
     this.classify=classify
     this.attachDir=path.join(home,'attachments')
     this.agents=agents??new Agents(home,{keys,check:agentCheck})
-    this.agents.emit=(type,data)=>{ // 自检一步发一次，名单真变了才重查各家的模型
-      const now=JSON.stringify(this.agents.summary())
-      if(now!==this.roster){this.roster=now;this.models=null}
-      this.emit(type,data)
-    }
+    this.agents.emit=(type,data)=>this.emit(type,data)
     this.loaded=new Map()
     this.settings=new Settings(home,this.agents)
     this.reviews=new Reviews(this)
@@ -735,8 +731,9 @@ export class Chat{
       }catch{}
     }
     const members=this.members(true)
-    if(!this.models||this.modelMembers!==members.join()||Date.now()-this.modelsAt>3600000){
-      this.modelMembers=members.join()
+    const now=members.map(id=>id+(this.agents.state[id]?.check?.at??'')).join() // 重新自检过的也要重查
+    if(!this.models||this.modelMembers!==now||Date.now()-this.modelsAt>3600000){
+      this.modelMembers=now
       this.modelsAt=Date.now()
       this.models=Promise.all([...Object.keys(BUILTIN),...members.filter(external)].map(async id=>{
         try{return {id,ok:true,message:'',models:await this.list(id)}}
@@ -761,7 +758,7 @@ export class Chat{
   }
   async close(){
     this.closing=true
-    const checks=this.agents.close()
+    const checks=this.agents?.close()
     this.schedules?.shutdown()
     this.reviews?.shutdown()
     clearTimeout(this.firstClean)
@@ -772,7 +769,7 @@ export class Chat{
     await Promise.allSettled([...this.starts,...[...this.asking].map(p=>p.exited)]) // 还在启动的也等它退干净
     const all=[...this.active.values()]
     for(const r of all)r.handle.kill()
-    const down=Promise.allSettled([...new Set([...Object.values(this.runners),...this.loaded.values()])].map(x=>x.close?.())) // 常驻进程也要退干净
+    const down=Promise.allSettled([...new Set([...Object.values(this.runners),...(this.loaded?.values()??[])])].map(x=>x.close?.())) // 常驻进程也要退干净
     await Promise.allSettled(all.map(r=>r.finished))
     await checks
     await down

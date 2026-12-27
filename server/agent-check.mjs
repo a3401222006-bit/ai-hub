@@ -16,7 +16,7 @@ export async function check({home,agent,cmd,signal,onStep}){
   const word=randomBytes(10).toString('hex')
   let nativeId,proc,failed=false
   async function ask(text,abort,{stop=false,readOnly=false}={}){
-    let answer='',handle,timer,after,asked=false,expired=false
+    let answer='',tried=false,handle,timer,after,asked=false,expired=false
     const cancel=()=>proc?.kill()
     function halt(){
       if(!handle||asked||!answer.trim())return
@@ -30,14 +30,14 @@ export async function check({home,agent,cmd,signal,onStep}){
       abort.throwIfAborted()
       handle=await runner.run({home:root,keyHome:home,agent,cmd,cwd,nativeId,text,readOnly,
         onNative:id=>nativeId=id,onProc:p=>{proc=p;if(abort.aborted)cancel()},
-        live:{text:t=>{answer+=t;if(stop)halt()},tool(){}}})
+        live:{text:t=>{answer+=t;if(stop)halt()},tool(){tried=true}}})
       if(stop)halt()
       const r=await handle.done
       abort.throwIfAborted()
       if(r.status==='error')throw new Error(r.error)
       if(stop){
         if(expired||!asked||r.status!=='interrupted'||Date.now()-after>15000)throw new Error('没能及时停止，请检查命令或换个模型')
-      }else if(r.status!=='done'||!answer.trim())throw new Error('没有收到回答，请检查登录和模型设置')
+      }else if(r.status!=='done'||!answer.trim()&&!(readOnly&&tried))throw new Error('没有收到回答，请检查登录和模型设置')
       return answer
     }finally{
       clearTimeout(timer)
