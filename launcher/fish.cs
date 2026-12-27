@@ -2,7 +2,9 @@
 using System.Collections.Generic;
 class FishArt {
     public string provider,name; public string[] shapes;
-    public static readonly FishArt[] All={
+    public static FishArt[] All; // 自带的加上外接 AI 自己画的
+    static FishArt() { All=Builtin; }
+    public static readonly FishArt[] Builtin={
         new FishArt{provider="claude",name="慢白",shapes=new[]{
             "tail|FFF6E8|1|M 36 38 C 26 36 18 28 8 24 C 6 32 10 37 17 41 C 10 45 6 51 9 58 C 19 55 27 47 37 46 Z",
             "body|FFF6E8|1|M 32 41 C 40 24 58 15 80 15 C 98 13 110 23 109 34 C 114 36 114 42 110 45 C 106 58 90 66 72 65 C 54 64 40 54 32 41 Z",

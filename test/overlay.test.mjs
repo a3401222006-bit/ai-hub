@@ -24,7 +24,7 @@ test('members and pending fallback',t=>{
 
 test('另外接的 AI：名字、颜色照总管给的，没准备好的不出现',()=>{
   const r=roster({members:['claude','qwen'],agents:[{id:'qwen',name:'Qwen Code',color:'#010203',ready:true},{id:'kimi',name:'Kimi',ready:false}]})
-  assert.deepEqual(r,{ids:['claude','qwen'],agents:[{id:'qwen',name:'Qwen Code',color:0x010203}]})
+  assert.deepEqual(r,{ids:['claude','qwen'],agents:[{id:'qwen',name:'Qwen Code',color:0x767677}]})
   assert.equal(roster({agents:[{id:'x1',name:'X',ready:true}]}).agents[0].color>0,true)
   assert.equal(roster({}).ids,null)
 })
@@ -112,6 +112,7 @@ test('助手串行返回状态、详情和动作，失败发送仅请求一次',
     if(req.url==='/api/events'){res.writeHead(200).flushHeaders();connected();return}
     if(req.url==='/api/inbox'){res.end('{"items":[]}');return}
     if(req.url==='/api/quotas'){res.end('{"members":["claude"],"agents":[]}');return}
+    if(req.url==='/api/art'){res.end('{"art":{"dsh":"@x"}}');return}
     let body=''
     req.setEncoding('utf8')
     for await(const chunk of req)body+=chunk
@@ -130,8 +131,11 @@ test('助手串行返回状态、详情和动作，失败发送仅请求一次',
   const lines=createInterface({input:child.stdout})[Symbol.asyncIterator]()
   async function ask(req){
     child.stdin.write((req?JSON.stringify(req):'')+'\n')
-    return JSON.parse((await lines.next()).value)
+    const s=JSON.parse((await lines.next()).value)
+    if(s.art)drawn.push(s.art)
+    return s
   }
+  const drawn=[]
   await Promise.race([ready,exit.then(()=>{throw Error('helper exited')})])
   for(let i=0;i<100;i++){
     const state=await ask()
@@ -143,6 +147,8 @@ test('助手串行返回状态、详情和动作，失败发送仅请求一次',
   const text='第一行\n第二行 🐟'
   assert.deepEqual(await ask({do:'send',thread:'t',text}),{done:false,message:'正在忙，请稍后'})
   assert.deepEqual(await ask({do:'send',provider:'codex',text,cwd:'C:/x'}),{done:true,message:''})
+  for(let i=0;i<3;i++)await ask()
+  assert.deepEqual(drawn,[{dsh:'@x'}]) // 画稿只带一次
   assert.deepEqual(calls,[
     ['POST','/api/open','1',{threadId:'t'}],['POST','/api/threads/t/stop','1',{}],
     ['POST','/api/threads/t/send','1',{text}],['POST','/api/chats','1',{provider:'codex',text,cwd:'C:/x'}]

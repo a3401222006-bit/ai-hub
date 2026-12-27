@@ -27,7 +27,7 @@ class FaceShape : FishShape {
     public new void Dispose() { base.Dispose(); if(pen!=null) pen.Dispose(); }
 }
 class Face : InkLayer, IDisposable {
-    const float Big=1.4f; // 画稿按球内尺寸画，显示时放大，道具可以稍微出球
+    const float Big=1.12f; // 深色的线出了球在深色桌面上就看不见，所以放大到刚好不出球
     public enum Mood { Offline, Dry, Hit, Drag, Wait, Done, Link, Work, Low, Idle, Sleep }
     public Mood state;
     Mood next;
@@ -35,15 +35,16 @@ class Face : InkLayer, IDisposable {
     double idle,age,delay,pulse,change,x,y,gazeX,gazeY=-1;
     bool ready,low,speaker,still;
     int glance;
-    byte[] mask;
-    readonly Pen pen=new Pen(Color.Black,2.5f){StartCap=LineCap.Round,EndCap=LineCap.Round};
     readonly SolidBrush ink=new SolidBrush(Color.Black);
     public void Dispose() {
-        Release(); pen.Dispose(); ink.Dispose();
+        Release(); ink.Dispose();
         foreach(var list in art.Values) foreach(var shape in list) shape.Dispose();
         art.Clear();
     }
-    // 三家各画自己的脸；没有画稿的（DeepSeek）用下面那套通用的。
+    // 三家的画稿编在程序里，外接 AI 的从总管来；还没画的先借一家的，借谁和网页一样。
+    static Dictionary<string,string> given=new Dictionary<string,string>();
+    static int version;
+    int loaded=-1;
     readonly Dictionary<string,FaceShape[]> art=new Dictionary<string,FaceShape[]>();
     string owner;
     public string force; // 出图、自测时指定某一张
@@ -57,11 +58,31 @@ class Face : InkLayer, IDisposable {
     static readonly Dictionary<string,string[]> sets=Names.GroupBy(n=>n.TrimEnd('1','2','3','4','5','6','7','8')).ToDictionary(a=>a.Key,a=>a.ToArray());
     string Turn(string mood) { var set=sets[mood]; return set[turns[(int)state]%set.Length]; }
     public static readonly string[] Owners={"claude","codex","antigravity"};
+    public static bool Wear(Dictionary<string,string> next) {
+        if(next.Count==given.Count && next.All(a=>given.ContainsKey(a.Key) && given[a.Key]==a.Value)) return false;
+        var good=new Dictionary<string,string>(); var fish=new List<FishArt>();
+        foreach(var a in next) try {
+            var parts=a.Value.Replace("\r","").Split('@').Skip(1).Select(b=>b.Trim().Split('\n')).ToArray();
+            foreach(var p in parts) foreach(string row in p.Skip(1)) if(p[0].StartsWith("小鱼")) new FishShape(row).Dispose(); else FaceShape.Read(row).Dispose();
+            if(!Names.All(n=>parts.Any(p=>p[0]==n))) continue;
+            good[a.Key]=a.Value;
+            fish.AddRange(parts.Where(p=>p[0].StartsWith("小鱼 ")).Select(p=>new FishArt{provider=a.Key,name=p[0].Substring(3),shapes=p.Skip(1).ToArray()}));
+        } catch(Exception) {} // 画稿坏了就当没画，不能让水滴起不来
+        given=good; version++;
+        FishArt.All=FishArt.Builtin.Concat(fish).ToArray();
+        return true;
+    }
     void Load(string id) {
-        if(owner==id) return;
-        owner=id;
-        if(!Owners.Contains(id)) return;
-        using(var reader=new StreamReader(Assembly.GetExecutingAssembly().GetManifestResourceStream(id+".txt"))) {
+        if(owner==id && loaded==version) return;
+        owner=id; loaded=version;
+        foreach(var list in art.Values) foreach(var shape in list) shape.Dispose();
+        art.Clear();
+        if(!Owners.Contains(id) && !given.ContainsKey(id)) {
+            uint hash=0;
+            foreach(char c in id) hash=unchecked(hash*31+c);
+            id=Owners[hash%3];
+        }
+        using(var reader=given.ContainsKey(id)?(TextReader)new StringReader(given[id]):new StreamReader(Assembly.GetExecutingAssembly().GetManifestResourceStream(id+".txt"))) {
             string name=null; var list=new List<FaceShape>();
             while(true) {
                 string line=reader.ReadLine();
@@ -69,6 +90,7 @@ class Face : InkLayer, IDisposable {
                     if(name!=null) art[name]=list.ToArray();
                     if(line==null) break;
                     name=line.Substring(1).Trim(); list.Clear();
+                    if(name.StartsWith("小鱼")) { name=null; while(line!=null) line=reader.ReadLine(); break; } // 小鱼总在最后
                 } else if(line.Length>0 && line[0]!='#') list.Add(FaceShape.Read(line));
             }
         }
@@ -127,7 +149,7 @@ class Face : InkLayer, IDisposable {
         if(next==Mood.Dry) turns[(int)next]++;
         // 有画稿的待机时眨几次眼来一个小动作：发呆、张望、打哈欠、哼歌、坏笑、斜眼、卖萌，轮着来
         act=0;
-        if(next==Mood.Idle && art.Count>0) {
+        if(next==Mood.Idle ) {
             pulse=.2;
             if(idle>Drowsy) pulse=1.4;
             else if(glance%3==2) { act=1+glance/3%7; pulse=Act; }
@@ -174,29 +196,14 @@ class Face : InkLayer, IDisposable {
         x+=(-k*d.vx-x)*dt*16; y+=(-k*d.vy-y)*dt*16;
         if(Water.Len(x,y)<.01) x=y=0;
     }
-    void Line(float a,float b,float c,float d) { g.DrawLine(pen,a,b,c,d); }
-    void Oval(Brush brush,float a,float b,float w,float h) { g.FillEllipse(brush,a-w,b-h,2*w,2*h); }
-    void LineSpark(float a,float b) {
-        Oval(Brushes.White,a,b,.65f,1.5f);
-        Oval(Brushes.White,a,b,1.5f,.65f);
-    }
-    readonly PointF[] star=new PointF[8];
-    void Star(float a,float b,float r) {
-        star[0]=new PointF(a,b-r); star[1]=new PointF(a+r*.34f,b-r*.3f);
-        star[2]=new PointF(a+r,b); star[3]=new PointF(a+r*.34f,b+r*.3f);
-        star[4]=new PointF(a,b+r); star[5]=new PointF(a-r*.34f,b+r*.3f);
-        star[6]=new PointF(a-r,b); star[7]=new PointF(a-r*.34f,b-r*.3f);
-        g.FillPolygon(Brushes.Gold,star);
-    }
     public void Draw(Drop d,double z,double ox,double oy) {
         Load(d.id);
         Prepare(d,z,ox,oy,64);
-        var color=state==Mood.Offline?Color.FromArgb(82,84,90):Color.FromArgb((d.color>>16)/4,((d.color>>8)&255)/4,(d.color&255)/4);
-        // 画稿是一根线的简笔画：深色线描白边会变成空心字，所以用浅色线，只衬一圈淡影
-        bool own=art.Count>0;
-        if(own) Own(d,z,ox,oy,Color.FromArgb(255,251,245)); else Plain(d,z,ox,oy,color);
+        // 和网页一个画法：浅色的球，这家颜色调深了当墨水，不描边
+        int c=d.color;
+        Own(d,z,ox,oy,state==Mood.Offline?Color.FromArgb(58,58,60):
+            Color.FromArgb((int)(14+.3*(c>>16)),(int)(11.2+.3*((c>>8)&255)),(int)(9.8+.3*(c&255))));
         g.Flush();
-        Halo(z,own);
     }
     static float Wave(double a) { return (float)Math.Sin(a); }
     void Own(Drop d,double z,double ox,double oy,Color color) {
@@ -263,98 +270,7 @@ class Face : InkLayer, IDisposable {
             g.Restore(saved);
         }
         // 干活时额度也快没了，补一滴汗
-        if(state==Mood.Work && low && !shapes.Any(a=>a.part=="drop")) Oval(Brushes.LightSkyBlue,14,-3+(float)(5*p),2,2.8f);
-    }
-    void Plain(Drop d,double z,double ox,double oy,Color color) {
-        Mood m=state;
-        pen.Color=ink.Color=color;
-        float t=(float)age,wave=(float)Math.Sin(age*7);
-        float dx=(float)x,dy=(float)y-1;
-        if(m==Mood.Dry) dx+=(float)(pulse*5*Math.Sin(34*pulse));
-        if(m==Mood.Done && t<.55f) dy-=3*(float)Math.Sin(t*Math.PI/.55);
-        if(m==Mood.Link && !speaker) dy+=wave*1.5f;
-        g.TranslateTransform((float)((d.x+dx-ox)*z-left),(float)((d.y+dy-oy)*z-top));
-        g.ScaleTransform((float)z*Big,(float)z*Big);
-        if(m==Mood.Hit) {
-            float a=direction;
-            g.RotateTransform(a); g.ScaleTransform(1-(float)hit*.38f,1+(float)hit*.2f); g.RotateTransform(-a);
-        }
-        float blink=(float)Math.Abs(1-change/.09);
-        if(m==Mood.Work || m==Mood.Idle && pulse>0 && pulse<=.2)
-            blink=Math.Min(blink,Math.Min(1,Math.Abs((float)(m==Mood.Work?age%8:pulse)-.1f)*10));
-        for(int i=-1;i<=1;i+=2) {
-            float a=i*7,b=-2;
-            if(m==Mood.Offline || blink<.25) Line(a-3,b,a+3,b);
-            else if(m==Mood.Dry) {
-                Line(a-3,b-3,a+3,b+3); Line(a-3,b+3,a+3,b-3);
-            } else if(m==Mood.Hit || m==Mood.Done) {
-                float u=m==Mood.Hit?a-i*3:a,v=m==Mood.Hit?b:b-2;
-                Line(a+i*3,m==Mood.Hit?b-3:b+2,u,v);
-                Line(u,v,m==Mood.Hit?a+i*3:a-i*3,m==Mood.Hit?b+3:b+2);
-            } else if(m==Mood.Sleep) g.DrawArc(pen,a-3.5f,b-3,7,5,10,160);
-            else {
-                bool big=m==Mood.Wait || m==Mood.Drag || m==Mood.Link;
-                float rx=m==Mood.Link?5.6f:big?4.9f:3.15f,ry=rx*blink;
-                if(d.id=="codex") { rx*=.78f; ry*=1.15f; }
-                if(d.id=="deepseek") ry*=.74f;
-                if(big) Oval(Brushes.White,a,b,rx+.6f,ry+.6f);
-                float u=m==Mood.Work?1.7f*(float)Math.Sin(age*3):big?(float)gazeX*2:m==Mood.Idle && pulse>.2?1.6f:0;
-                float v=big?(float)gazeY*1.7f:0;
-                Oval(ink,a+u,b+v,big?2.95f:rx,big?2.95f*blink:ry);
-                if(d.id=="antigravity") {
-                    LineSpark(a+u-1,b+v-1);
-                }
-                if(m==Mood.Work || m==Mood.Low) Line(a-i*3,m==Mood.Work?-6:-10,a+i*3,m==Mood.Work?-9:-7);
-                if(m==Mood.Wait && i<0) g.DrawArc(pen,-13,-12,8,6,200,115);
-            }
-            if(m==Mood.Done) {
-                Oval(Brushes.LightCoral,i*11,4,3,2);
-                if(t<1) Star(i*(9+5*t),-7-5*t,4*(1-t));
-            }
-        }
-        if(m==Mood.Done) g.FillPie(ink,-6,0,12,11,0,180);
-        else if(m==Mood.Hit || m==Mood.Drag || m==Mood.Link && speaker)
-            Oval(ink,0,6,m==Mood.Drag?4:3,m==Mood.Link?2+wave*1.7f:3.6f);
-        else if(m==Mood.Low) {
-            g.DrawBezier(pen,-7,6,-3,-1,2,13,7,5);
-        } else if(m==Mood.Idle || m==Mood.Link) g.DrawArc(pen,-5,1,10,7,15,150);
-        else if(m==Mood.Sleep) Oval(ink,0,6,2,1.5f);
-        else {
-            Line(-4,6,4,m==Mood.Wait?3:6);
-            if(m==Mood.Dry) Oval(Brushes.HotPink,1,8,3.4f,3.5f);
-        }
-        if(m==Mood.Wait) {
-            float h=(float)Math.Sin(age*3)-1;
-            g.DrawArc(pen,0,-17+h,8,7,180,250); Line(6,-10+h,4,-9+h);
-            Oval(ink,4,-6.6f+h,1.55f,1.55f);
-        }
-        if(m==Mood.Sleep && pulse>0) {
-            float h=(float)pulse*5-16;
-            Line(4,h,10,h); Line(10,h,4,h+5); Line(4,h+5,10,h+5);
-        }
-        if((m==Mood.Low || m==Mood.Work && low) && (pulse>0 || still)) {
-            float h=still?-4:6-(float)pulse*8;
-            Oval(Brushes.DodgerBlue,13,h,2.9f,3.6f);
-            Oval(Brushes.White,12,h,1,1.6f);
-        }
-    }
-    void Halo(double z,bool shade) {
-        // 水面上方能透出深色桌面，给墨色边缘衬一圈浅光。
-        if(mask==null || mask.Length!=pixels.Length) mask=new byte[pixels.Length];
-        for(int k=0;k<pixels.Length;k++) {
-            // 白、黄这些亮的小道具自己就看得清，再描一圈会糊成一团
-            int c=pixels[k],a=(int)((uint)c>>24),top=Math.Max(Math.Max((c>>16)&255,(c>>8)&255),c&255);
-            mask[k]=(byte)(shade || top*2<a?a:0);
-        }
-        int r=Math.Max(1,(int)Math.Round(z*1.35));
-        for(int j=r;j<size-r;j++) for(int i=r;i<size-r;i++) {
-            int k=j*size+i;
-            int own=(int)((uint)pixels[k]>>24);
-            if(own==255) continue;
-            int a=Math.Max(Math.Max(mask[k-r],mask[k+r]),Math.Max(mask[k-r*size],mask[k+r*size]));
-            int light=a*(255-own)*9/2550;
-            pixels[k]=unchecked(pixels[k]+(shade?light*2/5<<24:light*0x01010101));
-        }
+        if(state==Mood.Work && low && !shapes.Any(a=>a.part=="drop")) g.FillEllipse(Brushes.DodgerBlue,10,-9+(float)(5*p),3.4f,5);
     }
     static readonly string[] labels={"离线","用完","撞击","拖动","等你定","做完","协作","干活","低额度","空闲","睡着"};
     // 三家的画稿总览：每家三行，次序同 Names
@@ -387,6 +303,36 @@ class Face : InkLayer, IDisposable {
                 bg.Save(Path.Combine(folder,"画稿-"+unit+(dark?"":"-浅色")+".png"),ImageFormat.Png);
             }
         }
+    }
+    public static void Sheet(string file,string target) {
+        Wear(new Dictionary<string,string>{{"dsh",File.ReadAllText(file)}});
+        if(given.Count==0) throw new Exception("画稿读不出来");
+        using(var sheet=new Bitmap(13*104,3*104+3*44+180))
+        using(var canvas=Graphics.FromImage(sheet)) {
+            canvas.Clear(Color.FromArgb(32,34,38));
+            int top=0;
+            foreach(int unit in new[]{104,44}) {
+                double z=unit/60.0;
+                for(int i=0;i<Names.Length;i++) Tile(canvas,z,i%13*unit,top+i/13*unit,unit,true,Names[i]);
+                top+=3*unit;
+            }
+            Tile(canvas,3,0,top,180,false,null); Tile(canvas,1.5,200,top,90,false,null); Tile(canvas,.75,300,top,45,false,null);
+            sheet.Save(target,ImageFormat.Png);
+        }
+    }
+    static void Tile(Graphics canvas,double z,int x,int y,int unit,bool faces,string name) {
+        var w=new Water{faces=faces,showFish=!faces};
+        w.Resize(z); w.Apply(new State{providers=new[]{"dsh"},meters=new Dictionary<string,Meter>{{"dsh",new Meter()}},agents=new[]{new Agent{id="dsh",name="DeepSeek",color=0x9fadff}},offline=name=="离线1"},true);
+        var d=w.drops[0];
+        if(name!=null) { d.face.force=name; d.face.state=name=="离线1"?Mood.Offline:Mood.Idle; }
+        w.Draw(w.drops);
+        using(var image=w.Image())
+        using(var tile=new Bitmap(unit,unit))
+        using(var g=Graphics.FromImage(tile)) {
+            g.DrawImageUnscaled(image,unit/2-(int)Math.Round((d.x-w.ox)*z),unit/2-(int)Math.Round((d.y-w.oy)*z));
+            canvas.DrawImageUnscaled(tile,x,y);
+        }
+        w.DisposeFish();
     }
     public static void Frames(string folder) {
         Sheets(folder);
@@ -469,7 +415,7 @@ class Face : InkLayer, IDisposable {
             check((int)f.state==i,"priority "+i);
             f.Draw(d,.5,0,0);
             int[] copy=(int[])f.pixels.Clone();
-            foreach(var old in samples) check(old.Where((c,k)=>Math.Abs((int)((uint)c>>24)-(int)((uint)copy[k]>>24))>35).Count()>12,"distinct "+i+" vs "+samples.IndexOf(old));
+            foreach(var old in samples) check(old.Where((c,k)=>Math.Abs((int)((uint)c>>24)-(int)((uint)copy[k]>>24))>35).Count()>7,"distinct "+i+" vs "+samples.IndexOf(old));
             samples.Add(copy);
             f.Draw(d,.5,0,0); check(copy.SequenceEqual(f.pixels),"repeat");
             for(int j=0;j<copy.Length;j++) if((uint)copy[j]>>24>210)
@@ -521,7 +467,7 @@ class Face : InkLayer, IDisposable {
                 check(Water.Len(j%f.size+.5-f.size/2,j/f.size+.5-f.size/2)<=19.5*Big,id+" glass "+n);
             f.Draw(d,.65,0,0);
             var copy=(int[])f.pixels.Clone();
-            foreach(var old in seen) check(old.Where((c,k)=>Math.Abs((int)((uint)c>>24)-(int)((uint)copy[k]>>24))+Math.Abs((c&255)-(copy[k]&255))>50).Count()>12,id+" distinct "+n+" vs "+Names[seen.IndexOf(old)]);
+            foreach(var old in seen) check(old.Where((c,k)=>Math.Abs((int)((uint)c>>24)-(int)((uint)copy[k]>>24))+Math.Abs((c&255)-(copy[k]&255))>50).Count()>7,id+" distinct "+n+" vs "+Names[seen.IndexOf(old)]);
             seen.Add(copy);
         }
         f.force=null;

@@ -13,7 +13,14 @@ class Work {
     public long? since,at;
     public bool mine,unread;
 }
-class Day { public string day; public long tokens,count; }
+class Day { public string day; public long tokens,count; public double cost; }
+class Meter { // 按量计费的 AI：没有额度，看花了多少
+    public string unit,page;
+    public Day[] days={};
+    public Day month=new Day();
+    public long unpriced;
+    public bool Priced { get { return unit!=null && (unpriced<month.count || month.count==0); } }
+}
 class Detail {
     public string provider,model,folder;
     public string last {get;set;}
@@ -45,6 +52,8 @@ class LayoutCard {
     public Color accent;
     public Work candidate,previous;
     public Day[] days;
+    Meter paid;
+    double Height(Day d) { return paid!=null && paid.Priced?d.cost:d.tokens; }
     public int U(int x) { return (int)Math.Round(x*scale); }
     Block Add(string kind,int x,int y,int w,int h,string text,Color color,string action=null,string id=null) {
         var b=new Block{kind=kind,box=Rectangle.FromLTRB(U(x),U(y),U(x+w),U(y+h)),text=text,color=color,action=action,id=id};
@@ -60,6 +69,18 @@ class LayoutCard {
     static long Now() { return (DateTime.UtcNow.Ticks-621355968000000000L)/10000; }
     static Color Tint(int rgb) { return Color.FromArgb(255,Color.FromArgb(rgb)); }
     static string Name(string id,Drop[] drops) { var d=drops.FirstOrDefault(a=>a.id==id); return d!=null?d.name:id=="claude"?"Claude":id=="codex"?"GPT":id=="antigravity"?"Gemini":id; }
+    static readonly Font Bold=new Font("Microsoft YaHei UI",26,FontStyle.Bold,GraphicsUnit.Pixel);
+    static int Wide(string s,int most) { // 按 13 号粗体量，26 号量完减半
+        return Math.Min(most,TextRenderer.MeasureText(s,Bold,Size.Empty,TextFormatFlags.NoPadding|TextFormatFlags.NoPrefix).Width/2+8);
+    }
+    static Meter Of(State s,Drop d) {
+        Meter m;
+        return d.hour==null && d.week==null && s.meters!=null && s.meters.TryGetValue(d.id,out m)?m:null;
+    }
+    static string Spent(Meter m,Day d) {
+        if(!m.Priced) return Amount(d.tokens);
+        return d.cost>0 && d.cost<.01?"不到 "+m.unit+"0.01":m.unit+d.cost.ToString(d.cost<100?"0.00":"0");
+    }
     static string Left(Quota q) { return q==null?"—":q.Left+"%"; }
     void Ring(Quota q,int x,int y,int diameter) {
         int n=q==null?-1:q.Left;
@@ -77,13 +98,18 @@ class LayoutCard {
         scale=z;
         int y=10;
         if(d==null) {
+            int column=drops.Take(6).Max(a=>Wide(a.name,112));
             foreach(var row in drops.Take(6)) {
                 accent=Tint(row.color);
                 var task=s.running.FirstOrDefault(i=>i.provider==row.id);
                 Add("dot",14,y,14,48,"",accent,"select",row.id);
-                Add("bold",32,y,62,48,row.name,Fg,"select",row.id);
-                Add("text",94,y,140,48,task==null?"闲着":Title(task.title),task==null?Dim:Fg,"select",row.id);
-                Ring(row.hour,240,y+6,36); Ring(row.week,282,y+6,36);
+                Add("bold",32,y,column,48,row.name,Fg,"select",row.id);
+                Add("text",32+column,y,202-column,48,task==null?"闲着":Title(task.title),task==null?Dim:Fg,"select",row.id);
+                var bill=Of(s,row);
+                if(bill!=null) {
+                    Add("right",238,y+6,82,18,"今天",Dim);
+                    Add("right",238,y+24,82,18,bill.days.Length==0?"—":Spent(bill,bill.days.Last()),Fg);
+                } else { Ring(row.hour,240,y+6,36); Ring(row.week,282,y+6,36); }
                 foreach(var b in parts.Skip(parts.Count-2)) { b.action="select"; b.id=row.id; }
                 y+=50;
             }
@@ -98,11 +124,13 @@ class LayoutCard {
         var info=s.detail!=null && s.detail.provider==d.id?s.detail:new Detail {
             tasks=s.running.Where(i=>i.provider==d.id).Select(i=>new Work{title=i.title,threadId=i.threadId}).ToArray()
         };
-        days=info.days;
+        var meter=Of(s,d);
+        days=meter!=null?meter.days:info.days;
+        paid=meter;
         Add(info.tasks.Length>0?"pulse":"dot",14,10,14,28,"",accent);
-        int name=d.name=="GPT"?38:58; // 型号紧跟在名字后面
+        int name=Wide(d.name,150); // 型号紧跟在名字后面
         Add("bold",32,10,name,28,d.name,Fg);
-        Add("small",32+name,10,252-name,28,info.model,Dim);
+        Add("small",32+name,10,252-name,28,info.model==null?null:info.model.Substring(info.model.LastIndexOf('/')+1),Dim);
         Add("plus",292,9,28,28,"＋",Fg,"new");
         y=44;
         if(info.tasks.Length==0) {
@@ -129,11 +157,17 @@ class LayoutCard {
             y+=44;
         }
         if(tip) {
-            Add("small",16,y,304,30,"5 小时剩 "+Left(d.hour)+"　·　每周剩 "+Left(d.week),Dim);
+            if(meter!=null) Add("small",16,y,304,30,(meter.Priced?"今天约花 ":"今天用了 ")+(days.Length==0?"—":Spent(meter,days.Last()))+"　·　本月 "+Spent(meter,meter.month),Dim);
+            else Add("small",16,y,304,30,"5 小时剩 "+Left(d.hour)+"　·　每周剩 "+Left(d.week),Dim);
             size=new Size(U(336),U(y+8+30)); return;
         }
         y+=4;
-        for(int i=0;i<2;i++) {
+        if(meter!=null) {
+            Add("small",16,y,156,18,meter.Priced?"今天约花":"今天用了",Dim);
+            Add("big",16,y+18,156,32,days.Length==0?"—":Spent(meter,days.Last()),Fg);
+            Add("small",16,y+50,156,18,"本月 "+Spent(meter,meter.month)+" · "+meter.month.count+" 次",Dim);
+            if(meter.page!=null) Add("small",16,y+68,156,18,"看账单和余额",accent,"page",meter.page);
+        } else for(int i=0;i<2;i++) {
             var q=i==0?d.hour:d.week;
             int x=10+82*i;
             Add("center",x,y,82,18,i==0?"5 小时":"每周",Dim);
@@ -176,12 +210,13 @@ class LayoutCard {
         using(var normal=new Font("Microsoft YaHei UI",13*(float)scale,FontStyle.Regular,GraphicsUnit.Pixel))
         using(var small=new Font(normal.Name,12*(float)scale,FontStyle.Regular,GraphicsUnit.Pixel))
         using(var bold=new Font(normal,FontStyle.Bold))
+        using(var big=new Font(normal.Name,22*(float)scale,FontStyle.Bold,GraphicsUnit.Pixel))
         foreach(var b in parts) {
             var r=b.box;
             var color=b.color;
             string label=b.text;
             bool center=false;
-            var font=b.kind=="bold"?bold:b.kind=="text"||b.kind=="input"?normal:small;
+            var font=b.kind=="bold"?bold:b.kind=="big"?big:b.kind=="text"||b.kind=="input"?normal:small;
             using(var brush=new SolidBrush(color)) {
                 if(b.kind=="dot"||b.kind=="pulse") {
                     int radius=U(4);
@@ -189,14 +224,14 @@ class LayoutCard {
                     g.FillEllipse(brush,b.Center.X-radius,b.Center.Y-radius,2*radius,2*radius); continue;
                 }
                 if(b.kind=="bar") {
-                    int h=(int)((r.Height-U(4))*Math.Sqrt(days[b.number].tokens/(double)Math.Max(1,days.Max(a=>a.tokens))));
+                    int h=(int)((r.Height-U(4))*Math.Sqrt(Height(days[b.number])/Math.Max(1e-9,days.Max(a=>Height(a)))));
                     if(hot!=b && b.number!=6) brush.Color=Color.FromArgb(110,color);
                     g.FillRectangle(brush,r.X+U(4),r.Bottom-h-U(2),U(12),h+U(2)); continue;
                 }
                 if(b.kind=="usage" && days.Length>0) {
                     int i=hot!=null&&hot.kind=="bar"?hot.number:days.Length-1;
                     var day=days[i];
-                    label=(i==6?"今天":day.day.Substring(5))+" "+Amount(day.tokens)+" · "+day.count+" 次";
+                    label=(i==6?"今天":day.day.Substring(5))+" "+(paid!=null && paid.Priced?Spent(paid,day)+" · "+Amount(day.tokens):Amount(day.tokens)+" · "+day.count+" 次");
                 }
                 if(b.kind=="ring") {
                     var arc=Rectangle.Inflate(r,-U(3),-U(3));
@@ -435,7 +470,7 @@ static class CardChecks {
     static void Check(bool pass,string name) { if(!pass) throw new Exception("card "+name); }
     public static void Run(string dir) {
         if(dir!=null) Directory.CreateDirectory(dir);
-        var names=new[]{"busy","help","wait","idle","low","empty","missing","offline","long","hover","overview"};
+        var names=new[]{"busy","help","wait","idle","low","empty","missing","offline","long","hover","overview","metered","metered-hover","tokens"};
         foreach(double z in new[]{1.0,1.5}) foreach(string name in names) {
             var drops=new State().providers.Select(id=>new Drop(id)).ToArray();
             var d=drops[1];
@@ -458,7 +493,13 @@ static class CardChecks {
                 row.hour=new Quota{usedPct=name=="low"?88:name=="empty"?100:32,resetsAt=now+7200000};
                 row.week=new Quota{usedPct=name=="low"?96:name=="empty"?100:56,resetsAt=now+259200000};
             }
-            var page=new LayoutCard(state,drops,name=="overview"?null:d,name=="hover",z,new Draft(),name=="long"?3:1);
+            if(name.StartsWith("metered")||name=="tokens"||name=="overview") {
+                var last=drops[2]; last.id="dsh"; last.name="DeepSeek"; last.color=0xa0affe; last.hour=last.week=null;
+                state.meters["dsh"]=new Meter{unit=name=="tokens"?null:"¥",page=name=="tokens"?null:"https://platform.deepseek.com/usage",month=new Day{cost=12.4,tokens=3400000,count=86},
+                    days=new[]{.4,1.2,0,.08,2.6,.9,.004}.Select((v,i)=>new Day{day=DateTime.Today.AddDays(i-6).ToString("yyyy-MM-dd"),cost=v,tokens=(long)(v*210000),count=i}).ToArray()};
+                if(name!="overview") { d=last; info.provider="dsh"; info.model="deepseek-official/deepseek-flash"; info.tasks=new Work[0]; state.running=new Item[0]; }
+            }
+            var page=new LayoutCard(state,drops,name=="overview"?null:d,name=="hover"||name=="metered-hover",z,new Draft(),name=="long"?3:1);
             var bounds=new Rectangle(Point.Empty,page.size);
             foreach(var b in page.parts) {
                 Check(bounds.Contains(b.box),name+" bounds "+b.kind);
@@ -480,6 +521,7 @@ static class CardChecks {
             }
             if(name=="help") Check(!page.parts.Any(b=>b.action=="stop"),"foreign stop");
             if(name=="overview") Check(page.Hit(new Point(page.U(80),page.U(80))).id==d.id,"overview");
+            if(name=="metered") Check(page.parts.Any(b=>b.action=="page") && !page.parts.Any(b=>b.kind=="ring"),"metered");
             if(name=="offline") Check(page.Hit(new Point(page.U(168),page.U(80))).action=="hub","hub");
             var area=new Rectangle(-1920,-120,1920,1040);
             foreach(int x in new[]{area.Left,area.Left+920,-72}) foreach(int y in new[]{area.Top,area.Top+480,area.Bottom-72}) {
@@ -493,6 +535,6 @@ static class CardChecks {
             }
             foreach(var row in drops) row.Dispose();
         }
-        Console.WriteLine("PASS cards: layout, bounds, long titles, placement, actions (22 frames)");
+        Console.WriteLine("PASS cards: layout, bounds, long titles, placement, actions (28 frames)");
     }
 }

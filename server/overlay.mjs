@@ -20,7 +20,9 @@ export function roster(q){
   const agents=(q.agents??[]).filter(a=>a.ready).map(({id,name,color})=>{
     let hash=0
     for(const c of id)hash=(hash*31+c.charCodeAt(0))>>>0
-    return {id,name,color:parseInt((color??colors[hash%colors.length]).slice(1),16)}
+    // 和网页 roster.js 一样掺白，深色的线画在上面才看得清
+    const pale=(color??colors[hash%colors.length]).slice(1).match(/../g).map(h=>Math.round(parseInt(h,16)*.54+255*.46))
+    return {id,name,color:pale[0]<<16|pale[1]<<8|pale[2]}
   })
   return {agents,ids:q.members?.length?q.members:null}
 }
@@ -161,7 +163,7 @@ export async function action(hub,{do:op,id,provider,text,thread,cwd}){
 
 if(import.meta.main){
   const hub=process.argv[2]??'http://127.0.0.1:4777/'
-  let providers,agents=[],refresh=0,loading=false
+  let providers,agents=[],meters={},art=null,sent='',busy='',refresh=0,loading=false
   let db,pending=[],online=false,asked=0
   const get=(p,done)=>http.get(hub+'api/'+p,done)
   // 挂着这条线，总管才知道有人在看，会每 5 分钟刷新额度
@@ -192,9 +194,12 @@ if(import.meta.main){
       refresh=now+MIN
       loading=true
       // 总管没开时用自己查的，开着就以它的名单为准
-      fetch(hub+'api/quotas',{redirect:'error',signal:AbortSignal.timeout(5000)}).then(r=>r.json()).then(q=>{
+      const load=p=>fetch(hub+'api/'+p,{redirect:'error',signal:AbortSignal.timeout(5000)}).then(r=>r.json())
+      Promise.all([load('quotas'),load('art').catch(()=>({}))]).then(([q,a])=>{
         const r=roster(q)
         providers=r.ids??members();agents=r.agents
+        meters=q.meters??{}
+        if(a.art)art=a.art
       }).catch(()=>{refresh=Date.now()+5000}).finally(()=>{loading=false})
     }
     let s={providers,agents,quotas:[],running:[],links:[],pending:[],offline:true}
@@ -204,10 +209,15 @@ if(import.meta.main){
       else if(online){
         if(Date.now()-asked>3000)inbox()
         db??=new DatabaseSync(path.join(process.env.AI_HUB_HOME||path.join(os.homedir(),'.ai-hub'),'hub.db'),{readOnly:true})
-        s={...overlay(db,pending,now,providers),agents}
+        s={...overlay(db,pending,now,providers),agents,meters}
+        const key=s.running.map(r=>r.provider+r.threadId).join()
+        if(key!==busy){busy=key;refresh=Math.min(refresh,now+3000)} // 刚说完一轮，花费过几秒就更新
         if(s.providers.includes(req.want))s.detail=detail(db,s,req.want)
       }
     }catch(e){try{db?.close()}catch{};db=null;console.error(e.message)}
+    // 画稿有十几 KB，只在变了的时候带一次
+    const drawn=art&&JSON.stringify(art)
+    if(drawn&&drawn!==sent&&'providers' in s){s.art=art;sent=drawn}
     process.stdout.write(JSON.stringify(s,(_,v)=>mask(v))+'\n')
   }
   closing=true

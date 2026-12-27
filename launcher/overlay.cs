@@ -33,6 +33,8 @@ class State {
     public Item[] running = {}, pending = {};
     public Link[] links = {};
     public Detail detail;
+    public Dictionary<string,string> art; // 外接 AI 的画稿，只在变了的时候才有
+    public Dictionary<string,Meter> meters=new Dictionary<string,Meter>();
     public bool offline;
     public static readonly string[] Scenes = {"空闲","在干活","两家","三家","四家","一家问两家","等你定","做完","额度很低","额度用完"};
     public static State Demo(int scene, int turn) {
@@ -164,23 +166,28 @@ class InkLayer {
 }
 class Fish : InkLayer, IDisposable {
     public static string Default(string id) {
-        return id=="claude"?"半月":id=="codex"?"折页":id=="antigravity"?"提灯小鱼":null;
+        var own=FishArt.All.FirstOrDefault(a=>a.provider==id);
+        return id=="claude"?"半月":id=="codex"?"折页":id=="antigravity"?"提灯小鱼":own==null?null:own.name;
     }
     public static string Choice(string id,Dictionary<string,string> names) {
         string name;
         return names!=null && names.TryGetValue(id,out name) && FishArt.All.Any(a=>a.provider==id && a.name==name)?name:Default(id);
     }
     public string name;
+    readonly string owner;
+    FishArt art;
     public FishShape[] parts;
     FishShape eye,body;
     SolidBrush dark;
     Pen lid;
-    public Fish(string id) { Select(Default(id)); }
+    public Fish(string id) { owner=id; Select(Default(id)); }
     public void Select(string value) {
-        if(name==value) return;
+        var next=FishArt.All.First(a=>a.provider==owner && a.name==value);
+        if(art==next) return;
+        art=next;
         if(parts!=null) foreach(var p in parts) p.Dispose();
         name=value;
-        parts=FishArt.All.First(a=>a.name==name).shapes.Select(row=>new FishShape(row)).ToArray();
+        parts=art.shapes.Select(row=>new FishShape(row)).ToArray();
         eye=parts.First(p=>p.part=="eye");
         body=parts.First(p=>p.part=="body");
         dark=parts.Where(p=>p.part=="eye").OrderBy(p=>(p.rgb>>16)+((p.rgb>>8)&255)+(p.rgb&255)).First().ink;
@@ -454,6 +461,7 @@ class Water {
         }
     }
     public void Apply(State s,bool snap) {
+        bool redrawn=s.art!=null && Face.Wear(s.art);
         var old=drops;
         var ids=s.providers;
         s.links=s.links.Where(l=>ids.Contains(l.from) && ids.Contains(l.to)).ToArray();
@@ -461,7 +469,7 @@ class Water {
         if(held!=null && !drops.Contains(held)) held=null;
         bool linksChanged=data==null || !old.SequenceEqual(drops) ||
             !data.links.Select(l=>l.from+":"+l.to).OrderBy(a=>a).SequenceEqual(s.links.Select(l=>l.from+":"+l.to).OrderBy(a=>a));
-        bool change=linksChanged || data.offline!=s.offline;
+        bool change=linksChanged || data.offline!=s.offline || redrawn;
         if(linksChanged) {
             var previous=old.Where(d=>d.joined).ToArray();
             if(previous.Length>0 && Rolling) {
@@ -497,8 +505,9 @@ class Water {
             var q1=d.hour??d.week;
             bool active=s.running.Any(r=>r.provider==d.id);
             bool waiting=s.pending.Any(r=>r.provider==d.id);
-            change|=d.unknown!=(q1==null) || d.busy!=active || d.wait!=waiting;
-            d.unknown=q1==null;
+            bool blank=q1==null && !(s.meters!=null && s.meters.ContainsKey(d.id)); // 按量计费的本来就没有额度，不算没查到
+            change|=d.unknown!=blank || d.busy!=active || d.wait!=waiting;
+            d.unknown=blank;
             bool dry=!s.offline && (d.hour!=null && d.hour.Left==0 || d.week!=null && d.week.Left==0);
             if(d.fish!=null) {
                 var f=d.fish;
@@ -781,7 +790,12 @@ class Water {
     }
     public Dictionary<string,string> choices=new Dictionary<string,string>();
     public void Choose() {
-        foreach(var d in drops) if(d.fish!=null) d.fish.Select(Fish.Choice(d.id,choices));
+        foreach(var d in drops) {
+            string name=Fish.Choice(d.id,choices);
+            if(name==null) { if(d.fish!=null) d.fish.Dispose(); d.fish=null; }
+            else if(d.fish==null) d.fish=new Fish(d.id);
+            if(d.fish!=null) d.fish.Select(name);
+        }
     }
     bool Live(Drop d) { return showFish && d.fish!=null && !data.offline && animateFish && !tucked; }
     double idleDelay=11,dryDelay;
@@ -1234,7 +1248,7 @@ class Water {
                     front+=d.front*w; back+=d.back*w;
                     int c=data.offline?0x919191:d.color;
                     r+=w*(c>>16); g+=w*((c>>8)&255); b+=w*(c&255);
-                    alpha+=w*d.alphaFactor*(d.unknown ? .79:1);
+                    alpha+=w*d.alphaFactor*(d.unknown && !faces ? .79:1);
                     double a=dx+8.4,t=dy+11;
                     light=Math.Max(light,.34*Clamp(2-(a-t)*(a-t)*.035-(a+t)*(a+t)*.17));
                     foreach(var f in d.bubbles) {
@@ -1248,7 +1262,7 @@ class Water {
                 if(aa==0) continue;
                 double water=Clamp(.5+(y-front/total)*z);
                 double rear=Clamp(.5+(y-back/total)*z)*(1-water);
-                double tint=(.29+.71*water+.4*rear)/total;
+                double tint=(faces?.8+.2*water+.08*rear:.29+.71*water+.4*rear)/total; // 放表情时整颗都亮，和网页里一样，深色的线才看得清
                 r*=tint; g*=tint; b*=tint;
                 if(showFish) foreach(var d in group) {
                     InkLayer f=d.fish;
@@ -1261,7 +1275,7 @@ class Water {
                     b=b*keep+(col&255)*mix;
                 }
                 double white=255*light;
-                Over(j*W+k,Pack(r*(1-light)+white,g*(1-light)+white,b*(1-light)+white,aa*(.82+.18*water)*alpha/total));
+                Over(j*W+k,Pack(r*(1-light)+white,g*(1-light)+white,b*(1-light)+white,aa*(faces?1:.82+.18*water)*alpha/total));
             }
         }
     }
@@ -1599,6 +1613,7 @@ class Overlay : Board {
         };
         card.act=delegate(string op,string id) {
             if(op=="hub") { Open(); return; }
+            if(op=="page") { if(id!=null && id.StartsWith("https://")) Process.Start(id); Dismiss(); return; }
             if(op=="select") { selected=water.drops.FirstOrDefault(a=>a.id==id); overview=false; if(selected!=null) PanelFor(selected,false); return; }
             if(id==null) return;
             card.request(new { @do=op,id },delegate(Reply r) {
@@ -2243,6 +2258,16 @@ class Overlay : Board {
         w.Apply(State.Demo(6,0),false);
         for(int i=0;i<840;i++) w.Step();
         Require(Math.Abs(w.drops[1].fish.fold-.6)<.01 && !w.Moving,"wait rest");
+        // 外接 AI 自己的画稿：来了就用，坏的当没有，撤了就收走
+        string face=String.Join("",Face.Names.Select((n,i)=>"@"+n+"\neye|ink|fill|E -6 -2 "+(2+i*.1).ToString(CultureInfo.InvariantCulture)+" 3\nmouth|ink|s2.4|M -3 6 L 3 6\n"));
+        string whale="@小鱼 小蓝\n"+String.Join("\n",FishArt.All[0].shapes);
+        var mine=new State{providers=new[]{"claude","dsh"},art=new Dictionary<string,string>{{"dsh",face+whale},{"bad","@待机1\neye|ink"}}};
+        w.Apply(mine,true);
+        Require(FishArt.All.Length==16 && w.drops[1].fish.name=="小蓝" && w.drops[0].fish.name=="半月","own fish");
+        w.Draw(w.drops);
+        w.Apply(new State{providers=mine.providers,art=new Dictionary<string,string>()},true);
+        Require(FishArt.All.Length==15 && w.drops[1].fish==null,"own fish gone");
+        w.Apply(State.Demo(0,0),true);
         Console.WriteLine("PASS 15 fish, paths, defaults, settings, selection");
         var s=State.Demo(0,0);
         var hour=s.quotas[0];
@@ -2587,6 +2612,7 @@ class Overlay : Board {
         bool bench=false,demo=false;
         for(int i=0;i<args.Length;i++) {
             switch(args[i]) {
+                case "--art": Face.Sheet(args[++i],args[++i]); return 0; // 看一份外来画稿：39 张脸两种大小，再加小鱼
                 case "--cards": CardChecks.Run(args[++i]); return 0;
                 case "--frames": frames=args[++i]; break;
                 case "--selftest": return Selftest();
