@@ -10,9 +10,16 @@ $c = { param($h) New-Object Drawing.SolidBrush ([Drawing.ColorTranslator]::FromH
 $p = New-Object Drawing.Drawing2D.GraphicsPath
 foreach ($a in @(0, 0, 180), @(144, 0, 270), @(144, 144, 0), @(0, 144, 90)) { $p.AddArc($a[0], $a[1], 111, 111, $a[2], 90) }
 $p.CloseFigure(); $g.FillPath((& $c '#262624'), $p)
-$pen = New-Object Drawing.Pen ([Drawing.ColorTranslator]::FromHtml('#a9a69c')), 12
-$g.DrawLine($pen, 128, 74, 72, 172); $g.DrawLine($pen, 128, 74, 184, 172); $g.DrawLine($pen, 72, 172, 184, 172)
-$g.FillEllipse((& $c '#e08b6b'), 94, 40, 68, 68); $g.FillEllipse((& $c '#7fc4a8'), 38, 138, 68, 68); $g.FillEllipse((& $c '#8ab4f8'), 150, 138, 68, 68)
+# Speech bubble with one bar per AI. Keep this line ASCII: PowerShell 5 may swallow the next line otherwise.
+$p = New-Object Drawing.Drawing2D.GraphicsPath
+$p.AddArc(40, 44, 68, 68, 180, 90); $p.AddArc(148, 44, 68, 68, 270, 90); $p.AddArc(148, 116, 68, 68, 0, 90)
+$p.AddLine(124, 184, 86, 218); $p.AddBezier(86, 218, 81, 222, 78, 220, 78, 213); $p.AddLine(78, 213, 78, 184)
+$p.AddArc(40, 116, 68, 68, 90, 90); $p.CloseFigure(); $g.FillPath((& $c '#ecebe6'), $p)
+$x = 66
+foreach ($bar in @('#e08b6b', 48), @('#4db892', 84), @('#4a86ff', 66), @('#d98ae6', 36)) {
+  $h = $bar[1]; $y = 114 - $h / 2; $p = New-Object Drawing.Drawing2D.GraphicsPath
+  $p.AddArc($x, $y, 19, 19, 180, 180); $p.AddArc($x, $y + $h - 19, 19, 19, 0, 180); $p.CloseFigure(); $g.FillPath((& $c $bar[0]), $p); $x += 35
+}
 # 16 到 256 各存一张，任务栏和托盘里才不糊
 $sizes = 16, 20, 24, 32, 48, 64, 256; $pngs = @()
 foreach ($n in $sizes) {
