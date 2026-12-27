@@ -166,3 +166,17 @@ test('请自定义角色自动找另一家，只读回答，删掉后仍按原�
   assert.match((await next(3)).text,/看稿】/)
   await end('好')
 })
+
+test('还在存快照时角色被改成只读，这一轮就按只读启动',async t=>{
+  const {chat,cwd,calls,end}=rig(t)
+  chat.settings.patch({customRoles:[{...sample,readOnly:false}]})
+  const gate=Promise.withResolvers()
+  chat.snaps.take=()=>gate.promise
+  const made=chat.create({cwd,role,provider:'codex',text:'一'})
+  await waitUntil(()=>chat.active.size===1)
+  chat.settings.patch({customRoles:[sample]})
+  gate.resolve(uid())
+  await made
+  assert.equal(calls[0].readOnly,true)
+  await end('好')
+})

@@ -82,3 +82,11 @@ test('项目按最近动静排序，分段随范围变化，标记按原文切�
   assert.deepEqual(flowSections(rows,'甲','',[]),[])
   assert.deepEqual(flowHighlights('<a>A%a%','a%').map(p=>[p.text,p.hit]),[['<a>',false],['A%',true],['a%',true]])
 })
+
+test('回答很长、密钥正好被截断时，搜不出它的开头',t=>{
+  const {thread,call,flow}=fixture(t)
+  thread('a')
+  call('a',1,'Agent',{prompt:'派活'},'字'.repeat(2989)+' sk-abcdefghijklmnopqrstuv')
+  assert.equal(flow.search('sk-abcdef').results.length,0)
+  assert.equal(flow.search('派活').results.length,1)
+})

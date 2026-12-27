@@ -26,3 +26,20 @@ test('网页脚本互相引用的名字都有导出，页面用到的脚本和�
   }
   for(const m of read('index.html').matchAll(/(?:src|href)="\/([\w.-]+\.(?:js|css|svg|png|ico))"/g))assert.ok(fs.existsSync(path.join(web,m[1])),'缺 '+m[1])
 })
+
+// 局部变量和顶层函数重名、同一块里又拿它当函数调用：语法没错，一点就报错
+test('app.js 里没有局部变量盖住顶层函数',()=>{
+  const lines=fs.readFileSync(new URL('../web/app.js',import.meta.url),'utf8').split(/\r?\n/)
+  const top=new Set(lines.map(l=>/^(?:async )?function (\w+)/.exec(l)?.[1]).filter(Boolean))
+  const bad=[]
+  lines.forEach((l,i)=>{
+    const m=/^(\s+)(?:for \()?(?:const|let) (.*)/.exec(l)
+    if(!m)return
+    const names=[...m[2].matchAll(/(?:^|, )(\w+) = /g)].map(x=>x[1]).filter(n=>top.has(n))
+    for(const n of names)for(let j=i+1;j<lines.length;j++){
+      if(lines[j].trim()&&/^\s*/.exec(lines[j])[0].length<m[1].length)break
+      if(new RegExp('(?<![.\\w])'+n+'\\(').test(lines[j])&&!new RegExp(n+' = (?:async )?(?:\\(|\\w+ =>|function)').test(l))bad.push((j+1)+': '+n)
+    }
+  })
+  assert.deepEqual(bad,[])
+})

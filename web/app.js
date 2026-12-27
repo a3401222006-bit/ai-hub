@@ -485,7 +485,7 @@ function renderNewChat() {
     text.append(top, el('span', 'body', reason || (p.ok ? GOOD_AT[id] || '' : '还不能用')));
     b.append(face(id, !p.ok ? 'off' : on ? 'done' : 'idle', { size: 44, key: id, live: on }), text);
     b.onclick = () => {
-      if (kind === 'solo') { choose(seat(id)); return $('input').focus() }
+      if (kind === 'solo') { choose(whoFor(id)); return $('input').focus() }
       if (kind === 'compare') compare.toggle(id);
       else {
         const members = g.members.includes(id) ? g.members.filter(x => x !== id) : PROVIDERS.filter(x => x === id || g.members.includes(x));
@@ -1476,7 +1476,12 @@ function selected() {
   const who = S.drafts.get(draftKey())?.who || currentWho();
   return roleId(who) && !roleConfig(roleId(who)) ? currentWho() : who;
 }
-function seat(id) {
+// 选好的角色被别的窗口删了：不能悄悄当普通会话发，只读的会变成能改文件
+function lostRole() {
+  const key = roleId(S.drafts.get(draftKey())?.who);
+  return !!key && !roleConfig(key) && key !== S.thread?.role;
+}
+function whoFor(id) {
   const key = roleId(selected());
   return key && !roleConfig(key)?.provider ? 'r:' + key + ':' + id : 'p:' + id;
 }
@@ -1941,6 +1946,7 @@ async function send(e) {
   if (!text.trim() && !pics.length) return;
   const images = pics.map(p => p.id);
   setErr('');
+  if (lostRole()) { choose(currentWho()); return setErr('你选的角色已经删了。看一下现在是谁来答，再发一次。') }
   const { provider, role } = target(selected());
   if (!S.options) return setErr(S.optErr || '正在检查可用的 AI，请稍等。');
   const grp = structuredClone(groupInfo());
@@ -2805,7 +2811,7 @@ document.addEventListener('keydown', e => {
   if (e.altKey && !mod && !e.shiftKey && /^Digit[123]$/.test(e.code) && !document.querySelector('dialog[open]') && !$('foot').hidden && !$('compose').hidden) {
     const id = shown()[e.code.at(-1) - 1];
     e.preventDefault();
-    if (!groupInfo() && !comparing() && !$('who').disabled && providerInfo(id)?.ok) { choose(seat(id)); $('input').focus() }
+    if (!groupInfo() && !comparing() && !$('who').disabled && providerInfo(id)?.ok) { choose(whoFor(id)); $('input').focus() }
     return;
   }
   if (mod && !e.altKey && !e.shiftKey && key === 'b' && !focus.isContentEditable) { e.preventDefault(); $('side-toggle').click(); return }
@@ -3128,7 +3134,10 @@ const { openRoles, openAgents, refreshAgents, reload: reloadSettings, optionsCha
   if (S.newChat) { S.newProvider = curProvider(); renderNewChat() }
   if (draftKey()) { renderModels(); renderRunControls(); autoGrow() }
   if ($('branch').open && !branch.saving) {
-    fillWho($('branch-who'), $('branch-who').value);
+    const sel = $('branch-who'), was = sel.value, gone = roleId(was) && !roleConfig(roleId(was));
+    if (gone) $('branch-error').textContent = '你选的角色已经删了，换一个。';
+    fillWho(sel, was || currentWho());
+    if (gone || !was) sel.value = ''; // 空着就创建不了，等重新选
     previewBranch();
   }
   if (S.quotas) drawQuota($('quota'), S.quotas, settings.lowQuota, shown(), S.meters);

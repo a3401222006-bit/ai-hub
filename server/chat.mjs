@@ -465,7 +465,8 @@ export class Chat{
     try{
       if(o.grp&&(o.chained||!o.fresh))save()
       this.emit('run',{threadId:o.threadId});this.push(run)
-      const role=o.role&&this.role(o.role),readOnly=o.readOnly||role?.readOnly||external(o.provider)&&needsRead(o.role,role)
+      const role=o.role&&this.role(o.role)
+      let readOnly=o.readOnly||role?.readOnly||external(o.provider)&&needsRead(o.role,role)
       run.roleReadOnly=!!readOnly
       if(!o.auto)run.warm=this.warmUp(o,o.model,o.effort,readOnly,run.quit.signal) // 自动选档要等选完才知道模型；手选的现在就能备
       // 选档、发送前快照、备命令行并行。快照必须在命令行动文件之前存好（撤回靠它），下面 await 完才往下走
@@ -479,6 +480,13 @@ export class Chat{
       if(external(o.provider)){
         runner=await this.runner(o.provider)
         if(run.cancel)throw new HubError(409,'stopped','已停止')
+      }
+      // 等快照、选档时角色可能刚被改成只读：只收紧，不放宽
+      if(!readOnly&&o.role&&roleOf(this.settings.values,o.role)?.readOnly){
+        if(external(o.provider))this.agents.ready(o.provider,true)
+        run.roleReadOnly=readOnly=true
+      }
+      if(external(o.provider)){
         Object.assign(o,this.connection(o.provider,readOnly))
       }
       if(!o.fresh&&!saved)save()

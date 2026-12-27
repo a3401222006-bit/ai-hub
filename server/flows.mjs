@@ -7,7 +7,7 @@ const KIND={review:'复核',code:'写代码',coding:'写代码',plan:'出方案'
 const AGY=/\bagy(\.exe)?["']?\s+(-p|--print|--prompt|--mode|--model|--conversation|-r)\b/
 const UUID='[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}'
 const flat=s=>strip(s).replace(/\s+/g,'')
-const cut=s=>s==null||s===''?null:s.length>3000?s.slice(0,3000)+'…':s
+const cut=s=>s==null||s===''?null:s.length>3000?mask(s).slice(0,3000)+'…':s // 先遮再截，截断的半个密钥认不出来
 // 入参超过 4000 字时库里只有开头，不是完整 JSON，要能从半截里取字段
 function field(json,key){
   try{return JSON.parse(json)[key]}catch{}
