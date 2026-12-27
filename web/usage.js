@@ -2,7 +2,7 @@ import { compact, modelName, ticks, linePath, dayName } from './usage-fmt.js';
 import { reading, when } from './quota.js';
 import { face } from './faces.js';
 
-export function usagePage({ $, el, api, NAME, PROVIDERS, readLocal, storeLocal, enter }) {
+export function usagePage({ $, el, api, NAME, PROVIDERS, shown = () => PROVIDERS, readLocal, storeLocal, enter }) {
   const root = $('usage'), head = el('div', 'page-top'), back = el('button', 'mob-back', '会话');
   back.onclick = () => document.body.classList.remove('reading');
   const status = el('small'), cards = el('div', 'u-cards'), filters = el('div', 'u-row');
@@ -35,9 +35,13 @@ export function usagePage({ $, el, api, NAME, PROVIDERS, readLocal, storeLocal, 
   filters.append(days, who);
   const heading = el('h2', '', '每天');
   tools.append(heading, metric);
-  for (const p of PROVIDERS) {
-    const name = el('span', 'p-' + p);
-    name.append(el('i', 'dot'), NAME[p]); legend.append(name);
+  let visible = shown();
+  function drawLegend() {
+    legend.replaceChildren();
+    for (const p of visible) {
+      const name = el('span', 'p-' + p);
+      name.append(el('i', 'dot'), NAME[p]); legend.append(name);
+    }
   }
   bars.tabIndex = 0;
   bars.setAttribute('role', 'group');
@@ -56,11 +60,12 @@ export function usagePage({ $, el, api, NAME, PROVIDERS, readLocal, storeLocal, 
   let quotaSignature = '';
   function quota(current, history) {
     const now = Date.now(), start = now - 7 * 86400000;
-    const signature = JSON.stringify([current, history, Math.floor(now / 60000)]);
+    const signature = JSON.stringify([shown(), current, history, Math.floor(now / 60000)]);
     if (signature === quotaSignature) return;
     quotaSignature = signature;
     cards.replaceChildren();
-    for (const p of PROVIDERS) {
+    cards.style.setProperty('--members', shown().length);
+    for (const p of shown()) {
       const card = el('section', 'p-' + p);
       const name = el('b', 'u-who'); name.append(face(p, 'idle', { size: 26, key: p }), NAME[p]); card.append(name);
       for (const [label, pool] of [['5 小时', '300m'], ['每周', '10080m']]) {
@@ -90,18 +95,18 @@ export function usagePage({ $, el, api, NAME, PROVIDERS, readLocal, storeLocal, 
     const box = el('section');
     box.append(el('h3', '', title));
     const rows = list.map(r => ({ label: r.name || modelName(r.model), hint: r.path || (r.model ? NAME[r.provider] + ' · ' + r.model : ''), n: value(r),
-      parts: PROVIDERS.map(p => r.byProvider ? value(r.byProvider[p]) : r.provider === p ? value(r) : 0) }))
+      parts: visible.map(p => r.byProvider ? value(r.byProvider[p]) : r.provider === p ? value(r) : 0) }))
       .sort((a, b) => b.n - a.n);
     if (rows.length > 8) {
       const rest = rows.splice(8);
-      rows.push({ label: '其他 ' + rest.length + ' 个', n: rest.reduce((sum, r) => sum + r.n, 0), parts: PROVIDERS.map((p, i) => rest.reduce((sum, r) => sum + r.parts[i], 0)) });
+      rows.push({ label: '其他 ' + rest.length + ' 个', n: rest.reduce((sum, r) => sum + r.n, 0), parts: visible.map((p, i) => rest.reduce((sum, r) => sum + r.parts[i], 0)) });
     }
     if (!rows.length) box.append('这段时间没有记录');
     const max = Math.max(1, ...rows.map(r => r.n));
     for (const r of rows) {
       const row = el('div', 'u-rank'), label = el('span', '', r.label), bar = el('div', 'u-hbar');
       label.title = r.hint || r.label;
-      PROVIDERS.forEach((p, i) => {
+      visible.forEach((p, i) => {
         if (!r.parts[i]) return;
         const part = el('i', 'p-' + p);
         part.style.width = r.parts[i] / max * 100 + '%'; bar.append(part);
@@ -117,7 +122,7 @@ export function usagePage({ $, el, api, NAME, PROVIDERS, readLocal, storeLocal, 
     bars.querySelector('.active')?.classList.remove('active');
     bars.children[index].classList.add('active');
     detail.replaceChildren(el('b', '', dayName(day.day) + (data.unit === 'week' ? ' 起的一周' : '')));
-    for (const p of PROVIDERS) {
+    for (const p of visible) {
       const r = day[p], line = el('span');
       line.append(NAME[p] + '　处理 ', number(r.new + r.out), '，回复 ', number(r.replies), ' 次，读缓存 ', number(r.cache));
       detail.append(line);
@@ -136,6 +141,8 @@ export function usagePage({ $, el, api, NAME, PROVIDERS, readLocal, storeLocal, 
   };
   function paint() {
     if (!data) return;
+    visible = PROVIDERS.filter(p => shown().includes(p) || data.days.some(d => Object.values(d[p]).some(Number)));
+    drawLegend();
     const { totals, prev, unit } = data, n = data.range; // 按这份数据自己的时间段说，不看下拉框
     const span = n === '0' ? '到现在一共' : n === '1' ? '今天' : '这 ' + n + ' 天';
     summary.replaceChildren(span + '回了 ', number(totals.replies), ' 次，处理 ', number(totals.new + totals.out), ' token');
@@ -146,7 +153,7 @@ export function usagePage({ $, el, api, NAME, PROVIDERS, readLocal, storeLocal, 
     }
     summary.append('。');
     heading.textContent = unit === 'week' ? '每周' : '每天';
-    const sums = data.days.map(d => PROVIDERS.reduce((sum, p) => sum + value(d[p]), 0));
+    const sums = data.days.map(d => visible.reduce((sum, p) => sum + value(d[p]), 0));
     const grid = ticks(Math.max(...sums)), limit = grid.at(-1);
     axis.replaceChildren(...grid.map(number));
     while (bars.childElementCount > sums.length) bars.lastChild.remove();
@@ -157,14 +164,17 @@ export function usagePage({ $, el, api, NAME, PROVIDERS, readLocal, storeLocal, 
       let bar = bars.children[i];
       if (!bar) {
         bar = el('div');
-        for (const p of PROVIDERS) bar.append(el('i', 'p-' + p));
         bars.append(bar);
       }
-      const gap = Math.max(0, PROVIDERS.filter(p => value(d[p])).length - 1) * 2;
-      for (const [j, p] of PROVIDERS.entries()) {
+      if (bar.dataset.providers !== visible.join()) {
+        bar.dataset.providers = visible.join();
+        bar.replaceChildren(...visible.map(p => el('i', 'p-' + p)));
+      }
+      const gap = Math.max(0, visible.filter(p => value(d[p])).length - 1) * 2;
+      for (const [j, p] of visible.entries()) {
         const r = d[p], part = bar.children[j], share = value(r) / (sums[i] || 1);
         part.style.height = 'calc(' + value(r) / limit * 100 + '% - ' + gap * share + 'px)';
-        part.style.marginTop = value(r) && PROVIDERS.slice(j + 1).some(k => value(d[k])) ? '2px' : '0';
+        part.style.marginTop = value(r) && visible.slice(j + 1).some(k => value(d[k])) ? '2px' : '0';
         const row = el('tr');
         for (const v of [d.day, NAME[p], r.new, r.out, r.cache, r.replies]) row.append(el('td', '', v.toLocaleString('zh-CN')));
         rows.push(row);
@@ -191,7 +201,7 @@ export function usagePage({ $, el, api, NAME, PROVIDERS, readLocal, storeLocal, 
       root.classList.remove('u-stale');
       const { done, total } = result.backfill;
       status.textContent = done < total ? '正在整理旧记录 ' + done + '/' + total : '';
-      const signature = JSON.stringify({ ...result, backfill: null });
+      const signature = JSON.stringify({ ...result, members: shown(), backfill: null });
       if (url !== loadedUrl || signature !== previous) {
         data = { ...result, range }; paint(); previous = signature; loadedUrl = url;
       }
@@ -214,5 +224,9 @@ export function usagePage({ $, el, api, NAME, PROVIDERS, readLocal, storeLocal, 
   function leave() {
     root.hidden = true; clearTimeout(timer); ++request; ++quotaRequest;
   }
-  return { show, leave };
+  function membersChanged() {
+    last = 0;
+    if (!root.hidden) { clearTimeout(timer); update() }
+  }
+  return { show, leave, membersChanged };
 }

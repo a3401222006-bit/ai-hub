@@ -10,6 +10,10 @@ const roles={
   advise:{provider:'antigravity',model:'gemini-4-neon-high',effort:'',readOnly:true,prompt:'你是军师：出主意、找漏洞、说风险和更简单的做法。只看不改。'},
   review:{provider:'codex',model:'gpt-6.2-sol',effort:'medium',readOnly:true,prompt:'你负责复核：找真会出错的地方，每条给证据（文件和行号）。没问题就直说，别凑数。'}
 }
+export function effectiveRole(role,members){
+  return !role||members.includes(role.provider)?role:{...role,provider:members[0],model:'',effort:''}
+}
+export const defaultProvider=key=>roles[key].provider
 function exact(v,sample){
   if(!v||typeof v!=='object'||Array.isArray(v))return false
   const keys=Object.keys(sample)

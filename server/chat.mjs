@@ -3,7 +3,7 @@ import {Compares} from './compare.mjs'
 import {Schedules} from './schedule.mjs'
 import {Reviews,lastAnswer} from './review.mjs'
 import {mask} from './mask.mjs'
-import {Settings,ROLES} from './settings.mjs'
+import {Settings,ROLES,effectiveRole} from './settings.mjs'
 import {card,rolePrefix,roleOff,roleKey,sinceFor} from './card.mjs'
 import {validate,route,rules,relay} from './group.mjs'
 import {auto} from './auto.mjs'
@@ -94,7 +94,8 @@ export class Chat{
   }
   async quotas(ids=Object.keys(readers)){
     if(ids.length>1)this.quotaAt=Date.now()
-    await Promise.all(ids.map(async id=>{
+    this.members()
+    await Promise.all(ids.filter(id=>this.installed.includes(id)).map(async id=>{
       try{
         const rows=await readers[id](this.cmd(id)),now=Date.now()
         if(this.closing)return
@@ -103,8 +104,24 @@ export class Chat{
       }catch(e){console.error('额度没查到',id,e.message)}
     }))
   }
+  members(fresh=false){
+    if(fresh||!this.installed||Date.now()-this.checkedAt>=10000){
+      this.installed=Object.keys(HOW).filter(id=>{
+        try{this.cmd(id);return true}catch{return false}
+      })
+      this.checkedAt=Date.now()
+    }
+    return this.installed.length?this.installed:Object.keys(HOW)
+  }
+  role(key){return effectiveRole(this.settings.values.roles[key],this.members())}
+  forRole(b){
+    if(!b.role||!Object.hasOwn(ROLES,b.role))return b
+    const role=this.role(b.role)
+    if(role===this.settings.values.roles[b.role])return b
+    return {...b,provider:role.provider,model:null,effort:null,auto:false}
+  }
   cmd(id){
-    const c=this.cli[id]??find(id)
+    const c=Object.hasOwn(this.cli,id)?this.cli[id]:find(id)
     if(!c)throw new HubError(409,'no_cli',HOW[id])
     return c
   }
@@ -176,7 +193,7 @@ export class Chat{
   }
   async create(b,cwd=this.dir(b.cwd),parent=null){
     check(b,this.attachDir)
-    b={...b,decisions:decisionText(this.db,b.decisions)}
+    b={...this.forRole(b),decisions:decisionText(this.db,b.decisions)}
     if(b.grp!=null)b=route(this,validate(this,b.grp),b)
     if(!b.provider)throw bad('没有选 AI')
     const cmd=this.cmd(b.provider),threadId=uid(),now=Date.now()
@@ -296,6 +313,7 @@ export class Chat{
     if(!now)throw new HubError(404,'not_found','没有这个会话，或原文件已经不在了。')
     const why=this.reason(now)
     if(why)throw new HubError(409,'read_only',why)
+    b=this.forRole(b)
     const provider=b.provider??now.provider,swap=provider!==now.provider
     const n=swap?this.other(id,provider):now,cmd=this.cmd(provider) // 换来的那家以前没聊过就没有 n
     if(b.force!==true){
@@ -397,7 +415,7 @@ export class Chat{
     try{
       if(o.grp&&(o.chained||!o.fresh))save()
       this.emit('run',{threadId:o.threadId});this.push(run)
-      const role=o.role&&this.settings.values.roles[o.role],readOnly=o.readOnly||role?.readOnly
+      const role=o.role&&this.role(o.role),readOnly=o.readOnly||role?.readOnly
       if(!o.auto)run.warm=this.warmUp(o,o.model,o.effort,readOnly,run.quit.signal) // 自动选档要等选完才知道模型；手选的现在就能备
       // 选档、发送前快照、备命令行并行。快照必须在命令行动文件之前存好（撤回靠它），下面 await 完才往下走
       const picking=o.auto?auto(this,o).then(p=>{Object.assign(o,p);run.warm=this.warmUp(o,p.model,p.effort,readOnly,run.quit.signal);this.push(run)}):null
@@ -412,7 +430,7 @@ export class Chat{
       // Gemini 在只读模式下爱写「实施计划」等人确认（2026-12-27 实测），要说明白；选中后接着聊时会撤掉这段
       const prompt=o.compare&&o.provider==='antigravity'?'这次只是问答：不要写实施计划，不要生成文档，也不要等确认，直接在回复里把完整答案写出来。这里不能运行终端命令、不能改文件，要看文件就用读文件工具。':(role?.prompt.trim()??'')+(role?.readOnly&&o.provider==='antigravity'?'\n这里不能运行终端命令，要看文件就用读文件工具。':'') // 它一碰命令被拒，整轮就白跑
       const name=o.grp?'群规':o.compare?'同题对比':ROLES[o.role]??'普通'
-      run.canAsk=!o.compare&&!o.grp&&!o.scheduleId&&this.settings.values.delegate&&!o.reviewId
+      run.canAsk=!o.compare&&!o.grp&&!o.scheduleId&&this.settings.values.delegate&&!o.reviewId&&this.members().length>1
       const hint=run.canAsk?'只有真需要第二意见时，才在最后一个非空行写【请帮忙：'+ROLES.advise+'】一句问题。可请'+Object.values(ROLES).join('、')+'，一次只问一个问题，每句用户消息最多请一次。':''
       const instructions=[prompt,hint,o.grp&&rules(o.grp)].filter(Boolean).join('\n\n')
       // 发回和复核修改沿用原会话的说明，免得下次用户说话又发一遍。
@@ -627,10 +645,11 @@ export class Chat{
       if(this.closing||this.active.has(id)||!b||typeof b!=='object'||b.provider!==undefined&&!Object.hasOwn(runners,b.provider))return [202,{}]
       const now=this.native(id)
       if(!now||this.reason(now))return [202,{}]
+      b=this.forRole(b)
       const provider=b.provider??now.provider,n=provider!==now.provider?this.other(id,provider):now
       const from=n??now
       if(!from.cwd&&from.provider==='antigravity')return [202,{}] // 要先开命令行才查得到文件夹，不为备机去做这件事
-      const role=b.role===undefined?now.role:b.role,def=role&&Object.hasOwn(ROLES,role)&&this.settings.values.roles[role]
+      const role=b.role===undefined?now.role:b.role,def=role&&Object.hasOwn(ROLES,role)&&this.role(role)
       const ok=x=>typeof x==='string'&&/^[\w.:[\]-]{1,80}$/.test(x)?x:null
       this.warmUp({provider,cwd:await this.cwdOf(from),cmd:this.cmd(provider),nativeId:n?.native_id,desktop:n?this.desktop(n):false},ok(b.model),ok(b.effort),def?.readOnly)
     }catch{}
@@ -668,7 +687,9 @@ export class Chat{
         if(!seen.has(key)){seen.add(key);folders.push({name:path.basename(cwd),cwd})}
       }catch{}
     }
-    if(!this.models||Date.now()-this.modelsAt>3600000){
+    const members=this.members(true)
+    if(!this.models||this.modelMembers!==members.join()||Date.now()-this.modelsAt>3600000){
+      this.modelMembers=members.join()
       this.modelsAt=Date.now()
       this.models=Promise.all(Object.keys(runners).map(async id=>{
         try{return {id,ok:true,message:'',models:await this.list(id)}}
@@ -676,7 +697,7 @@ export class Chat{
       }))
       this.models.then(l=>{if(l.some(p=>p.message))this.models=null}) // 没读全就下次再试
     }
-    return {providers:await this.models,folders}
+    return {providers:await this.models,folders,members}
   }
   async list(id,signal){
     const cmd=this.cmd(id)

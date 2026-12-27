@@ -56,7 +56,7 @@ main:has(#newbox:not([hidden]))::after{content:"";flex:1.2 1 0;max-height:26vh}
 .seg button{position:relative;background:transparent;border-color:transparent;color:var(--mu);font-size:13.5px;padding:4px 6px;white-space:nowrap}
 .seg button:hover:not(:disabled){background:transparent;color:var(--tx)}
 .seg button[aria-pressed=true]{color:var(--tx);font-weight:600}
-.seats{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px}
+.seats{display:grid;grid-template-columns:repeat(var(--members,3),minmax(0,1fr));gap:10px}
 .seat{position:relative;min-width:0}
 .seat-pick{display:flex;align-items:center;gap:12px;width:100%;height:100%;padding:14px;text-align:left;background:transparent;border:1px solid var(--line);border-radius:max(var(--radius),min(var(--radius)*1.5,16px));transition:background .12s,border-color .12s}
 .seat-pick:hover:not(:disabled){background:var(--hover)}

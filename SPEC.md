@@ -68,7 +68,9 @@ server/main.mjs（启动、打印网址，不自动开浏览器；`export async 
 - `GET /api/flows/:threadId` → `{threadId,title,provider,steps:[step]}`，step = `{id,from,to,label,createdAt,ask,answer,jev,childThreadId,status:'done'|'running'|'error',steps:[step]}`。from/to 是 claude/codex/antigravity/jev；label 如「复核 · gpt-6.2-sol/medium」「子 agent · runner」，可能为空；jev 如 `{verdict:'pass'|'check'|'fail'|'none',text}` 或 null；steps 是对方又派出去的活（可嵌套）；ask/answer 可能为 null，已截到 3000 字。
 
 # 额度
-有人开着界面时每 5 分钟、以及每轮结束后，直接问三家命令行（server/quota.mjs，不花额度），存进 quotas 表，SSE 发 `quota`。界面放右上角（用户 2026-12-24：左下角太挤，要可视化）；左下角只在读取会话或出错时出现。
+演示或测试可设 `AI_HUB_ONLY=claude,codex`，逗号分隔，未列出的 AI 按没装处理。`/api/quotas` 和 `/api/options` 的 `members` 按 Claude、GPT、Gemini 排列，全没装时列出三家供报到。
+
+有人开着界面时每 5 分钟、以及每轮结束后，只问已安装的命令行（server/quota.mjs，不花额度），存进 quotas 表，SSE 发 `quota`。界面放右上角（用户 2026-12-24：左下角太挤，要可视化）；左下角只在读取会话或出错时出现。
 
 # 里程碑 3：设置、风格、自动选档、自检、快照期限（2026-12-24）
 

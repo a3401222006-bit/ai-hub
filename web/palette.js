@@ -39,7 +39,7 @@ export function commandPalette({ $, el, api, NAME, enabled, threads, waiting, co
   input.setAttribute('role', 'combobox'); input.setAttribute('aria-expanded', 'true'); input.setAttribute('aria-controls', 'pal-list'); input.setAttribute('aria-label', '找会话、调命令，或直接说要干什么');
   list.id = 'pal-list'; list.setAttribute('role', 'listbox');
   box.append(input, list, tip); document.body.append(box);
-  let rows = [], at = 0, target = 'claude', hits = [], timer, asked = 0;
+  let rows = [], at = 0, target = enabled()[0] || 'claude', hits = [], timer, asked = 0;
   const usable = () => TARGETS.filter(t => t in NAME ? enabled().includes(t) : enabled().length > 1);
   const targetName = t => NAME[t] || (t === 'group' ? '群聊' : '同题对比');
 

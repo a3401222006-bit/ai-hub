@@ -14,7 +14,7 @@ export function reading(quotas, id, w) {
   return q && { ...q, used: q.resetsAt && q.resetsAt <= Date.now() ? 0 : Math.round(q.usedPct), resetsAt: q.resetsAt > Date.now() ? q.resetsAt : null };
 }
 const left = q => Math.max(0, 100 - q.used);
-export function drawQuota(root, quotas, lowQuota = 70) {
+export function drawQuota(root, quotas, lowQuota = 70, members = Object.keys(NAME)) {
   const level = q => q.used >= 90 ? ' full' : q.used >= lowQuota ? ' warn' : '';
   function bar(q) {
     const b = el('span', 'q-bar' + level(q)), i = el('i');
@@ -26,7 +26,7 @@ export function drawQuota(root, quotas, lowQuota = 70) {
   // 过了重置时间的旧读数不能当真，按没用过显示
   const read = (id, w) => reading(quotas, id, w);
   const said = []; let least, best;
-  for (const id of Object.keys(NAME)) {
+  for (const id of members) {
     const h = read(id, '300m'), w = read(id, '10080m'), pill = el('span', 'q-pill p-' + id);
     // 平时看 5 小时的；每周的更紧就看每周的
     const top = h && w ? (w.used >= 90 && w.used > h.used ? w : h) : h ?? w;

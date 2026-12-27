@@ -359,7 +359,7 @@ export function memoryPage({ $, el, api, NAME, markdown, enter, notify, storeLoc
     if (!files.length) {
       box.append(
         el('h2', '', '还没有找到规则或记忆文件'),
-        el('p', '', '这里放的是三家 AI 每次开工前会自动读的说明（全局规则、项目里的 CLAUDE.md / AGENTS.md / GEMINI.md），以及它们记下的项目记忆。现在还没有任何一份。')
+        el('p', '', '这里放的是各家 AI 每次开工前会自动读的说明（全局规则、项目里的 CLAUDE.md / AGENTS.md / GEMINI.md），以及它们记下的项目记忆。现在还没有任何一份。')
       );
       if (projects.length) {
         const row = el('div', 'm-empty-create');

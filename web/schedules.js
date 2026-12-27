@@ -159,7 +159,7 @@ function toDatetimeLocal(ms) {
 }
 
 export function schedulesFeature({
-  $, el, api, NAME, PROVIDERS, enter, open, notify, storeLocal, readLocal,
+  $, el, api, NAME, PROVIDERS, shown = () => PROVIDERS, enter, open, notify, storeLocal, readLocal,
   currentProject, getOptions, loadOptions
 }) {
   const root = $('schedules'), btn = $('schedules-btn');
@@ -589,10 +589,11 @@ export function schedulesFeature({
     const map = new Map((opts?.providers || []).map(p => [p.id, p]));
     mProvRow.replaceChildren();
     for (const id of PROVIDERS) {
+      if (!shown().includes(id) && modalCtx.provider !== id) continue;
       const info = map.get(id);
       const b = el('button', 'p-' + id);
       b.type = 'button';
-      b.append(el('span', 'dot p-' + id), NAME[id] || id);
+      b.append(el('span', 'dot p-' + id), (NAME[id] || id) + (shown().includes(id) ? '' : '（没装）'));
       b.disabled = !!opts && info && !info.ok && modalCtx.provider !== id;
       b.setAttribute('aria-pressed', String(modalCtx.provider === id));
       b.onclick = () => {
@@ -652,7 +653,7 @@ export function schedulesFeature({
 
   function defaultProvider() {
     const opts = getOptions();
-    return (opts?.providers || []).find(p => p.ok)?.id || 'claude';
+    return (opts?.providers || []).find(p => p.ok)?.id || shown()[0];
   }
 
   function openModal({ edit, preset } = {}) {

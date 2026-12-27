@@ -1,7 +1,7 @@
 import { foldedGroups, flowGroups, hiddenSteps, noticeDelay } from '/ui.js';
 import { tool, states, canStop, clean, decodeDrafts, mergeDraft, mergeRunning, afterSend, recent, canResume, rowIndex } from '/ui.js';
 import { relativeTime, speechText, quoteText, undoMatch } from '/ui.js';
-import { settings, initSettings, roles, styles } from '/settings.js';
+import { settings, initSettings, roles, styles, visibleRole } from '/settings.js';
 import { comparePage } from '/compare.js';
 import { markdown, copyButton, codeBlock, closesFence } from '/md.js';
 import { drawQuota, reading as quotaReading } from '/quota.js';
@@ -27,7 +27,9 @@ const PROVIDERS = ['claude', 'codex', 'antigravity'];
 const FORCEABLE = new Set(['no_snapshot', 'recently_active', 'desktop_session', 'changed_since']);
 const FILE_ST = { A: '新增', M: '修改', D: '删除' };
 const stripReq = s => (s || '').replace(/^<USER_REQUEST>\n?(?:\/plan )?|\n?<\/USER_REQUEST>[\s\S]*$/g, '');
+const cachedMembers = readLocal('members').split(',');
 const S = {
+  members: PROVIDERS.filter(p => cachedMembers.includes(p)),
   threads: [], cur: null, thread: null, items: [], older: false, newer: false,
   filter: '', q: '', busy: false, token: 0,
   newChat: false, newProvider: '', newCwd: readLocal('cwd'),
@@ -319,9 +321,26 @@ function renderList() {
     }
   }
 }
+const shown = () => S.members.length ? S.members : PROVIDERS;
+const withCurrent = current => PROVIDERS.filter(p => shown().includes(p) || p === current);
+const memberName = p => NAME[p] + (shown().includes(p) ? '' : '（没装）');
+function effectiveRole(key) {
+  return visibleRole(settings.roles[key], shown());
+}
+function setMembers(ids) {
+  if (!ids?.length || ids.join() === shown().join()) return;
+  S.members = ids; storeLocal('members', ids.join());
+  renderFilters(); optionsChanged(); schedules.onOptions(); board.membersChanged();
+  if (S.quotas) drawQuota($('quota'), S.quotas, settings.lowQuota, shown());
+  usage.membersChanged();
+  if (S.options && ids.join() !== S.options.members?.join()) loadOptions(true);
+}
 function renderFilters() {
   const f = $('filters'); f.replaceChildren();
-  for (const [k, n] of [['', '全部'], ['claude', 'Claude'], ['codex', 'GPT'], ['antigravity', 'Gemini']]) {
+  const ids = PROVIDERS.filter(p => shown().includes(p) || S.filter === p || S.threads.some(t => t.provider === p || t.members?.some(m => m.provider === p)));
+  f.hidden = ids.length < 2;
+  for (const k of ['', ...ids]) {
+    const n = NAME[k] || '全部';
     const b = el('button', '', n); b.type = 'button'; b.setAttribute('aria-pressed', String(S.filter === k)); b.onclick = () => { S.filter = k; renderFilters(); renderList() }; f.append(b);
   }
   filterNow();
@@ -351,7 +370,7 @@ async function loadThreads() {
   ]);
   if (version !== listVersion) return;
   comparisons = compares; updateMarks();
-  S.threads = threads; S.loaded = true; renderWelcome();
+  S.threads = threads; renderFilters(); S.loaded = true; renderWelcome();
   if (!threads.length && !readLocal('arrived') && !document.querySelector('dialog[open]')) arrive.show(); // 头一回打开
   const counts = new Map();
   for (const t of threads) for (const tag of t.tags) counts.set(tag, (counts.get(tag) || 0) + 1);
@@ -382,7 +401,7 @@ async function loadOptions(force) {
   if (optReq) return optReq;
   S.optErr = '';
   optReq = api('/api/options').then(o => {
-    S.options = o; optionsChanged(); schedules.onOptions();
+    S.options = o; setMembers(o.members); optionsChanged(); schedules.onOptions();
     if ($('branch').open) { fillWho($('branch-who'), $('branch-who').value || currentWho()); previewBranch() }
     const dl = $('folders'); dl.replaceChildren();
     for (const f of o.folders || []) {
@@ -391,8 +410,16 @@ async function loadOptions(force) {
       dl.append(op);
     }
     const ok = (o.providers || []).find(p => p.ok);
+    if (S.newChat && selected().startsWith('p:') && !shown().includes(curProvider())) {
+      const draft = S.drafts.get(draftKey());
+      if (draft) draft.who = 'p:' + (ok?.id || shown()[0]);
+    }
     if (!S.newProvider || !(o.providers || []).some(p => p.id === S.newProvider && p.ok)) S.newProvider = ok?.id || '';
-    if (S.newChat) { S.newProvider = curProvider(); renderNewChat() }
+    if (S.newChat) {
+      const draft = S.drafts.get(draftKey());
+      if (ok && availableMembers().length < 2 && (comparing() || selected() === 'group') && draft) draft.who = 'p:' + ok.id;
+      S.newProvider = curProvider(); renderNewChat();
+    }
     renderModels(); renderComposer();
     return o;
   }).catch(e => {
@@ -403,7 +430,7 @@ async function loadOptions(force) {
 }
 function renderNewChat() {
   const box = $('providers'), notes = $('p-notes');
-  box.replaceChildren(); notes.replaceChildren();
+  box.replaceChildren(); notes.replaceChildren(); box.style.setProperty('--members', shown().length);
   if (!S.options) {
     if (S.optErr) {
       const p = el('p', 'bad', S.optErr + ' '), b = el('button', '', '重试');
@@ -419,12 +446,12 @@ function renderNewChat() {
     const b = el('button', '', label);
     b.type = 'button'; b.setAttribute('aria-pressed', String(kind === key));
     b.disabled = key !== 'solo' && ok.length < 2;
-    if (b.disabled) b.title = '再登录一家就能用';
+    if (b.disabled) b.title = shown().length < 2 ? '再装一家就能用' : '再登录一家就能用';
     b.onclick = () => { if (kind !== key) choose(key === 'solo' ? 'p:' + S.newProvider : key) };
     return b;
   }));
   $('modes').style.setProperty('--at', ['solo', 'group', 'compare'].indexOf(kind));
-  for (const id of PROVIDERS) {
+  for (const id of shown()) {
     const p = providerInfo(id) || { id, ok: false, message: '不可用' }, on = picked.includes(id) && (p.ok || kind === 'group');
     const seat = el('div', 'seat p-' + id), b = el('button', 'seat-pick'), text = el('span', 'seat-tx');
     b.type = 'button'; b.dataset.seat = id; b.disabled = !p.ok && !on;
@@ -458,7 +485,12 @@ function renderNewChat() {
     box.append(seat);
   }
   if (keep) box.querySelector(`[data-seat="${keep}"]`)?.focus();
-  if (ok.length < PROVIDERS.length) {
+  const missing = PROVIDERS.filter(p => !shown().includes(p));
+  if (missing.length) {
+    const add = el('button', '', '加上 ' + missing.map(p => NAME[p]).join('、'));
+    add.type = 'button'; add.onclick = () => arrive.show(); notes.append(add);
+  }
+  if (ok.length < shown().length) {
     const again = el('button', '', '重新检查');
     again.type = 'button'; again.dataset.icon = 'refresh';
     again.onclick = () => { again.disabled = true; loadOptions(true) };
@@ -1385,21 +1417,21 @@ async function refresh() {
 
 /* ---- 输入区 ---- */
 const draftKey = () => S.newChat ? '__new__' : S.cur;
-const currentWho = () => S.thread?.role ? 'r:' + S.thread.role : 'p:' + (S.newChat ? S.newProvider : S.thread?.provider || '');
+const currentWho = () => S.thread?.role ? 'r:' + S.thread.role : 'p:' + (S.newChat ? S.newProvider || shown()[0] : S.thread?.provider || '');
 const comparing = () => S.newChat && selected() === 'compare';
 const selected = () => S.drafts.get(draftKey())?.who || currentWho();
 function target(who) {
   if (who === 'compare') return { provider: availableMembers()[0], role: null };
   if (who === 'group') return { provider: groupInfo()?.host, role: null };
   const role = who.startsWith('r:') ? who.slice(2) : null;
-  if (S.thread && who === currentWho()) return { role, provider: S.thread.provider }; // 设置里后来改了角色配的 AI，不能连带改掉旧会话
-  return { role, provider: role ? settings.roles[role].provider : who.slice(2) };
+  if (S.thread && who === currentWho() && (!role || shown().includes(S.thread.provider))) return { role, provider: S.thread.provider }; // 设置里后来改了角色配的 AI，不能连带改掉旧会话
+  return { role, provider: role ? effectiveRole(role).provider : who.slice(2) };
 }
 const curProvider = () => target(selected()).provider;
 const pendingSwitch = () => !groupInfo() && !S.newChat && (selected() !== currentWho() || curProvider() !== S.thread?.provider);
 const providerInfo = id => S.options?.providers?.find(p => p.id === id);
 function availableMembers() {
-  return PROVIDERS.filter(id => providerInfo(id)?.ok);
+  return shown().filter(id => S.options ? providerInfo(id)?.ok : true);
 }
 function groupInfo() {
   return S.newChat ? selected() === 'group' && S.newGroup : S.thread?.grp;
@@ -1411,16 +1443,16 @@ function groupFields(box, initial, change) {
   function update() {
     const members = checks.filter(c => c.checked).map(c => c.value);
     const wanted = host.value || initial.host;
-    host.replaceChildren(...members.map(id => new Option(NAME[id], id)));
+    host.replaceChildren(...members.map(id => new Option(memberName(id), id)));
     if (members.includes(wanted)) host.value = wanted;
     change({ members, host: host.value });
   }
-  for (const id of PROVIDERS) {
+  for (const id of PROVIDERS.filter(p => shown().includes(p) || initial.members.includes(p))) {
     const check = el('input'), row = el('label', 'p-' + id);
     check.type = 'checkbox'; check.value = id; check.checked = initial.members.includes(id);
     check.disabled = !check.checked && !providerInfo(id)?.ok;
     check.onchange = update;
-    checks.push(check); row.append(check, NAME[id]); fields.append(row);
+    checks.push(check); row.append(check, memberName(id)); fields.append(row);
   }
   host.onchange = update;
   label.append(host); fields.append(label); box.append(fields); update();
@@ -1534,9 +1566,9 @@ function fillWho(sel, value) {
   }
   for (const [key, title] of Object.entries(roles)) {
     const id = target('r:' + key).provider;
-    add(group, title + ' · ' + NAME[id], 'r:' + key, id);
+    add(group, title + ' · ' + memberName(id), 'r:' + key, id);
   }
-  for (const id of PROVIDERS) add(ai, NAME[id], 'p:' + id, id);
+  for (const id of withCurrent(value.startsWith('p:') && value.slice(2))) add(ai, memberName(id), 'p:' + id, id);
   sel.replaceChildren(group, ai);
   sel.value = value;
 }
@@ -1701,8 +1733,8 @@ function restoreDraft() {
 function renderModels() {
   const sel = $('model'), pId = curProvider(), d = S.drafts.get(draftKey());
   fillWho($('who'), selected());
-  const role = settings.roles[target(selected()).role];
-  const prev = d?.picked ? d.model : role?.model || (settings.autoPick ? 'auto' : '');
+  const role = effectiveRole(target(selected()).role);
+  const prev = d?.picked ? d.model : role ? role.model : settings.autoPick ? 'auto' : '';
   const models = providerInfo(pId)?.models || [];
   sel.replaceChildren(el('option', '', '默认模型')); sel.firstChild.value = '';
   sel.prepend(new Option('自动', 'auto'));
@@ -1983,7 +2015,7 @@ function startBranch(upto, carry = false, edited) {
   showPics(branch.pics, $('branch-pics'));
   const sel = $('branch-who');
   fillWho(sel, carry ? selected() : currentWho());
-  if (!carry && sel.selectedOptions[0]?.disabled) sel.value = 'p:' + S.options?.providers?.find(p => p.ok)?.id;
+  if (!carry && sel.selectedOptions[0]?.disabled && shown().includes(target(sel.value).provider)) sel.value = 'p:' + S.options?.providers?.find(p => p.ok)?.id;
   $('first').value = branch.text;
   $('branch-error').textContent = '';
   $('preview').open = false;
@@ -2015,14 +2047,14 @@ $('branch-form').onsubmit = async e => {
   const { provider, role } = target(sel.value);
   const body = { provider, text, images: source.pics.map(p => p.id), upto: source.upto };
   if (role) body.role = role;
-  const config = settings.roles[role];
+  const config = effectiveRole(role);
   if (config?.model) {
     const model = providerInfo(provider)?.models?.find(m => m.id === config.model);
     if (model) {
       body.model = model.id;
       if (model.efforts?.includes(config.effort)) body.effort = config.effort;
     }
-  } else if (settings.autoPick) body.auto = true;
+  } else if (!config && settings.autoPick) body.auto = true;
   source.saving = sel.disabled = $('first').disabled = $('create').disabled = $('cancel-branch').disabled = true;
   $('create').textContent = '正在创建…'; // 自动选模型时要等十来秒
   $('branch-error').textContent = '';
@@ -2098,15 +2130,15 @@ const compare = comparePage({ $, el, api, NAME, markdown, copyButton, open, putB
     decisions.hint({ key: 'compare:' + compareId + ':' + provider, summary: '选了 ' + NAME[provider] + '：' + pickText, text: pickText, threadId, provider });
   } });
 $('back-compare').onclick = () => compare.show(S.run.compareId);
-const usage = usagePage({ $, el, api, NAME, PROVIDERS, readLocal, storeLocal, enter: () => enterFlows('usage', null) });
+const usage = usagePage({ shown, $, el, api, NAME, PROVIDERS, readLocal, storeLocal, enter: () => enterFlows('usage', null) });
 const decisions = decisionsFeature({ $, el, api, NAME, PROVIDERS, settings, enter: () => enterFlows('decisions', null),
   open, notify, noticeDelay, storeLocal, currentThread: () => S.thread, currentItems: () => S.items,
   currentProject, getFolders: () => S.options?.folders || [], isNewChat: () => S.newChat, isComparing: comparing, draftKey });
-const board = boardPage({ $, el, api, reconcile, NAME, PROVIDERS, settings, reading: quotaReading,
+const board = boardPage({ shown, $, el, api, reconcile, NAME, PROVIDERS, settings, reading: quotaReading,
   enter: () => enterFlows('board', null), open, openCompare: id => compare.show(id), openSchedule: id => schedules.show(id),
   openUsage: () => usage.show(), openNewChat, notify, storeLocal, relativeTime, reloadInbox: () => lazyInbox(),
   startWith, enabled: availableMembers, recent: () => S.threads[0] });
-const schedules = schedulesFeature({ $, el, api, NAME, PROVIDERS, enter: () => enterFlows('schedules', null),
+const schedules = schedulesFeature({ shown, $, el, api, NAME, PROVIDERS, enter: () => enterFlows('schedules', null),
   open, notify, storeLocal, readLocal, currentProject, getOptions: () => S.options, loadOptions });
 const memory = memoryPage({ $, el, api, NAME, markdown, enter: () => enterFlows('memory', null),
   notify, storeLocal, openSettings: () => openSettingsPage() });
@@ -2347,7 +2379,7 @@ async function renderStatus() {
     if (s.scanning) line('正在读取会话', `${s.filesDone} / ${s.filesTotal}`);
     const errors = s.sources.reduce((n, x) => n + (x.errors || 0), 0), unknown = s.sources.reduce((n, x) => n + (x.unknown || 0), 0);
     if (errors) line('读取出错', errors + ' 处', true); if (unknown) line('不认识的记录', unknown + ' 条', true);
-    S.quotas = q.quotas; drawQuota($('quota'), S.quotas, settings.lowQuota); board.setQuotas(S.quotas);
+    setMembers(q.members); S.quotas = q.quotas; drawQuota($('quota'), S.quotas, settings.lowQuota, shown()); board.setQuotas(S.quotas);
     f.hidden = !f.children.length; // 平时不占地方
   } catch { $('status').hidden = false; $('status').textContent = '后台没有响应，确认它还开着。' }
 }
@@ -2563,7 +2595,7 @@ document.addEventListener('keydown', e => {
   }
   if (desktop.inApp && mod && !e.altKey && !e.shiftKey && key === 'f') { e.preventDefault(); desktop.ask('find'); return }
   if (e.altKey && !mod && !e.shiftKey && /^Digit[123]$/.test(e.code) && !document.querySelector('dialog[open]') && !$('foot').hidden && !$('compose').hidden) {
-    const id = PROVIDERS[e.code.at(-1) - 1];
+    const id = shown()[e.code.at(-1) - 1];
     e.preventDefault();
     if (!groupInfo() && !comparing() && !$('who').disabled && providerInfo(id)?.ok) { choose('p:' + id); $('input').focus() }
     return;
@@ -2872,14 +2904,14 @@ const { reload: reloadSettings, optionsChanged, save: saveSetting, open: openSet
     fillWho($('branch-who'), $('branch-who').value);
     previewBranch();
   }
-  if (S.quotas) drawQuota($('quota'), S.quotas, settings.lowQuota);
+  if (S.quotas) drawQuota($('quota'), S.quotas, settings.lowQuota, shown());
   board.onSettings();
 }, () => {
   if (!enterFlows('settings', null)) return false;
   silence();
   ++S.token;
   return true;
-}, () => S.options?.providers || [], () => memory.show());
+}, () => S.options?.providers || [], () => memory.show(), shown, () => loadOptions(true));
 const arrive = arrivals({ el, api, NAME, PROVIDERS, onReady: () => loadOptions(true), start: p => { storeLocal('arrived', '1'); if (p) startWith(p, ''); else openNewChat() } });
 const palette = commandPalette({ $, el, api, NAME, enabled: availableMembers, startWith,
   threads: () => [...S.threads, ...comparisons].sort((a, b) => b.updatedAt - a.updatedAt),
@@ -2888,8 +2920,8 @@ const palette = commandPalette({ $, el, api, NAME, enabled: availableMembers, st
   commands: () => [
     { title: '新会话', icon: 'plus', key: 'Ctrl+Shift+O', run: openNewChat },
     { title: '状态台', icon: 'board', also: '在忙 进度', run: () => board.show() },
-    { title: '开群聊', icon: 'flow', also: '三家一起', run: () => startWith('group', '') },
-    { title: '同题对比', icon: 'compare', also: '比一比', run: () => startWith('compare', '') },
+    ...shown().length > 1 ? [{ title: '开群聊', icon: 'flow', also: shown().length === 3 ? '三家一起' : '两家一起', run: () => startWith('group', '') },
+    { title: '同题对比', icon: 'compare', also: '比一比', run: () => startWith('compare', '') }] : [],
     { title: 'AI 之间', icon: 'flow', also: '派活 复核 流程', run: () => $('flows-btn').click() },
     { title: '决定', icon: 'decision', also: '决定墙', run: () => decisions.show() },
     { title: '定时任务', icon: 'clock', run: () => schedules.show() },

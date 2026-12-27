@@ -7,7 +7,7 @@
 .b-status{padding:8px 12px;border-radius:var(--radius);background:var(--err-bg);border:1px solid var(--err-bd);color:var(--err);font-size:13.5px}
 
 /* 1. 三家概览 */
-.b-providers{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px}
+.b-providers{display:grid;grid-template-columns:repeat(var(--members,3),minmax(0,1fr));gap:10px}
 .b-prov{display:flex;flex-direction:column;gap:8px;padding:12px 14px;background:var(--card);border:1px solid var(--bd);border-top:3px solid var(--who,var(--bd));border-radius:var(--radius);text-align:left;min-width:0}
 .b-prov:hover{border-color:var(--mu);border-top-color:var(--who,var(--mu))}
 .b-prov-head{display:flex;align-items:center;justify-content:space-between;gap:8px}

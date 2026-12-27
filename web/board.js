@@ -14,7 +14,7 @@ export function formatElapsed(since, now = Date.now()) {
 }
 
 export function boardPage({
-  $, el, api, reconcile, NAME, PROVIDERS, settings, reading,
+  $, el, api, reconcile, NAME, PROVIDERS, shown = () => PROVIDERS, settings, reading,
   enter, open, openCompare, startWith, recent, enabled, openSchedule, openUsage, openNewChat,
   notify, storeLocal, relativeTime, reloadInbox
 }) {
@@ -58,7 +58,7 @@ export function boardPage({
 
   // 1. 三家概览
   const provStrip = el('div', 'b-providers');
-  provStrip.setAttribute('aria-label', '三家当前状态与额度');
+  provStrip.setAttribute('aria-label', 'AI 当前状态与额度');
   const provCards = new Map();
   for (const id of PROVIDERS) {
     const card = el('button', 'b-prov p-' + id);
@@ -119,15 +119,15 @@ export function boardPage({
     beds.set(id, { b, f }); bench.append(b);
   }
   line.type = 'text'; line.placeholder = '点醒一位，或直接说要干什么'; line.setAttribute('aria-label', '要干什么'); line.autocomplete = 'off';
-  line.onfocus = () => { clearTimeout(dozing); picked ||= enabled()[0] || PROVIDERS[0]; wake(picked) }; line.onblur = doze;
+  line.onfocus = () => { clearTimeout(dozing); picked ||= enabled()[0] || shown()[0]; wake(picked) }; line.onblur = doze;
   go.type = 'submit'; go.dataset.icon = 'send'; go.title = '放进新会话';
   ask.append(line, go);
-  ask.onsubmit = e => { e.preventDefault(); const text = line.value.trim(); line.value = ''; startWith(picked || enabled()[0] || PROVIDERS[0], text) };
+  ask.onsubmit = e => { e.preventDefault(); const text = line.value.trim(); line.value = ''; startWith(picked || enabled()[0] || shown()[0], text) };
   runIdle.append(bench, say, ask, chips);
   function drawChips() {
     const t = recent(), list = [];
     if (t) list.push(['继续「' + cleanTitle(t.title) + '」', () => open(t.id)]);
-    if (enabled().length > 1) list.push(['三家同题比一比', () => startWith('compare', '')], ['拉个群商量', () => startWith('group', '')]);
+    if (enabled().length > 1) list.push([(shown().length === 2 ? '两家' : '三家') + '同题比一比', () => startWith('compare', '')], ['拉个群商量', () => startWith('group', '')]);
     chips.replaceChildren(...list.map(([text, click]) => { const b = el('button', '', text); b.type = 'button'; b.title = text; b.onclick = click; return b }));
   }
   const runList = el('div', 'b-run-list');
@@ -182,6 +182,15 @@ export function boardPage({
     return span;
   }
 
+  function membersChanged() {
+    const ids = shown();
+    if (picked && !ids.includes(picked)) { picked = ''; line.placeholder = '点醒一位，或直接说要干什么' }
+    provStrip.replaceChildren(...ids.map(id => provCards.get(id).card));
+    bench.replaceChildren(...ids.map(id => beds.get(id).b));
+    provStrip.style.setProperty('--members', ids.length);
+    if (!data.running.length) drawChips();
+    renderProviders();
+  }
   function renderProviders() {
     const busy = Object.fromEntries(PROVIDERS.map(p => [p, 0]));
     for (const r of data.running || []) {
@@ -622,5 +631,6 @@ export function boardPage({
     if (isOpen) renderProviders();
   }
 
-  return { show, leave, schedule, updateButton, setQuotas, onSettings, get isOpen() { return isOpen } };
+  membersChanged();
+  return { membersChanged, show, leave, schedule, updateButton, setQuotas, onSettings, get isOpen() { return isOpen } };
 }

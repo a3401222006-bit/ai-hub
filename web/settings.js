@@ -59,7 +59,14 @@ export function hint(key, value) {
   return '';
 }
 
-export function initSettings(api, $, el, changed, show, providers, openMemory) {
+export function visibleRole(role, members) {
+  return !role || members.includes(role.provider) ? role : { ...role, provider: members[0], model: '', effort: '' };
+}
+export function optionalInstalls(items, ids) {
+  const ai = items.filter(i => ids.includes(i.id));
+  return new Set(ai.some(i => i.state === 'ok') ? ai.filter(i => i.state === 'bad' && !i.version) : []);
+}
+export function initSettings(api, $, el, changed, show, providers, openMemory, shown, recheck) {
   const page = $('settings'), error = el('div', 'alert'), controls = [];
   error.setAttribute('role', 'alert');
   error.hidden = true;
@@ -355,6 +362,14 @@ export function initSettings(api, $, el, changed, show, providers, openMemory) {
   const roleBox = field(advanced(models), 'roles', '四个角色', '分别选 AI、模型、强度，写说明，决定是否只读。');
   const names = { claude: 'Claude', codex: 'GPT', antigravity: 'Gemini' };
 
+  function aiOptions(input, current, auto = false) {
+    input.replaceChildren();
+    if (auto) input.append(new Option('自动', 'auto'));
+    for (const [p, name] of Object.entries(names)) {
+      if (shown().includes(p) || p === current) input.append(new Option(name + (shown().includes(p) ? '' : '（没装）'), p));
+    }
+    input.value = current;
+  }
   for (const [key, title] of Object.entries(roles)) {
     const box = el('details', 'role'), summary = el('summary');
     box.append(summary);
@@ -368,7 +383,6 @@ export function initSettings(api, $, el, changed, show, providers, openMemory) {
       save({ roleChange: { key, change } });
     }
     const ai = control('AI'), model = control('模型'), effort = control('强度');
-    for (const [id, name] of Object.entries(names)) ai.append(new Option(name, id));
     ai.onchange = () => update({ provider: ai.value, model: '', effort: '' });
     model.onchange = () => update({ model: model.value, effort: '' });
     effort.onchange = () => update({ effort: effort.value });
@@ -391,7 +405,7 @@ export function initSettings(api, $, el, changed, show, providers, openMemory) {
       const r = settings.roles[key], models = providers().find(p => p.id === r.provider)?.models || [];
       summary.textContent = [title, names[r.provider], r.model || '默认模型'].join(' · ');
       reset.hidden = !modified(r, original.roles[key]);
-      ai.value = r.provider;
+      aiOptions(ai, r.provider);
       model.replaceChildren(new Option('默认模型', ''));
       for (const m of models) model.append(new Option(m.name || m.id, m.id));
       if (r.model && !models.some(m => m.id === r.model)) model.append(new Option(r.model, r.model));
@@ -407,7 +421,8 @@ export function initSettings(api, $, el, changed, show, providers, openMemory) {
   }
   const team = section('协作');
   field(team, 'autoReview', '改了文件自动请别家复核');
-  field(team, 'reviewer', '谁来复核', '自动时会选另一家来看这一轮。', { auto: '自动', ...names });
+  const reviewer = field(team, 'reviewer', '谁来复核', '自动时会选另一家来看这一轮。', { auto: '自动', ...names });
+  editors.push(() => aiOptions(reviewer, settings.reviewer, true));
   field(team, 'delegate', '让 AI 自己找别家帮忙');
   $('auto-review').onchange = () => save('autoReview', $('auto-review').checked);
   const undo = section('改动和撤回');
@@ -487,7 +502,9 @@ export function initSettings(api, $, el, changed, show, providers, openMemory) {
     results.textContent = '正在检查…';
     try {
       const { items } = await api('/api/health' + (fresh ? '?fresh=1' : ''));
-      const count = items.filter(i => i.state === 'bad').length;
+      if (fresh) recheck();
+      const skipped = optionalInstalls(items, Object.keys(names));
+      const count = items.filter(i => i.state === 'bad' && !skipped.has(i)).length;
       $('health-link').hidden = !count;
       $('health-link').textContent = '自检 ' + count + ' 项';
       results.replaceChildren();
@@ -498,8 +515,9 @@ export function initSettings(api, $, el, changed, show, providers, openMemory) {
       }
       for (const i of items) {
         const row = el('div', 'health-row');
-        row.append(el('strong', i.state === 'bad' ? 'bad' : '', [i.name, i.version, states[i.state]].filter(Boolean).join(' · ')));
-        if (i.message) row.append(el('div', '', i.message));
+        if (skipped.has(i)) row.style.color = 'var(--mu)';
+        row.append(el('strong', i.state === 'bad' && !skipped.has(i) ? 'bad' : '', [i.name, i.version, skipped.has(i) ? '没装，想用再装' : states[i.state]].filter(Boolean).join(' · ')));
+        if (i.message && !skipped.has(i)) row.append(el('div', '', i.message));
         if (i.fix) row.append(el('code', '', i.fix));
         (list.isConnected ? list : results).append(row);
       }

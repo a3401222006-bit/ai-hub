@@ -426,7 +426,11 @@ export function api(db,chat,home){
     if(route==='bark'&&!id&&chat)return send(200,bark.view())
     if(route==='settings'&&!id&&chat)return send(200,chat.settings.view())
     if(['options','health'].includes(route)&&req.headers['x-ai-hub']!=='1')return send(403) // 会启动命令行，别的网页带不了这个头
-    if(route==='health'&&chat)return send(200,await chat.health(q.get('fresh')==='1'))
+    if(route==='health'&&chat){
+      const fresh=q.get('fresh')==='1',result=await chat.health(fresh)
+      if(fresh)chat.members(true)
+      return send(200,result)
+    }
     if(route==='options'&&chat)return send(200,await chat.options())
     if(route==='threads'&&action==='card'&&chat){
       try{
@@ -441,7 +445,7 @@ export function api(db,chat,home){
       const r=chat.view(id)
       return r?send(200,r):send(404)
     }
-    if(route==='quotas')return send(200,{quotas:P('SELECT provider,pool,used_pct usedPct,resets_at resetsAt,max(taken_at) takenAt FROM quotas GROUP BY provider,pool').all()})
+    if(route==='quotas')return send(200,{members:chat?.members(),quotas:P('SELECT provider,pool,used_pct usedPct,resets_at resetsAt,max(taken_at) takenAt FROM quotas GROUP BY provider,pool').all()})
     send(404)
   }
   return {

@@ -3,7 +3,7 @@ import {used} from './auto.mjs'
 import {HubError} from './snapshot.mjs'
 import {mask} from './mask.mjs'
 import {safe} from './card.mjs'
-import {ROLES} from './settings.mjs'
+import {ROLES,defaultProvider} from './settings.mjs'
 
 const names={claude:'Claude',codex:'GPT',antigravity:'Gemini'}
 const models={claude:'opus',codex:'gpt-6.2-sol',antigravity:'gemini-4-neon-high'}
@@ -99,7 +99,7 @@ export class Reviews{
       this.sql(`INSERT INTO reviews(id,thread_id,run_id,kind,role,question,status,updated_at)
         VALUES(?,?,?,'help',?,?,'reviewing',?)`).run(uid(),id,run.id,ask.role,ask.question,Date.now())
       this.schedule(this.latest(id),base,false)
-    }else if(files.length&&c.settings.values.autoReview&&n.origin==='app')this.begin(run.id)
+    }else if(files.length&&c.settings.values.autoReview&&c.members().length>1&&n.origin==='app')this.begin(run.id)
   }
   begin(id){
     const run=this.sql('SELECT * FROM runs WHERE id=?').get(id)
@@ -129,7 +129,7 @@ export class Reviews{
       if(row.kind!=='help'||j.cancel||c.closing)return
       const base=j.returned??run
       if(c.active.has(t)||c.sending?.has(t)||this.waiting.has(t))return
-      const check=c.settings.values.autoReview&&c.native(t)?.origin==='app'&&[run,base].some(x=>JSON.parse(x.changed_files).length)&&!base.undone_at
+      const check=c.settings.values.autoReview&&c.members().length>1&&c.native(t)?.origin==='app'&&[run,base].some(x=>JSON.parse(x.changed_files).length)&&!base.undone_at
       // 发回那轮中途出错，做到一半的不自动复核，但要告诉用户没人看过
       if(check&&row.status==='error'&&this.last(t)?.review_id===row.id)this.update({row},'error','前面改的文件还没有复核。')
       if(check&&this.last(t)?.id===base.id)
@@ -184,10 +184,13 @@ export class Reviews{
         if(Object.keys(c.cli).length&&!c.cli[p])continue
         try{c.cmd(p);available[p]={used:used(c,p)}}catch{}
       }
-      const {roles,lowQuota}=c.settings.values,role=roles[help?r.role:'review']
-      const wanted=help?role.provider:c.settings.values.reviewer
+      const {roles,lowQuota}=c.settings.values,key=help?r.role:'review',role=c.role(key)
+      const configured=roles[key].provider
+      // 注入的命令表里，未提供的项仍按原来的测试约定处理。
+      const missing=!c.members().includes(configured)&&(!Object.keys(c.cli).length||Object.hasOwn(c.cli,configured))
+      const wanted=help?missing&&configured===defaultProvider(key)?'auto':configured:c.settings.values.reviewer
       // 只有问到自己才换家，用户指定的那家不可用时不能把材料发给第三家。
-      if(help&&wanted!==owner.provider&&(!available[wanted]||available[wanted].used>=lowQuota)){
+      if(help&&wanted!=='auto'&&wanted!==owner.provider&&(!available[wanted]||available[wanted].used>=lowQuota)){
         r.reviewer=wanted
         return this.update(j,'error',names[wanted]+(!available[wanted]?' 没装，没请成。':' 的额度到了提醒线，没请成。'))
       }
@@ -198,9 +201,9 @@ export class Reviews{
       const list=await c.list(reviewer,j.controller.signal).catch(()=>[])
       if(j.cancel)return
       const mine=role.provider===reviewer
-      const model=mine&&role.model||models[reviewer]
+      const model=missing?null:mine&&role.model||models[reviewer]
       j.model=list.some(m=>m.id===model)?model:null
-      j.effort=mine?role.effort||null:'medium'
+      j.effort=missing?null:mine?role.effort||null:'medium'
     }
     while(!j.cancel){
       if(r.status==='reviewing'){

@@ -41,6 +41,8 @@ function desktopClaude(){ // Claude 桌面版自带的命令行，取版本最�
 }
 // 返回 [程序, ...固定参数]，找不到返回 undefined。一律用绝对路径，免得运行到项目文件夹里的同名程序
 export function find(id){
+  const only=process.env.AI_HUB_ONLY?.trim()
+  if(only&&['claude','codex','antigravity'].includes(id)&&!only.split(',').some(p=>p.trim()===id))return
   if(id==='claude'){
     // npm 装的只有 claude.cmd，真正的程序在旁边的包里
     const f=onPath(win?'claude.exe':'claude'),shim=!f&&win&&onPath('claude.cmd'),real=shim&&path.join(path.dirname(shim),'node_modules','@anthropic-ai','claude-code','bin','claude.exe')
