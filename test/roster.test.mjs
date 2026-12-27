@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { NAME, PROVIDERS, BUILTINS, updateRoster, colorOf, canRead } from '../web/roster.js';
+import { NAME, PROVIDERS, BUILTINS, updateRoster, colorOf, tone, canRead } from '../web/roster.js';
 import { clean } from '../web/ui.js';
 import { artwork } from '../web/faces.js';
 import { TARGETS, usableTargets } from '../web/palette.js';
@@ -18,6 +18,13 @@ test('名单原地更新，拦下保留字和不安全的样式', () => {
   updateRoster([]);
   assert.deepEqual(targets, [...BUILTINS, 'group', 'compare']);
   assert.equal(names[extra.id], undefined);
+});
+test('颜色够亮就用原色，太暗掺白，浅色主题掺黑', () => {
+  assert.equal(tone('#4a86ff'), '#4a86ff');
+  assert.equal(tone('#000000').length, 7);
+  assert.notEqual(tone('#102030'), '#102030');
+  assert.notEqual(tone('#4a86ff', false), '#4a86ff');
+  assert.equal(tone('#102030', false), '#102030');
 });
 test('移除后草稿退回默认，文字保留', () => {
   updateRoster([extra]);

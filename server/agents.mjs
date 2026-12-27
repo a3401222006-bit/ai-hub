@@ -31,7 +31,8 @@ const flash=[1,.02,4],pro=[4.5,.15,13.5]
 const deepseek={unit:'¥',models:{'deepseek-flash':flash,'deepseek-v4-flash':flash,'deepseek-v4-pro':pro},
   peak:{times:2,zone:8,days:[1,2,3,4,5],hours:[[9,12],[14,18]]},page:'https://platform.deepseek.com/usage'}
 presets[0].price=deepseek
-presets.push({id:'deepseek',name:'DeepSeek',kind:'openai',baseUrl:'https://api.deepseek.com',model:'deepseek-flash',price:deepseek,
+presets[0].color='#4a86ff'
+presets.push({id:'deepseek',name:'DeepSeek',kind:'openai',baseUrl:'https://api.deepseek.com',model:'deepseek-flash',price:deepseek,color:'#4a86ff',
   about:'只能聊天和对比，碰不到电脑里的文件',home:'https://platform.deepseek.com/api_keys'})
 
 const bad=m=>new HubError(400,'bad_agent',m)
