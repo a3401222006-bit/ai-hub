@@ -1476,6 +1476,10 @@ class Board : QuietForm {
     }
     [DllImport("user32.dll")] static extern int GetWindowLong(IntPtr h,int index);
     [DllImport("user32.dll")] static extern int SetWindowLong(IntPtr h,int index,int value);
+    // 这样改大小系统不通知窗体；它记着旧范围，右键点在外面就不弹菜单。
+    void Sync(Point pos) {
+        if(Bounds!=new Rectangle(pos,size) || ClientSize!=size) UpdateBounds(pos.X,pos.Y,size.Width,size.Height,size.Width,size.Height);
+    }
     public void Present(Water w,Point pos) {
         int style=GetWindowLong(Handle,-20);
         if(((style&32)!=0)!=w.transparent) SetWindowLong(Handle,-20,style^32);
@@ -1490,7 +1494,8 @@ class Board : QuietForm {
         Point zero=Point.Empty;
         var blend=new Native.Blend{opacity=w.boardAlpha,alpha=1};
         Native.UpdateLayeredWindow(Handle,IntPtr.Zero,ref pos,ref size,dc,ref zero,0,ref blend,2);
-        if(!Visible) Show();
+        Sync(pos);
+        if(!Visible) { Show(); Sync(pos); }
     }
 }
 class Settings {
@@ -1587,7 +1592,7 @@ class Overlay : Board {
         check.Tick+=Check;
         hover.Tick+=delegate {
             hover.Stop();
-            if(pointed!=null && !card.Visible && !Capture && Hit()==pointed) PanelFor(pointed,true);
+            if(pointed!=null && !card.Visible && !ContextMenuStrip.Visible && !Capture && Hit()==pointed) PanelFor(pointed,true);
         };
         outside.Tick+=delegate {
             if(!card.ActiveCard) { outside.Stop(); return; }
@@ -2268,6 +2273,17 @@ class Overlay : Board {
         Console.WriteLine("PASS glass, finite poses, sleep, touch");
     }
     static int Selftest() {
+        using(var board=new Board()) { // 收着时藏过再出来，展开后整块都要能右键
+            var dots=new Water{ax=300,ay=300,right=2560}; dots.Resize(1); dots.Apply(State.Demo(0,0),true);
+            foreach(int count in new[]{3,1,3}) {
+                board.Hide();
+                board.Present(dots,dots.Draw(dots.drops.Take(1).ToArray()));
+                board.Present(dots,dots.Draw(dots.drops.Take(count).ToArray()));
+                Native.Box real; Native.GetWindowRect(board.Handle,out real);
+                Require(board.ClientSize==new Size(real.right-real.left,real.bottom-real.top) && board.Left==real.left && board.Top==real.top,"right click area");
+            }
+            dots.DisposeFish();
+        }
         try {
             CardChecks.Run(null);
             var w=new Water(); w.Resize(1); w.Apply(new State{offline=true},true);
