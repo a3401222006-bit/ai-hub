@@ -1,12 +1,42 @@
 // 极简 Markdown → DOM。只用 textContent 建节点，会话内容里的 HTML 永远当文字显示。
 const el = (tag, text) => { const n = document.createElement(tag); if (text != null) n.textContent = text; return n };
 
+/* ---- 公式 ---- 用 KaTeX 换成 MathML，浏览器自己排版；头一次遇到公式才加载。排不出来就留原文 */
+// \(…\)、\[…\]、$$…$$，还有 $…$：钱数和环境变量也用 $，所以里面得像公式才算
+const MATH = /\\\([\s\S]+?\\\)|\\\[[\s\S]+?\\\]|\$\$[\s\S]+?\$\$|(?<![\\$\w])\$(?=[^\s$])(?=[A-Za-z]'?\$|[^$\n]*[\\^_=<>+|])[^$\n]*[^\s$\\]\$(?![\w$])/.source;
+export const texOf = m => /^\$[^$]/.test(m) ? { tex: m.slice(1, -1), block: false } : { tex: m.slice(2, -2), block: m[1] !== '(' };
+let katex, loading;
+function mathNode(raw, end = '') {
+  const { tex, block } = texOf(raw), n = el(block ? 'div' : 'span', raw + end); n.className = 'math';
+  // KaTeX 写成 ∣，那个字两边自带空；左右矢换回普通竖线才紧凑
+  const draw = () => { try { katex.render(tex.trim() + (end && `\\text{${end}}`), n, { output: 'mathml', displayMode: block, strict: false, maxSize: 20 }); for (const x of n.querySelectorAll('mi')) if (x.textContent === '∣') x.textContent = '|' } catch { n.textContent = raw + end } };
+  if (katex) draw();
+  else (loading ??= import('/katex/katex.mjs').then(m => { katex = m.default }).catch(e => { loading = null; throw e })).then(draw, () => { });
+  return n;
+}
+// 单独成段的公式：从 \[、$$ 或 \begin{…} 起，到配对的收尾为止；没写完（还在往外冒字）就先当普通字
+const OPEN = /^\s*(?:\\\[|\$\$|\\begin\{((?:align|equation|gather|cases|[bpvBV]?matrix)\*?)\})/;
+export function mathBlock(lines, start) {
+  const m = OPEN.exec(lines[start]); if (!m) return null;
+  const stop = m[1] ? `\\end{${m[1]}}` : m[0].trim() === '$$' ? '$$' : '\\]';
+  for (let i = start; i < lines.length && lines[i].trim(); i++) {
+    const at = lines[i].indexOf(stop, i === start ? m[0].length : 0);
+    if (at < 0) continue;
+    const text = [...lines.slice(start, i), lines[i].slice(0, at + stop.length)].join('\n').trim();
+    return { raw: m[1] ? `$$${text}$$` : text, rest: lines[i].slice(at + stop.length).trim(), end: i + 1 };
+  }
+  return null;
+}
+
+const INLINE = /`([^`\n]+)`|\*\*([^*\n]+)\*\*|\[([^\]\n]+)\]\((https?:\/\/[^\s)]+|file:\/\/[^)\n]+)\)|(https?:\/\/[^\s<>)\]，。；、）]+)/.source + '|(' + MATH + ')';
+export const inlineMath = s => [...s.matchAll(new RegExp(INLINE, 'g'))].map(m => m[6]).filter(Boolean);
 function inline(parent, s) {
-  const re = /`([^`\n]+)`|\*\*([^*\n]+)\*\*|\[([^\]\n]+)\]\((https?:\/\/[^\s)]+|file:\/\/[^)\n]+)\)|(https?:\/\/[^\s<>)\]，。；、）]+)/g;
+  const re = new RegExp(INLINE, 'g');
   let last = 0, m;
   while ((m = re.exec(s))) {
     if (m.index > last) parent.append(s.slice(last, m.index));
-    if (m[1] != null) parent.append(el('code', m[1]));
+    if (m[6] != null) parent.append(mathNode(m[6]));
+    else if (m[1] != null) parent.append(el('code', m[1]));
     else if (m[2] != null) { const b = el('strong'); inline(b, m[2]); parent.append(b) }
     else if (m[4]?.startsWith('file:')) { const c = el('code', m[3]); c.title = m[4].replace(/^file:\/+/, ''); parent.append(c) } // 网页打不开本地文件，只显示名字
     else { const a = el('a', m[3] ?? m[5]); a.href = m[4] ?? m[5]; a.target = '_blank'; a.rel = 'noopener noreferrer'; parent.append(a) }
@@ -15,7 +45,13 @@ function inline(parent, s) {
   if (last < s.length) parent.append(s.slice(last));
 }
 
-const cells = l => l.trim().replace(/^\||\|$/g, '').split('|').map(c => c.trim());
+// 公式和代码里的竖线不是分列
+const PIECE = new RegExp(MATH + /|`[^`]*`|\\\||[\s\S]/.source, 'g');
+export function cells(l) {
+  const out = [''];
+  for (const [c] of l.trim().replace(/^\||\|$/g, '').matchAll(PIECE)) if (c === '|') out.push(''); else out[out.length - 1] += c === '\\|' ? '|' : c;
+  return out.map(c => c.trim());
+}
 
 export function copyButton(text) {
   const b = el('button');
@@ -59,6 +95,13 @@ export function markdown(src) {
       pre.append(el('code', block.text));
       box.className = 'code-box';
       box.append(pre, copyButton(() => pre.textContent)); out.append(box); continue;
+    }
+    const math = mathBlock(lines, i);
+    if (math) {
+      flush(); const stop = /^[。，；、,.;:：]$/.test(math.rest);
+      out.append(mathNode(math.raw, stop ? math.rest : '')); i = math.end;
+      if (math.rest && !stop) para.push(math.rest);
+      continue;
     }
     const h = l.match(/^#{1,6}\s+(.*)/);
     if (h) { flush(); const n = el('h3'); inline(n, h[1]); out.append(n); i++; continue }

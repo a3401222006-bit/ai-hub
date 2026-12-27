@@ -6,7 +6,7 @@
 --f-antigravity:"Google Sans","Google Sans Text","Century Gothic",MiSans,"Yuanti SC",DengXian,"Microsoft YaHei",sans-serif;
 --f-mono:"Cascadia Mono",Consolas,"SF Mono",monospace}
 *{box-sizing:border-box}
-body{margin:0;height:100dvh;display:grid;grid-template-columns:288px minmax(0,1fr);background:var(--bg);color:var(--tx);font:1rem/1.6 var(--f-ui)}
+body{margin:0;height:100dvh;display:grid;grid-template-columns:var(--side-w,288px) minmax(0,1fr);background:var(--bg);color:var(--tx);font:1rem/1.6 var(--f-ui)}
 button,input,select,textarea{font:inherit;color:inherit}
 button{background:var(--btn);border:1px solid var(--btn-bd);border-radius:var(--pill);padding:4px 11px;cursor:pointer}
 button:hover:not(:disabled){background:var(--on)}

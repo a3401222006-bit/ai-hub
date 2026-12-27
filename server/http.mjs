@@ -399,6 +399,10 @@ export function api(db,chat,home){
       if(!i)return send(404)
       try{return send(200,full(i))}catch{return send(410)}
     }
+    if(route==='items'&&action==='child'){
+      const threadId=flow.child(id)
+      return threadId===undefined?send(404):send(200,{threadId})
+    }
     if(route==='search'){
       const term=q.get('q')
       if(!term)return send(200,{results:[]})

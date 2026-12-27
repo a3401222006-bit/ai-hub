@@ -590,6 +590,10 @@ function toolNode(i) {
   s.append(el('b', '', steps.stepLabel(i)), el('span', '', i.kind === 'thinking' ? '' : steps.noteOf(i)));
   if (bad) s.append(el('i', '', '没成'));
   d.append(s);
+  if (i.kind === 'tool' && steps.kindOf(i.toolName) === 'ask' && !/jev/i.test(i.toolName)) {
+    d.classList.add('to-talk'); s.title = '进它们的对话';
+    s.onclick = e => { if (d.open) return; e.preventDefault(); openTalk(i, s, () => { d.open = true }) };
+  }
   if (i.kind === 'tool' && tool(i.toolName) === '其他工具') d.append(el('div', 'note', i.toolName));
   d.ontoggle = () => {
     if (!d.open || d.dataset.done) return; d.dataset.done = 1;
@@ -608,6 +612,24 @@ function toolNode(i) {
     }
   };
   return d;
+}
+// 点「请 GPT 帮忙」：进那段 AI 之间的对话。对不上号的，就地展开看派了什么
+async function openTalk(i, s, fallback) {
+  if (s.dataset.busy) return;
+  const from = S.cur, token = S.token; s.dataset.busy = 1;
+  try {
+    let id;
+    if (i.id) id = (await api(`/api/items/${i.id}/child`)).threadId;
+    else { // 正在直播的步骤还没编号：取刚派给这一家的那次
+      const to = /gpt/i.test(i.toolName) ? 'codex' : /gemini/i.test(i.toolName) ? 'antigravity' : '';
+      id = (await api('/api/flows/' + encodeURIComponent(from))).steps.findLast(x => to ? x.to === to : x.to !== 'jev')?.childThreadId;
+    }
+    if (token !== S.token) return;
+    if (id) return await open(id, null, null, null, { id: from, back: S.fromTalk });
+    notify('这次的对话还没对上，先看派了什么。刚派出去的过几秒再点。');
+  } catch { if (token === S.token) notify('没找到这次的对话，先看派了什么。') }
+  finally { delete s.dataset.busy }
+  fallback();
 }
 function carriedNode(block) {
   const parsed = parseCarriedBlock(block);
@@ -1291,7 +1313,7 @@ function renderHead() {
     return;
   }
   if (!t) return;
-  $('back-flow').hidden = !S.fromFlow; $('open-flow').hidden = !!S.fromFlow;
+  $('back-flow').hidden = !S.fromFlow && !S.fromTalk; $('back-flow').textContent = S.fromTalk ? '回到原对话' : '回到流程图'; $('open-flow').hidden = !!S.fromFlow;
   $('pin').hidden = $('rename').hidden = $('archive').hidden = false;
   $('title').textContent = cleanTitle(t.title); $('title').title = t.title || ''; document.title = cleanTitle(t.title) + ' · AI 总管';
   $('meta').textContent = /^g-p-[0-9a-f]+$/.test(t.project) ? 'ChatGPT 项目' : t.project || ''; $('meta').title = [NAME[t.provider], FROM[t.origin], t.project].filter(Boolean).join(' · ');
@@ -1336,7 +1358,7 @@ async function loadRun(id, token) {
     headFace(); renderComposer(); renderLive(); renderRunFoot();
   } catch { }
 }
-async function open(id, ord, fromFlow = null, initial = null) {
+async function open(id, ord, fromFlow = null, initial = null, fromTalk = null) {
   if (!memory.confirmLeave()) return;
   S.openOrd = ord;
   setUnread(id, false);
@@ -1351,7 +1373,7 @@ async function open(id, ord, fromFlow = null, initial = null) {
   const token = ++S.token, cached = ord == null && views.get(id);
   views.delete(id);
   view = cached?.view || newView(); shownUsers = new Map();
-  Object.assign(S, { cur: id, fresh: false, newChat: false, run: null, items: cached?.items || [], older: cached?.older || false, newer: false, fromFlow: fromFlow || null, thread: cached?.thread || S.threads.find(t => t.id === id) || null });
+  Object.assign(S, { cur: id, fresh: false, newChat: false, run: null, items: cached?.items || [], older: cached?.older || false, newer: false, fromFlow: fromFlow || null, fromTalk, thread: cached?.thread || S.threads.find(t => t.id === id) || null });
   document.body.classList.add('reading');
   $('newbox').hidden = true; $('stage').hidden = false; $('latest').hidden = true;
   liveEl.replaceChildren(); lv = { run: null, cache: new Map() }; runFootEl.replaceChildren(); reviewEl.replaceChildren();
@@ -2659,6 +2681,24 @@ function showSide(on) {
   sideLabel();
 }
 $('side-toggle').onclick = () => showSide(railed());
+// 左栏宽窄：拖边、左右键调，双击还原；记在本机
+const SIDE = { min: 220, max: 520, plain: 288 };
+function sideWidth(px, save) {
+  const w = Math.round(Math.max(SIDE.min, Math.min(SIDE.max, Math.max(SIDE.min, innerWidth - 480), px)));
+  document.body.style.setProperty('--side-w', w + 'px');
+  const g = $('side-grip'); g.setAttribute('aria-valuemin', SIDE.min); g.setAttribute('aria-valuemax', SIDE.max); g.setAttribute('aria-valuenow', w);
+  if (save) { storeLocal('side-width', String(w)); window.dispatchEvent(new Event('resize')) } // 右侧面板跟着重排
+}
+const sideNow = () => Number(readLocal('side-width')) || SIDE.plain;
+{
+  const g = $('side-grip');
+  g.onpointerdown = e => { if (e.button === 0) { e.preventDefault(); g.setPointerCapture(e.pointerId) } };
+  g.onpointermove = e => { if (g.hasPointerCapture(e.pointerId)) sideWidth(e.clientX, true) };
+  g.ondblclick = () => sideWidth(SIDE.plain, true);
+  g.onkeydown = e => { if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') { e.preventDefault(); sideWidth($('side').offsetWidth + (e.key === 'ArrowLeft' ? -16 : 16), true) } };
+  window.addEventListener('resize', e => e.isTrusted && sideWidth(sideNow()));
+  sideWidth(sideNow());
+}
 midWin.onchange = sideMode; sideMode();
 document.addEventListener('pointerdown', e => {
   if (document.body.classList.contains('side-over') && !e.target.closest('#side,#row-menu,dialog,[popover]')) showSide(false);
@@ -2675,7 +2715,7 @@ $('flows-btn').onclick = openFlows;
 $('decisions-btn').onclick = () => decisions.show();
 $('schedules-btn').onclick = () => schedules.show();
 $('carry-decisions').onclick = () => S.cur && decisions.pickForThread(S.cur, currentProject());
-$('back-flow').onclick = () => S.fromFlow && openFlow(S.fromFlow);
+$('back-flow').onclick = () => S.fromTalk ? open(S.fromTalk.id, null, null, null, S.fromTalk.back) : S.fromFlow && openFlow(S.fromFlow);
 $('open-flow').onclick = () => S.cur && openFlow(S.cur);
 window.addEventListener('resize', later(checkClamps, 150));
 $('compose').onsubmit = send;

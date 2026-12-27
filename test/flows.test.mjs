@@ -66,6 +66,10 @@ test('AI 之间：按编号、原文、时间和上级编号对上，主页只�
     assert.deepEqual([c.label, c.ask, c.answer], ['子 agent · runner', '去找文件', '找到了'])
     assert.deepEqual([d.to, d.label, d.ask, d.answer], ['antigravity', '命令行派活', '写页面，要有流程图', '页面写好了'])
     assert.deepEqual([e.to, e.ask, e.answer], ['jev', '- Is it ok?', 'ok：0.9'])
+    // 对话里点「请 GPT 帮忙」：用那一步的编号找到它开的会话
+    for (const x of [a, b, c]) assert.equal((await get(`/api/items/${encodeURIComponent(x.id)}/child`)).threadId, x.childThreadId)
+    assert.equal((await get(`/api/items/${encodeURIComponent(e.id)}/child`)).threadId, null)
+    assert.equal((await app.req({ path: '/api/items/nope/child' })).status, 404)
     assert.equal((await app.req({ path: '/api/flows/nope' })).status, 404)
     assert.equal((await get('/api/flows/unlinked')).steps[0].answer, '好')
   } finally { await app.close(); env.cleanup() }

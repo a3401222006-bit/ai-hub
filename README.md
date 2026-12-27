@@ -78,4 +78,4 @@ npm test
 
 后台在 `server/`，网页在 `web/`（原生 JS，没有构建步骤），窗口程序是 `launcher/launcher.cs`。设计说明看 `SPEC.md` 和 `UI-PLAN.md`。
 
-`launcher/webview2` 里是微软的 [WebView2](https://www.nuget.org/packages/Microsoft.Web.WebView2) 组件，按它自己的许可证分发。其余部分用 MIT 许可证。
+`launcher/webview2` 里是微软的 [WebView2](https://www.nuget.org/packages/Microsoft.Web.WebView2) 组件，按它自己的许可证分发。`web/katex` 是排公式用的 [KaTeX](https://katex.org)（MIT）。其余部分用 MIT 许可证。
