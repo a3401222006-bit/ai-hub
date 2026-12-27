@@ -11,6 +11,7 @@ using System.IO;
 // 画稿里的一个形状：部位决定它怎么动，见 FACE-ART.md
 class FaceShape : FishShape {
     public bool own;
+    const float Thin=.78f; // 画稿按 2.4 的粗细画，显示时细一点；网页 faces.js 里是同一个数
     public Pen pen;
     public PointF middle;
     FaceShape(string row,bool own) : base(row) { this.own=own; }
@@ -18,7 +19,7 @@ class FaceShape : FishShape {
         var f=line.Split('|');
         bool own=f[1]=="ink";
         var s=new FaceShape(f[0]+"|"+(own?"000000":f[1]=="white"?"FFFFFF":f[1])+"|1|"+f[3].Trim(),own);
-        if(f[2]!="fill") s.pen=new Pen(Color.Black,float.Parse(f[2].Substring(1),CultureInfo.InvariantCulture)){StartCap=LineCap.Round,EndCap=LineCap.Round,LineJoin=LineJoin.Round};
+        if(f[2]!="fill") s.pen=new Pen(Color.Black,float.Parse(f[2].Substring(1),CultureInfo.InvariantCulture)*Thin){StartCap=LineCap.Round,EndCap=LineCap.Round,LineJoin=LineJoin.Round};
         var b=s.path.GetBounds();
         s.middle=new PointF(b.X+b.Width/2,b.Y+b.Height/2);
         return s;
