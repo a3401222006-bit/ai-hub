@@ -455,6 +455,7 @@ export function api(db,chat,home,{remotes,socket,parents:parentFile=socket&&path
       }
       return send(200,{results:results.filter(r=>!hidden.has(r.threadId))})
     }
+    if(get&&route==='flow-search'&&!id)return send(200,flow.search(q.get('q'),q.get('project')))
     if(route==='flows'&&!action){
       if(!id)return send(200,{flows:flow.list()})
       const f=flow.one(id)

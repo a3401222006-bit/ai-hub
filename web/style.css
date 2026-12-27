@@ -239,3 +239,15 @@ button.fold{width:100%;border:0;padding:4px 0;text-align:left;color:var(--mu);fo
   #compare nav{display:flex}
   .compare-grid section:not(.selected){display:none}
 }#chips button{overflow-wrap:anywhere;max-width:100%}
+
+.flow-search{display:flex;gap:8px;margin-bottom:12px}
+.flow-search input{background:var(--hover);color:var(--tx);border:1px solid var(--btn-bd);border-radius:var(--radius);padding:7px 11px;font-size:14px}
+.flow-search input::placeholder{color:var(--mu);opacity:1}
+.flow-search>input{flex:1;min-width:0;width:0}
+.flow-search>button{max-width:42%;white-space:nowrap;text-overflow:ellipsis;overflow:hidden}
+.pick.flow-projects{position-area:bottom span-left;position-try-fallbacks:top span-left}
+.flow-projects input{width:100%;margin-bottom:5px}
+.flow-projects .pick-item,.flow-row{overflow-wrap:anywhere;min-width:0}
+.flow-row mark{background:color-mix(in srgb,var(--tx) 17%,var(--card));color:var(--tx);font-weight:700}
+.flow-card.flow-hit{outline:2px solid var(--tx);outline-offset:2px}
+@media(prefers-reduced-motion:reduce){.flow-card.flow-hit{outline:none}}

@@ -1,4 +1,4 @@
-import { foldedGroups, flowGroups, hiddenSteps, noticeDelay } from '/ui.js';
+import { projectName, flowProjects, flowSections, flowHighlights, foldedGroups, flowGroups, hiddenSteps, noticeDelay } from '/ui.js';
 import { tool, states, canStop, clean, decodeDrafts, mergeDraft, mergeRunning, afterSend, recent, canResume, rowIndex } from '/ui.js';
 import { relativeTime, speechText, quoteText, undoMatch } from '/ui.js';
 import { NAME, PROVIDERS, BUILTINS, updateRoster, canRead } from '/roster.js';
@@ -280,7 +280,7 @@ function renderList() {
     }
   } else {
     const groups = new Map(), shown = S.threads.concat(comparisons).filter(matches).sort((a, b) => Number(!!b.pinned) - Number(!!a.pinned) || b.updatedAt - a.updatedAt);
-    for (const t of shown) { const k = t.pinned ? '置顶' : /^g-p-[0-9a-f]+$/.test(t.project) ? 'ChatGPT 项目' : t.project || '没有项目'; if (!groups.has(k)) groups.set(k, []); groups.get(k).push(t) }
+    for (const t of shown) { const k = t.pinned ? '置顶' : projectName(t.project); if (!groups.has(k)) groups.set(k, []); groups.get(k).push(t) }
     const keys = [...groups.keys()].sort((a, b) => (b === '置顶') - (a === '置顶'));
     for (const k of keys) {
       const ids = groups.get(k).map(t => t.id), closed = folded.has(k);
@@ -1347,7 +1347,7 @@ function renderHead() {
   $('back-flow').hidden = !S.fromFlow && !S.fromTalk; $('back-flow').textContent = S.fromTalk ? '回到原对话' : '回到流程图'; $('open-flow').hidden = !!S.fromFlow;
   $('pin').hidden = $('rename').hidden = $('archive').hidden = false;
   $('title').textContent = cleanTitle(t.title); $('title').title = t.title || ''; document.title = cleanTitle(t.title) + ' · AI 总管';
-  $('meta').textContent = /^g-p-[0-9a-f]+$/.test(t.project) ? 'ChatGPT 项目' : t.project || ''; $('meta').title = [NAME[t.provider], FROM[t.origin], t.project].filter(Boolean).join(' · ');
+  $('meta').textContent = t.project ? projectName(t.project) : ''; $('meta').title = [NAME[t.provider], FROM[t.origin], t.project].filter(Boolean).join(' · ');
   $('pin').textContent = t.pinned ? '取消置顶' : '置顶'; $('pin').dataset.icon = t.pinned ? 'pinned' : 'pin'; $('archive').textContent = t.archived ? '取消归档' : '归档';
 }
 // 标题左边的脸跟着这个会话的状态走
@@ -2229,6 +2229,7 @@ function pageHead(node) {
   $('page-head').replaceChildren(...node ? [node] : []);
 }
 function leaveFlows() {
+  if (S.flowView === 'list') { flowScroll = $('flows').scrollTop; scopeMenu.hidePopover(); composingFlow = false }
   pageHead();
   panel.session(null);
   usage.leave();
@@ -2279,17 +2280,132 @@ function flowRoute(from, to) {
   return box;
 }
 const openMonths = new Set();
+const flowQuery = el('input'), scopeButton = el('button'), scopeMenu = el('div', 'pick flow-projects');
+const flowBar = el('div', 'flow-search'), flowRows = el('div', 'flow-list');
+let scope = null, flowScroll = 0, flowTimerId, flowRequest = 0, composingFlow = false;
+let chatMatches = [], chatMore = false, chatStatus = '';
+flowQuery.type = 'search';
+flowQuery.placeholder = '搜项目、标题或聊天内容';
+flowQuery.setAttribute('aria-label', flowQuery.placeholder);
+scopeMenu.id = 'flow-projects'; scopeMenu.popover = 'auto';
+scopeButton.type = 'button'; scopeButton.popoverTargetElement = scopeMenu;
+flowBar.append(flowQuery, scopeButton, scopeMenu);
+function chooseScope(project, clear = false) {
+  scopeMenu.hidePopover();
+  scope = project;
+  if (clear) flowQuery.value = '';
+  searchFlows(0);
+  flowQuery.focus({ preventScroll: true });
+}
+scopeMenu.onbeforetoggle = e => {
+  if (e.newState !== 'open') return;
+  const projects = flowProjects(S.flows || []), filter = el('input'), options = el('div');
+  filter.type = 'search'; filter.placeholder = '找项目'; filter.setAttribute('aria-label', '找项目');
+  filter.hidden = projects.length < 8;
+  function fill() {
+    options.replaceChildren();
+    for (const p of [{ project: null, name: '全部项目', count: S.flows?.length || 0 }, ...projects]) {
+      if (p.project !== null && !p.name.toLowerCase().includes(filter.value.trim().toLowerCase())) continue;
+      const b = el('button', 'pick-item', p.name);
+      b.type = 'button'; b.setAttribute('aria-pressed', String(scope === p.project));
+      b.append(el('span', 'pick-side', p.count));
+      b.onclick = () => chooseScope(p.project);
+      options.append(b);
+    }
+  }
+  filter.oninput = fill; fill();
+  scopeMenu.replaceChildren(filter, options);
+  requestAnimationFrame(() => (filter.hidden ? options.querySelector('[aria-pressed=true]') || options.firstChild : filter).focus());
+};
+scopeMenu.onkeydown = e => {
+  if (e.isComposing) return;
+  if (e.key === 'Enter' && e.target.tagName === 'INPUT') {
+    e.preventDefault();
+    const choices = scopeMenu.querySelectorAll('button');
+    (e.target.value.trim() ? choices[1] : choices[0])?.click();
+  }
+  if (!['ArrowDown', 'ArrowUp'].includes(e.key)) return;
+  e.preventDefault();
+  const buttons = [...scopeMenu.querySelectorAll('button')], i = buttons.indexOf(e.target);
+  const delta = e.key === 'ArrowDown' ? 1 : -1;
+  const next = i < 0 && delta < 0 ? buttons.length - 1 : (i + delta + buttons.length) % buttons.length;
+  buttons[next].focus();
+};
+function searchFlows(delay = 200) {
+  clearTimeout(flowTimerId);
+  const request = ++flowRequest, term = flowTerm();
+  chatMatches = []; chatMore = false; chatStatus = term ? '正在搜索…' : '';
+  renderFlows(); $('flows').scrollTop = 0;
+  if (!term || composingFlow) return;
+  const params = new URLSearchParams({ q: term });
+  if (scope !== null) params.set('project', scope);
+  flowTimerId = setTimeout(async () => {
+    try {
+      const r = await api('/api/flow-search?' + params);
+      if (request !== flowRequest) return;
+      chatMatches = r.results; chatMore = r.more; chatStatus = '';
+    } catch {
+      if (request !== flowRequest) return;
+      chatStatus = '没搜到聊天记录，请再试一次。';
+    }
+    if (S.flowView === 'list') renderFlows();
+  }, delay);
+}
+flowQuery.oncompositionstart = () => { composingFlow = true; clearTimeout(flowTimerId); flowRequest++ };
+flowQuery.oncompositionend = () => { composingFlow = false; searchFlows() };
+flowQuery.oninput = () => { if (!composingFlow) searchFlows() };
+
+function flowTerm() {
+  return Array.from(flowQuery.value.trim()).slice(0, 200).join('');
+}
+function flowResults(term) {
+  const sections = flowSections(S.flows || [], term, scope, chatMatches), nodes = [];
+  for (const [label, rows] of sections) {
+    nodes.push(el('h2', '', label + '（' + rows.length + (label === '聊天内容' && chatMore ? '+' : '') + '）'));
+    for (const r of rows) {
+      const b = el('button', 'flow-row'); b.type = 'button';
+      if (label === '项目') {
+        b.append(r.name, el('span', 'flow-meta', r.count + ' 条'));
+        b.onclick = () => chooseScope(r.project, true);
+      } else if (label === '标题') {
+        b.append(el('div', 'flow-title', cleanTitle(r.title)), el('div', 'flow-meta', projectName(r.project) + ' · ' + time(r.updatedAt)));
+        b.onclick = () => openFlow(r.threadId);
+      } else {
+        const meta = el('div', 'flow-meta'), snippet = el('div');
+        meta.append(flowRoute(r.from, [r.to]), el('span', 'flow-stat', [r.hits > 1 && '共 ' + r.hits + ' 处', time(r.createdAt)].filter(Boolean).join(' · ')));
+        for (const part of flowHighlights(r.snippet, term)) snippet.append(part.hit ? el('mark', '', part.text) : part.text);
+        b.append(meta, snippet, el('div', 'flow-meta', cleanTitle(r.flowTitle) + ' · ' + projectName(r.project)));
+        b.onclick = () => r.childThreadId ? open(r.childThreadId, r.ord, r.flowId) : openFlow(r.flowId, r.stepId);
+      }
+      nodes.push(b);
+    }
+  }
+  if (chatStatus) nodes.push(el('p', 'empty', chatStatus));
+  else if (!sections.length) {
+    nodes.push(el('p', 'empty', scope === null ? '没搜到' : '这个项目里没搜到'));
+    if (scope !== null) {
+      const all = el('button', '', '搜全部项目'); all.onclick = () => chooseScope(null); nodes.push(all);
+    }
+  }
+  return nodes;
+}
 function renderFlows(msg) {
-  const box = $('flows'), head = el('div', 'page-top'), back = el('button', 'mob-back', '会话');
-  back.type = 'button'; back.onclick = () => document.body.classList.remove('reading');
-  head.append(back, el('h1', '', 'AI 之间'));
-  pageHead(head);
-  const nodes = [el('p', 'flow-sub-tx', '你的 AI 互相派活、复核的记录')];
+  const box = $('flows'), term = flowTerm(), nodes = [];
+  if (!box.contains(flowBar)) {
+    const head = el('div', 'page-top'), back = el('button', 'mob-back', '会话');
+    back.type = 'button'; back.onclick = () => document.body.classList.remove('reading');
+    head.append(back, el('h1', '', 'AI 之间')); pageHead(head);
+    box.replaceChildren(flowBar, flowRows);
+  }
+  scopeButton.textContent = (scope === null ? '全部项目' : projectName(scope)) + ' ▾';
+  scopeButton.title = scopeButton.textContent;
+  const scoped = (S.flows || []).filter(f => scope === null || (f.project || '') === scope);
   if (msg) nodes.push(el('p', 'empty', msg));
-  else if (!S.flows?.length) nodes.push(el('p', 'empty', '还没有 AI 之间的往来。'));
+  else if (term) nodes.push(...flowResults(term));
+  else if (!scoped.length) nodes.push(el('p', 'empty', '还没有 AI 之间的往来。'));
   else {
     const list = el('div', 'flow-list');
-    for (const { label, rows, month } of flowGroups(S.flows)) {
+    for (const { label, rows, month } of flowGroups(scoped)) {
       const section = el('div', 'flow-list');
       if (month) {
         section.hidden = !openMonths.has(label);
@@ -2304,7 +2420,7 @@ function renderFlows(msg) {
       for (const f of rows) {
         const b = el('button', 'flow-row'); b.type = 'button';
         const meta = el('div', 'flow-meta'), stat = el('span', 'flow-stat', [f.count != null && `${f.count} 次`, time(f.updatedAt)].filter(Boolean).join(' · '));
-        meta.append(flowRoute(f.provider, f.to), stat);
+        meta.append(flowRoute(f.provider, f.to), el('span', '', projectName(f.project)), stat);
         b.append(el('div', 'flow-title', cleanTitle(f.title)), meta);
         b.onclick = () => openFlow(f.threadId);
         section.append(b);
@@ -2312,14 +2428,14 @@ function renderFlows(msg) {
     }
     nodes.push(list);
   }
-  box.replaceChildren(...nodes);
+  flowRows.replaceChildren(...nodes);
 }
 async function openFlows() {
   if (!enterFlows('list', null)) return;
   const token = ++S.token;
   document.title = 'AI 之间 · AI 总管';
   renderFlows(S.flows ? '' : '正在读取…');
-  $('flows').scrollTop = 0; $('flows').focus({ preventScroll: true });
+  $('flows').scrollTop = flowScroll; $('flows').focus({ preventScroll: true });
   try {
     const r = await api('/api/flows');
     if (token !== S.token || S.flowView !== 'list') return;
@@ -2352,6 +2468,7 @@ function qaBlock(key, tag, who, text) {
 }
 function stepNode(s, path) {
   const li = el('div', 'flow-step'), keyBase = s.id || path;
+  li.dataset.step = keyBase;
   const dot = el('span', 'f-dot' + (s.to ? ' p-' + s.to : '') + (s.status === 'running' ? ' running' : ''));
   const card = el('div', 'flow-card'), hd = el('div', 'f-head'), dir = el('b', 'f-dir');
   dir.append(el('span', s.from ? 'p-' + s.from : '', NAME[s.from] || s.from || ''), ' → ', el('span', s.to ? 'p-' + s.to : '', NAME[s.to] || s.to || ''));
@@ -2415,10 +2532,13 @@ function renderFlow(msg) {
   box.replaceChildren(...nodes);
   checkClamps();
 }
-async function openFlow(id) {
+async function openFlow(id, stepId = null) {
   if (!enterFlows('detail', id)) return;
   const token = ++S.token;
   if (S.flowId !== id) S.flowExpanded.clear();
+  if (stepId) {
+    S.flowExpanded.add('all'); S.flowExpanded.add(stepId + ':a'); S.flowExpanded.add(stepId + ':r');
+  }
   document.title = 'AI 之间 · AI 总管';
   renderFlow('正在读取…');
   $('flows').scrollTop = 0; $('flows').focus({ preventScroll: true });
@@ -2426,6 +2546,14 @@ async function openFlow(id) {
     const r = await api('/api/flows/' + encodeURIComponent(id));
     if (token !== S.token || S.flowId !== id) return;
     S.flow = r; renderFlow();
+    if (stepId) {
+      const card = [...$('flows').querySelectorAll('.flow-step')].find(n => n.dataset.step === stepId)?.querySelector('.flow-card');
+      if (card) {
+        card.scrollIntoView({ block: 'center' });
+        card.classList.add('flow-hit');
+        setTimeout(() => card.classList.remove('flow-hit'), 1800);
+      }
+    }
   } catch (e) {
     if (token === S.token && S.flowId === id) renderFlow(e.status === 404 ? '这个会话没有派过活。' : '没读到这个流程，再点一次试试。');
   }

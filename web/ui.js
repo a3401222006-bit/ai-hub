@@ -239,3 +239,36 @@ export function hiddenSteps(count, expanded) {
 export function noticeDelay(ms, hovered, focused) {
   return hovered || focused ? null : ms;
 }
+
+export const projectName = p => /^g-p-[0-9a-f]+$/.test(p) ? 'ChatGPT 项目' : p || '没有项目'; // 它的项目文件夹名是一串编号
+
+export function flowProjects(rows) {
+  const groups = new Map();
+  for (const f of rows) {
+    const project = f.project || '';
+    if (!groups.has(project)) groups.set(project, { project, name: projectName(project), count: 0, updatedAt: 0 });
+    const group = groups.get(project);
+    group.count++;
+    group.updatedAt = Math.max(group.updatedAt, f.updatedAt || 0);
+  }
+  return [...groups.values()].sort((a, b) => b.updatedAt - a.updatedAt);
+}
+
+export function flowSections(rows, query, project, chats) {
+  const term = query.trim().toLowerCase();
+  const projects = project === null ? flowProjects(rows).filter(p => p.name.toLowerCase().includes(term)) : [];
+  const titles = rows.filter(f => (project === null || (f.project || '') === project) && f.title.toLowerCase().includes(term));
+  return [['项目', projects], ['标题', titles], ['聊天内容', chats]].filter(([, items]) => items.length);
+}
+
+export function flowHighlights(text, term) {
+  const parts = [], lower = text.toLowerCase(), needle = term.toLowerCase();
+  let start = 0, at;
+  while (needle && (at = lower.indexOf(needle, start)) >= 0) {
+    if (at > start) parts.push({ text: text.slice(start, at), hit: false });
+    start = at + needle.length;
+    parts.push({ text: text.slice(at, start), hit: true });
+  }
+  if (start < text.length) parts.push({ text: text.slice(start), hit: false });
+  return parts;
+}

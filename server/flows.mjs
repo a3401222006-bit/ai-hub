@@ -1,4 +1,5 @@
 import {strip} from './card.mjs'
+import {mask} from './mask.mjs'
 // 「AI 之间」：从会话记录里现算谁派给了谁。规则见 SPEC.md。
 const GPT='mcp__gpt__ask_gpt',GEM='mcp__gemini__ask_gemini',JEV='mcp__jev__ask_jev'
 const TOOLS=[GPT,GEM,JEV,'Agent','Task']
@@ -39,7 +40,7 @@ export function flows(db){
     return c
   }
   function build(){
-    const natives=P(`SELECT v.id,t.current_ref,v.thread_id,v.provider,v.origin,v.native_id,v.parent_native_id,t.title,t.updated_at,
+    const natives=P(`SELECT v.id,t.current_ref,v.thread_id,v.provider,v.origin,v.native_id,v.parent_native_id,t.title,t.project,t.updated_at,
       (SELECT min(created_at) FROM items WHERE thread_id=v.thread_id AND native_ref=v.id) started,
       CASE WHEN v.origin='app' AND v.provider!='antigravity' THEN NULL ELSE
         (SELECT text FROM items WHERE thread_id=v.thread_id AND native_ref=v.id AND author='user' AND kind='message' ORDER BY ord LIMIT 1) END first,
@@ -187,12 +188,79 @@ export function flows(db){
       if(c.id===itemId||c.native_key===i.native_key&&g.byRef.get(c.native_ref)?.provider===i.provider)return kid?.thread_id??null
     return null
   }
+  // 每个子会话只沿最近一次派活往上找，避免重复统计整棵子树
+  function index(g){
+    const parents=new Map(),children=new Map(),questions=[]
+    for(const steps of g.steps.values())for(const s of steps)if(s.kid){
+      const k=s.kid.thread_id,prev=parents.get(k)
+      if(!prev||prev.call.at<=s.call.at)parents.set(k,s)
+    }
+    function visit(id,root,provider){
+      for(const s of id==='unlinked'?g.unlinked:g.steps.get(id)??[]){
+        const k=s.kid?.thread_id
+        if(k&&(children.has(k)||id!=='unlinked'&&parents.get(k)!==s))continue
+        const from=s.review?(s.fix?s.review.reviewer:s.review.initiator??provider):g.byRef.get(s.call.native_ref)?.provider??provider
+        const entry={...root,stepId:s.call.id,childThreadId:k??null,from,to:target(s)}
+        if(k){
+          children.set(k,entry)
+          visit(k,root,s.kid.provider)
+        }else{
+          const step=shape(g,provider,s,new Set())
+          questions.push({...entry,createdAt:step.createdAt,ask:step.ask,answer:step.answer})
+        }
+      }
+    }
+    for(const id of g.steps.keys())if(!g.dispatched.has(id)){
+      const t=g.byThread.get(id)
+      visit(id,{flowId:id,flowTitle:t.title||'未命名',project:t.project||null},t.provider)
+    }
+    visit('unlinked',{flowId:'unlinked',flowTitle:LOST,project:null},'claude')
+    return {children,questions}
+  }
+  function search(q,project=null){
+    const term=Array.from(q?.trim()??'').slice(0,200).join('')
+    if(!term||term.includes('\0'))return {results:[],more:false}
+    const g=get(),{children,questions}=g.searchIndex??=index(g)
+    const matches=r=>project===null||(r.project??'')===project
+    const results=[],seen=new Map(),needle=term.toLowerCase()
+    function add(entry,text,author,createdAt,itemId=null,ord=null){
+      const safe=mask(text??''),lower=safe.toLowerCase()
+      let pos=lower.indexOf(needle)
+      if(pos<0)return
+      const start=Math.max(0,pos-60)
+      let hits=0
+      while(pos>=0){hits++;pos=lower.indexOf(needle,pos+needle.length)}
+      const prev=seen.get(entry)
+      if(prev){
+        prev.hits+=hits
+        if(prev.createdAt>createdAt||prev.createdAt===createdAt&&prev.ord>=ord)return
+      }
+      const hit={itemId,ord,author,createdAt,snippet:safe.slice(start,start+Math.max(200,60+term.length))}
+      if(prev)Object.assign(prev,hit)
+      else{const row={...entry,...hit,hits};seen.set(entry,row);results.push(row)}
+    }
+    const long=Array.from(term).length>=3
+    const where=long?'i.n IN (SELECT rowid FROM items_fts WHERE items_fts MATCH ?)':"i.text LIKE ? ESCAPE '\\'"
+    const param=long?'"'+term.replaceAll('"','""')+'"':'%'+term.replace(/[%_\\]/g,'\\$&')+'%'
+    const ids=[]
+    for(const [id,entry] of children)if(matches(entry))ids.push(id)
+    if(ids.length)for(const i of P(`SELECT id,thread_id,ord,author,text,created_at FROM items i
+      WHERE i.kind='message' AND ${where} AND thread_id IN (SELECT value FROM json_each(?))`).iterate(param,JSON.stringify(ids))){
+      add(children.get(i.thread_id),i.text,i.author,i.created_at,i.id,i.ord)
+    }
+    for(const {ask,answer,createdAt,...entry} of questions)if(matches(entry)){
+      add(entry,answer,entry.to,createdAt)
+      add(entry,ask,entry.from,createdAt)
+    }
+    results.sort((a,b)=>b.createdAt-a.createdAt)
+    return {results:results.slice(0,50),more:results.length>50}
+  }
   return {
-    child,
+    child,search,
     dispatched:()=>get().dispatched,
     list(){
       const g=get(),out=[]
-      const row=(threadId,title,provider,l)=>({threadId,title,provider,updatedAt:Math.max(...l.map(s=>s.kid?.updated_at??s.call.at)),count:l.length,to:[...new Set(l.map(target))]})
+      const row=(threadId,title,provider,l)=>({threadId,title,provider,project:g.byThread.get(threadId)?.project||null,updatedAt:Math.max(...l.map(s=>s.kid?.updated_at??s.call.at)),count:l.length,to:[...new Set(l.map(target))]})
       for(const [id,l] of g.steps)if(!g.dispatched.has(id)){const t=g.byThread.get(id);out.push(row(id,t.title||'未命名',t.provider,l))}
       out.sort((a,b)=>b.updatedAt-a.updatedAt)
       if(g.unlinked.length)out.push(row('unlinked',LOST,'claude',g.unlinked))
