@@ -1,3 +1,5 @@
+import { BUILTINS } from './roster.js';
+const emptyDay = { new: 0, out: 0, cache: 0, replies: 0 };
 import { compact, modelName, ticks, linePath, dayName } from './usage-fmt.js';
 import { reading, when } from './quota.js';
 import { face } from './faces.js';
@@ -66,10 +68,12 @@ export function usagePage({ $, el, api, NAME, PROVIDERS, shown = () => PROVIDERS
     cards.replaceChildren();
     cards.style.setProperty('--members', shown().length);
     for (const p of shown()) {
+      if (!BUILTINS.includes(p) && !current.some(q => q.provider === p)) continue;
       const card = el('section', 'p-' + p);
       const name = el('b', 'u-who'); name.append(face(p, 'idle', { size: 26, key: p }), NAME[p]); card.append(name);
       for (const [label, pool] of [['5 小时', '300m'], ['每周', '10080m']]) {
         const q = reading(current, p, pool), row = el('div', 'q-row');
+        if (!q && !BUILTINS.includes(p)) continue;
         row.append(el('span', '', label));
         if (q) {
           const bar = el('span', 'q-bar'), fill = el('i');
@@ -95,7 +99,7 @@ export function usagePage({ $, el, api, NAME, PROVIDERS, shown = () => PROVIDERS
     const box = el('section');
     box.append(el('h3', '', title));
     const rows = list.map(r => ({ label: r.name || modelName(r.model), hint: r.path || (r.model ? NAME[r.provider] + ' · ' + r.model : ''), n: value(r),
-      parts: visible.map(p => r.byProvider ? value(r.byProvider[p]) : r.provider === p ? value(r) : 0) }))
+      parts: visible.map(p => r.byProvider ? value(r.byProvider[p] || emptyDay) : r.provider === p ? value(r) : 0) }))
       .sort((a, b) => b.n - a.n);
     if (rows.length > 8) {
       const rest = rows.splice(8);
@@ -123,7 +127,7 @@ export function usagePage({ $, el, api, NAME, PROVIDERS, shown = () => PROVIDERS
     bars.children[index].classList.add('active');
     detail.replaceChildren(el('b', '', dayName(day.day) + (data.unit === 'week' ? ' 起的一周' : '')));
     for (const p of visible) {
-      const r = day[p], line = el('span');
+      const r = day[p] || emptyDay, line = el('span');
       line.append(NAME[p] + '　处理 ', number(r.new + r.out), '，回复 ', number(r.replies), ' 次，读缓存 ', number(r.cache));
       detail.append(line);
     }
@@ -141,7 +145,7 @@ export function usagePage({ $, el, api, NAME, PROVIDERS, shown = () => PROVIDERS
   };
   function paint() {
     if (!data) return;
-    visible = PROVIDERS.filter(p => shown().includes(p) || data.days.some(d => Object.values(d[p]).some(Number)));
+    visible = PROVIDERS.filter(p => shown().includes(p) || data.days.some(d => Object.values(d[p] || {}).some(Number)));
     drawLegend();
     const { totals, prev, unit } = data, n = data.range; // 按这份数据自己的时间段说，不看下拉框
     const span = n === '0' ? '到现在一共' : n === '1' ? '今天' : '这 ' + n + ' 天';
@@ -153,7 +157,7 @@ export function usagePage({ $, el, api, NAME, PROVIDERS, shown = () => PROVIDERS
     }
     summary.append('。');
     heading.textContent = unit === 'week' ? '每周' : '每天';
-    const sums = data.days.map(d => visible.reduce((sum, p) => sum + value(d[p]), 0));
+    const sums = data.days.map(d => visible.reduce((sum, p) => sum + value(d[p] || emptyDay), 0));
     const grid = ticks(Math.max(...sums)), limit = grid.at(-1);
     axis.replaceChildren(...grid.map(number));
     while (bars.childElementCount > sums.length) bars.lastChild.remove();
@@ -170,11 +174,11 @@ export function usagePage({ $, el, api, NAME, PROVIDERS, shown = () => PROVIDERS
         bar.dataset.providers = visible.join();
         bar.replaceChildren(...visible.map(p => el('i', 'p-' + p)));
       }
-      const gap = Math.max(0, visible.filter(p => value(d[p])).length - 1) * 2;
+      const gap = Math.max(0, visible.filter(p => value(d[p] || emptyDay)).length - 1) * 2;
       for (const [j, p] of visible.entries()) {
-        const r = d[p], part = bar.children[j], share = value(r) / (sums[i] || 1);
+        const r = d[p] || emptyDay, part = bar.children[j], share = value(r) / (sums[i] || 1);
         part.style.height = 'calc(' + value(r) / limit * 100 + '% - ' + gap * share + 'px)';
-        part.style.marginTop = value(r) && visible.slice(j + 1).some(k => value(d[k])) ? '2px' : '0';
+        part.style.marginTop = value(r) && visible.slice(j + 1).some(k => value(d[k] || emptyDay)) ? '2px' : '0';
         const row = el('tr');
         for (const v of [d.day, NAME[p], r.new, r.out, r.cache, r.replies]) row.append(el('td', '', v.toLocaleString('zh-CN')));
         rows.push(row);

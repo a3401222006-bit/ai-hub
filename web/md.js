@@ -28,7 +28,13 @@ export function mathBlock(lines, start) {
   return null;
 }
 
-const INLINE = /`([^`\n]+)`|\*\*([^*\n]+)\*\*|\[([^\]\n]+)\]\((https?:\/\/[^\s)]+|file:\/\/[^)\n]+)\)|(https?:\/\/[^\s<>)\]，。；、）]+)/.source + '|(' + MATH + ')';
+const INLINE = /`([^`\n]+)`|\*\*([^*\n]+)\*\*|\[([^\]\n]+)\]\((https?:\/\/[^\s)]+|<[^<>\n]+>|(?:file:\/\/|\/?[A-Za-z]:[\\/])(?:[^()\n]|\([^()\n]*\))+|(?![a-z][\w+.-]*:|[#/])[^\s()]+)\)|(https?:\/\/[^\s<>)\]，。；、）]+)/.source + '|(' + MATH + ')';
+// 各家写本地文件的样子：file:///C:/…、</C:/…>、C:\…、src/a.js:12；是网址就返回空
+export const localPath = to => {
+  const s = to.replace(/^<|>$/g, '').trim();
+  return /^(?!file:|[a-z]:[\\/])[a-z][\w+.-]*:/i.test(s) ? '' : s.replace(/^file:\/+/i, '').replace(/^\/+(?=[a-z]:)/i, '');
+};
+export const links = s => [...s.matchAll(new RegExp(INLINE, 'g'))].filter(m => m[4]).map(m => [m[3], localPath(m[4])]);
 export const inlineMath = s => [...s.matchAll(new RegExp(INLINE, 'g'))].map(m => m[6]).filter(Boolean);
 function inline(parent, s) {
   const re = new RegExp(INLINE, 'g');
@@ -38,8 +44,8 @@ function inline(parent, s) {
     if (m[6] != null) parent.append(mathNode(m[6]));
     else if (m[1] != null) parent.append(el('code', m[1]));
     else if (m[2] != null) { const b = el('strong'); inline(b, m[2]); parent.append(b) }
-    else if (m[4]?.startsWith('file:')) { const c = el('code', m[3]); c.title = m[4].replace(/^file:\/+/, ''); parent.append(c) } // 网页打不开本地文件，只显示名字
-    else { const a = el('a', m[3] ?? m[5]); a.href = m[4] ?? m[5]; a.target = '_blank'; a.rel = 'noopener noreferrer'; parent.append(a) }
+    else if (m[4] && localPath(m[4])) { const c = el('code', m[3]); c.title = localPath(m[4]); parent.append(c) } // 网页打不开本地文件，由右侧面板认出路径来开
+    else { const a = el('a', m[3] ?? m[5]); a.href = m[4]?.replace(/^<|>$/g, '') ?? m[5]; a.target = '_blank'; a.rel = 'noopener noreferrer'; parent.append(a) }
     last = re.lastIndex;
   }
   if (last < s.length) parent.append(s.slice(last));

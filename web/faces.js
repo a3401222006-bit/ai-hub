@@ -133,13 +133,18 @@ const MOODS = {
   wait: ['等你定1', '等你定2', '等你定3'], done: ['做完1', '做完2', '做完3', '做完4'], error: ['撞1', '撞2', '撞3'], low: ['低额度1', '低额度2'], out: ['用完1', '用完2', '用完3'],
   sleep: ['睡着1', '睡着2'], sleepy: ['犯困1'], off: ['离线1']
 };
+const THIN = .78; // 和水滴 face.cs 里是同一个数
 const cache = new Map();
+export function artwork(id) {
+  return Object.hasOwn(ART, id) ? id : pick(Object.keys(ART), id);
+}
 function parse(provider, name) {
+  provider = artwork(provider);
   const id = provider + name;
   if (!cache.has(id)) cache.set(id, (ART[provider]?.[name] || '').split(';').filter(Boolean).map(row => {
     const [part, color, draw, d] = row.split('|'), e = /^E (\S+) (\S+) (\S+) (\S+)/.exec(d);
     const paint = color === 'ink' ? 'var(--ink)' : color === 'white' ? '#fff' : '#' + color;
-    return { part, tag: e ? 'ellipse' : 'path', attrs: { class: 'f-' + part, ...(draw === 'fill' ? { fill: paint, 'fill-rule': 'evenodd' } : { fill: 'none', stroke: paint, 'stroke-width': draw.slice(1), 'stroke-linecap': 'round', 'stroke-linejoin': 'round' }),
+    return { part, tag: e ? 'ellipse' : 'path', attrs: { class: 'f-' + part, ...(draw === 'fill' ? { fill: paint, 'fill-rule': 'evenodd' } : { fill: 'none', stroke: paint, 'stroke-width': draw.slice(1) * THIN, 'stroke-linecap': 'round', 'stroke-linejoin': 'round' }),
       ...(e ? { cx: e[1], cy: e[2], rx: e[3], ry: e[4] } : { d }) } };
   }));
   return cache.get(id);

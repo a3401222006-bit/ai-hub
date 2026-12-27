@@ -1,3 +1,4 @@
+import { BUILTINS, canRead } from './roster.js';
 // 工作状态台页面：顶上三家状态与 5 小时余量、等你、正在干（含接力链与二次确认停止）、没做成、刚交卷
 import { cleanTitle } from './titles.js';
 import { face, setMood } from './faces.js';
@@ -56,11 +57,11 @@ export function boardPage({
   statusLine.setAttribute('role', 'status');
   statusLine.hidden = true;
 
-  // 1. 三家概览
+  // 1. 各家概览
   const provStrip = el('div', 'b-providers');
   provStrip.setAttribute('aria-label', 'AI 当前状态与额度');
   const provCards = new Map();
-  for (const id of PROVIDERS) {
+  function addCard(id) {
     const card = el('button', 'b-prov p-' + id);
     card.type = 'button';
     card.onclick = () => openUsage();
@@ -111,7 +112,7 @@ export function boardPage({
   }
   const napping = id => { const q = reading(quotas, id, '300m'); return !q ? 'sleep' : q.used >= 100 ? 'out' : q.used >= 90 ? 'low' : 'sleep' };
   const doze = () => { clearTimeout(dozing); dozing = setTimeout(() => wake(line.value || document.activeElement === line ? picked : ''), 400) };
-  for (const id of PROVIDERS) {
+  function addBed(id) {
     const b = el('button'), f = face(id, 'sleep', { size: 60, key: id });
     b.type = 'button'; b.setAttribute('aria-label', '派给 ' + NAME[id]); b.title = '派给 ' + NAME[id]; b.append(f, el('span', '', NAME[id]));
     b.onpointerenter = () => { clearTimeout(dozing); wake(id) }; b.onpointerleave = doze;
@@ -127,7 +128,8 @@ export function boardPage({
   function drawChips() {
     const t = recent(), list = [];
     if (t) list.push(['继续「' + cleanTitle(t.title) + '」', () => open(t.id)]);
-    if (enabled().length > 1) list.push([(shown().length === 2 ? '两家' : '三家') + '同题比一比', () => startWith('compare', '')], ['拉个群商量', () => startWith('group', '')]);
+    if (enabled().filter(canRead).length > 1) list.push(['同题比一比', () => startWith('compare', '')]);
+    if (enabled().length > 1) list.push(['拉个群商量', () => startWith('group', '')]);
     chips.replaceChildren(...list.map(([text, click]) => { const b = el('button', '', text); b.type = 'button'; b.title = text; b.onclick = click; return b }));
   }
   const runList = el('div', 'b-run-list');
@@ -185,6 +187,17 @@ export function boardPage({
   function membersChanged() {
     const ids = shown();
     if (picked && !ids.includes(picked)) { picked = ''; line.placeholder = '点醒一位，或直接说要干什么' }
+    for (const id of beds.keys()) {
+      if (!ids.includes(id)) { beds.delete(id); provCards.delete(id) }
+    }
+    for (const id of ids) {
+      if (!provCards.has(id)) { addCard(id); addBed(id) }
+      provCards.get(id).card.querySelector('.b-prov-name').lastChild.textContent = NAME[id];
+      const button = beds.get(id).b;
+      button.lastChild.textContent = NAME[id];
+      button.title = '派给 ' + NAME[id];
+      button.setAttribute('aria-label', button.title);
+    }
     provStrip.replaceChildren(...ids.map(id => provCards.get(id).card));
     bench.replaceChildren(...ids.map(id => beds.get(id).b));
     provStrip.style.setProperty('--members', ids.length);
@@ -198,11 +211,16 @@ export function boardPage({
       for (const p of list) if (p in busy) busy[p]++;
     }
     const low = settings.lowQuota ?? 70;
-    for (const id of PROVIDERS) {
+    for (const id of shown()) {
       const c = provCards.get(id), n = busy[id];
       c.busyTx.textContent = n > 0 ? `在忙 ${n} 件` : '闲着';
       c.busyTx.classList.toggle('is-busy', n > 0);
       const q = reading(quotas, id, '300m');
+      c.bar.parentElement.hidden = !q && !BUILTINS.includes(id);
+      if (c.bar.parentElement.hidden) {
+        c.card.setAttribute('aria-label', NAME[id] + '，' + c.busyTx.textContent + '，点开看用量统计');
+        continue;
+      }
       c.bar.classList.remove('warn', 'full');
       c.leftTx.classList.remove('warn', 'full');
       if (q) {

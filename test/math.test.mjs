@@ -1,7 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import katex from '../web/katex/katex.mjs'
-import { cells, mathBlock, texOf, inlineMath } from '../web/md.js'
+import { cells, mathBlock, texOf, inlineMath, links } from '../web/md.js'
 
 const raw = String.raw
 test('行内公式：三种写法都认，钱数、变量名、代码不误伤', () => {
@@ -25,4 +25,10 @@ test('整段公式跨行；没写完的先当普通字', () => {
   assert.equal(mathBlock(src.slice(0, 3), 0), null)
   assert.equal(mathBlock(['$$x$$。'], 0).rest, '。')
   assert.match(draw(mathBlock([raw`\begin{align}a&=b\\c&=d\end{align}`], 0).raw), /<mtable/)
+})
+test('本地文件链接：各家写法都认出路径，网址照旧当网址', () => {
+  assert.deepEqual(links(raw`[打开动画](</C:/Users/A/.codex/p x/phase.html>)。`), [['打开动画', 'C:/Users/A/.codex/p x/phase.html']])
+  assert.deepEqual(links(raw`[a](file:///C:/a/b(1).pdf) [b](C:\x\y.md) [c](src/a.js:12)`), [['a', 'C:/a/b(1).pdf'], ['b', raw`C:\x\y.md`], ['c', 'src/a.js:12']])
+  assert.deepEqual(links('[x](https://a.com/b) [y](<https://a.com/b c>)'), [['x', ''], ['y', '']])
+  assert.deepEqual(links('[x](javascript:alert(1)) [y](#top)'), [])
 })

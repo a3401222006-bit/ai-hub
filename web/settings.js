@@ -1,3 +1,5 @@
+import { NAME, BUILTINS, PROVIDERS, canRead } from './roster.js';
+import { agentPanel } from './agents.js';
 export const styles = {
   'claude-dark': 'Claude 深色', 'claude-light': 'Claude 浅色', kanagawa: '神奈川',
   catppuccin: '猫布奇诺', 'rose-pine': '玫瑰松', tokyonight: '东京夜',
@@ -360,13 +362,19 @@ export function initSettings(api, $, el, changed, show, providers, openMemory, s
   field(models, 'autoPick', '新的一句怎么选模型', '', { true: '按难度自动', false: '用各家默认' });
   field(models, 'lowQuota', '额度用到多少提醒', '到这条线，额度条变黄，自动选的档降一档，也不再自动请这一家帮忙。');
   const roleBox = field(advanced(models), 'roles', '四个角色', '分别选 AI、模型、强度，写说明，决定是否只读。');
-  const names = { claude: 'Claude', codex: 'GPT', antigravity: 'Gemini' };
+  const names = NAME;
 
-  function aiOptions(input, current, auto = false) {
+  function aiOptions(input, current, auto = false, readOnly = false) {
     input.replaceChildren();
     if (auto) input.append(new Option('自动', 'auto'));
-    for (const [p, name] of Object.entries(names)) {
-      if (shown().includes(p) || p === current) input.append(new Option(name + (shown().includes(p) ? '' : '（没装）'), p));
+    for (const p of PROVIDERS) {
+      const name = names[p];
+      if (!shown().includes(p) && p !== current) continue;
+      const blocked = (auto || readOnly) && !canRead(p);
+      const suffix = blocked ? '（不支持只读）' : shown().includes(p) ? '' : '（没装）';
+      const option = new Option(name + suffix, p);
+      option.disabled = blocked;
+      input.append(option);
     }
     input.value = current;
   }
@@ -383,7 +391,7 @@ export function initSettings(api, $, el, changed, show, providers, openMemory, s
       save({ roleChange: { key, change } });
     }
     const ai = control('AI'), model = control('模型'), effort = control('强度');
-    ai.onchange = () => update({ provider: ai.value, model: '', effort: '' });
+    ai.onchange = () => update({ provider: ai.value, model: '', effort: '', ...(!canRead(ai.value) && { readOnly: false }) });
     model.onchange = () => update({ model: model.value, effort: '' });
     effort.onchange = () => update({ effort: effort.value });
     const prompt = control('说明（最多 500 字）', 'textarea'), read = control('只读', 'input');
@@ -403,9 +411,9 @@ export function initSettings(api, $, el, changed, show, providers, openMemory, s
     box.append(reset);
     editors.push(() => {
       const r = settings.roles[key], models = providers().find(p => p.id === r.provider)?.models || [];
-      summary.textContent = [title, names[r.provider], r.model || '默认模型'].join(' · ');
+      summary.textContent = [title, names[r.provider] || r.provider, r.model || '默认模型'].join(' · ');
       reset.hidden = !modified(r, original.roles[key]);
-      aiOptions(ai, r.provider);
+      aiOptions(ai, r.provider, false, key === 'advise' || key === 'review');
       model.replaceChildren(new Option('默认模型', ''));
       for (const m of models) model.append(new Option(m.name || m.id, m.id));
       if (r.model && !models.some(m => m.id === r.model)) model.append(new Option(r.model, r.model));
@@ -415,13 +423,17 @@ export function initSettings(api, $, el, changed, show, providers, openMemory, s
       for (const v of list) effort.append(new Option(v, v));
       effort.value = list.includes(r.effort) ? r.effort : '';
       effort.disabled = !list.length;
-      read.checked = read.disabled || r.readOnly;
+      read.disabled = key === 'review' || (!canRead(r.provider) && !r.readOnly);
+      read.checked = key === 'review' || r.readOnly;
       if (document.activeElement !== prompt && prompt.value !== r.prompt) prompt.value = r.prompt;
     });
   }
+  const agents = section('加一家 AI');
+  agents.tabIndex = -1;
+  const panel = agentPanel({ api, el, agents, recheck });
   const team = section('协作');
   field(team, 'autoReview', '改了文件自动请别家复核');
-  const reviewer = field(team, 'reviewer', '谁来复核', '自动时会选另一家来看这一轮。', { auto: '自动', ...names });
+  const reviewer = field(team, 'reviewer', '谁来复核', '自动时会选另一家来看这一轮。', { auto: '自动', ...Object.fromEntries(BUILTINS.map(id => [id, names[id]])) });
   editors.push(() => aiOptions(reviewer, settings.reviewer, true));
   field(team, 'delegate', '让 AI 自己找别家帮忙');
   $('auto-review').onchange = () => save('autoReview', $('auto-review').checked);
@@ -503,7 +515,7 @@ export function initSettings(api, $, el, changed, show, providers, openMemory, s
     try {
       const { items } = await api('/api/health' + (fresh ? '?fresh=1' : ''));
       if (fresh) recheck();
-      const skipped = optionalInstalls(items, Object.keys(names));
+      const skipped = optionalInstalls(items, BUILTINS);
       const count = items.filter(i => i.state === 'bad' && !skipped.has(i)).length;
       $('health-link').hidden = !count;
       $('health-link').textContent = '自检 ' + count + ' 项';
@@ -530,13 +542,14 @@ export function initSettings(api, $, el, changed, show, providers, openMemory, s
     phoneRequest();
     if (!pending.length) error.hidden = true;
     page.hidden = false;
-    if (target === health) search.value = '';
+    if (target === health || target === agents) search.value = '';
     filter();
     $('settings-btn').setAttribute('aria-current', 'true');
     document.title = '设置 · AI 总管';
     page.scrollTop = 0;
     target.focus({ preventScroll: true });
-    if (target === health) health.scrollIntoView({ block: 'start' });
+    panel.refresh();
+    if (target === health || target === agents) target.scrollIntoView({ block: 'start' });
   }
   $('settings-btn').onclick = () => open(page);
   $('health-link').onclick = () => open(health);
@@ -545,5 +558,5 @@ export function initSettings(api, $, el, changed, show, providers, openMemory, s
   reload();
   check();
   setInterval(check, 600000);
-  return { reload, save, open: () => open(page), optionsChanged: () => editors.forEach(draw => draw()) };
+  return { openAgents: () => open(agents), refreshAgents: panel.refresh, reload, save, open: () => open(page), optionsChanged: () => editors.forEach(draw => draw()) };
 }
