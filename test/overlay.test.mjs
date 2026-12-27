@@ -7,7 +7,7 @@ import {spawn} from 'node:child_process'
 import {createServer} from 'node:http'
 import {createInterface} from 'node:readline'
 import {once} from 'node:events'
-import {overlay,detail,members} from '../server/overlay.mjs'
+import {overlay,detail,members,roster} from '../server/overlay.mjs'
 
 test('members and pending fallback',t=>{
   const all=['claude','codex','antigravity']
@@ -20,6 +20,13 @@ test('members and pending fallback',t=>{
   assert.deepEqual(state.providers,ids)
   assert.deepEqual(state.pending,[{provider:'codex',threadId:'t'},pending[1]])
   assert.equal(pending[0].provider,'claude')
+})
+
+test('另外接的 AI：名字、颜色照总管给的，没准备好的不出现',()=>{
+  const r=roster({members:['claude','qwen'],agents:[{id:'qwen',name:'Qwen Code',color:'#010203',ready:true},{id:'kimi',name:'Kimi',ready:false}]})
+  assert.deepEqual(r,{ids:['claude','qwen'],agents:[{id:'qwen',name:'Qwen Code',color:0x010203}]})
+  assert.equal(roster({agents:[{id:'x1',name:'X',ready:true}]}).agents[0].color>0,true)
+  assert.equal(roster({}).ids,null)
 })
 
 function fixture(t,finish){
@@ -104,6 +111,7 @@ test('助手串行返回状态、详情和动作，失败发送仅请求一次',
   const server=createServer(async(req,res)=>{
     if(req.url==='/api/events'){res.writeHead(200).flushHeaders();connected();return}
     if(req.url==='/api/inbox'){res.end('{"items":[]}');return}
+    if(req.url==='/api/quotas'){res.end('{"members":["claude"],"agents":[]}');return}
     let body=''
     req.setEncoding('utf8')
     for await(const chunk of req)body+=chunk

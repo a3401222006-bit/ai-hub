@@ -14,6 +14,16 @@ export function members(findFn=find){
   const ids=all.filter(id=>findFn(id))
   return ids.length?ids:[...all]
 }
+// 总管里另外接的 AI；颜色没写的，按编号从和网页同一组里挑
+const colors=['#db83cf','#dbb54e','#ae91ed','#ef7895','#59cbd6']
+export function roster(q){
+  const agents=(q.agents??[]).filter(a=>a.ready).map(({id,name,color})=>{
+    let hash=0
+    for(const c of id)hash=(hash*31+c.charCodeAt(0))>>>0
+    return {id,name,color:parseInt((color??colors[hash%colors.length]).slice(1),16)}
+  })
+  return {agents,ids:q.members?.length?q.members:null}
+}
 
 const ASK={mcp__gpt__ask_gpt:'codex',mcp__gemini__ask_gemini:'antigravity'}
 const MIN=60000
@@ -58,7 +68,7 @@ export function overlay(db,pending,now=Date.now(),providers=[...all]){
     link(r.provider,ASK[r.name])
   }
   const quotas=P('SELECT provider,pool,used_pct usedPct,resets_at resetsAt,max(taken_at) takenAt FROM quotas GROUP BY provider,pool').all()
-  if(providers.length<all.length)pending=pending.map(p=>providers.includes(p.provider)?p:{...p,provider:providers[0]})
+  pending=pending.map(p=>providers.includes(p.provider)?p:{...p,provider:providers[0]})
   return {providers,quotas,running,links,pending}
 }
 
@@ -151,7 +161,7 @@ export async function action(hub,{do:op,id,provider,text,thread,cwd}){
 
 if(import.meta.main){
   const hub=process.argv[2]??'http://127.0.0.1:4777/'
-  let providers,refresh=0
+  let providers,agents=[],refresh=0,loading=false
   let db,pending=[],online=false,asked=0
   const get=(p,done)=>http.get(hub+'api/'+p,done)
   // 挂着这条线，总管才知道有人在看，会每 5 分钟刷新额度
@@ -177,15 +187,24 @@ if(import.meta.main){
   watch()
   for await(const line of readline.createInterface({input:process.stdin})){
     const now=Date.now()
-    if(now>=refresh){providers=members();refresh=now+MIN}
-    let s={providers,quotas:[],running:[],links:[],pending:[],offline:true}
+    if(now>=refresh&&!loading){
+      providers??=members()
+      refresh=now+MIN
+      loading=true
+      // 总管没开时用自己查的，开着就以它的名单为准
+      fetch(hub+'api/quotas',{redirect:'error',signal:AbortSignal.timeout(5000)}).then(r=>r.json()).then(q=>{
+        const r=roster(q)
+        providers=r.ids??members();agents=r.agents
+      }).catch(()=>{refresh=Date.now()+5000}).finally(()=>{loading=false})
+    }
+    let s={providers,agents,quotas:[],running:[],links:[],pending:[],offline:true}
     try{
       const req=line.trim()?JSON.parse(line):{}
       if(req.do)s=await action(hub,req)
       else if(online){
         if(Date.now()-asked>3000)inbox()
         db??=new DatabaseSync(path.join(process.env.AI_HUB_HOME||path.join(os.homedir(),'.ai-hub'),'hub.db'),{readOnly:true})
-        s=overlay(db,pending,now,providers)
+        s={...overlay(db,pending,now,providers),agents}
         if(s.providers.includes(req.want))s.detail=detail(db,s,req.want)
       }
     }catch(e){try{db?.close()}catch{};db=null;console.error(e.message)}

@@ -25,9 +25,11 @@ class Quota {
 }
 class Item { public string provider, title,threadId; }
 class Link { public string from, to; }
+class Agent { public string id,name; public int color; }
 class State {
     public string[] providers = {"claude","codex","antigravity"};
     public Quota[] quotas = {};
+    public Agent[] agents = {};
     public Item[] running = {}, pending = {};
     public Link[] links = {};
     public Detail detail;
@@ -73,7 +75,7 @@ class Drop : IDisposable {
             case "claude": name="Claude"; color=0xd97757; break;
             case "codex": name="GPT"; color=0x6fbf9f; break;
             case "antigravity": name="Gemini"; color=0x78aaf8; break;
-            default: name="DeepSeek"; color=0xb092f0; break;
+            default: name=key=="deepseek"?"DeepSeek":key; color=0xb092f0; break;
         }
     }
     public double Surface(double px) {
@@ -488,6 +490,8 @@ class Water {
         }
         for(int i=0;i<drops.Length;i++) {
             Drop d=drops[i];
+            var known=(s.agents??new Agent[0]).FirstOrDefault(a=>a.id==d.id);
+            if(known!=null) { d.name=known.name; d.color=known.color; }
             d.hour=s.quotas.FirstOrDefault(q=>q.provider==d.id && q.usedPct.HasValue && q.pool.EndsWith("/300m"));
             d.week=s.quotas.FirstOrDefault(q=>q.provider==d.id && q.usedPct.HasValue && q.pool.EndsWith("/10080m"));
             var q1=d.hour??d.week;
@@ -1564,8 +1568,10 @@ class Overlay : Board {
             var mapCells=saved as Dictionary<string,object>;
             if(mapCells==null) return v;
             var cells=new Dictionary<string,int[]>();
-            foreach(var id in new State().providers.Where(mapCells.ContainsKey)) {
+            var builtin=new State().providers;
+            foreach(var id in mapCells.Keys) {
                 var a=mapCells[id] as object[];
+                if(!builtin.Contains(id) && (a==null || !System.Text.RegularExpressions.Regex.IsMatch(id,"^[a-z][a-z0-9-]{1,23}$"))) continue;
                 if(a==null || a.Length!=2 || !a.All(i=>i is int && (int)i>=-8 && (int)i<=8)) return v;
                 cells[id]=a.Cast<int>().ToArray();
             }
@@ -1683,7 +1689,7 @@ class Overlay : Board {
     }
     protected override void OnShown(EventArgs e) {
         base.OnShown(e);
-        if(prefs.cells!=null) real.providers=real.providers.Where(prefs.cells.ContainsKey).ToArray();
+        if(prefs.cells!=null) real.providers=real.providers.Where(prefs.cells.ContainsKey).Concat(prefs.cells.Keys.Except(real.providers)).ToArray();
         else if(!demo) {
             waiting=true;
             var fallback=new Timer{Interval=3000};
@@ -2384,6 +2390,11 @@ class Overlay : Board {
                 Parse("{\"x\":1,\"y\":2,\"cells\":{}}").cells==null,"invalid");
             var subset=Parse(@"{""x"":1,""y"":2,""cells"":{""codex"":[0,0],""other"":false}}");
             Require(subset.cells.Count==1 && subset.cells.ContainsKey("codex"),"subset");
+            var other=Parse(@"{""x"":1,""y"":2,""cells"":{""codex"":[0,0],""qwen"":[1,0],""Bad Id"":[2,0]}}");
+            Require(other.cells.Count==2 && other.cells.ContainsKey("qwen"),"other agents");
+            w.Apply(new State{providers=new[]{"codex","qwen"},agents=new[]{new Agent{id="qwen",name="Qwen Code",color=0x123456}}},true);
+            Require(w.drops[1].name=="Qwen Code" && w.drops[1].color==0x123456 && w.drops[1].unknown,"agent name");
+            w.Apply(new State(),true); w.Layout(false);
             var bad=Parse(@"{""x"":1,""y"":2,""animate"":false,""cells"":{""codex"":[9,0]}}");
             Require(bad.cells==null && bad.x==1 && bad.y==2 && !bad.animate,"bad cells");
             var settings=new Settings{x=1,y=2,cells=w.Cells(),free=true};

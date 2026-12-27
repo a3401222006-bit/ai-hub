@@ -59,7 +59,7 @@ class LayoutCard {
     }
     static long Now() { return (DateTime.UtcNow.Ticks-621355968000000000L)/10000; }
     static Color Tint(int rgb) { return Color.FromArgb(255,Color.FromArgb(rgb)); }
-    static string Name(string id) { return id=="claude"?"Claude":id=="codex"?"GPT":id=="antigravity"?"Gemini":id; }
+    static string Name(string id,Drop[] drops) { var d=drops.FirstOrDefault(a=>a.id==id); return d!=null?d.name:id=="claude"?"Claude":id=="codex"?"GPT":id=="antigravity"?"Gemini":id; }
     static string Left(Quota q) { return q==null?"—":q.Left+"%"; }
     void Ring(Quota q,int x,int y,int diameter) {
         int n=q==null?-1:q.Left;
@@ -77,7 +77,7 @@ class LayoutCard {
         scale=z;
         int y=10;
         if(d==null) {
-            foreach(var row in drops.Take(3)) {
+            foreach(var row in drops.Take(6)) {
                 accent=Tint(row.color);
                 var task=s.running.FirstOrDefault(i=>i.provider==row.id);
                 Add("dot",14,y,14,48,"",accent,"select",row.id);
@@ -114,8 +114,8 @@ class LayoutCard {
             int w=t.mine&&!tip?270:304;
             Add("bold",16,y,w,21,Title(t.title),Fg,"open",t.threadId);
             var meta=new List<string>();
-            if(t.from!=null) meta.Add("帮 "+Name(t.from));
-            if(t.to!=null) meta.Add("在等 "+Name(t.to));
+            if(t.from!=null) meta.Add("帮 "+Name(t.from,drops));
+            if(t.to!=null) meta.Add("在等 "+Name(t.to,drops));
             if(!String.IsNullOrEmpty(t.project)) meta.Add(t.project);
             if(t.since.HasValue) meta.Add(Age(t.since));
             if(t.tool!=null) meta.Add(t.tool);
