@@ -453,7 +453,8 @@ class Water {
     }
     public void Apply(State s,bool snap) {
         var old=drops;
-        var ids=s.offline && old.Length>0 ? old.Select(d=>d.id).ToArray() : s.providers;
+        var ids=s.providers;
+        s.links=s.links.Where(l=>ids.Contains(l.from) && ids.Contains(l.to)).ToArray();
         drops=ids.Distinct().Select(id=>old.FirstOrDefault(d=>d.id==id) ?? new Drop(id)).ToArray();
         if(held!=null && !drops.Contains(held)) held=null;
         bool linksChanged=data==null || !old.SequenceEqual(drops) ||
@@ -1325,7 +1326,7 @@ class Feed {
                 }
             } catch(AggregateException) {} catch(IOException) {} catch(System.ComponentModel.Win32Exception) {} catch(ArgumentException) {} catch(InvalidOperationException) {}
             previous=null;
-            try { send(new State{offline=true}); } catch(InvalidOperationException) { return; } // 窗口已经关了
+            try { send(new State{offline=true,providers=null}); } catch(InvalidOperationException) { return; } // 窗口已经关了
             wake.WaitOne(5000);
         }
     }
@@ -1505,6 +1506,7 @@ class Settings {
     public Dictionary<string,int[]> cells;
     public bool free,push,tuck=true;
     public int? x,y;
+    public bool modern;
     public bool vertical {get;set;}
     public bool animate=true;
     public List<string> order;
@@ -1519,7 +1521,7 @@ class Overlay : Board {
     Card card=new Card();
     Drop pointed,selected,grabbed;
     Point down;
-    bool pressed,dragging,hidden,motion,ready;
+    bool pressed,dragging,hidden,motion,ready,waiting;
     Stopwatch clock=new Stopwatch();
     double carry;
     int turn;
@@ -1543,7 +1545,11 @@ class Overlay : Board {
             raw.TryGetValue("fish",out names); raw.TryGetValue("showFish",out visible);
             object mode; bool has=raw.TryGetValue("inside",out mode); raw.Remove("inside");
             raw.Remove("fish"); raw.Remove("showFish");
+            object saved;
+            bool modern=raw.TryGetValue("cells",out saved);
+            raw.Remove("cells");
             var v=js.ConvertToType<Settings>(raw);
+            v.modern=modern;
             if(visible is bool) v.showFish=(bool)visible;
             // 新字段一旦出现就优先采用，损坏时避免旧开关遮住默认小鱼。
             v.inside=v.showFish?"fish":"none";
@@ -1555,10 +1561,16 @@ class Overlay : Board {
                 if(map.TryGetValue(a.provider,out value) && value as string==a.name) v.fish[a.provider]=a.name;
             }
             if(v==null || !v.x.HasValue || !v.y.HasValue || Math.Abs((long)v.x.Value)>1000000 || Math.Abs((long)v.y.Value)>1000000) return new Settings();
-            if(v.cells==null) return v;
-            var cells=new State().providers.Select(id=>v.cells[id]).ToArray();
-            if(cells.All(a=>a!=null && a.Length==2 && a.All(i=>i>=-8 && i<=8)) &&
-               Water.Connected(cells.Select(a=>new Point(a[0],a[1])))) return v;
+            var mapCells=saved as Dictionary<string,object>;
+            if(mapCells==null) return v;
+            var cells=new Dictionary<string,int[]>();
+            foreach(var id in new State().providers.Where(mapCells.ContainsKey)) {
+                var a=mapCells[id] as object[];
+                if(a==null || a.Length!=2 || !a.All(i=>i is int && (int)i>=-8 && (int)i<=8)) return v;
+                cells[id]=a.Cast<int>().ToArray();
+            }
+            if(Water.Connected(cells.Values.Select(a=>new Point(a[0],a[1])))) v.cells=cells;
+            return v;
         } catch(Exception) {}
         return new Settings();
     }
@@ -1643,13 +1655,15 @@ class Overlay : Board {
                 sub.DropDownItems.Add(option);
             }
             fish.DropDownItems.Add(sub);
+            menu.Opening+=delegate { sub.Visible=water.drops.Any(d=>d.id==id); };
         }
         menu.Items.Add(fish);
-        menu.Items.Add("排成一排",null,delegate { Line(false); });
-        menu.Items.Add("排成一列",null,delegate { Line(true); });
+        var rowItem=menu.Items.Add("排成一排",null,delegate { Line(false); });
+        var columnItem=menu.Items.Add("排成一列",null,delegate { Line(true); });
         menu.Items.Add(new ToolStripSeparator());
         var show=menu.Items.Add("",null,delegate { Demo(!demo); });
         menu.Items.Add("退出",null,delegate { Close(); });
+        menu.Opening+=delegate { rowItem.Visible=columnItem.Visible=push.Visible=water.drops.Length>1; };
         menu.Opening+=delegate { if(!demo) Dismiss(); tuck.Checked=prefs.tuck; roll.Checked=water.free; push.Checked=prefs.push; push.Enabled=water.free; toggle.Checked=prefs.animate; show.Text=demo?"停止演示":"看演示"; };
         // 水滴不抢焦点，菜单就收不到「点了别处」，要自己把它放到前台，再盯着鼠标。
         var away=new Timer{Interval=30};
@@ -1669,6 +1683,13 @@ class Overlay : Board {
     }
     protected override void OnShown(EventArgs e) {
         base.OnShown(e);
+        if(prefs.cells!=null) real.providers=real.providers.Where(prefs.cells.ContainsKey).ToArray();
+        else if(!demo) {
+            waiting=true;
+            var fallback=new Timer{Interval=3000};
+            fallback.Tick+=delegate { fallback.Dispose(); if(waiting) { waiting=false; Render(); } };
+            fallback.Start();
+        }
         water.Resize(1); water.Apply(real,true);
         Point pos=new Point(prefs.x??0,prefs.y??0);
         bool valid=prefs.x.HasValue && Screen.AllScreens.Any(s=>s.Bounds.Contains(pos));
@@ -1676,10 +1697,13 @@ class Overlay : Board {
         water.ax=valid?pos.X/water.Scale:water.L+(water.R-water.L)/2-53;
         water.ay=valid?pos.Y/water.Scale:water.T+12;
         if(prefs.cells==null) {
-            if(valid) { water.ax+=prefs.vertical?45:62; water.ay+=prefs.vertical?62:45; }
+            if(valid && !prefs.modern) { water.ax+=prefs.vertical?45:62; water.ay+=prefs.vertical?62:45; }
             if(prefs.order!=null) water.drops=water.drops.OrderBy(d=>prefs.order.Contains(d.id)?prefs.order.IndexOf(d.id):99).ToArray();
             for(int i=0;i<water.drops.Length;i++) water.drops[i].cell=prefs.vertical?new Point(0,i):new Point(i,0);
-        } else foreach(var d in water.drops) d.cell=new Point(prefs.cells[d.id][0],prefs.cells[d.id][1]);
+        } else foreach(var d in water.drops) {
+            int[] cell;
+            if(prefs.cells.TryGetValue(d.id,out cell)) d.cell=new Point(cell[0],cell[1]);
+        }
         water.Fit(); water.Apply(real,true); water.Mode(prefs.free); ready=true;
         RefreshMotion(); check.Start(); idleTimer.Start(); Hot(true);
         cycle.Tick+=delegate {
@@ -1689,7 +1713,11 @@ class Overlay : Board {
         feed=new Feed(url);
         var thread=new Thread(delegate() {
             feed.Listen(s=>{
-                try { BeginInvoke(new Action(delegate { if(ready) { real=s; if(!demo) UpdateState(s); } })); }
+                try { BeginInvoke(new Action(delegate { if(!ready) return;
+                    waiting=false;
+                    if(s.providers==null) s.providers=real.providers;
+                    real=s;
+                    if(!demo) UpdateState(s); })); }
                 catch(InvalidOperationException) {}
             });
         });
@@ -1857,7 +1885,7 @@ class Overlay : Board {
         Render();
     }
     void Render() {
-        if(hidden || water.data==null) return;
+        if(waiting || hidden || water.data==null) return;
         if(!motion && water.Travel) water.Instant();
         else if(!motion && !water.free && !dragging) {
             foreach(var d in water.drops) { d.x=d.tx; d.y=d.ty; d.vx=d.vy=0; }
@@ -1887,7 +1915,7 @@ class Overlay : Board {
         foreach(var part in parts) boards[i++].Present(water,water.Draw(part));
         while(i<boards.Count) boards[i++].Hide();
         edgeTimer.Enabled=water.tucked;
-        bool rolling=water.free && !water.Travel,push=rolling && prefs.push;
+        bool rolling=water.free && !water.Travel,push=rolling && water.drops.Length>1 && prefs.push;
         if(push!=sweep.Enabled) { last=Cursor.Position; lastTime=watch.ElapsedMilliseconds; sweep.Enabled=push; }
         if((motion || rolling) && water.Moving) {
             animation.Interval=water.tucked && water.OnlyBubbles?50:15;
@@ -2275,6 +2303,23 @@ class Overlay : Board {
     static int Selftest() {
         using(var board=new Board()) { // 收着时藏过再出来，展开后整块都要能右键
             var dots=new Water{ax=300,ay=300,right=2560}; dots.Resize(1); dots.Apply(State.Demo(0,0),true);
+            foreach(int count in new[]{1,2}) {
+                var small=State.Demo(3,0);
+                small.providers=small.providers.Skip(3-count).ToArray();
+                dots.Apply(small,true);
+                Require(dots.drops.Length==count && dots.data.links.Length==count-1,"members");
+                foreach(bool free in new[]{true,false}) {
+                    dots.Mode(free); dots.Layout(free);
+                    dots.Fold(true,true); Walk(dots,60,2000);
+                    dots.Expand(false,0,0); dots.Instant();
+                    for(int step=0;step<5;step++) {
+                        dots.Step();
+                        foreach(var part in dots.Boards()) dots.Draw(part);
+                        Require(dots.drops.All(d=>Math.Abs(d.x)<10000 && Math.Abs(d.y)<10000),"finite");
+                    }
+                }
+            }
+            dots.Apply(State.Demo(0,0),true);
             foreach(int count in new[]{3,1,3}) {
                 board.Hide();
                 board.Present(dots,dots.Draw(dots.drops.Take(1).ToArray()));
@@ -2336,7 +2381,11 @@ class Overlay : Board {
             Require(Water.Len(c.tx-a.tx,c.ty-a.ty)>=45.99 && Water.Len(c.tx-b.tx,c.ty-b.ty)>=45.99,"clearance");
             Console.WriteLine("PASS cells, swap, cancel, clearance");
             Require(new Quota{resetsAt=long.MaxValue}.Reset==DateTime.MaxValue && Parse("{").x==null &&
-                Parse("{\"x\":1,\"y\":2,\"cells\":{}}").x==null,"invalid");
+                Parse("{\"x\":1,\"y\":2,\"cells\":{}}").cells==null,"invalid");
+            var subset=Parse(@"{""x"":1,""y"":2,""cells"":{""codex"":[0,0],""other"":false}}");
+            Require(subset.cells.Count==1 && subset.cells.ContainsKey("codex"),"subset");
+            var bad=Parse(@"{""x"":1,""y"":2,""animate"":false,""cells"":{""codex"":[9,0]}}");
+            Require(bad.cells==null && bad.x==1 && bad.y==2 && !bad.animate,"bad cells");
             var settings=new Settings{x=1,y=2,cells=w.Cells(),free=true};
             settings.tuck=false;
             var parsed=Parse(new JavaScriptSerializer().Serialize(settings));

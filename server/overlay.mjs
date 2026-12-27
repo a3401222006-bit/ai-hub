@@ -6,13 +6,20 @@ import os from 'node:os'
 import path from 'node:path'
 import readline from 'node:readline'
 import {DatabaseSync} from 'node:sqlite'
+import {find} from './cli.mjs'
 import {mask} from './mask.mjs'
+
+const all=['claude','codex','antigravity']
+export function members(findFn=find){
+  const ids=all.filter(id=>findFn(id))
+  return ids.length?ids:[...all]
+}
 
 const ASK={mcp__gpt__ask_gpt:'codex',mcp__gemini__ask_gemini:'antigravity'}
 const MIN=60000
 
 // 谁在忙、谁在问谁、额度剩多少。每秒会查一次，只用查得快的
-export function overlay(db,pending,now=Date.now()){
+export function overlay(db,pending,now=Date.now(),providers=[...all]){
   const P=s=>db.prepare(s),running=[],links=[]
   const add=(threadId,provider,title,extra={})=>{
     if(running.some(r=>r.threadId===threadId&&r.provider===provider))return
@@ -51,7 +58,8 @@ export function overlay(db,pending,now=Date.now()){
     link(r.provider,ASK[r.name])
   }
   const quotas=P('SELECT provider,pool,used_pct usedPct,resets_at resetsAt,max(taken_at) takenAt FROM quotas GROUP BY provider,pool').all()
-  return {providers:['claude','codex','antigravity'],quotas,running,links,pending}
+  if(providers.length<all.length)pending=pending.map(p=>providers.includes(p.provider)?p:{...p,provider:providers[0]})
+  return {providers,quotas,running,links,pending}
 }
 
 function toolName(name){
@@ -143,6 +151,7 @@ export async function action(hub,{do:op,id,provider,text,thread,cwd}){
 
 if(import.meta.main){
   const hub=process.argv[2]??'http://127.0.0.1:4777/'
+  let providers,refresh=0
   let db,pending=[],online=false,asked=0
   const get=(p,done)=>http.get(hub+'api/'+p,done)
   // 挂着这条线，总管才知道有人在看，会每 5 分钟刷新额度
@@ -167,14 +176,16 @@ if(import.meta.main){
   }
   watch()
   for await(const line of readline.createInterface({input:process.stdin})){
-    let s={providers:['claude','codex','antigravity'],quotas:[],running:[],links:[],pending:[],offline:true}
+    const now=Date.now()
+    if(now>=refresh){providers=members();refresh=now+MIN}
+    let s={providers,quotas:[],running:[],links:[],pending:[],offline:true}
     try{
       const req=line.trim()?JSON.parse(line):{}
       if(req.do)s=await action(hub,req)
       else if(online){
         if(Date.now()-asked>3000)inbox()
         db??=new DatabaseSync(path.join(process.env.AI_HUB_HOME||path.join(os.homedir(),'.ai-hub'),'hub.db'),{readOnly:true})
-        s=overlay(db,pending)
+        s=overlay(db,pending,now,providers)
         if(s.providers.includes(req.want))s.detail=detail(db,s,req.want)
       }
     }catch(e){try{db?.close()}catch{};db=null;console.error(e.message)}

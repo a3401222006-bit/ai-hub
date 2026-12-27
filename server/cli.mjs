@@ -23,6 +23,8 @@ function desktopClaude(){ // Claude 桌面版自带的命令行，取版本最�
 }
 // 返回 [程序, ...固定参数]，找不到返回 undefined。一律用绝对路径，免得运行到项目文件夹里的同名程序
 export function find(id){
+  const only=process.env.AI_HUB_ONLY
+  if(only&&['claude','codex','antigravity'].includes(id)&&!only.split(',').some(p=>p.trim()===id))return
   if(id==='claude'){const f=onPath(win?'claude.exe':'claude')??(win?desktopClaude():undefined);return f&&[f]}
   if(id==='antigravity'){const f=onPath(win?'agy.exe':'agy');return f&&[f]}
   const f=onPath(win?'codex.exe':'codex')

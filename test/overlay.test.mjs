@@ -1,13 +1,26 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import {mkdtempSync,rmSync} from 'node:fs'
+import {mkdtempSync,rmSync,writeFileSync} from 'node:fs'
 import {join} from 'node:path'
 import {open} from '../server/db.mjs'
 import {spawn} from 'node:child_process'
 import {createServer} from 'node:http'
 import {createInterface} from 'node:readline'
 import {once} from 'node:events'
-import {overlay,detail} from '../server/overlay.mjs'
+import {overlay,detail,members} from '../server/overlay.mjs'
+
+test('members and pending fallback',t=>{
+  const all=['claude','codex','antigravity']
+  assert.deepEqual(members(()=>false),all)
+  assert.deepEqual(members(()=>true),all)
+  const ids=members(id=>id!=='claude')
+  assert.deepEqual(ids,['codex','antigravity'])
+  const pending=[{provider:'claude',threadId:'t'},{provider:'antigravity',threadId:'u'}]
+  const state=overlay(fixture(t).db,pending,1000000,ids)
+  assert.deepEqual(state.providers,ids)
+  assert.deepEqual(state.pending,[{provider:'codex',threadId:'t'},pending[1]])
+  assert.equal(pending[0].provider,'claude')
+})
 
 function fixture(t,finish){
   const dir=mkdtempSync(join(process.cwd(),'.overlay-'))
@@ -101,8 +114,9 @@ test('助手串行返回状态、详情和动作，失败发送仅请求一次',
   server.listen(0,'127.0.0.1')
   await once(server,'listening')
   t.after(()=>{server.closeAllConnections();server.close()})
+  writeFileSync(join(dir,process.platform==='win32'?'claude.exe':'claude'),'')
   child=spawn(process.execPath,['--no-warnings','server/overlay.mjs','http://127.0.0.1:'+server.address().port+'/'],
-    {env:{...process.env,AI_HUB_HOME:dir},windowsHide:true})
+    {env:{...process.env,AI_HUB_HOME:dir,PATH:dir,AI_HUB_ONLY:'claude'},windowsHide:true})
   child.stderr.pipe(process.stderr,{end:false})
   exit=once(child,'exit')
   const lines=createInterface({input:child.stdout})[Symbol.asyncIterator]()
