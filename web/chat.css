@@ -35,6 +35,10 @@
 .step>summary b{flex:none;min-width:2em;font-weight:500;color:var(--tx)}
 .step>summary span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0}
 .step.k-run>summary span,.step.k-look>summary span{font-family:var(--f-mono);font-size:12px}
+/* 派给别家的那步：整条都能点，进它们的对话 */
+.step.to-talk>summary::after{content:"";flex:none;align-self:center;width:6px;height:6px;margin:0 4px 0 auto;border:solid currentColor;border-width:1.5px 1.5px 0 0;transform:rotate(45deg);opacity:.55;transition:transform .15s,opacity .15s}
+.step.to-talk>summary:hover::after{opacity:1;transform:translateX(3px) rotate(45deg)}
+.step.to-talk[open]>summary::after{transform:rotate(135deg)}
 .step>summary i{flex:none;font-style:normal;color:var(--err)}
 .step>summary.bad{color:var(--mu)}
 .live-state{color:var(--mu);font-size:13.5px;margin:6px 0 0}
@@ -94,3 +98,6 @@
 :is(.run-files,.run-history)[open]>summary::before{transform:translateY(-2px) rotate(45deg)}
 #head:has(#members:not([hidden])) #meta{display:none}
 @container (max-width:900px){#members{font-size:0;padding:4px 10px;flex:none}#members::after{content:attr(data-n);font-size:13px}}
+/* 公式 */
+.math{font-size:1.08em}
+div.math{margin:.7em 0;overflow-x:auto;overflow-y:hidden;padding:2px 0}

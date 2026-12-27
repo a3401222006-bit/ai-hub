@@ -83,11 +83,11 @@ export function flows(db){
       if(kid&&!kid.mine&&kid.origin!=='review'){taken.set(kid,c);add(c.thread_id,{call:c,out,kid})}
       else loose.push({c,out})
     }
-    // 没有编号的，用派活原文对
+    // 没有编号的，用派活原文对。派出去的活会排队，隔很久才开工也算
     for(const {c,out,agy} of loose)if(!agy){
       const want=c.name===GPT?'ask_gpt':c.name===GEM?'ask_gemini':'subagent'
       const text=flat(field(c.input,want==='subagent'?'prompt':'task')).slice(0,120)
-      const kid=text.length>8&&kids.find(k=>k.origin===want&&!taken.has(k)&&k.started>c.at-60000&&k.started<c.at+600000&&k.text.includes(text))
+      const kid=text.length>8&&kids.find(k=>k.origin===want&&!taken.has(k)&&k.started>c.at-60000&&k.started<c.at+3600000&&k.text.includes(text))
       if(kid)taken.set(kid,c)
       add(c.thread_id,{call:c,out,kid:kid||null})
     }
@@ -178,7 +178,17 @@ export function flows(db){
     return step
   }
   const LOST='没认出是谁派的活'
+  // 对话里的一步派活 → 它开出来的会话。分支会话里抄来的那一步，认的是同一次调用
+  function child(itemId){
+    const i=P('SELECT i.native_key,v.provider FROM items i JOIN natives v ON v.id=i.native_ref WHERE i.id=?').get(itemId)
+    if(!i)return
+    const g=get()
+    for(const l of g.steps.values())for(const {call:c,kid} of l)
+      if(c.id===itemId||c.native_key===i.native_key&&g.byRef.get(c.native_ref)?.provider===i.provider)return kid?.thread_id??null
+    return null
+  }
   return {
+    child,
     dispatched:()=>get().dispatched,
     list(){
       const g=get(),out=[]
