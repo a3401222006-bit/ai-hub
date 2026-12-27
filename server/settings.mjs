@@ -1,3 +1,4 @@
+import {builtin,external} from './agents.mjs'
 import fs from 'node:fs'
 import path from 'node:path'
 import {isDeepStrictEqual} from 'node:util'
@@ -21,8 +22,8 @@ function exact(v,sample){
 }
 function validRoles(v){
   return exact(v,roles)&&Object.entries(v).every(([k,r])=>exact(r,roles[k])&&
-    ['claude','codex','antigravity'].includes(r.provider)&&
-    typeof r.model==='string'&&(!r.model||/^\w[\w.:[\]-]{0,79}$/.test(r.model))&&
+    (builtin(r.provider)||external(r.provider))&&
+    typeof r.model==='string'&&(!r.model||/^\w[\w.:[\]/@-]{0,79}$/.test(r.model))&&
     typeof r.effort==='string'&&(!r.effort||/^[a-z]{1,10}$/.test(r.effort))&&
     typeof r.prompt==='string'&&r.prompt.length<=500&&typeof r.readOnly==='boolean'&&(k!=='review'||r.readOnly))
 }
@@ -32,12 +33,13 @@ const choices={
   style:['claude-dark','claude-light','kanagawa','catppuccin','rose-pine','tokyonight','terminal','rack','chart','day'],
   fontSize:['normal','small','large','xlarge'],density:['comfy','compact'],sendKey:['enter','ctrl-enter'],
   busyMode:['steer','queue','interrupt'],autoPick:[true,false],lowQuota:[70],snapshotDays:[30],
-  notify:[false,true],delegate:[false,true],autoReview:[false,true],reviewer:['auto','claude','codex','antigravity'],
+  notify:[false,true],delegate:[false,true],autoReview:[false,true],reviewer:['auto'],
   decisionHint:[true,false]
 }
 const defaults=Object.fromEntries(Object.entries(choices).map(([k,v])=>[k,v[0]]))
 function valid(k,v){
   if(k==='quietFrom'||k==='quietTo')return typeof v==='string'&&(!v||/^(?:[01]\d|2[0-3]):[0-5]\d$/.test(v))
+  if(k==='reviewer')return v==='auto'||builtin(v)||external(v)
   if(k==='roles')return validRoles(v)
   if(k==='lowQuota')return Number.isInteger(v)&&v>=50&&v<=95
   if(k==='snapshotDays')return Number.isInteger(v)&&v>=0&&v<=365
@@ -53,7 +55,8 @@ function merge(current,body){
   return next
 }
 export class Settings{
-  constructor(home){
+  constructor(home,agents){
+    this.agents=agents
     this.file=path.join(home,'settings.json')
     this.values=structuredClone(defaults)
     try{
@@ -68,6 +71,8 @@ export class Settings{
   patch(body){
     const next=merge(this.values,body)
     if(!next)return null
+    const allowed=(id,old)=>id===old||builtin(id)||this.agents?.known(id)
+    if(!allowed(next.reviewer,this.values.reviewer)||Object.entries(next.roles).some(([key,x])=>!allowed(x.provider,this.values.roles[key].provider)))return null
     const diff=Object.fromEntries(Object.entries(next).filter(([k,v])=>!isDeepStrictEqual(v,defaults[k])))
     const tmp=this.file+'.'+randomUUID()
     try{

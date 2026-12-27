@@ -17,16 +17,12 @@ import {uid,tx,event} from './db.mjs'
 import {find,childEnv} from './cli.mjs'
 import {readers} from './quota.mjs'
 import {Snapshots,HubError,folderKey,repoName} from './snapshot.mjs'
-import * as claude from './runners/claude.mjs'
-import * as codex from './runners/codex.mjs'
-import * as antigravity from './runners/antigravity.mjs'
+import {Agents,BUILTIN,builtin,external} from './agents.mjs'
 
 import {pictures,recover,cleanPictures} from './attach.mjs'
 import {decisionText} from './decisions.mjs'
 
-const runners={claude,codex,antigravity}
-const NAME={claude:'Claude',codex:'GPT',antigravity:'Gemini'}
-const HOW={claude:'没找到 Claude 命令行',codex:'没找到 codex 命令行',antigravity:'没找到 agy 命令行'}
+const runners=Object.fromEntries(Object.entries(BUILTIN).map(([id,x])=>[id,x.runner]))
 const SECRETISH=/(?<![\w-])(?:sk-|gh[pousr]_|github_pat_|AKIA|AIza|xox[a-z]-|eyJ|Bearer)/
 const bad=m=>new HubError(400,'bad_request',m)
 const encode=dir=>dir.replace(/[^a-zA-Z0-9]/g,'-') // Claude 给项目文件夹起名的办法
@@ -35,10 +31,10 @@ function check(b,dir){
   b.images=pictures(dir,b.images)
   if(b.images.length&&b.text==null)b.text=''
   if(typeof b.text!=='string'||!b.text.trim()&&!b.images.length)throw bad('没有内容')
-  if(b.provider!==undefined&&!Object.hasOwn(runners,b.provider))throw bad('没有这个 AI')
+  if(b.provider!==undefined&&!builtin(b.provider)&&!external(b.provider))throw bad('没有这个 AI')
   if(b.role!=null&&!Object.hasOwn(ROLES,b.role))throw bad('没有这个角色')
-  if(b.auto===true)return
-  if(b.model!=null&&!/^\w[\w.:[\]-]{0,79}$/.test(b.model))throw bad('模型名不对')
+  if(b.auto===true&&!external(b.provider))return
+  if(b.model!=null&&!/^\w[\w.:[\]/@-]{0,79}$/.test(b.model))throw bad('模型名不对')
   if(b.effort!=null&&!/^[a-z]{1,10}$/.test(b.effort))throw bad('强度不对')
 }
 const START_MS=120000 // 命令行这么久还没准备好就算启动失败
@@ -53,11 +49,18 @@ function missed(run,reason,queue=waitingWords(run.queue)){
   return {words,error:mask(note||null),json:words.length?JSON.stringify(words):null}
 }
 export class Chat{
-  constructor(db,{home,sourceHome,classify,cli={},runners:injected,now,minuteMs}){ // injected：测试里换假的 runner
+  constructor(db,{home,sourceHome,classify,cli={},runners:injected,agents,keys,check:agentCheck,now,minuteMs}){ // injected：测试里换假的 runner
     Object.assign(this,{db,sourceHome,cli,runners:injected??runners,active:new Map(),starts:new Set(),asking:new Set(),folders:new Set(),emit:()=>{}})
     this.classify=classify
     this.attachDir=path.join(home,'attachments')
-    this.settings=new Settings(home)
+    this.agents=agents??new Agents(home,{keys,check:agentCheck})
+    this.agents.emit=(type,data)=>{ // 自检一步发一次，名单真变了才重查各家的模型
+      const now=JSON.stringify(this.agents.summary())
+      if(now!==this.roster){this.roster=now;this.models=null}
+      this.emit(type,data)
+    }
+    this.loaded=new Map()
+    this.settings=new Settings(home,this.agents)
     this.reviews=new Reviews(this)
     this.compares=new Compares(this,check)
     this.schedules=new Schedules(this,{now,minuteMs})
@@ -67,6 +70,7 @@ export class Chat{
   }
   listen(f,watched){
     this.emit=f
+    this.agents.timer=setInterval(()=>this.agents.scan(),1500).unref()
     this.schedules.start()
     this.firstClean=setTimeout(()=>{
       this.clean()
@@ -106,14 +110,21 @@ export class Chat{
   }
   members(fresh=false){
     if(fresh||!this.installed||Date.now()-this.checkedAt>=10000){
-      this.installed=Object.keys(HOW).filter(id=>{
+      this.installed=Object.keys(BUILTIN).filter(id=>{
         try{this.cmd(id);return true}catch{return false}
       })
       this.checkedAt=Date.now()
     }
-    return this.installed.length?this.installed:Object.keys(HOW)
+    const extra=this.agents.summary().filter(a=>a.ready).map(a=>a.id)
+    const base=this.installed.length||extra.length?this.installed:Object.keys(BUILTIN)
+    return [...base,...extra]
   }
-  role(key){return effectiveRole(this.settings.values.roles[key],this.members())}
+  role(key){
+    const role=this.settings.values.roles[key]
+    const members=this.members().filter(id=>builtin(id)||!(role?.readOnly||key==='advise'||key==='review')||this.agents.get(id).canReadOnly)
+    if(role&&!members.length)throw bad('没有通过只读自检的 AI。')
+    return effectiveRole(role,members)
+  }
   forRole(b){
     if(!b.role||!Object.hasOwn(ROLES,b.role))return b
     const role=this.role(b.role)
@@ -121,8 +132,9 @@ export class Chat{
     return {...b,provider:role.provider,model:null,effort:null,auto:false}
   }
   cmd(id){
+    if(!builtin(id))return this.agents.ready(id).cmd
     const c=Object.hasOwn(this.cli,id)?this.cli[id]:find(id)
-    if(!c)throw new HubError(409,'no_cli',HOW[id])
+    if(!c)throw new HubError(409,'no_cli',BUILTIN[id].missing)
     return c
   }
   // 现在由谁接话；换过 AI 的会话还挂着别家的原厂会话
@@ -155,7 +167,7 @@ export class Chat{
       cwd=d
     }
     if(!cwd&&n.provider==='antigravity'){
-      cwd=await antigravity.folderOf(this.cmd(n.provider),n.native_id,this.desktop(n),p=>{
+      cwd=await BUILTIN.antigravity.runner.folderOf(this.cmd(n.provider),n.native_id,this.desktop(n),p=>{
         this.asking.add(p)
         p.exited.then(()=>this.asking.delete(p))
         if(this.closing)p.kill()
@@ -196,8 +208,9 @@ export class Chat{
     b={...this.forRole(b),decisions:decisionText(this.db,b.decisions)}
     if(b.grp!=null)b=route(this,validate(this,b.grp),b)
     if(!b.provider)throw bad('没有选 AI')
+    if(!this.agents.known(b.provider))throw bad('没有这个 AI')
     const cmd=this.cmd(b.provider),threadId=uid(),now=Date.now()
-    const before=parent&&card(this.db,parent,{to:b.provider,upto:this.spot(parent,b.upto),branch:true})
+    const before=parent&&card(this.db,parent,{names:this.agents.names(),to:b.provider,upto:this.spot(parent,b.upto),branch:true})
     const r=await this.start({threadId,provider:b.provider,cwd,cmd,role:b.role,card:before,...this.turn(b),...this.pick(b),fresh:this.register(threadId,b,cwd,now,'app',parent)})
     return [202,{threadId,runId:r.id}]
   }
@@ -217,9 +230,9 @@ export class Chat{
     return ord
   }
   cardText(id,{provider,branch,upto}){
-    if(!Object.hasOwn(runners,provider)||!this.current(id))return null
+    if(!builtin(provider)&&!external(provider)||!this.current(id))return null
     const n=!branch&&this.other(id,provider)
-    return card(this.db,id,{to:provider,since:n?sinceFor(this.db,id,n.id):0,upto:this.spot(id,upto),branch})
+    return card(this.db,id,{names:this.agents.names(),to:provider,since:n?sinceFor(this.db,id,n.id):0,upto:this.spot(id,upto),branch})
   }
   // 换来的 AI：原厂会话挂在同一个会话下
   join(o){
@@ -244,10 +257,14 @@ export class Chat{
       })
     }
   }
-  pick(b){return {text:b.text,images:b.images,...(typeof b.decisions==='string'&&b.decisions&&{decisions:b.decisions}),auto:b.auto===true,pick:null,model:b.auto===true?null:b.model||null,effort:b.auto===true?null:b.effort||null,force:b.force===true}}
+  pick(b){
+    const automatic=b.auto===true&&!external(b.provider)
+    return {text:b.text,images:b.images,...(typeof b.decisions==='string'&&b.decisions&&{decisions:b.decisions}),auto:automatic,pick:null,model:automatic?null:b.model||null,effort:automatic?null:b.effort||null,force:b.force===true}
+  }
 
   async send(id,b){
     check(b,this.attachDir)
+    if(b.provider!==undefined&&!this.agents.known(b.provider)&&b.provider!==this.current(id)?.provider)throw bad('没有这个 AI')
     b={...b,decisions:decisionText(this.db,b.decisions)}
     this.writable(id)
     const activeRun=this.active.get(id)
@@ -277,6 +294,7 @@ export class Chat{
   async deliver(id,b,mode,checkStop){
     checkStop()
     const run=this.active.get(id)
+    if(run&&external(run.o.provider))this.cmd(run.o.provider)
     if(run){
       if(b.grp){
         // 多人点名的第一家可能也还排着，留下原话，把后面的转发撤销。
@@ -324,8 +342,8 @@ export class Chat{
     }
     let cwd
     try{cwd=await this.cwdOf(n??now)}finally{checkStop()}
-    const o={threadId:id,provider,cwd,cmd,role:b.role===undefined?now.role:b.role,...this.turn(b),...this.pick(b)}
-    if(swap)o.card=card(this.db,id,{to:provider,since:n?sinceFor(this.db,id,n.id):0})
+    const o={threadId:id,provider,cwd,cmd,role:b.role===undefined?now.role:b.role,...this.turn(b),...this.pick({...b,provider})}
+    if(swap)o.card=card(this.db,id,{names:this.agents.names(),to:provider,since:n?sinceFor(this.db,id,n.id):0})
     if(n)Object.assign(o,{nativeId:n.native_id,desktop:this.desktop(n)})
     else o.fresh=this.join(o)
     const r=await this.start(o)
@@ -333,7 +351,7 @@ export class Chat{
     return [202,{runId:r.id}]
   }
   enqueue(run,b,first){
-    const item={id:uid(),...this.pick(b),...this.turn(b)}
+    const item={id:uid(),...this.pick({...b,provider:b.provider??run.o.provider}),...this.turn(b)}
     if(first){ // 连着打断两次，只做最后那句
       if(run.queue[0]?.jump)(run.dropped??=[]).push(recover(run.queue.shift()))
       run.queue.unshift({...item,jump:true})
@@ -369,10 +387,30 @@ export class Chat{
     p.catch(()=>{}).then(()=>this.starts.delete(p))
     return p
   }
+  async runner(id){
+    if(builtin(id))return this.runners[id]
+    const {agent}=this.agents.ready(id),kind=agent.kind
+    let runner=this.runners[id]??this.runners[kind]??this.loaded.get(kind)
+    if(!runner){
+      runner=await import('./runners/'+kind+'.mjs')
+      this.loaded.set(kind,runner)
+    }
+    this.byProvider??=new Map()
+    this.byProvider.set(id,runner)
+    return runner
+  }
+  connection(id,readOnly){
+    if(this.closing)throw new HubError(503,'closing','总管正在关闭')
+    return this.agents.ready(id,readOnly)
+  }
   async launch(o,queue){
     if(this.closing)throw new HubError(503,'closing','总管正在关闭')
     if(this.active.has(o.threadId))throw new HubError(409,'thread_busy','这个会话刚刚已经开始跑了，稍等再发。')
     o.role??=null
+    if(external(o.provider)){
+      o.auto=false
+      o.cmd=this.agents.ready(o.provider).cmd
+    }
     const unlock=o.compare||(o.scheduleId&&o.readOnly)?()=>{}:this.lock(o.cwd),P=s=>this.db.prepare(s)
     const run={id:uid(),threadId:o.threadId,o,startedAt:Date.now(),status:'starting',live:[{kind:'user',text:o.text||'[图片]'}],queue,block:null,quit:new AbortController()}
     if(o.tail?.length){
@@ -424,6 +462,12 @@ export class Chat{
       for(const x of [pk,tk])if(x.status==='rejected')throw x.reason
       if(run.cancel)await Promise.race([run.warm,new Promise(r=>setTimeout(r,3000))]) // 等预热的进程退干净，再说「已停止」
       if(run.cancel)throw new HubError(409,'stopped','已停止')
+      let runner=this.runners[o.provider]
+      if(external(o.provider)){
+        runner=await this.runner(o.provider)
+        if(run.cancel)throw new HubError(409,'stopped','已停止')
+        Object.assign(o,this.connection(o.provider,readOnly||o.role==='advise'||o.role==='review'))
+      }
       if(!o.fresh&&!saved)save()
       else if(saved)P('UPDATE runs SET model=?,effort=?,before_ref=?,pick=? WHERE id=?').run(o.model,o.effort,run.before??null,o.pick&&JSON.stringify(o.pick),run.id)
       const had=!o.grp&&o.prior?o.prior.back.key:o.nativeId&&this.other(o.threadId,o.provider)?.role_key
@@ -432,13 +476,13 @@ export class Chat{
       const name=o.grp?'群规':o.compare?'同题对比':ROLES[o.role]??'普通'
       run.canAsk=!o.compare&&!o.grp&&!o.scheduleId&&this.settings.values.delegate&&!o.reviewId&&this.members().length>1
       const hint=run.canAsk?'只有真需要第二意见时，才在最后一个非空行写【请帮忙：'+ROLES.advise+'】一句问题。可请'+Object.values(ROLES).join('、')+'，一次只问一个问题，每句用户消息最多请一次。':''
-      const instructions=[prompt,hint,o.grp&&rules(o.grp)].filter(Boolean).join('\n\n')
+      const instructions=[prompt,hint,o.grp&&rules(o.grp,this.agents.names())].filter(Boolean).join('\n\n')
       // 发回和复核修改沿用原会话的说明，免得下次用户说话又发一遍。
       const hash=instructions&&roleKey({name,prompt:instructions})
       const key=o.reviewId&&o.nativeId?had||null:run.canAsk?'help:'+hash:hash||null
       const off=!run.canAsk&&!o.reviewId&&had?.startsWith('help:')?'之前互相请教的说明不再适用。\n':''
       const intro=key===(had||null)?'':key?rolePrefix(name,off+instructions):roleOff()
-      run.handle=await this.runners[o.provider].run({...o,text:intro+(o.card??'')+(o.decisions??'')+(o.scheduleIntro??'')+o.text,readOnly,live,onProc,onNative:id=>{o.fresh(id);if(!saved)save()}})
+      run.handle=await runner.run({...o,text:intro+(o.card??'')+(o.decisions??'')+(o.scheduleIntro??'')+o.text,readOnly,live,onProc,onNative:id=>{o.fresh(id);if(!saved)save()}})
       tx(this.db,()=>{
         this.remember(run)
         if(o.grp){o.relay.given=true;P('UPDATE runs SET relay=? WHERE id=?').run(JSON.stringify(o.relay),run.id)} // 真送到了，没答完也要让别家知道说过这句
@@ -461,7 +505,7 @@ export class Chat{
       if(saved)try{P("UPDATE runs SET status=?,error=?,unsent=?,ended_at=?,sent=? WHERE id=?").run(run.cancel?'interrupted':'error',lost.error,lost.json,Date.now(),+given,run.id);kept=true}catch(x){console.error('启动失败没记下 '+(x.code??''))}
       if(o.joined&&!given)try{P('DELETE FROM natives WHERE id=? AND NOT EXISTS(SELECT 1 FROM items WHERE native_ref=natives.id) AND NOT EXISTS(SELECT 1 FROM turns WHERE native_ref=natives.id)').run(o.joined)}catch{}
       this.emit('live',{threadId:o.threadId,active:null});this.emit('run',{threadId:o.threadId,ended:!o.compare&&kept&&!run.cancel&&run.id})
-      const failure=e.status?e:new HubError(502,'start_failed',given?'这句已经发给 '+NAME[o.provider]+' 了，但总管没记下来。先别重发，稍后刷新看看：'+e.message:NAME[o.provider]+' 没启动成功：'+e.message)
+      const failure=e.status?e:new HubError(502,'start_failed',given?'这句已经发给 '+(this.agents.names()[o.provider]??o.provider)+' 了，但总管没记下来。先别重发，稍后刷新看看：'+e.message:(this.agents.names()[o.provider]??o.provider)+' 没启动成功：'+e.message)
       failure.saved=kept;failure.given=given
       if(!kept)failure.unsent=missed(run,null,rest).words
       throw failure
@@ -531,7 +575,7 @@ export class Chat{
       if(!o.grp)return this.start({threadId:o.threadId,provider:o.provider,cwd:o.cwd,cmd:o.cmd,chained:true,role:o.role,card:said?null:o.card,prior,nativeId:n.native_id,desktop:this.desktop(n),...next},rest)
       const provider=next.to,target=this.other(o.threadId,provider)
       const turn={threadId:o.threadId,provider,cwd:o.cwd,cmd:this.cmd(provider),chained:true,grp:o.grp,previous:{id:run.id,words:initial.json},...next}
-      if(provider!==n.provider||!said)turn.card=card(this.db,o.threadId,{to:provider,since:target?sinceFor(this.db,o.threadId,target.id):0,repeat:next.relay.first})
+      if(provider!==n.provider||!said)turn.card=card(this.db,o.threadId,{names:this.agents.names(),to:provider,since:target?sinceFor(this.db,o.threadId,target.id):0,repeat:next.relay.first})
       if(target)Object.assign(turn,{nativeId:target.native_id,desktop:this.desktop(target)})
       else turn.fresh=this.join(turn)
       return this.start(turn,rest)
@@ -636,13 +680,16 @@ export class Chat{
   warmUp(o,model,effort,readOnly,signal){
     if(this.closing)return
     try{
+      if(external(o.provider))return this.runner(o.provider).then(r=>{
+        if(!signal?.aborted)return r.warm?.({...this.connection(o.provider,readOnly),cwd:o.cwd,nativeId:o.nativeId,readOnly:!!readOnly,model,effort,signal})
+      }).catch(()=>{})
       return Promise.resolve(this.runners[o.provider].warm?.({cmd:o.cmd,cwd:o.cwd,nativeId:o.nativeId,desktop:o.desktop,readOnly:!!readOnly,model:model??null,effort:effort??null,signal})).catch(()=>{})
     }catch{}
   }
   // 用户点开会话时，界面先叫一声；总是回 202，备不备得成都不报错
   async warm(id,b){
     try{
-      if(this.closing||this.active.has(id)||!b||typeof b!=='object'||b.provider!==undefined&&!Object.hasOwn(runners,b.provider))return [202,{}]
+      if(this.closing||this.active.has(id)||!b||typeof b!=='object'||b.provider!==undefined&&!builtin(b.provider)&&!external(b.provider))return [202,{}]
       const now=this.native(id)
       if(!now||this.reason(now))return [202,{}]
       b=this.forRole(b)
@@ -650,7 +697,7 @@ export class Chat{
       const from=n??now
       if(!from.cwd&&from.provider==='antigravity')return [202,{}] // 要先开命令行才查得到文件夹，不为备机去做这件事
       const role=b.role===undefined?now.role:b.role,def=role&&Object.hasOwn(ROLES,role)&&this.role(role)
-      const ok=x=>typeof x==='string'&&/^[\w.:[\]-]{1,80}$/.test(x)?x:null
+      const ok=x=>typeof x==='string'&&/^[\w.:[\]/@-]{1,80}$/.test(x)?x:null
       this.warmUp({provider,cwd:await this.cwdOf(from),cmd:this.cmd(provider),nativeId:n?.native_id,desktop:n?this.desktop(n):false},ok(b.model),ok(b.effort),def?.readOnly)
     }catch{}
     return [202,{}]
@@ -671,7 +718,7 @@ export class Chat{
     const cwd=this.dir(r.cwd),unlock=this.lock(cwd)
     try{
       // 先放开这个会话占着的常驻进程，免得它缓存着旧文件内容
-      await Promise.allSettled(this.db.prepare("SELECT provider,native_id FROM natives WHERE thread_id=? AND state!='missing'").all(r.thread_id).map(n=>this.runners[n.provider]?.release?.({nativeId:n.native_id,cwd})))
+      await Promise.allSettled(this.db.prepare("SELECT provider,native_id FROM natives WHERE thread_id=? AND state!='missing'").all(r.thread_id).map(n=>(builtin(n.provider)?this.runners[n.provider]:this.byProvider?.get(n.provider))?.release?.({nativeId:n.native_id,cwd})))
       const r2=await this.snaps.undo(cwd,r.before_ref,r.after_ref,b.force===true)
       this.db.prepare('UPDATE runs SET undone_at=? WHERE id=?').run(Date.now(),id)
       this.emit('run',{threadId:r.thread_id})
@@ -691,23 +738,30 @@ export class Chat{
     if(!this.models||this.modelMembers!==members.join()||Date.now()-this.modelsAt>3600000){
       this.modelMembers=members.join()
       this.modelsAt=Date.now()
-      this.models=Promise.all(Object.keys(runners).map(async id=>{
+      this.models=Promise.all([...Object.keys(BUILTIN),...members.filter(external)].map(async id=>{
         try{return {id,ok:true,message:'',models:await this.list(id)}}
         catch(e){return {id,ok:e.code!=='no_cli',message:e.code==='no_cli'?e.message:'没读到模型列表，只能用默认模型',models:[]}}
       }))
       this.models.then(l=>{if(l.some(p=>p.message))this.models=null}) // 没读全就下次再试
     }
-    return {providers:await this.models,folders,members}
+    return {providers:await this.models,folders,members,agents:this.agents.summary()}
   }
   async list(id,signal){
+    if(!builtin(id)){
+      const saved=this.agents.state[id]?.check?.models // 自检时已经问过一遍，不用再启动它
+      if(saved?.length)return saved
+      const runner=await this.runner(id)
+      return runner.models({...this.connection(id),signal})
+    }
     const cmd=this.cmd(id)
     if(id==='claude')return ['opus','sonnet','haiku','fable'].map(m=>({id:m,name:m[0].toUpperCase()+m.slice(1),efforts:m==='haiku'?[]:['low','medium','high','xhigh','max']}))
-    if(id==='codex')return codex.models(cmd,signal)
+    if(id==='codex')return BUILTIN.codex.runner.models(cmd,signal)
     const {stdout}=await promisify(execFile)(cmd[0],[...cmd.slice(1),'models'],{windowsHide:true,signal,timeout:20000,env:await childEnv()})
     return stdout.split('\n').map(l=>l.trim().split('\t')).filter(x=>x.length===2).map(([id,name])=>({id,name,efforts:[]}))
   }
   async close(){
     this.closing=true
+    const checks=this.agents.close()
     this.schedules?.shutdown()
     this.reviews?.shutdown()
     clearTimeout(this.firstClean)
@@ -718,8 +772,9 @@ export class Chat{
     await Promise.allSettled([...this.starts,...[...this.asking].map(p=>p.exited)]) // 还在启动的也等它退干净
     const all=[...this.active.values()]
     for(const r of all)r.handle.kill()
-    const down=Promise.allSettled(Object.values(this.runners).map(x=>x.close?.())) // 常驻进程也要退干净
+    const down=Promise.allSettled([...new Set([...Object.values(this.runners),...this.loaded.values()])].map(x=>x.close?.())) // 常驻进程也要退干净
     await Promise.allSettled(all.map(r=>r.finished))
+    await checks
     await down
     await this.schedules?.idle()
     await this.reviews?.idle()

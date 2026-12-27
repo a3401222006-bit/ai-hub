@@ -1,3 +1,4 @@
+import {builtin} from './agents.mjs'
 import os from 'node:os'
 import path from 'node:path'
 import {pathToFileURL} from 'node:url'
@@ -26,6 +27,7 @@ export function tier(id,f,r){
 }
 
 export function used(chat,id){ // 5 小时额度用了多少；过了重置时间的不算
+  if(!builtin(id))return 0
   const q=chat.db.prepare('SELECT used_pct,resets_at FROM quotas WHERE provider=? AND pool=? ORDER BY taken_at DESC LIMIT 1').get(id,(id==='antigravity'?'gemini':id)+'/300m')
   return q&&(!q.resets_at||q.resets_at>Date.now())?q.used_pct:0
 }
@@ -99,6 +101,7 @@ async function choose(chat,{provider:id,text},last){
 }
 
 export async function auto(chat,o){
+  if(!builtin(o.provider))return {model:o.model??null,effort:o.effort??null,pick:null}
   const last=chat.db.prepare('SELECT model,effort,pick FROM runs WHERE thread_id=? ORDER BY started_at DESC,rowid DESC LIMIT 1').get(o.threadId)
   if(last)last.pick=JSON.parse(last.pick??null)
   try{return await choose(chat,o,last)}

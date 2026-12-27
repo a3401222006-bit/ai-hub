@@ -5,7 +5,8 @@ import {mask} from './mask.mjs'
 import {safe} from './card.mjs'
 import {ROLES,defaultProvider} from './settings.mjs'
 
-const names={claude:'Claude',codex:'GPT',antigravity:'Gemini'}
+import {BUILTIN,builtin,external} from './agents.mjs'
+const defaults=Object.fromEntries(Object.entries(BUILTIN).map(([id,b])=>[id,b.name]))
 const models={claude:'opus',codex:'gpt-6.2-sol',antigravity:'gemini-4-neon-high'}
 const conflict=message=>new HubError(409,'review_conflict',message)
 const busy=r=>r?.status==='reviewing'||r?.status==='fixing'
@@ -31,10 +32,12 @@ function request(answer){
 // 先整段遮盖，免得截断后认不出半个密钥。
 const excerpt=(s,n=8000)=>safe(s??'').slice(0,n).replace(/[\uD800-\uDBFF]$/,'')
 
-export function chooseReviewer(owner,wanted,available,lowQuota){
+export function chooseReviewer(owner,wanted,available,lowQuota,names=defaults){
   const order=owner==='claude'?['codex','antigravity']:owner==='codex'?['claude','antigravity']:['codex','claude']
-  const why=id=>id===owner?'就是执行者':!available[id]?'没装':available[id].used>=lowQuota?'额度不够':''
-  const note=wanted!=='auto'&&why(wanted)?names[wanted]+why(wanted)+'。':''
+  if(external(owner))order.push('antigravity')
+  order.push(...Object.keys(available).filter(external))
+  const why=id=>id===owner?'就是执行者':!Object.hasOwn(available,id)||available[id].canReadOnly===false?'没装':available[id].used>=lowQuota?'额度不够':''
+  const note=wanted!=='auto'&&why(wanted)?(names[wanted]??wanted)+why(wanted)+'。':''
   const reviewer=[wanted,...order].find(id=>id!=='auto'&&!why(id))??null
   return {reviewer,note:note+(reviewer?'':'其他 AI 都没装或额度不够。')}
 }
@@ -175,17 +178,22 @@ export class Reviews{
   }
   async work(j,run){
     const c=this.chat,r=j.row,id=r.thread_id,owner=c.native(id)
+    const names=c.agents.names()
     const help=r.kind==='help'
     const sendBack=text=>this.turn(j,{threadId:id,provider:owner.provider,nativeId:owner.native_id,cwd:run.cwd,cmd:c.cmd(owner.provider),
       desktop:c.desktop(owner),text,role:run.role,model:run.model,effort:run.effort})
     if(!j.finalFix){
       const available={}
-      for(const p of Object.keys(names)){
+      for(const p of [...Object.keys(BUILTIN),...c.members().filter(external)]){
+        if(external(p)){
+          if(c.agents.get(p)?.canReadOnly)available[p]={used:0}
+          continue
+        }
         if(Object.keys(c.cli).length&&!c.cli[p])continue
         try{c.cmd(p);available[p]={used:used(c,p)}}catch{}
       }
       const {roles,lowQuota}=c.settings.values,key=help?r.role:'review',role=c.role(key)
-      const configured=roles[key].provider
+      const configured=external(roles[key].provider)?role.provider:roles[key].provider
       // 注入的命令表里，未提供的项仍按原来的测试约定处理。
       const missing=!c.members().includes(configured)&&(!Object.keys(c.cli).length||Object.hasOwn(c.cli,configured))
       const wanted=help?missing&&configured===defaultProvider(key)?'auto':configured:c.settings.values.reviewer
@@ -194,7 +202,7 @@ export class Reviews{
         r.reviewer=wanted
         return this.update(j,'error',names[wanted]+(!available[wanted]?' 没装，没请成。':' 的额度到了提醒线，没请成。'))
       }
-      const {reviewer,note}=chooseReviewer(owner.provider,wanted,available,lowQuota)
+      const {reviewer,note}=chooseReviewer(owner.provider,wanted,available,lowQuota,names)
       r.reviewer=reviewer
       this.update(j,reviewer?'reviewing':help?'error':'needs_you',note)
       if(!reviewer)return
@@ -203,7 +211,7 @@ export class Reviews{
       const mine=role.provider===reviewer
       const model=missing?null:mine&&role.model||models[reviewer]
       j.model=list.some(m=>m.id===model)?model:null
-      j.effort=missing?null:mine?role.effort||null:'medium'
+      j.effort=missing?null:mine?role.effort||null:builtin(reviewer)?'medium':null
     }
     while(!j.cancel){
       if(r.status==='reviewing'){

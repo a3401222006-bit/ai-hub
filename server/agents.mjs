@@ -1,0 +1,255 @@
+import fs from 'node:fs'
+import path from 'node:path'
+import {createHash,randomUUID} from 'node:crypto'
+import {onPath} from './cli.mjs'
+import {HubError} from './snapshot.mjs'
+import * as claude from './runners/claude.mjs'
+import * as codex from './runners/codex.mjs'
+import * as antigravity from './runners/antigravity.mjs'
+
+export const BUILTIN={
+  claude:{name:'Claude',runner:claude,missing:'没找到 Claude 命令行'},
+  codex:{name:'GPT',runner:codex,missing:'没找到 codex 命令行'},
+  antigravity:{name:'Gemini',runner:antigravity,missing:'没找到 agy 命令行'}
+}
+export const builtin=id=>typeof id==='string'&&Object.hasOwn(BUILTIN,id)
+const reserved=new Set('jev user peer system hub group compare all review'.split(' '))
+export const external=id=>typeof id==='string'&&/^[a-z][a-z0-9-]{1,23}$/.test(id)&&!builtin(id)&&!reserved.has(id)
+const presets=[
+  ['grok','Grok','grok agent stdio','@xai-official/grok','grok login'],
+  ['qwen','Qwen Code','qwen --acp','@qwen-code/qwen-code','qwen'],
+  ['kimi','Kimi Code','kimi acp','@moonshot-ai/kimi-code','kimi'],
+  ['copilot','GitHub Copilot','copilot --acp','@github/copilot','copilot'],
+  ['opencode','OpenCode','opencode acp','opencode-ai','opencode auth login'],
+  ['codebuddy','CodeBuddy','codebuddy --acp','@tencent-ai/codebuddy-code','codebuddy']
+].map(([id,name,cmd,pkg,login])=>({id,name,kind:'acp',command:cmd.split(' '),install:'npm install -g '+pkg,login}))
+presets.push({id:'deepseek',name:'DeepSeek',kind:'openai',baseUrl:'https://api.deepseek.com',model:'deepseek-chat',
+  about:'只能聊天和对比，碰不到电脑里的文件',home:'https://platform.deepseek.com/api_keys'})
+
+const bad=m=>new HubError(400,'bad_agent',m)
+const conflict=m=>new HubError(409,'agent_conflict',m)
+const local=url=>['127.0.0.1','localhost'].includes(new URL(url).hostname)
+const strings=a=>Array.isArray(a)&&a.every(x=>typeof x==='string'&&!x.includes('\0'))
+function validate(s,id){
+  if(!s||typeof s!=='object'||Array.isArray(s))throw bad('说明文件要写成 JSON 对象。')
+  if(!external(s.id)||s.id!==id)throw bad('id 要和文件名相同，用 2–24 个小写字母、数字或短横线，字母开头，避开保留名。')
+  if(typeof s.name!=='string'||!s.name.trim()||[...s.name].length>20||/[\r\n\u2028\u2029]/.test(s.name))throw bad('name 要写 1–20 个字，不能换行。')
+  if(!['acp','openai'].includes(s.kind))throw bad('kind 只能填 acp 或 openai。')
+  const acp=s.kind==='acp'
+  const fields=['id','name','kind','color','about','install','login','home',...acp?['command','readOnlyMode','writeMode']:['baseUrl','model','models']]
+  for(const k of Object.keys(s)){
+    if(!fields.includes(k))throw bad('不认识字段 '+k+'。')
+    if(!['command','models'].includes(k)&&typeof s[k]!=='string')throw bad(k+' 要写成字符串。')
+  }
+  if('color' in s&&!/^#[a-f\d]{6}$/i.test(s.color))throw bad('color 要写成 #rrggbb。')
+  if('about' in s&&[...s.about].length>40)throw bad('about 最多写 40 个字。')
+  if(acp){
+    if(!strings(s.command)||!s.command[0]?.trim()||s.command.length>20)throw bad('command 要写 1–20 个字符串，第一个是程序。')
+    const bin=s.command[0]
+    if(!path.isAbsolute(bin)&&(/[\\/:]/.test(bin)||bin==='.'||bin==='..'))throw bad('command 第一个要写程序名或绝对路径。')
+  }else{
+    try{
+      const u=new URL(s.baseUrl)
+      if(!/^https:\/\//i.test(s.baseUrl)&&!(/^http:\/\/(?:127\.0\.0\.1|localhost)(?=[:/]|$)/i.test(s.baseUrl)&&local(s.baseUrl))||
+        u.username||u.password||/[?#\s\\]/.test(s.baseUrl)||/^https?:\/\/[^/]*@/i.test(s.baseUrl))throw Error()
+    }catch{throw bad('baseUrl 要用 HTTPS（本机可用 HTTP），不能含账号密码、问号或井号。')}
+    if(!s.model?.trim())throw bad('model 要填默认模型。')
+    if('models' in s&&!strings(s.models))throw bad('models 要写成字符串数组。')
+  }
+  return s
+}
+const file=f=>{try{return fs.statSync(f).isFile()}catch{return false}}
+export function resolveCommand([bin,...args]){
+  const win=process.platform==='win32'
+  let f=path.isAbsolute(bin)?path.resolve(bin):win&&!path.extname(bin)?onPath(bin+'.exe',bin+'.cmd'):onPath(bin)
+  if(!f||!file(f))return
+  if(/\.cmd$/i.test(f)){
+    const shim=fs.readFileSync(f,'utf8')
+    const targets=shim.matchAll(/%(?:dp0%|~dp0)[\\/]?([^"\r\n%]*?\.(?:[cm]?js|exe))(?="|\s|$)/gi)
+    const match=[...targets].find(m=>!/^node\.exe$/i.test(m[1]))
+    if(!match)return
+    f=path.resolve(path.dirname(f),match[1].replaceAll('\\',path.sep))
+    if(!file(f))return
+  }
+  if(/\.[cm]?js$/i.test(f))return [process.execPath,f,...args]
+  if(/\.bat$/i.test(f)||win&&!/\.exe$/i.test(f))return
+  return [f,...args]
+}
+function write(file,value){
+  const tmp=file+'.'+randomUUID()
+  try{
+    fs.writeFileSync(tmp,JSON.stringify(value,null,2)+'\n',{flag:'wx',mode:0o600})
+    fs.renameSync(tmp,file)
+  }finally{fs.rmSync(tmp,{force:true})}
+}
+const stamp=s=>s&&[s.mtimeNs,s.ctimeNs,s.ino,s.size].join('/')
+const messages={missing:'没找到命令，请写 .exe 或 .js 的完整路径。',needs_allow:'请核对后允许。',needs_key:'请先填写密钥。',needs_check:'请运行自检。',ready:''}
+const defaultCheck=async opts=>(await import('./agent-check.mjs')).check(opts)
+const defaultKeys=await import('./keys.mjs').catch(e=>{if(e.code!=='ERR_MODULE_NOT_FOUND')throw e})
+
+export class Agents{
+  constructor(home,{keys=defaultKeys,check=defaultCheck,emit=()=>{}}={}){
+    this.dir=path.resolve(home,'agents')
+    this.file=path.join(home,'agents-state.json')
+    Object.assign(this,{home,keys,check,emit,files:new Map(),jobs:new Map(),history:new Map(),writing:new Set()})
+    this.state=Object.create(null)
+    try{
+      const data=JSON.parse(fs.readFileSync(this.file,'utf8'))
+      for(const [id,v] of Object.entries(data))if(external(id)&&typeof v?.allowed==='string')this.state[id]=v
+    }catch{}
+    try{ // 移除过的，旧对话还要显示它的名字
+      for(const n of fs.readdirSync(path.join(this.dir,'removed')))try{
+        const a=JSON.parse(fs.readFileSync(path.join(this.dir,'removed',n),'utf8'))
+        if(external(a.id)&&typeof a.name==='string')this.history.set(a.id,a)
+      }catch{}
+    }catch{}
+    this.scan()
+  }
+  changed(id){this.emit('agents',{id})}
+  scan(){
+    const time=stamp(fs.statSync(this.dir,{bigint:true,throwIfNoEntry:false}))
+    if(time!==this.time){
+      const names=time?fs.readdirSync(this.dir).filter(n=>n.endsWith('.json')):[]
+      const next=new Map(names.map(n=>[n.slice(0,-5),this.files.get(n.slice(0,-5))]))
+      for(const id of this.files.keys())if(!next.has(id))this.changed(id)
+      this.files=next
+      this.time=time
+    }
+    for(const [id,old] of this.files){
+      const src=path.join(this.dir,id+'.json')
+      let entry
+      try{
+        const stat=fs.lstatSync(src,{bigint:true}),tag=stamp(stat)
+        if(old?.tag===tag)continue
+        entry={tag}
+        if(!stat.isFile())throw bad('请使用普通 JSON 文件。')
+        if(stat.size>16384)throw bad('说明文件超过 16KB。')
+        const agent=validate(JSON.parse(fs.readFileSync(src,'utf8')),id)
+        entry={agent,tag}
+      }catch(e){entry={...entry,message:e.status?e.message:'无法读取说明文件，请检查 JSON 格式和文件权限。'}}
+      this.files.set(id,entry)
+      if(entry.agent)this.history.set(id,entry.agent)
+      if(entry.tag!==old?.tag||entry.message!==old?.message)this.changed(id)
+    }
+    return this.files
+  }
+  get(id,entry=this.scan().get(id)){
+    if(!entry)return
+    const {agent:a}=entry
+    if(!a)return {id,name:id,state:'bad',message:entry.message,command:[],hash:null,hasKey:false,busy:false,canReadOnly:false,check:null}
+    const {kind,readOnlyMode,writeMode,baseUrl,models,...info}=a
+    let command
+    try{command=kind==='acp'?resolveCommand(a.command):[]}catch{}
+    const hash=command&&createHash('sha256').update(JSON.stringify({kind,command,readOnlyMode,writeMode,baseUrl})).digest('hex')
+    const saved=this.state[id],hasKey=kind==='openai'&&!!this.keys?.has(this.home,id)
+    const job=this.jobs.get(id),busy=!!job&&job.hash===hash&&!job.controller.signal.aborted
+    const result=busy?job:saved?.check
+    const check=hash&&result?.hash===hash&&Array.isArray(result.steps)?{at:result.at,steps:result.steps}:null
+    const passed=check&&check.steps[0]?.id==='start'&&check.steps[0].ok===true&&check.steps[1]?.id==='reply'&&check.steps[1].ok===true
+    const state=!command?'missing':saved?.allowed!==hash?'needs_allow':kind==='openai'&&!local(baseUrl)&&!hasKey?'needs_key':!passed||busy?'needs_check':'ready'
+    const canReadOnly=kind==='openai'||!!check?.steps.some(step=>step?.id==='readonly'&&step.ok===true)
+    return {...info,kind,baseUrl,command:command??[],hash:hash??null,state,message:messages[state],hasKey,busy,canReadOnly,check}
+  }
+  names(){
+    this.scan()
+    return Object.fromEntries([...Object.entries(BUILTIN),...this.history].map(([id,a])=>[id,a.name]))
+  }
+  known(id){return builtin(id)||external(id)&&this.scan().has(id)}
+  list(){return [...this.scan()].map(([id,entry])=>this.get(id,entry))}
+  summary(){
+    return this.list().map(({id,name,kind,color,state,canReadOnly})=>({id,name,kind,color,ready:state==='ready',canReadOnly}))
+  }
+  view(){
+    const agents=this.list()
+    return {agents,presets:presets.map(p=>({...p,installed:!!p.command&&!!onPath(...(process.platform==='win32'?[p.command[0]+'.exe',p.command[0]+'.cmd']:[p.command[0]])),added:this.files.has(p.id)})),
+      guide:'请按接入指南 '+path.resolve(import.meta.dirname,'../ADDING-AI.md')+' 帮我接入一家 AI，把说明文件写到 '+this.dir+'，告诉我如何安装和登录。让我自己在「设置 → 加一家 AI」核对、允许、填写密钥和自检。'}
+  }
+  ready(id,readOnly=false){
+    const a=this.get(id)
+    if(a?.state!=='ready')throw conflict((a?.name??id)+' 现在不能用，请去「设置 → 加一家 AI」重新允许并自检。')
+    if(readOnly&&!a.canReadOnly)throw bad(a.name+' 没通过只读自检，不能用于只读任务、军师、复核或同题对比。')
+    return {home:this.home,agent:this.files.get(id).agent,cmd:a.command}
+  }
+  persist(id,value){
+    const next={...this.state,[id]:value}
+    if(!value)delete next[id]
+    write(this.file,next)
+    this.state=next
+    this.changed(id)
+  }
+  add({preset,spec}){
+    if((preset===undefined)===(spec===undefined))throw bad('请提供 preset 或 spec。')
+    const a=validate(preset===undefined?spec:presets.find(p=>p.id===preset),preset??spec?.id)
+    const data=JSON.stringify(a,null,2)+'\n'
+    if(Buffer.byteLength(data)>16384)throw bad('说明文件超过 16KB。')
+    fs.mkdirSync(this.dir,{recursive:true})
+    try{fs.writeFileSync(path.join(this.dir,a.id+'.json'),data,{flag:'wx'})}
+    catch(e){if(e.code==='EEXIST')throw conflict('已经添加过了。');throw e}
+    return this.get(a.id)
+  }
+  async request(id,action,body){
+    if(!body||typeof body!=='object'||Array.isArray(body))throw bad('请求格式不对。')
+    if(!id)return [201,{agent:this.add(body)}]
+    if(!external(id)&&action!=='remove')throw bad('id 不对。')
+    const a=this.get(id)
+    if(!a)throw new HubError(404,'not_found','找不到这家 AI。')
+    if(this.writing.has(id))throw conflict('正在保存，请稍后再试。')
+    if(action==='allow'){
+      if(!a.hash||a.hash!==body.hash)throw conflict('说明文件变了，请刷新后重新允许。')
+      if(this.state[id]?.allowed!==a.hash)this.persist(id,{allowed:a.hash})
+    }else if(action==='check'){
+      if(!['ready','needs_check'].includes(a.state))throw conflict(a.message)
+      if(!this.jobs.has(id))this.start(a)
+      return [202,{agent:this.get(id)}]
+    }else if(action==='remove'||action==='key'){
+      if(action==='key'&&(a.kind!=='openai'||typeof body.key!=='string'))throw bad('请填写字符串密钥。')
+      this.writing.add(id)
+      try{
+        const job=this.jobs.get(id)
+        if(job){job.controller.abort();await job.done}
+        try{
+          if(action==='key'&&body.key)await this.keys.save(this.home,id,body.key)
+          else await this.keys?.drop(this.home,id)
+        }catch{throw new HubError(500,'key_failed','密钥保存或删除失败，请重试。')}
+        if(action==='remove'){
+          const dir=path.join(this.dir,'removed')
+          fs.mkdirSync(dir,{recursive:true})
+          const dest=path.join(dir,id+'.json')
+          fs.renameSync(path.join(this.dir,id+'.json'),fs.existsSync(dest)?dest+'.'+randomUUID():dest)
+          this.persist(id,null)
+          this.scan()
+          return [200,{}]
+        }
+        this.persist(id,{allowed:this.state[id]?.allowed})
+      }finally{this.writing.delete(id)}
+    }else throw new HubError(404,'not_found','没有这个操作。')
+    return [200,{agent:this.get(id)}]
+  }
+  start({id,hash,command}){
+    if(this.closed)throw conflict("总管正在关闭。")
+    const controller=new AbortController(),job={controller,hash,at:Date.now(),steps:[]}
+    this.jobs.set(id,job)
+    const {signal}=controller,agent=this.files.get(id).agent
+    const onStep=step=>{
+      if(signal.aborted)return
+      job.steps.push(step)
+      this.changed(id)
+    }
+    job.done=Promise.resolve().then(async()=>{
+      if(signal.aborted||this.get(id)?.hash!==hash)return
+      let result
+      try{result=await this.check({home:this.home,agent,cmd:command,signal,onStep})}
+      catch{result={steps:[{id:'start',name:'能启动',ok:false,message:'自检失败，请检查配置后重试。'}]}}
+      if(signal.aborted||this.get(id)?.hash!==hash||this.state[id]?.allowed!==hash)return
+      const {steps,canReadOnly,canResume,canImage,models}=result
+      this.persist(id,{allowed:hash,check:{hash,at:Date.now(),steps,canReadOnly,canResume,canImage,models}})
+    }).catch(()=>{}).finally(()=>{this.jobs.delete(id);this.changed(id)})
+    this.changed(id)
+  }
+  async close(){
+    this.closed=true
+    clearInterval(this.timer)
+    for(const job of this.jobs.values())job.controller.abort()
+    await Promise.allSettled([...this.jobs.values()].map(j=>j.done))
+  }
+}

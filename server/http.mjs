@@ -1,4 +1,5 @@
 import fs from 'node:fs'
+import {builtin} from './agents.mjs'
 import path from 'node:path'
 import {fileURLToPath} from 'node:url'
 import {createHmac,randomBytes} from 'node:crypto'
@@ -63,6 +64,9 @@ function full(i){
         const x=o.payload.item
         input=x.command??x.changes??x.arguments??x.tool??x.path
         output=x.aggregated_output??x.stdout??x.result??x.output
+      }else if(!builtin(i.provider)){
+        input=o.input
+        if(i.output_offset!=null)output=line(fd,i.output_offset).output
       }else{
         const call=o.tool_calls[Number(i.native_key.split(':c')[1])]
         input=call.args??call.arguments
@@ -87,7 +91,7 @@ export function api(db,chat,home){
     const msg='event: '+type+'\ndata: '+JSON.stringify(data,(_,v)=>mask(v))+'\n\n'
     for(const res of clients.keys())res.write(msg)
   }
-  const decisions=decisionsApi(db,emit)
+  const decisions=decisionsApi(db,emit,chat?.agents)
   const dataHome=home??(chat&&path.dirname(chat.settings.file))
   const memory=dataHome&&memoryApi(db,{home:dataHome,sourceHome:chat?.sourceHome,emit})
   // 外壳靠它认出这真是总管的后台，不是占了端口的别的程序：钥匙只在用户自己的文件夹里，不出这台机器
@@ -184,8 +188,9 @@ export function api(db,chat,home){
         route==='stop-all'&&!id?'stopAll':null
       const post=req.method==='POST'&&chat&&(comparePost||reviewPost||(
         route==='chats'&&!id?'create':route==='threads'&&['send','stop','branch','warm','group'].includes(action)?action:route==='runs'&&['undo','queue'].includes(action)?action:null))
+      const agentWrite=chat&&req.method==='POST'&&route==='agents'&&(!id&&!action||id&&['allow','key','check','remove'].includes(action))
       const settings=route==='settings'&&!id&&chat
-      if(!openPost&&!decisionWrite&&!scheduleWrite&&!memoryWrite&&!phone&&!post&&(req.method!=='PATCH'||!settings&&(route!=='threads'||!id||action)))return send(405)
+      if(!agentWrite&&!openPost&&!decisionWrite&&!scheduleWrite&&!memoryWrite&&!phone&&!post&&(req.method!=='PATCH'||!settings&&(route!=='threads'||!id||action)))return send(405)
       const chunks=[]
       let size=0
       for await(const chunk of req){
@@ -195,8 +200,13 @@ export function api(db,chat,home){
       }
       let body
       try{body=!size&&(phone||comparePost||reviewPost||post==='warm'||decisionWrite&&action==='delete'||scheduleWrite&&['run','pause','resume','delete'].includes(action))?{}:JSON.parse(Buffer.concat(chunks).toString())}catch(e){
+        if(agentWrite)return send(400,{message:'请提交 JSON 对象。'})
         if(settings)return send(400,{error:'bad_request',message:'设置内容的格式不对。'})
         throw e
+      }
+      if(agentWrite){
+        try{return send(...await chat.agents.request(id,action,body))}
+        catch(e){return send(e.status??500,{error:e.status?e.code:'agent_error',message:e.status?e.message:'保存失败，请检查文件权限。'})}
       }
       if(openPost){
         if(!body||typeof body!=='object'||Array.isArray(body)||typeof body.threadId!=='string'||!body.threadId.trim())return send(400,{error:'bad_request',message:'请提供会话编号。'})
@@ -429,12 +439,13 @@ export function api(db,chat,home){
     }
     if(route==='bark'&&!id&&chat)return send(200,bark.view())
     if(route==='settings'&&!id&&chat)return send(200,chat.settings.view())
-    if(['options','health'].includes(route)&&req.headers['x-ai-hub']!=='1')return send(403) // 会启动命令行，别的网页带不了这个头
+    if(['agents','options','health'].includes(route)&&req.headers['x-ai-hub']!=='1')return send(403) // 会启动命令行，别的网页带不了这个头
     if(route==='health'&&chat){
       const fresh=q.get('fresh')==='1',result=await chat.health(fresh)
       if(fresh)chat.members(true)
       return send(200,result)
     }
+    if(route==='agents'&&!id&&chat)return send(200,chat.agents.view())
     if(route==='options'&&chat)return send(200,await chat.options())
     if(route==='threads'&&action==='card'&&chat){
       try{
@@ -449,7 +460,7 @@ export function api(db,chat,home){
       const r=chat.view(id)
       return r?send(200,r):send(404)
     }
-    if(route==='quotas')return send(200,{members:chat?.members(),quotas:P('SELECT provider,pool,used_pct usedPct,resets_at resetsAt,max(taken_at) takenAt FROM quotas GROUP BY provider,pool').all()})
+    if(route==='quotas')return send(200,{members:chat?.members(),agents:chat?.agents.summary(),quotas:P('SELECT provider,pool,used_pct usedPct,resets_at resetsAt,max(taken_at) takenAt FROM quotas GROUP BY provider,pool').all()})
     send(404)
   }
   return {

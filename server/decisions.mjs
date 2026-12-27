@@ -3,7 +3,7 @@ import {uid,tx} from './db.mjs'
 import {HubError} from './snapshot.mjs'
 import {safe} from './card.mjs'
 
-const PROVIDERS=new Set(['claude','codex','antigravity'])
+import {builtin} from './agents.mjs'
 const bad=m=>new HubError(400,'bad_request',m)
 const conflict=m=>new HubError(409,'conflict',m)
 const notFound=m=>new HubError(404,'not_found',m)
@@ -30,7 +30,8 @@ export function decisionText(db,ids){
   return `【已定下的事 · ${rows.length} 条】\n这个项目已经定下的事（用户定的，照着来；觉得不合适先说，不要自己改）：\n${lines.join('\n')}\n【已定下的事到此】\n\n`
 }
 
-export function decisionsApi(db,emit){
+export function decisionsApi(db,emit,agents){
+  const known=id=>builtin(id)||agents?.known(id)
   const P=s=>db.prepare(s)
   const ONE=`SELECT d.*,t.title threadTitle,
     (SELECT ord FROM items WHERE id=d.item_id AND thread_id=d.thread_id) itemOrd,
@@ -86,7 +87,7 @@ export function decisionsApi(db,emit){
     const replaces=body.replaces==null||body.replaces===''?null:body.replaces
     if(replaces!==null&&typeof replaces!=='string')throw bad('要替代的决定编号不对。')
     const givenProvider=body.provider==null||body.provider===''?null:body.provider
-    if(givenProvider!==null&&!PROVIDERS.has(givenProvider))throw bad('不认识这个 AI。')
+    if(givenProvider!==null&&!known(givenProvider))throw bad('不认识这个 AI。')
     if(body.project!==undefined&&body.project!==null&&(typeof body.project!=='string'||body.project.length>500))throw bad('项目路径不对。')
 
     let created
@@ -106,7 +107,7 @@ export function decisionsApi(db,emit){
       let provider=givenProvider
       if(!provider&&thread){
         const author=itemId&&P('SELECT author FROM items WHERE id=? AND thread_id=?').get(itemId,threadId)?.author
-        provider=PROVIDERS.has(author)?author:PROVIDERS.has(thread.provider)?thread.provider:null
+        provider=known(author)?author:known(thread.provider)?thread.provider:null
       }
       const id=uid(),now=Date.now()
       P('INSERT INTO decisions(id,project,text,why,thread_id,item_id,provider,state,replaced_by,created_at,updated_at) VALUES(?,?,?,?,?,?,?,\'on\',NULL,?,?)')

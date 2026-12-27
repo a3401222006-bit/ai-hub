@@ -1,0 +1,198 @@
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import fs from 'node:fs'
+import path from 'node:path'
+import {createServer} from 'node:http'
+import {makeEnv,writeFile,waitUntil,rawRequest} from './helper.mjs'
+import {open,uid} from '../server/db.mjs'
+import {Agents,resolveCommand} from '../server/agents.mjs'
+import {Chat} from '../server/chat.mjs'
+import {api} from '../server/http.mjs'
+import {chooseReviewer} from '../server/review.mjs'
+
+const spec={id:'demo',name:'小白',kind:'acp',command:[process.execPath,'--version']}
+const result=(readonly=true)=>({steps:['start','reply','stop','resume','readonly'].map(id=>({id,name:id,ok:id!=='readonly'||readonly,message:''})),canReadOnly:readonly,models:[]})
+function setup(t,options={}){
+  const env=makeEnv(),events=[]
+  const agents=new Agents(env.home,{check:async()=>result(),emit:(...args)=>events.push(args),...options})
+  const file=path.join(agents.dir,'demo.json')
+  const update=s=>writeFile(file,JSON.stringify(s))
+  if(!options.keys)t.after(async()=>{await agents.close();env.cleanup()})
+  const allow=async()=>agents.request('demo','allow',{hash:agents.get('demo').hash})
+  const check=async()=>{
+    await agents.request('demo','check',{})
+    await agents.jobs.get('demo')?.done
+  }
+  return {env,agents,file,update,allow,check,events}
+}
+
+test('说明文件逐字段检查，坏文件和坏状态不影响其他家',t=>{
+  const {env,agents,file,update}=setup(t)
+  for(const patch of [{id:'ab'},{id:'claude'},{id:'jev'},{id:'x'},{id:'../ab'},{id:'UP'},{name:'x\nz'},{name:'x'.repeat(21)},
+    {kind:'unknown'},{command:'prog'},{command:[]},{command:['xx',null]},{command:Array(21).fill('x')},{command:['./a']},
+    {command:['a\0']},{readOnlyMode:true},{color:'red'},{about:'a'.repeat(41)},{other:1},{model:'x'},{login:[]},{home:42}]){
+    update({...spec,...patch})
+    const a=agents.get('demo')
+    assert.equal(a.state,'bad',JSON.stringify(patch))
+    assert.ok(a.message)
+  }
+  for(const baseUrl of ['http://remote.test','https://u:p@example.org','http://localhost.evil','https://example.org?','https://example.org#','file:///a']){
+    assert.throws(()=>agents.add({spec:{id:'url',name:'URL',kind:'openai',baseUrl,model:'x'}}),/baseUrl/)
+  }
+  writeFile(file,'{')
+  assert.equal(agents.get('demo').state,'bad')
+  writeFile(file,' '.repeat(16385))
+  assert.match(agents.get('demo').message,/16/)
+  writeFile(path.join(agents.dir,'xx.json'),'{')
+  update(spec)
+  writeFile(agents.file,'{')
+  assert.deepEqual(new Agents(env.home).list().map(a=>a.state).sort(),['bad','needs_allow'])
+  update({...spec,command:['no-such-ai-123456']})
+  assert.equal(agents.get('demo').state,'missing')
+})
+
+test('npm 包装器只取真实入口，参数按原样传递',t=>{
+  const {env}=setup(t),shim=path.join(env.root,'a.cmd'),js=path.join(env.root,'a b.cjs')
+  writeFile(js,'')
+  writeFile(shim,'@"%dp0%\\node.exe" "%dp0%\\a b.cjs" %*')
+  assert.deepEqual(resolveCommand([shim,'& echo 1']),[process.execPath,js,'& echo 1'])
+  writeFile(shim,'echo 不执行')
+  assert.equal(resolveCommand([shim]),undefined)
+})
+
+test('允许绑定完整命令，自检去重，改命令丢弃晚到的结果，关闭等退出',async t=>{
+  let count=0,stopped=false
+  const gate=Promise.withResolvers()
+  const {agents,allow,update,events}=setup(t,{async check({signal,onStep}){
+    count++
+    onStep(result().steps[0])
+    if(count===1)await gate.promise
+    else await new Promise(ok=>signal.addEventListener('abort',()=>setImmediate(()=>{stopped=true;ok()})))
+    return result()
+  }})
+  const a=agents.add({spec})
+  await assert.rejects(agents.request('demo','check',{}),{status:409})
+  await allow()
+  const run=()=>agents.request('demo','check',{})
+  await Promise.all([run(),run()])
+  assert.equal(count,1)
+  assert.equal(agents.get('demo').check.steps.length,1)
+  update({...spec,command:[process.execPath,'--help']})
+  gate.resolve()
+  await agents.jobs.get('demo').done
+  assert.equal(agents.get('demo').state,'needs_allow')
+  await assert.rejects(agents.request('demo','allow',{hash:a.hash}),{status:409})
+  await allow()
+  await run()
+  await agents.close()
+  assert.equal(stopped,true)
+  assert.ok(events.every(([type,data])=>type==='agents'&&data.id==='demo'))
+})
+
+async function rig(t){
+  const vault=new Map(),calls=[],secret='test-value-never-returned'
+  const keys={has:(_,id)=>vault.has(id),save:(_,id,k)=>vault.set(id,k),drop:(_,id)=>vault.delete(id),load:(_,id)=>vault.get(id)}
+  const {env,agents,file,update}=setup(t,{keys,check:async({agent})=>result(agent.readOnlyMode==='safe')})
+  const runner={models:async()=>[{id:'manual',name:'手选',efforts:[]}],async run(o){
+    calls.push(o)
+    if(!o.nativeId)o.onNative(uid())
+    o.live.text('好的')
+    return {done:Promise.resolve({status:'done'}),steer:()=>false,stop(){},kill(){}}
+  }}
+  const db=open(env.home),cli={claude:['fake'],codex:null,antigravity:null}
+  const chat=new Chat(db,{...env,agents,cli,runners:{claude:runner,acp:runner,openai:runner}})
+  chat.snaps.take=async()=>uid()
+  chat.snaps.diff=async()=>[]
+  const app=api(db,chat),server=createServer(app.handle)
+  t.after(async()=>{
+    await app.stop()
+    server.close()
+    server.closeAllConnections()
+    await chat.close()
+    db.close()
+    env.cleanup()
+  })
+  await new Promise(ok=>server.listen(0,'127.0.0.1',ok))
+  const req=async(route='',body,status=200,headers={'x-ai-hub':'1'})=>{
+    const res=await rawRequest(server.address().port,{method:body?'POST':'GET',path:'/api/'+route,body,headers})
+    assert.equal(res.text.includes(secret),false)
+    assert.equal(res.status,status,res.text.slice(0,200))
+    return res.json()
+  }
+  const add=async(spec)=>{
+    const {agent}=await req('agents',{spec},201)
+    await req('agents/'+spec.id+'/allow',{hash:agent.hash})
+    await req('agents/'+spec.id+'/check',{},202)
+    await waitUntil(()=>agents.get(spec.id)?.state==='ready')
+  }
+  return {chat,calls,agents,req,add,vault,secret,file,update,cwd:env.root}
+}
+
+test('加预设、允许、存删密钥和自检，接口与状态文件不泄密',async t=>{
+  const {req,agents,secret,vault}=await rig(t)
+  await req('agents',undefined,403,{})
+  await req('agents',{preset:'deepseek'},403,{})
+  await req('agents',{spec:{...spec,key:secret}},400)
+  const {agent}=await req('agents',{preset:'deepseek'},201)
+  await req('agents',{preset:'deepseek'},409)
+  assert.equal(agent.state,'needs_allow')
+  const {hash}=agent
+  const route='agents/deepseek/'
+  await req(route+'allow',{hash:'wrong'},409)
+  assert.equal((await req(route+'allow',{hash})).agent.state,'needs_key')
+  assert.equal((await req(route+'key',{key:secret})).agent.state,'needs_check')
+  assert.ok((await req(route+'check',{},202)).agent.busy)
+  await waitUntil(()=>agents.get('deepseek').state==='ready')
+  assert.equal((await req('agents')).agents[0].canReadOnly,true)
+  assert.ok(!fs.readFileSync(agents.file,'utf8').includes(secret))
+  assert.equal((await req(route+'key',{key:''})).agent.state,'needs_key')
+  assert.equal(vault.size,0)
+  await req(route+'key',{key:secret})
+  await req(route+'remove',{})
+  assert.equal(vault.size,0)
+  assert.ok(fs.existsSync(path.join(agents.dir,'removed','deepseek.json')))
+})
+
+test('单聊、群里按显示名点名、同题对比，换命令与移除后拒绝发送',async t=>{
+  const {req,chat,agents,calls,add,cwd,update}=await rig(t)
+  const input={...spec,readOnlyMode:'safe'}
+  await add(input)
+  assert.deepEqual((await req('quotas')).members,['claude','demo'])
+  chat.list=async id=>id==='demo'?[{id:'manual'}]:[]
+  assert.equal((await req('options')).providers.at(-1).id,'demo')
+  const b={cwd,text:'好',provider:'demo',model:'manual',auto:true,cmd:['wrong']}
+  const {threadId}=await req('chats',b,202)
+  await waitUntil(()=>!chat.active.size)
+  assert.deepEqual(calls[0].cmd,[process.execPath,'--version'])
+  assert.equal(calls[0].agent.name,spec.name)
+  assert.equal(calls[0].home,agents.home)
+  assert.equal(calls[0].auto,false)
+  assert.equal(calls[0].model,'manual')
+  await req('chats',{cwd,text:'@小白 说说',grp:{members:['claude','demo'],host:'claude'}},202)
+  await waitUntil(()=>!chat.active.size)
+  assert.equal(calls[1].provider,'demo')
+  await req('compares',{cwd,text:'比较',providers:['claude','demo']},202)
+  await waitUntil(()=>!chat.active.size)
+  assert.ok(calls.some(o=>o.provider==='demo'&&o.compare&&o.readOnly))
+  update({...input,command:[process.execPath,'--help']})
+  await req('threads/'+threadId+'/send',{text:'继续'},409)
+  await req('agents/demo/remove',{})
+  assert.equal((await req('threads/'+threadId+'/run')).runs.length,1)
+  await req('threads/'+threadId+'/send',{text:'继续'},409)
+  assert.equal(calls.length,4)
+})
+
+test('未通过只读步骤的只能执行，保存的角色在运行时回退',async t=>{
+  const {chat,req,cwd,add}=await rig(t)
+  await add(spec)
+  const roles=structuredClone(chat.settings.values.roles)
+  for(const key of ['advise','review','do'])roles[key].provider='demo'
+  assert.ok(chat.settings.patch({roles}))
+  assert.equal(chat.role('advise').provider,'claude')
+  assert.equal(chat.role('review').provider,'claude')
+  assert.equal(chat.role('do').provider,'demo')
+  assert.equal(chat.settings.values.roles.review.provider,'demo')
+  assert.equal(chooseReviewer('claude','auto',{demo:{canReadOnly:false,used:0}},70).reviewer,null)
+  const r=await req('compares',{cwd,text:'问题',providers:['claude','demo']},400)
+  assert.match(r.message,/小白.*只读/)
+})

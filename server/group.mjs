@@ -2,12 +2,12 @@ import {safe} from './card.mjs'
 import {used} from './auto.mjs'
 import {HubError} from './snapshot.mjs'
 
-const names={claude:'Claude',codex:'GPT',antigravity:'Gemini'}
-const ids=Object.keys(names)
-const identify=name=>ids.find(id=>names[id].toLowerCase()===name.toLowerCase())
+import {BUILTIN} from './agents.mjs'
+const defaults=Object.fromEntries(Object.entries(BUILTIN).map(([id,b])=>[id,b.name]))
+const identify=(names,name)=>Object.keys(names).find(id=>names[id].toLowerCase()===name.toLowerCase())
 const bad=message=>new HubError(400,'bad_group',message)
 
-export function mentions(text){
+export function mentions(text,names=defaults){
   const found=new Set()
   // 代码围栏没闭合时一直忽略到末尾，行内代码按相同长度的反引号配对。
   let fence
@@ -20,13 +20,15 @@ export function mentions(text){
     if(mark){fence=mark[1];return ''}
     return line
   }).join('\n').replace(/(?<!\x60)(\x60+)(?!\x60)[\s\S]*?(?<!\x60)\1(?!\x60)/g,' ')
-  for(const m of plain.matchAll(/(?<![\w./@-])@(Claude|GPT|Gemini)(?![\w./-])/gi))found.add(identify(m[1]))
+  const choices=Object.values(names).sort((a,b)=>b.length-a.length).map(RegExp.escape)
+  const pattern=new RegExp('(?<![\\w./@-])@('+choices.join('|')+')(?![\\w./-])','gi')
+  for(const m of plain.matchAll(pattern))found.add(identify(names,m[1]))
   return [...found]
 }
 
 export function validate(chat,g,old){
   const {members,host}=g??{}
-  if(!Array.isArray(members)||members.length<2||members.some(id=>!ids.includes(id))||new Set(members).size!==members.length)
+  if(!Array.isArray(members)||members.length<2||members.some(id=>!chat.agents.known(id)&&!old?.members.includes(id))||new Set(members).size!==members.length)
     throw bad('群聊至少选两家，每家只能选一次。')
   if(!members.includes(host))throw bad('请从群成员里选主持人。')
   for(const id of members)if(!old?.members.includes(id))chat.cmd(id)
@@ -34,7 +36,7 @@ export function validate(chat,g,old){
 }
 
 export function route(chat,grp,b){
-  const list=mentions(b.text)
+  const names=chat.agents.names(),list=mentions(b.text,names)
   if(!list.length)list.push(grp.host)
   for(const id of list){
     if(!grp.members.includes(id))throw bad(names[id]+' 不在群里。')
@@ -46,16 +48,17 @@ export function route(chat,grp,b){
   return {...b,provider:list[0],role:null,model:null,effort:null,grp,to:list[0],relay,tail}
 }
 
-export function rules(grp){
+export function rules(grp,names=defaults){
   return '群里有 '+grp.members.map(id=>names[id]).join('、')+'，由 '+names[grp.host]+' 主持。直接回答，不要客套，没必要别叫人。确需其他成员接力时，只在最后一个非空行写【@成员名】一句话交代，不能叫自己。'
 }
 
 export function relay(chat,run,answer){
   const {grp,relay,provider}=run.o
   if(relay.multi||!answer)return
-  const m=/^【@(Claude|GPT|Gemini)】(.+)$/i.exec(answer.trimEnd().split('\n').at(-1))
+  const names=chat.agents.names()
+  const m=/^【@(.+?)】(.+)$/i.exec(answer.trimEnd().split('\n').at(-1))
   if(!m||!m[2].trim())return
-  const to=identify(m[1])
+  const to=identify(names,m[1])
   if(to===provider||!grp.members.includes(to))return
   if(relay.n>=3)return '已接力 3 次，等你说话'
   try{chat.cmd(to)}catch{return names[to]+' 没装，无法接力，等你说话。'}

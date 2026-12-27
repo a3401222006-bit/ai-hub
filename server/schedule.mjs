@@ -3,8 +3,7 @@ import {uid,tx} from './db.mjs'
 import {HubError} from './snapshot.mjs'
 import {mask} from './mask.mjs'
 
-const PROVIDERS=new Set(['claude','codex','antigravity'])
-const NAME={claude:'Claude',codex:'GPT',antigravity:'Gemini'}
+import {builtin} from './agents.mjs'
 const TIME=/^(?:[01]\d|2[0-3]):[0-5]\d$/
 const GRACE_MS=10*60000
 const TICK_MS=20000
@@ -228,7 +227,7 @@ export class Schedules{
   }
   checkModel(model,effort){
     let m=model==null||model===''?null:model
-    if(m!==null&&(typeof m!=='string'||!/^\w[\w.:[\]-]{0,79}$/.test(m)))throw bad('模型名不对。')
+    if(m!==null&&(typeof m!=='string'||!/^\w[\w.:[\]/@-]{0,79}$/.test(m)))throw bad('模型名不对。')
     let ef=effort==null||effort===''?null:effort
     if(ef!==null&&(typeof ef!=='string'||!/^[a-z]{1,10}$/.test(ef)))throw bad('强度不对。')
     if(!m||m==='auto')ef=null
@@ -244,7 +243,7 @@ export class Schedules{
     if(typeof body.text!=='string')throw bad('任务内容不能为空。')
     const text=body.text.trim()
     if(!text||len(text)>10000)throw bad('任务内容要写 1 到 10000 字。')
-    if(typeof body.provider!=='string'||!PROVIDERS.has(body.provider))throw bad('请选择正确的 AI。')
+    if(typeof body.provider!=='string'||!this.chat.agents.known(body.provider))throw bad('请选择正确的 AI。')
     const [model,effort]=this.checkModel(body.model,body.effort)
     const cwd=this.chat.dir(body.cwd)
     const now=this.now()
@@ -290,7 +289,7 @@ export class Schedules{
       }
       let nextProvider=row.provider
       if('provider' in body){
-        if(typeof body.provider!=='string'||!PROVIDERS.has(body.provider))throw bad('请选择正确的 AI。')
+        if(typeof body.provider!=='string'||!this.chat.agents.known(body.provider))throw bad('请选择正确的 AI。')
         nextProvider=body.provider
         sets.push('provider=?');vals.push(nextProvider)
       }
@@ -363,7 +362,7 @@ export class Schedules{
   runNow(id,body={}){
     if(body&&typeof body!=='object'||Array.isArray(body))throw bad('请求格式不对。')
     if(Object.keys(body||{}).some(k=>k!=='provider'))throw bad('包含不认识的字段。')
-    if(body?.provider!=null&&body.provider!==''&&(typeof body.provider!=='string'||!PROVIDERS.has(body.provider)))
+    if(body?.provider!=null&&body.provider!==''&&(typeof body.provider!=='string'||!this.chat.agents.known(body.provider)))
       throw bad('请选择正确的 AI。')
     const row=this.sql('SELECT * FROM schedules WHERE id=?').get(id)
     if(!row)throw notFound('找不到这个定时任务。')
@@ -428,8 +427,9 @@ export class Schedules{
     this.drain()
   }
   lowQuota(provider){
+    if(!builtin(provider))return ""
     const pct=quotaUsed(this.chat.db,provider,this.now())
-    return pct>=this.chat.settings.values.lowQuota?`${NAME[provider]} 额度到 ${Math.round(pct)}% 了`:''
+    return pct>=this.chat.settings.values.lowQuota?`${this.chat.agents.names()[provider]} 额度到 ${Math.round(pct)}% 了`:''
   }
   // 电脑换了时区：「每天 8:30」按新地方的钟重算；隔几小时的和一次性的不动
   follow(){
@@ -498,8 +498,8 @@ export class Schedules{
         try{this.sql('UPDATE schedule_runs SET thread_id=? WHERE id=?').run(threadId,job.runId)}catch{}
       }
       const pickOpts=job.model==='auto'
-        ?c.pick({text:job.text,images:[],auto:true})
-        :c.pick({text:job.text,images:[],model:job.model,effort:job.effort})
+        ?c.pick({provider:job.provider,text:job.text,images:[],auto:true})
+        :c.pick({provider:job.provider,text:job.text,images:[],model:job.model,effort:job.effort})
       setTimer()
       chatRun=await c.start({
         scheduleId:job.scheduleId,

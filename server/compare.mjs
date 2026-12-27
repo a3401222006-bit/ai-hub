@@ -1,3 +1,4 @@
+import {external} from './agents.mjs'
 import path from 'node:path'
 import {uid,tx,event} from './db.mjs'
 import {HubError} from './snapshot.mjs'
@@ -27,7 +28,8 @@ export class Compares{
   create({providers,text,images=[],cwd}){
     const c=this.chat
     if(!Array.isArray(providers)||providers.length<2||providers.length>3||new Set(providers).size!==providers.length||
-      providers.some(p=>typeof p!=='string'||!['claude','codex','antigravity'].includes(p)))throw bad('请选两到三家，每家只能选一次。')
+      providers.some(p=>typeof p!=='string'||!c.agents.known(p)))throw bad('请选两到三家，每家只能选一次。')
+    for(const p of providers)if(external(p))c.agents.ready(p,true)
     const b={text,images}
     this.check(b,c.attachDir)
     cwd=c.dir(cwd)
@@ -52,7 +54,7 @@ export class Compares{
     try{
       const fresh=c.register(threadId,{text:b.text,provider},cwd,now,'compare')
       const start=c.start({compare:id,readOnly:true,threadId,provider,cwd,cmd:c.cmd(provider),fresh,
-        ...c.pick({...b,auto:c.settings.values.autoPick})})
+        ...c.pick({...b,provider,auto:c.settings.values.autoPick})})
       start.catch(e=>this.failure(id,threadId,e))
     }catch(e){this.failure(id,threadId,e)}
   }
@@ -113,6 +115,7 @@ export class Compares{
     if(b.threadId!==undefined&&b.threadId!==threadId)throw busy('这一家刚重新答过，先看看新的回答。')
     if(action==='stop'){this.stop(id,provider);return [200,{}]}
     if(action==='retry'){
+      if(external(provider))this.chat.agents.ready(provider,true)
       if(!failed(m.status)||m.picked)throw busy('只能重试出错或停下来的那一家。')
       const next=uid(),body={text:row.question,images:JSON.parse(row.images)}
       this.check(body,this.chat.attachDir)
