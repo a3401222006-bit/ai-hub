@@ -2,7 +2,7 @@
 // 真正的选择仍存在藏起来的下拉框里，这里只负责显示和点选，免得两边各记一份。
 import { face } from './faces.js';
 
-const EFFORT = { minimal: '最低', low: '低', medium: '中', high: '高', xhigh: '很高', max: '最高' };
+const EFFORT = { off: '关', minimal: '最低', low: '低', medium: '中', high: '高', xhigh: '很高', max: '最高' };
 const MODES = { steer: '加进它正在做的这一轮', queue: '等这一轮做完再发', interrupt: '停下这一轮，马上做新的' };
 const MODEL_NOTE = { auto: '看问题难不难，自己挑', '': '用它平时用的那个' };
 export const GOOD_AT = { claude: '想清楚，拿主意', codex: '照着做，查得严', antigravity: '出点子，看得广' };

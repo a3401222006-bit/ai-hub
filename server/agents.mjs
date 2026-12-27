@@ -16,6 +16,7 @@ export const builtin=id=>typeof id==='string'&&Object.hasOwn(BUILTIN,id)
 const reserved=new Set('jev user peer system hub group compare all review'.split(' '))
 export const external=id=>typeof id==='string'&&/^[a-z][a-z0-9-]{1,23}$/.test(id)&&!builtin(id)&&!reserved.has(id)
 const presets=[
+  ['dsh','DeepSeek Harness','dsh --profile acp','@deepseek-ai/dsh','dsh web'],
   ['grok','Grok','grok agent stdio','@xai-official/grok','grok login'],
   ['qwen','Qwen Code','qwen --acp','@qwen-code/qwen-code','qwen'],
   ['kimi','Kimi Code','kimi acp','@moonshot-ai/kimi-code','kimi'],
@@ -23,6 +24,7 @@ const presets=[
   ['opencode','OpenCode','opencode acp','opencode-ai','opencode auth login'],
   ['codebuddy','CodeBuddy','codebuddy --acp','@tencent-ai/codebuddy-code','codebuddy']
 ].map(([id,name,cmd,pkg,login])=>({id,name,kind:'acp',command:cmd.split(' '),install:'npm install -g '+pkg,login}))
+presets[0].readOnlyEnv={DSH_PERMISSION_MODE:'read-only'}
 presets.push({id:'deepseek',name:'DeepSeek',kind:'openai',baseUrl:'https://api.deepseek.com',model:'deepseek-chat',
   about:'只能聊天和对比，碰不到电脑里的文件',home:'https://platform.deepseek.com/api_keys'})
 
@@ -36,10 +38,10 @@ function validate(s,id){
   if(typeof s.name!=='string'||!s.name.trim()||[...s.name].length>20||/[\r\n\u2028\u2029]/.test(s.name))throw bad('name 要写 1–20 个字，不能换行。')
   if(!['acp','openai'].includes(s.kind))throw bad('kind 只能填 acp 或 openai。')
   const acp=s.kind==='acp'
-  const fields=['id','name','kind','color','about','install','login','home',...acp?['command','readOnlyMode','writeMode']:['baseUrl','model','models']]
+  const fields=['id','name','kind','color','about','install','login','home',...acp?['command','readOnlyMode','writeMode','readOnlyEnv']:['baseUrl','model','models']]
   for(const k of Object.keys(s)){
     if(!fields.includes(k))throw bad('不认识字段 '+k+'。')
-    if(!['command','models'].includes(k)&&typeof s[k]!=='string')throw bad(k+' 要写成字符串。')
+    if(!['command','models','readOnlyEnv'].includes(k)&&typeof s[k]!=='string')throw bad(k+' 要写成字符串。')
   }
   if('color' in s&&!/^#[a-f\d]{6}$/i.test(s.color))throw bad('color 要写成 #rrggbb。')
   if('about' in s&&[...s.about].length>40)throw bad('about 最多写 40 个字。')
@@ -47,6 +49,10 @@ function validate(s,id){
     if(!strings(s.command)||!s.command[0]?.trim()||s.command.length>20)throw bad('command 要写 1–20 个字符串，第一个是程序。')
     const bin=s.command[0]
     if(/^[\\/]{2}/.test(bin))throw bad('command 不能指向网络上的共享文件夹。')
+    const env=s.readOnlyEnv
+    if(env!==undefined&&(!env||typeof env!=='object'||Array.isArray(env)||!Object.keys(env).length||Object.keys(env).length>5||
+      Object.entries(env).some(([k,v])=>!/^[A-Z][A-Z0-9_]{1,60}$/.test(k)||/^(PATH|NODE_|LD_|DYLD_|ELECTRON_|COMSPEC|SYSTEMROOT)/.test(k)||typeof v!=='string'||!/^[\w.-]{1,60}$/.test(v))))
+      throw bad('readOnlyEnv 要写成 1–5 个大写变量名和简单的值，不能改系统变量。')
     if(!path.isAbsolute(bin)&&(/[\\/:]/.test(bin)||bin==='.'||bin==='..'))throw bad('command 第一个要写程序名或绝对路径。')
   }else{
     try{
@@ -66,6 +72,10 @@ export function resolveCommand([bin,...args]){
   if(!f||!file(f))return
   if(/\.cmd$/i.test(f)){
     const shim=fs.readFileSync(f,'utf8')
+    if(/ELECTRON_RUN_AS_NODE=1/.test(shim)){ // 桌面软件自带的命令行：要先设变量再启动，只能交给系统的 cmd；路径和参数里有特殊符号的不收
+      if([f,...args].some(x=>/[&|<>^%!"()\r\n]/.test(x)))return
+      return [path.join(process.env.SystemRoot??'C:\\Windows','System32','cmd.exe'),'/d','/c',f,...args]
+    }
     const targets=shim.matchAll(/%(?:dp0%|~dp0)[\\/]?([^"\r\n%]*?\.(?:[cm]?js|exe))(?="|\s|$)/gi)
     const match=[...targets].find(m=>!/^node\.exe$/i.test(m[1]))
     if(!match)return
@@ -141,10 +151,10 @@ export class Agents{
     if(!entry)return
     const {agent:a}=entry
     if(!a)return {id,name:id,state:'bad',message:entry.message,command:[],hash:null,hasKey:false,busy:false,canReadOnly:false,check:null}
-    const {kind,readOnlyMode,writeMode,baseUrl,models,...info}=a
+    const {kind,readOnlyMode,writeMode,readOnlyEnv,baseUrl,models,...info}=a
     let command
     try{command=kind==='acp'?resolveCommand(a.command):[]}catch{}
-    const hash=command&&createHash('sha256').update(JSON.stringify({kind,command,readOnlyMode,writeMode,baseUrl})).digest('hex')
+    const hash=command&&createHash('sha256').update(JSON.stringify({kind,command,readOnlyMode,writeMode,readOnlyEnv,baseUrl})).digest('hex')
     const saved=this.state[id],hasKey=kind==='openai'&&saved?.keyFor===baseUrl&&!!this.keys?.has(this.home,id)
     const job=this.jobs.get(id),busy=!!job&&job.hash===hash&&!job.controller.signal.aborted
     const result=busy?job:saved?.check
@@ -152,7 +162,7 @@ export class Agents{
     const passed=check&&check.steps[0]?.id==='start'&&check.steps[0].ok===true&&check.steps[1]?.id==='reply'&&check.steps[1].ok===true
     const state=!command?'missing':saved?.allowed!==hash?'needs_allow':kind==='openai'&&!local(baseUrl)&&!hasKey?'needs_key':!passed||busy?'needs_check':'ready'
     const canReadOnly=kind==='openai'||!!check?.steps.some(step=>step?.id==='readonly'&&step.ok===true)
-    return {...info,kind,baseUrl,command:command??[],hash:hash??null,state,message:messages[state],hasKey,busy,canReadOnly,check}
+    return {...info,kind,baseUrl,readOnlyEnv,command:command??[],hash:hash??null,state,message:messages[state],hasKey,busy,canReadOnly,check}
   }
   names(){
     this.scan()

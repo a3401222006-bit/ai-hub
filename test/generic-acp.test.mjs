@@ -72,3 +72,17 @@ test('自检取消会清理进程',async t=>{
   const r=await check({...o,signal:AbortSignal.timeout(300)})
   assert.deepEqual(r.steps.map(x=>x.ok),[false,null,null,null,null])
 })
+test('靠环境变量定只读：另起进程；怪编号的模型换成普通写法；强度可调',async t=>{
+  const o=fixture(t,'env')
+  o.agent.readOnlyEnv={FAKE_RO:'read-only'}
+  assert.deepEqual(await acp.models(o),[{id:'a/one',name:'One',efforts:['off','high']},{id:'a/two',name:'Two',efforts:['off','high']}])
+  assert.equal(await o.ask({text:'state',model:'a/two',effort:'off'}),'["a","two"] off -')
+  assert.equal(await o.ask({text:'state'}),'["a","one"] high -')
+  assert.equal(await o.ask({text:'state',readOnly:true}),'["a","one"] high read-only')
+  assert.equal(await o.ask({text:'state'}),'["a","one"] high -')
+})
+test('默认模型中途下架：接着用现在的，不报错',async t=>{
+  const o=fixture(t,'env','gone')
+  assert.equal(await o.ask({text:'state',model:'a/two'}),'["a","two"] high -')
+  assert.equal(await o.ask({text:'state'}),'["a","two"] high -')
+})

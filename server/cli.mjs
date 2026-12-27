@@ -68,8 +68,8 @@ export async function childEnv(){
   }
   return env
 }
-export async function launch(cmd,args,cwd){
-  const p=spawn(cmd[0],[...cmd.slice(1),...args],{cwd,env:await childEnv(),windowsHide:true,detached:!win,stdio:['pipe','pipe','pipe']})
+export async function launch(cmd,args,cwd,env){
+  const p=spawn(cmd[0],[...cmd.slice(1),...args],{cwd,env:{...await childEnv(),...env},windowsHide:true,detached:!win,stdio:['pipe','pipe','pipe']})
   let tail=''
   p.stderr.on('data',d=>{tail=(tail+d).slice(-2000)})
   p.stdin.on('error',()=>{})

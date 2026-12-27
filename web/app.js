@@ -999,7 +999,7 @@ function headMoods(act) {
   }
   setMood(f, who, mood, act?.runId || '');
 }
-const EFFORT = { low: '低', medium: '中', high: '高', xhigh: '很高', max: '最高' };
+const EFFORT = { off: '关', low: '低', medium: '中', high: '高', xhigh: '很高', max: '最高' };
 function modelNote(run) {
   const name = [run.model ? modelName(run.model) : '默认模型', EFFORT[run.effort] || run.effort].filter(Boolean).join(' · ');
   const show = S.thread?.providers?.length > 1 || run.role || S.thread?.role || S.run?.runs?.some(r => r.role);

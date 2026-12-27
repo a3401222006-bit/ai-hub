@@ -7,7 +7,8 @@ import {read,writer,history} from '../talks.mjs'
 
 const kinds=new Set()
 const kindOf=({agent})=>'acp:'+agent.id
-const keyOf=({cmd,cwd})=>JSON.stringify([cmd,[],cwd])
+const envOf=({agent,readOnly})=>readOnly&&agent.readOnlyEnv||undefined // 有的 AI 靠启动时的环境变量定只读，要另起进程
+const keyOf=o=>JSON.stringify([o.cmd,[],o.cwd,...envOf(o)?[envOf(o)]:[]])
 function login(agent){
   return new Error(agent.name+' 还没登录'+(agent.login?'，请先运行 '+agent.login:'，请先登录再试'))
 }
@@ -24,10 +25,11 @@ async function call(e,method,params){
     throw err
   }finally{clearTimeout(timer)}
 }
-function open({agent,cmd,cwd}){
+function open(o){
+  const {agent,cmd,cwd}=o
   const kind=kindOf({agent})
   kinds.add(kind)
-  return pool.open(kind,{cmd,args:[],cwd,idleMs:300000,init:async e=>{
+  return pool.open(kind,{cmd,args:[],cwd,env:envOf(o),idleMs:300000,init:async e=>{
     e.agent=agent
     const kill=e.kill
     e.kill=()=>{
@@ -59,8 +61,14 @@ const option=(s,category)=>s.configOptions?.find(x=>x.category===category)
 function choices(s,category){
   const c=option(s,category)
   const list=c?c.options.flatMap(x=>x.options??[x]):category==='model'?s.models?.availableModels:s.modes?.availableModes
-  return (list??[]).map(x=>({id:x.value??x.modelId??x.id,name:x.name??x.value??x.modelId??x.id,efforts:[]}))
+  const efforts=category==='model'&&option(s,'thought_level')?choices(s,'thought_level').map(x=>x.raw).filter(x=>/^[a-z]{1,10}$/.test(x)):[]
+  return (list??[]).map(x=>{
+    const raw=x.value??x.modelId??x.id
+    return {id:category==='model'?plain(raw):raw,raw,name:x.name??raw,efforts}
+  })
 }
+// 有的编号是 ["a","b"] 这种，界面和存档只认普通写法，发回去时再换成原样
+const plain=v=>/^\w[\w.:[\]/@-]{0,79}$/.test(v)?v:String(v).replace(/[^\w.:@/-]+/g,'/').replace(/^\W+|\W+$/g,'').slice(0,80)
 const current=(s,k)=>option(s,k)?.currentValue??(k==='mode'?s.modes?.currentModeId:s.models?.currentModelId)
 async function set(e,s,k,value){
   const sessionId=s.sessionId,c=option(s,k)
@@ -68,20 +76,25 @@ async function set(e,s,k,value){
     const r=await call(e,'session/set_config_option',{sessionId,configId:c.id,value})
     if(r.configOptions){
       s.configOptions=r.configOptions
-      if(current(s,k)!==value)throw new Error('切换'+(k==='mode'?'模式':'模型')+'失败，请检查说明文件')
+      if(current(s,k)!==value)throw new Error('切换'+(k==='mode'?'模式':k==='model'?'模型':'强度')+'失败，请检查说明文件')
     }else c.currentValue=value
   }else await call(e,'session/set_'+k,{sessionId,[k+'Id']:value})
 }
-async function configure(e,s,{readOnly,model,agent}){
+async function configure(e,s,{readOnly,model,effort,agent}){
   if(model||s.changedModel){
-    const wanted=model||s.initialModel
+    const wanted=model?choices(s,'model').find(x=>x.id===model||x.raw===model)?.raw??model:s.initialModel
     if(!wanted)throw new Error('无法恢复默认模型，请新开会话')
-    await set(e,s,'model',wanted)
-    s.changedModel=!!model
+    if(model||choices(s,'model').some(x=>x.raw===wanted)){ // 原来的默认模型可能已经不在名单里了，那就留着现在这个
+      await set(e,s,'model',wanted)
+      s.changedModel=!!model
+    }
   }
+  const level=option(s,'thought_level')&&(effort||s.initialEffort)
+  if(level&&level!==current(s,'thought_level')&&choices(s,'thought_level').some(x=>x.raw===level))await set(e,s,'thought_level',level)
   const modes=choices(s,'mode')
   const safe=agent.readOnlyMode??['plan','read-only','readonly','read_only','ask'].map(id=>modes.find(x=>x.id.toLowerCase()===id)?.id).find(Boolean)
-  if(readOnly&&!safe)throw new Error('这家没有只读模式')
+  if(readOnly&&!safe&&!agent.readOnlyEnv)throw new Error('这家没有只读模式')
+  if(readOnly&&!safe)return
   const mode=readOnly?safe:agent.writeMode??s.initialMode
   if(mode&&(readOnly||agent.writeMode||s.wasReadOnly||current(s,'mode')!==mode))await set(e,s,'mode',mode)
   else if(!mode&&s.wasReadOnly)throw new Error('无法恢复可写模式，请填写 writeMode')
@@ -108,6 +121,7 @@ async function setup(e,o){
   }
   s.initialMode=current(s,'mode')
   s.initialModel=current(s,'model')
+  s.initialEffort=current(s,'thought_level')
   return {s,prefix,fresh}
 }
 export async function models(o){
@@ -123,7 +137,7 @@ export async function models(o){
     await e.ready
     const s=await call(e,'session/new',{cwd,mcpServers:[]})
     o.capabilities && Object.assign(o.capabilities,{canImage:!!e.caps.promptCapabilities?.image})
-    return choices(s,'model')
+    return choices(s,'model').map(({raw,...x})=>x)
   }finally{
     signal?.removeEventListener('abort',abort)
     if(e){e.kill();await e.p.exited}
@@ -198,7 +212,7 @@ function prompt(e,t,s,o,w,parts){
       const u=t.usage
       if(u&&(u.inputTokens!=null||u.input_tokens!=null||u.input!=null)){
         const cache=u.cachedReadTokens??u.cachedInputTokens??u.cached_input_tokens??u.cache??0
-        w.put({type:'usage',id:w.id,model:o.model||current(s,'model')||'',input:Math.max(0,(u.inputTokens??u.input_tokens??u.input)-cache),cache,output:u.outputTokens??u.output_tokens??u.output??0})
+        w.put({type:'usage',id:w.id,model:o.model||plain(current(s,'model')||''),input:Math.max(0,(u.inputTokens??u.input_tokens??u.input)-cache),cache,output:u.outputTokens??u.output_tokens??u.output??0})
       }
     }catch(err){result={status:'error',error:err.message}}
     result=w.finish(result)
@@ -215,6 +229,7 @@ export async function run(o){
   const e=pool.take(kind,x=>x.key!==key?0:x.sessions.has(nativeId)?2:1)??await pool.adopt(kind,key)??await open(o)
   const t=pool.mkTurn(e,{stopped:false})
   try{
+    if(agent.readOnlyEnv&&nativeId)await pool.drop(kind,x=>x!==e&&x.sessions.has(nativeId)) // 换只读或可写时，旧进程先放开这个会话
     t.request=({method})=>method==='session/request_permission'?{result:{outcome:{outcome:'cancelled'}}}:{error:{code:-32601,message:'not supported'}}
     onProc?.(t.proxy)
     await e.ready

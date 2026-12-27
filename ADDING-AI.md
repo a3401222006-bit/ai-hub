@@ -60,6 +60,7 @@
 | `kind` | 是 | `acp` 或 `openai` |
 | `command` | acp 必填 | 字符串数组：第一个是程序名（能在 PATH 找到）或完整路径，后面一个参数占一格。不经过命令行外壳，所以不能写 `&&`、`>`、`%变量%` |
 | `readOnlyMode` | 否 | 它自己的「只看不改」模式编号，如 `plan`。不写时总管会找 plan、read-only、ask 这类 |
+| `readOnlyEnv` | 否 | 有的 AI 靠启动时的环境变量定只读，写在这里，如 `{"DSH_PERMISSION_MODE": "read-only"}`。只在只读任务里加上 |
 | `writeMode` | 否 | 它自己的可写模式编号。不写就用它默认的 |
 | `baseUrl` | openai 必填 | 总管会请求 `baseUrl + "/chat/completions"`。要 https；本机的（127.0.0.1、localhost）可以用 http |
 | `model` | openai 必填 | 默认模型 |

@@ -11,11 +11,11 @@ const sleep=ms=>new Promise(r=>setTimeout(r,ms))
 export const stamp=f=>{try{const s=fs.statSync(f);return s.size+':'+s.mtimeMs}catch{return null}}
 
 // 起一个新进程，握手在 e.ready 里。e.turn 是「当前这一轮」，通知和请求都只发给它
-export async function open(kind,{cmd,args,cwd,idleMs,init}){
+export async function open(kind,{cmd,args,cwd,env,idleMs,init}){
   const g=gens[kind]??=0
-  const t0=Date.now(),p=await launch(cmd,args,cwd)
+  const t0=Date.now(),p=await launch(cmd,args,cwd,env)
   if(process.env.AIHUB_RPC_TRACE)console.error(`[rpc] ${kind} spawn ${Date.now()-t0}ms`)
-  const e={kind,cmd:JSON.stringify(cmd),args:JSON.stringify(args),key:JSON.stringify([cmd,args,cwd]),idleMs,p,busy:true,closing:false,dead:false,turn:null,timer:null,idleAt:0,settled:Promise.resolve(),sessions:new Map()}
+  const e={kind,cmd:JSON.stringify(cmd),args:JSON.stringify(args),key:JSON.stringify([cmd,args,cwd,...env?[env]:[]]),idleMs,p,busy:true,closing:false,dead:false,turn:null,timer:null,idleAt:0,settled:Promise.resolve(),sessions:new Map()}
   e.cwd=cwd;all.add(e)
   const c=rpc(p,{onRequest:m=>e.turn?.request?.(m)??{error:{code:-32601,message:'not supported'}},onNotify:(m,x)=>e.turn?.notify?.(m,x)})
   e.c={notify:c.notify,call:async(m,x)=>{

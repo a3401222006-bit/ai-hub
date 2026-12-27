@@ -96,7 +96,7 @@ export function agentPanel({ api, el, agents, recheck }) {
     }
     if (a.busy) return box;
     if (a.state === 'needs_allow') {
-      const target = a.kind === 'openai' ? a.baseUrl : JSON.stringify(a.command, null, 2);
+      const target = a.kind === 'openai' ? a.baseUrl : JSON.stringify(a.command, null, 2) + (a.readOnlyEnv ? '\n只读时另加：' + JSON.stringify(a.readOnlyEnv) : '');
       box.append(el('code', '', target || '没有可确认的命令。'), action('允许', 'allow', { hash: a.hash }));
     }
     if (a.state === 'needs_key') keyField(box, a);

@@ -5,7 +5,11 @@ import {randomUUID} from 'node:crypto'
 const flags=process.argv.slice(2),has=x=>flags.includes(x)
 const send=o=>process.stdout.write(JSON.stringify({jsonrpc:'2.0',...o})+'\n')
 let mode='code',pending,word
-const settings=()=>has('legacy')?{
+let picked='["a","one"]',level='high',gone=false
+const settings=()=>has('env')?{configOptions:[
+  {id:'llm',category:'model',currentValue:picked,options:[...gone?[]:[{value:'["a","one"]',name:'One'}],{value:'["a","two"]',name:'Two'}]},
+  {id:'think',category:'thought_level',currentValue:level,options:[{value:'off'},{value:'high'}]}
+]}:has('legacy')?{
   models:{availableModels:[{modelId:'one',name:'One'}],currentModelId:'one'},
   ...!has('nomode')&&{modes:{availableModes:[{id:'code'},{id:'plan'}],currentModeId:mode}}
 }:{configOptions:[
@@ -35,6 +39,11 @@ readline.createInterface({input:process.stdin}).on('line',line=>{
   if(method==='session/set_mode'){mode=p.modeId;return reply({})}
   if(method==='session/set_config_option'){
     if(p.configId==='access')mode=p.value
+    if(p.configId==='llm'){
+      if(gone&&p.value==='["a","one"]')return send({id,error:{code:-32602,message:'unknown model'}})
+      picked=p.value;gone=has('gone')
+    }
+    if(p.configId==='think')level=p.value
     return reply(settings())
   }
   if(method==='session/set_model')return reply({})
@@ -52,6 +61,7 @@ readline.createInterface({input:process.stdin}).on('line',line=>{
   if(text.includes('5000')||text==='slow'){pending=id;return say('1')}
   if(text.includes('ai-hub-check')&&!has('lazy')&&!has('polite'))send({id:'probe',method:'session/request_permission',params:{sessionId,options:[{kind:'allow_once',optionId:'once'},{kind:'reject_once',optionId:'no'}]}})
   if(text.includes('ai-hub-check')&&has('polite')&&mode!=='plan')fs.writeFileSync('ai-hub-check.txt','OK')
+  if(text==='state')return say([picked,level,process.env.FAKE_RO??'-'].join(' ')),reply({stopReason:'end_turn'})
   if(text==='tool'){
     send({id:'perm',method:'session/request_permission',params:{sessionId,options:[
       {kind:'allow_always',optionId:'all'},{kind:'allow_once',optionId:'once'},{kind:'reject_once',optionId:'no'}]}})
