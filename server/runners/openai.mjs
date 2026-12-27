@@ -69,9 +69,10 @@ async function stream(request,body,signal,pulse,turn,images){
     }
   }
   for await(const chunk of r.body.pipeThrough(new TextDecoderStream())){
-    pulse()
     const lines=(pending+chunk).split(/\r?\n/)
     pending=lines.pop()
+    if(pending.length>8e6)throw new Error()
+    if(lines.some(l=>l.startsWith('data:')))pulse() // 只发空行、注释不算有进展
     for(const line of lines)if(event(line))return {status:'done'}
   }
   if(event(pending)||finished)return {status:'done'}

@@ -19,6 +19,7 @@ readline.createInterface({input:process.stdin}).on('line',line=>{
   const sessionId=p.sessionId
   const update=u=>send({method:'session/update',params:{sessionId,update:u}})
   const say=text=>update({sessionUpdate:'agent_message_chunk',content:{type:'text',text}})
+  if(result&&id==='probe')return
   if(result)return fs.appendFileSync('permissions',result.outcome.optionId??'cancelled')
   if(has('hang'))return
   if(method==='initialize')return reply({protocolVersion:has('bad')?2:1,agentCapabilities:{loadSession:!has('noload'),promptCapabilities:{image:true}}})
@@ -49,6 +50,7 @@ readline.createInterface({input:process.stdin}).on('line',line=>{
   const token=text.match(/[a-f0-9]{20}/)?.[0]
   if(token){word=token;fs.writeFileSync(sessionId,word)}
   if(text.includes('5000')||text==='slow'){pending=id;return say('1')}
+  if(text.includes('ai-hub-check')&&!has('lazy'))send({id:'probe',method:'session/request_permission',params:{sessionId,options:[{kind:'allow_once',optionId:'once'},{kind:'reject_once',optionId:'no'}]}})
   if(text==='tool'){
     send({id:'perm',method:'session/request_permission',params:{sessionId,options:[
       {kind:'allow_always',optionId:'all'},{kind:'allow_once',optionId:'once'},{kind:'reject_once',optionId:'no'}]}})

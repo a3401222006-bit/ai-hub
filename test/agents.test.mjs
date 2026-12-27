@@ -196,3 +196,18 @@ test('未通过只读步骤的只能执行，保存的角色在运行时回退',
   const r=await req('compares',{cwd,text:'问题',providers:['claude','demo']},400)
   assert.match(r.message,/小白.*只读/)
 })
+test('换了网址，旧密钥删掉、要重新填；没允许前不收密钥；网络共享路径不收',async t=>{
+  const {req,agents,secret,vault}=await rig(t)
+  const route='agents/deepseek/'
+  const {agent}=await req('agents',{preset:'deepseek'},201)
+  await req(route+'key',{key:secret},409)
+  await req(route+'allow',{hash:agent.hash})
+  await req(route+'key',{key:secret})
+  const file=path.join(agents.dir,'deepseek.json'),d=JSON.parse(fs.readFileSync(file,'utf8'))
+  fs.writeFileSync(file,JSON.stringify({...d,baseUrl:'https://other.example/v1'},null,1))
+  const now=agents.get('deepseek')
+  assert.equal(now.state,'needs_allow');assert.equal(now.hasKey,false)
+  assert.equal((await req(route+'allow',{hash:now.hash})).agent.state,'needs_key')
+  assert.equal(vault.size,0)
+  await req('agents',{spec:{id:'share',name:'S',kind:'acp',command:['\\\\server\\a\\x.exe']}},400)
+})

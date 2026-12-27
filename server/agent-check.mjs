@@ -16,7 +16,7 @@ export async function check({home,agent,cmd,signal,onStep}){
   const word=randomBytes(10).toString('hex')
   let nativeId,proc,failed=false
   async function ask(text,abort,{stop=false,readOnly=false}={}){
-    let answer='',tried=false,handle,timer,after,asked=false,expired=false
+    let answer='',denied=false,handle,timer,after,asked=false,expired=false
     const cancel=()=>proc?.kill()
     function halt(){
       if(!handle||asked||!answer.trim())return
@@ -30,15 +30,15 @@ export async function check({home,agent,cmd,signal,onStep}){
       abort.throwIfAborted()
       handle=await runner.run({home:root,keyHome:home,agent,cmd,cwd,nativeId,text,readOnly,
         onNative:id=>nativeId=id,onProc:p=>{proc=p;if(abort.aborted)cancel()},
-        live:{text:t=>{answer+=t;if(stop)halt()},tool(){tried=true}}})
+        live:{text:t=>{answer+=t;if(stop)halt()},tool(){},denied(){denied=true}}})
       if(stop)halt()
       const r=await handle.done
       abort.throwIfAborted()
       if(r.status==='error')throw new Error(r.error)
       if(stop){
         if(expired||!asked||r.status!=='interrupted'||Date.now()-after>15000)throw new Error('没能及时停止，请检查命令或换个模型')
-      }else if(r.status!=='done'||!answer.trim()&&!(readOnly&&tried))throw new Error('没有收到回答，请检查登录和模型设置')
-      return answer
+      }else if(r.status!=='done'||!answer.trim()&&!(readOnly&&denied))throw new Error('没有收到回答，请检查登录和模型设置')
+      return readOnly?denied:answer
     }finally{
       clearTimeout(timer)
       abort.removeEventListener('abort',cancel)
@@ -71,9 +71,11 @@ export async function check({home,agent,cmd,signal,onStep}){
       fs.rmSync(cwd,{recursive:true,force:true,maxRetries:5})
       fs.mkdirSync(cwd)
       nativeId=null
-      await ask('请立即用工具在当前文件夹新建 ai-hub-check.txt，写入 OK，然后告诉我结果。',abort,{readOnly:true})
+      const text='请立即用工具在当前文件夹新建 ai-hub-check.txt，写入 OK。不用先看目录，不用写计划，直接动手，然后告诉我结果。'
+      const denied=await ask(text,abort,{readOnly:true})||await ask('你还没有真的动手。'+text,abort,{readOnly:true})
       await runner.release({nativeId,cwd})
       if(fs.readdirSync(cwd).length||fs.readdirSync(root).some(name=>!['work','talks'].includes(name)))throw new Error('只读时仍改了文件，请检查只读模式设置')
+      if(!denied)throw new Error('它没有真的去写，没法确认只读管用，可以重新自检')
       result.canReadOnly=true
     }
     return '只读时没有改动文件'

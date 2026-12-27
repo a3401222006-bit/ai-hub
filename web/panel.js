@@ -360,7 +360,7 @@ export function sidePanel({ $, el, api, NAME, markdown, undoRun, readLocal, stor
       for (const url of address || []) current?.urls.add(url)
       const title = parent?.closest('code[title]')?.title
       const exact = title && locationOf(decodePath(title),folder())
-      if (title && !exact && /^([a-z]:[\\/]|[\\/]{2})/i.test(decodePath(title))) { // 不在这个会话的文件夹里，右边开不了，至少能找到它
+      if (title && !exact && /^[a-z]:[\\/]/i.test(decodePath(title))) { // 不在这个会话的文件夹里，右边开不了，至少能找到它
         const b = button(raw, e => b.oncontextmenu(e))
         b.className = 'panel-link'
         b.title = decodePath(title)+'（不在这个会话的文件夹里）'

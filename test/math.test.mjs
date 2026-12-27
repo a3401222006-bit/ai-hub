@@ -32,3 +32,6 @@ test('本地文件链接：各家写法都认出路径，网址照旧当网址',
   assert.deepEqual(links('[x](https://a.com/b) [y](<https://a.com/b c>)'), [['x', ''], ['y', '']])
   assert.deepEqual(links('[x](javascript:alert(1)) [y](#top)'), [])
 })
+test('尖括号里别的协议不变成能点的链接', () => {
+  assert.deepEqual(links('[x](<javascript:alert(1)>)'), [['x', '']])
+})

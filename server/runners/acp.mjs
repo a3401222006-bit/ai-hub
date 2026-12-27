@@ -132,14 +132,16 @@ export async function models(o){
 }
 function updates(e,t,s,o,w){
   const tools=new Map()
-  t.request=({method,params:p})=>{
+  t.request=({method,params})=>{
+    const p=params??{}
     if(method!=='session/request_permission')return {error:{code:-32601,message:'not supported'}}
     let choice
     if(p.sessionId===s.sessionId&&!t.stopped){
-      const options=p.options??[]
+      const options=Array.isArray(p.options)?p.options.filter(Boolean):[]
       choice=o.readOnly?options.find(x=>/^reject/.test(x.kind)):
         options.find(x=>x.kind==='allow_once')??options.find(x=>x.kind==='allow_always')
     }
+    if(o.readOnly)o.live?.denied?.()
     return {result:{outcome:choice?{outcome:'selected',optionId:choice.optionId}:{outcome:'cancelled'}}}
   }
   t.notify=(method,p)=>{
@@ -159,6 +161,7 @@ function updates(e,t,s,o,w){
         }
         if(['completed','failed','cancelled'].includes(u.status)){
           const output=u.rawOutput??u.content?.map(x=>x.content?.text??x.text).filter(Boolean).join('\n')??''
+          if(u.status==='failed')o.live?.denied?.()
           w.put({type:'result',tool:tools.get(key),status:u.status==='completed'?'done':'error',output})
           tools.delete(key)
         }

@@ -449,7 +449,7 @@ export class Chat{
     try{
       if(o.grp&&(o.chained||!o.fresh))save()
       this.emit('run',{threadId:o.threadId});this.push(run)
-      const role=o.role&&this.role(o.role),readOnly=o.readOnly||role?.readOnly
+      const role=o.role&&this.role(o.role),readOnly=o.readOnly||role?.readOnly||external(o.provider)&&['advise','review'].includes(o.role)
       if(!o.auto)run.warm=this.warmUp(o,o.model,o.effort,readOnly,run.quit.signal) // 自动选档要等选完才知道模型；手选的现在就能备
       // 选档、发送前快照、备命令行并行。快照必须在命令行动文件之前存好（撤回靠它），下面 await 完才往下走
       const picking=o.auto?auto(this,o).then(p=>{Object.assign(o,p);run.warm=this.warmUp(o,p.model,p.effort,readOnly,run.quit.signal);this.push(run)}):null
@@ -462,7 +462,7 @@ export class Chat{
       if(external(o.provider)){
         runner=await this.runner(o.provider)
         if(run.cancel)throw new HubError(409,'stopped','已停止')
-        Object.assign(o,this.connection(o.provider,readOnly||o.role==='advise'||o.role==='review'))
+        Object.assign(o,this.connection(o.provider,readOnly))
       }
       if(!o.fresh&&!saved)save()
       else if(saved)P('UPDATE runs SET model=?,effort=?,before_ref=?,pick=? WHERE id=?').run(o.model,o.effort,run.before??null,o.pick&&JSON.stringify(o.pick),run.id)

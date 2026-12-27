@@ -46,6 +46,7 @@ function validate(s,id){
   if(acp){
     if(!strings(s.command)||!s.command[0]?.trim()||s.command.length>20)throw bad('command 要写 1–20 个字符串，第一个是程序。')
     const bin=s.command[0]
+    if(/^[\\/]{2}/.test(bin))throw bad('command 不能指向网络上的共享文件夹。')
     if(!path.isAbsolute(bin)&&(/[\\/:]/.test(bin)||bin==='.'||bin==='..'))throw bad('command 第一个要写程序名或绝对路径。')
   }else{
     try{
@@ -69,7 +70,7 @@ export function resolveCommand([bin,...args]){
     const match=[...targets].find(m=>!/^node\.exe$/i.test(m[1]))
     if(!match)return
     f=path.resolve(path.dirname(f),match[1].replaceAll('\\',path.sep))
-    if(!file(f))return
+    if(/^[\\/]{2}/.test(f)||!file(f))return
   }
   if(/\.[cm]?js$/i.test(f))return [process.execPath,f,...args]
   if(/\.bat$/i.test(f)||win&&!/\.exe$/i.test(f))return
@@ -107,9 +108,12 @@ export class Agents{
   }
   changed(id){this.emit('agents',{id})}
   scan(){
-    const time=stamp(fs.statSync(this.dir,{bigint:true,throwIfNoEntry:false}))
+    let time,names
+    try{
+      time=stamp(fs.statSync(this.dir,{bigint:true,throwIfNoEntry:false}))
+      if(time!==this.time)names=time?fs.readdirSync(this.dir).filter(n=>n.endsWith('.json')):[]
+    }catch{time='unreadable';names=[]} // 文件夹读不了：先当一家都没有，下次再试
     if(time!==this.time){
-      const names=time?fs.readdirSync(this.dir).filter(n=>n.endsWith('.json')):[]
       const next=new Map(names.map(n=>[n.slice(0,-5),this.files.get(n.slice(0,-5))]))
       for(const id of this.files.keys())if(!next.has(id))this.changed(id)
       this.files=next
@@ -141,7 +145,7 @@ export class Agents{
     let command
     try{command=kind==='acp'?resolveCommand(a.command):[]}catch{}
     const hash=command&&createHash('sha256').update(JSON.stringify({kind,command,readOnlyMode,writeMode,baseUrl})).digest('hex')
-    const saved=this.state[id],hasKey=kind==='openai'&&!!this.keys?.has(this.home,id)
+    const saved=this.state[id],hasKey=kind==='openai'&&saved?.keyFor===baseUrl&&!!this.keys?.has(this.home,id)
     const job=this.jobs.get(id),busy=!!job&&job.hash===hash&&!job.controller.signal.aborted
     const result=busy?job:saved?.check
     const check=hash&&result?.hash===hash&&Array.isArray(result.steps)?{at:result.at,steps:result.steps}:null
@@ -196,13 +200,18 @@ export class Agents{
     if(this.writing.has(id))throw conflict('正在保存，请稍后再试。')
     if(action==='allow'){
       if(!a.hash||a.hash!==body.hash)throw conflict('说明文件变了，请刷新后重新允许。')
-      if(this.state[id]?.allowed!==a.hash)this.persist(id,{allowed:a.hash})
+      if(this.state[id]?.allowed!==a.hash){
+        const {keyFor}=this.state[id]??{}
+        if(keyFor&&keyFor!==a.baseUrl)try{await this.keys?.drop(this.home,id)}catch{throw new HubError(500,'key_failed','网址变了，旧密钥没删掉，请重试。')} // 旧密钥不能发给新网址
+        this.persist(id,{allowed:a.hash,...keyFor===a.baseUrl&&{keyFor}})
+      }
     }else if(action==='check'){
       if(!['ready','needs_check'].includes(a.state))throw conflict(a.message)
       if(!this.jobs.has(id))this.start(a)
       return [202,{agent:this.get(id)}]
     }else if(action==='remove'||action==='key'){
       if(action==='key'&&(a.kind!=='openai'||typeof body.key!=='string'))throw bad('请填写字符串密钥。')
+      if(action==='key'&&(!a.hash||this.state[id]?.allowed!==a.hash))throw conflict('请先核对网址并点允许，再填密钥。')
       this.writing.add(id)
       try{
         const job=this.jobs.get(id)
@@ -220,7 +229,7 @@ export class Agents{
           this.scan()
           return [200,{}]
         }
-        this.persist(id,{allowed:this.state[id]?.allowed})
+        this.persist(id,{allowed:this.state[id]?.allowed,...body.key&&{keyFor:a.baseUrl}})
       }finally{this.writing.delete(id)}
     }else throw new HubError(404,'not_found','没有这个操作。')
     return [200,{agent:this.get(id)}]
@@ -242,7 +251,7 @@ export class Agents{
       catch{result={steps:[{id:'start',name:'能启动',ok:false,message:'自检失败，请检查配置后重试。'}]}}
       if(signal.aborted||this.get(id)?.hash!==hash||this.state[id]?.allowed!==hash)return
       const {steps,canReadOnly,canResume,canImage,models}=result
-      this.persist(id,{allowed:hash,check:{hash,at:Date.now(),steps,canReadOnly,canResume,canImage,models}})
+      this.persist(id,{...this.state[id],check:{hash,at:Date.now(),steps,canReadOnly,canResume,canImage,models}})
     }).catch(()=>{}).finally(()=>{this.jobs.delete(id);this.changed(id)})
     this.changed(id)
   }

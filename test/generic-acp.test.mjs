@@ -60,7 +60,7 @@ test('取消、意外退出和图片',async t=>{
   const crash=await acp.run({...o,text:'crash'})
   assert.equal((await crash.done).status,'error')
 })
-for(const flag of ['normal','sneaky'])test('自检 '+flag,async t=>{
+for(const flag of ['normal','sneaky','lazy'])test('自检 '+flag,async t=>{
   const o=fixture(t,flag),items=[]
   const r=await check({...o,onStep:s=>items.push(s)})
   assert.deepEqual(items.map(x=>x.ok),[true,true,true,true,flag==='normal'],JSON.stringify(r.steps))

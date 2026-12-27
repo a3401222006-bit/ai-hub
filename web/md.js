@@ -45,6 +45,7 @@ function inline(parent, s) {
     else if (m[1] != null) parent.append(el('code', m[1]));
     else if (m[2] != null) { const b = el('strong'); inline(b, m[2]); parent.append(b) }
     else if (m[4] && localPath(m[4])) { const c = el('code', m[3]); c.title = localPath(m[4]); parent.append(c) } // 网页打不开本地文件，由右侧面板认出路径来开
+    else if (m[4] && !/^<?https?:/i.test(m[4])) parent.append(m[0]); // 别的协议一律当文字
     else { const a = el('a', m[3] ?? m[5]); a.href = m[4]?.replace(/^<|>$/g, '') ?? m[5]; a.target = '_blank'; a.rel = 'noopener noreferrer'; parent.append(a) }
     last = re.lastIndex;
   }
