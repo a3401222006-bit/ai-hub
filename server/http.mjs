@@ -1,6 +1,7 @@
 import fs from 'node:fs'
 import {builtin} from './agents.mjs'
 import path from 'node:path'
+import {meters} from './meter.mjs'
 import {fileURLToPath} from 'node:url'
 import {createHmac,randomBytes} from 'node:crypto'
 import {mask} from './mask.mjs'
@@ -188,7 +189,7 @@ export function api(db,chat,home){
         route==='stop-all'&&!id?'stopAll':null
       const post=req.method==='POST'&&chat&&(comparePost||reviewPost||(
         route==='chats'&&!id?'create':route==='threads'&&['send','stop','branch','warm','group'].includes(action)?action:route==='runs'&&['undo','queue'].includes(action)?action:null))
-      const agentWrite=chat&&req.method==='POST'&&route==='agents'&&(!id&&!action||id&&['allow','key','check','remove'].includes(action))
+      const agentWrite=chat&&req.method==='POST'&&route==='agents'&&(!id&&!action||id&&['allow','key','check','remove','draw','undraw'].includes(action))
       const settings=route==='settings'&&!id&&chat
       if(!agentWrite&&!openPost&&!decisionWrite&&!scheduleWrite&&!memoryWrite&&!phone&&!post&&(req.method!=='PATCH'||!settings&&(route!=='threads'||!id||action)))return send(405)
       const chunks=[]
@@ -460,7 +461,8 @@ export function api(db,chat,home){
       const r=chat.view(id)
       return r?send(200,r):send(404)
     }
-    if(route==='quotas')return send(200,{members:chat?.members(),agents:chat?.agents.summary(),quotas:P('SELECT provider,pool,used_pct usedPct,resets_at resetsAt,max(taken_at) takenAt FROM quotas GROUP BY provider,pool').all()})
+    if(route==='art'&&!id&&chat)return send(200,{art:chat.agents.arts()})
+    if(route==='quotas')return send(200,{meters:chat?meters(db,chat.agents.meters()):{},members:chat?.members(),agents:chat?.agents.summary(),quotas:P('SELECT provider,pool,used_pct usedPct,resets_at resetsAt,max(taken_at) takenAt FROM quotas GROUP BY provider,pool').all()})
     send(404)
   }
   return {

@@ -3,6 +3,7 @@ import path from 'node:path'
 import {createHash,randomUUID} from 'node:crypto'
 import {onPath} from './cli.mjs'
 import {HubError} from './snapshot.mjs'
+import * as art from './art.mjs'
 import * as claude from './runners/claude.mjs'
 import * as codex from './runners/codex.mjs'
 import * as antigravity from './runners/antigravity.mjs'
@@ -25,26 +26,42 @@ const presets=[
   ['codebuddy','CodeBuddy','codebuddy --acp','@tencent-ai/codebuddy-code','codebuddy']
 ].map(([id,name,cmd,pkg,login])=>({id,name,kind:'acp',command:cmd.split(' '),install:'npm install -g '+pkg,login}))
 presets[0].readOnlyEnv={DSH_PERMISSION_MODE:'read-only'}
-presets.push({id:'deepseek',name:'DeepSeek',kind:'openai',baseUrl:'https://api.deepseek.com',model:'deepseek-chat',
+// 官方价，每百万 token：[新输入, 缓存命中, 输出]。2026-12-27 抄自 https://api-docs.deepseek.com/zh-cn/quick_start/pricing/ ；法定节假日没算进来
+const flash=[1,.02,4],pro=[4.5,.15,13.5]
+const deepseek={unit:'¥',models:{'deepseek-flash':flash,'deepseek-v4-flash':flash,'deepseek-v4-pro':pro},
+  peak:{times:2,zone:8,days:[1,2,3,4,5],hours:[[9,12],[14,18]]},page:'https://platform.deepseek.com/usage'}
+presets[0].price=deepseek
+presets.push({id:'deepseek',name:'DeepSeek',kind:'openai',baseUrl:'https://api.deepseek.com',model:'deepseek-flash',price:deepseek,
   about:'只能聊天和对比，碰不到电脑里的文件',home:'https://platform.deepseek.com/api_keys'})
 
 const bad=m=>new HubError(400,'bad_agent',m)
 const conflict=m=>new HubError(409,'agent_conflict',m)
 const local=url=>['127.0.0.1','localhost'].includes(new URL(url).hostname)
 const strings=a=>Array.isArray(a)&&a.every(x=>typeof x==='string'&&!x.includes('\0'))
+const positive=x=>typeof x==='number'&&x>=0&&x<1e6
+function checkPrice(p){
+  const k=p?.peak,ok=p&&typeof p==='object'&&Object.keys(p).every(x=>['unit','models','peak','page'].includes(x))&&
+    typeof p.unit==='string'&&/^[^\s\d<>]{1,4}$/.test(p.unit)&&p.models&&typeof p.models==='object'&&Object.keys(p.models).length>0&&Object.keys(p.models).length<=50&&
+    Object.values(p.models).every(m=>Array.isArray(m)&&m.length===3&&m.every(positive))&&
+    (p.page===undefined||typeof p.page==='string'&&/^https:\/\/[\w.-]+(\/[\w./?=&%-]*)?$/.test(p.page))&&
+    (k===undefined||k&&positive(k.times)&&Number.isInteger(k.zone)&&Math.abs(k.zone)<=14&&Array.isArray(k.days)&&k.days.every(d=>Number.isInteger(d)&&d>=0&&d<=6)&&
+      Array.isArray(k.hours)&&k.hours.every(h=>Array.isArray(h)&&h.length===2&&h.every(x=>Number.isInteger(x)&&x>=0&&x<=24)))
+  if(!ok)throw bad('price 的写法不对，请照接入指南里的例子写。')
+}
 function validate(s,id){
   if(!s||typeof s!=='object'||Array.isArray(s))throw bad('说明文件要写成 JSON 对象。')
   if(!external(s.id)||s.id!==id)throw bad('id 要和文件名相同，用 2–24 个小写字母、数字或短横线，字母开头，避开保留名。')
   if(typeof s.name!=='string'||!s.name.trim()||[...s.name].length>20||/[\r\n\u2028\u2029]/.test(s.name))throw bad('name 要写 1–20 个字，不能换行。')
   if(!['acp','openai'].includes(s.kind))throw bad('kind 只能填 acp 或 openai。')
   const acp=s.kind==='acp'
-  const fields=['id','name','kind','color','about','install','login','home',...acp?['command','readOnlyMode','writeMode','readOnlyEnv']:['baseUrl','model','models']]
+  const fields=['id','name','kind','color','about','install','login','home','price',...acp?['command','readOnlyMode','writeMode','readOnlyEnv']:['baseUrl','model','models']]
   for(const k of Object.keys(s)){
     if(!fields.includes(k))throw bad('不认识字段 '+k+'。')
-    if(!['command','models','readOnlyEnv'].includes(k)&&typeof s[k]!=='string')throw bad(k+' 要写成字符串。')
+    if(!['command','models','readOnlyEnv','price'].includes(k)&&typeof s[k]!=='string')throw bad(k+' 要写成字符串。')
   }
   if('color' in s&&!/^#[a-f\d]{6}$/i.test(s.color))throw bad('color 要写成 #rrggbb。')
   if('about' in s&&[...s.about].length>40)throw bad('about 最多写 40 个字。')
+  if('price' in s)checkPrice(s.price)
   if(acp){
     if(!strings(s.command)||!s.command[0]?.trim()||s.command.length>20)throw bad('command 要写 1–20 个字符串，第一个是程序。')
     const bin=s.command[0]
@@ -102,7 +119,7 @@ export class Agents{
   constructor(home,{keys=defaultKeys,check=defaultCheck,emit=()=>{}}={}){
     this.dir=path.resolve(home,'agents')
     this.file=path.join(home,'agents-state.json')
-    Object.assign(this,{home,keys,check,emit,files:new Map(),jobs:new Map(),history:new Map(),writing:new Set()})
+    Object.assign(this,{home,keys,check,emit,files:new Map(),jobs:new Map(),drawing:new Map(),history:new Map(),writing:new Set()})
     this.state=Object.create(null)
     try{
       const data=JSON.parse(fs.readFileSync(this.file,'utf8'))
@@ -151,7 +168,7 @@ export class Agents{
     if(!entry)return
     const {agent:a}=entry
     if(!a)return {id,name:id,state:'bad',message:entry.message,command:[],hash:null,hasKey:false,busy:false,canReadOnly:false,check:null}
-    const {kind,readOnlyMode,writeMode,readOnlyEnv,baseUrl,models,...info}=a
+    const {kind,readOnlyMode,writeMode,readOnlyEnv,baseUrl,models,price,...info}=a
     let command
     try{command=kind==='acp'?resolveCommand(a.command):[]}catch{}
     const hash=command&&createHash('sha256').update(JSON.stringify({kind,command,readOnlyMode,writeMode,readOnlyEnv,baseUrl})).digest('hex')
@@ -173,8 +190,14 @@ export class Agents{
   summary(){
     return this.list().map(({id,name,kind,color,state,canReadOnly})=>({id,name,kind,color,ready:state==='ready',canReadOnly}))
   }
+  meters(){return this.list().map(({id})=>({id,price:this.files.get(id)?.agent?.price??presets.find(p=>p.id===id)?.price}))}
+  arts(){return Object.fromEntries([...this.scan().keys()].map(id=>[id,art.load(this.dir,id).text]).filter(([,text])=>text))}
+  artOf(id){
+    const {text,wrong,back}=art.load(this.dir,id),job=this.drawing.get(id)
+    return {has:!!text,back:!!back,drawing:!!job&&!job.error,done:job?.done??0,message:job?.error??(wrong?'画稿文件有 '+wrong.length+' 处不合格：'+wrong[0]:'')}
+  }
   view(){
-    const agents=this.list()
+    const agents=this.list().map(a=>({...a,art:this.artOf(a.id)}))
     return {agents,presets:presets.map(p=>({...p,installed:p.kind==='openai'||!!onPath(...(process.platform==='win32'?[p.command[0]+'.exe',p.command[0]+'.cmd']:[p.command[0]])),added:this.files.has(p.id)})),
       guide:'请按接入指南 '+path.resolve(import.meta.dirname,'../ADDING-AI.md')+' 帮我接入一家 AI，把说明文件写到 '+this.dir+'，告诉我如何安装和登录。让我自己在「设置 → 加一家 AI」核对、允许、填写密钥和自检。'}
   }
@@ -193,7 +216,8 @@ export class Agents{
   }
   add({preset,spec}){
     if((preset===undefined)===(spec===undefined))throw bad('请提供 preset 或 spec。')
-    const a=validate(preset===undefined?spec:presets.find(p=>p.id===preset),preset??spec?.id)
+    const {price,...known}=presets.find(p=>p.id===preset)??{} // 自带的价格不写进文件，以后改价才跟得上
+    const a=validate(preset===undefined?spec:known,preset??spec?.id)
     const data=JSON.stringify(a,null,2)+'\n'
     if(Buffer.byteLength(data)>16384)throw bad('说明文件超过 16KB。')
     fs.mkdirSync(this.dir,{recursive:true})
@@ -219,6 +243,15 @@ export class Agents{
       if(!['ready','needs_check'].includes(a.state))throw conflict(a.message)
       if(!this.jobs.has(id))this.start(a)
       return [202,{agent:this.get(id)}]
+    }else if(action==='draw'){
+      if(a.state!=='ready')throw conflict(a.message||'先过了自检才能画。')
+      if(this.closed)throw conflict('总管正在关闭。')
+      if(!this.drawing.has(id)||this.drawing.get(id).error)this.draw(a)
+      return [202,{agent:this.get(id)}]
+    }else if(action==='undraw'){
+      if(this.artOf(id).drawing)throw conflict('正在画，等它画完再换。')
+      art.swap(this.dir,id)
+      this.changed(id)
     }else if(action==='remove'||action==='key'){
       if(action==='key'&&(a.kind!=='openai'||typeof body.key!=='string'))throw bad('请填写字符串密钥。')
       if(action==='key'&&(!a.hash||this.state[id]?.allowed!==a.hash))throw conflict('请先核对网址并点允许，再填密钥。')
@@ -243,6 +276,15 @@ export class Agents{
       }finally{this.writing.delete(id)}
     }else throw new HubError(404,'not_found','没有这个操作。')
     return [200,{agent:this.get(id)}]
+  }
+  draw({id,command,canReadOnly}){
+    const controller=new AbortController(),job={controller,done:0},timer=setTimeout(()=>controller.abort(),15*60000)
+    this.drawing.set(id,job)
+    job.end=art.draw({home:this.home,agent:this.files.get(id).agent,cmd:command,readOnly:canReadOnly,signal:controller.signal,onStep:n=>{job.done=n;this.changed(id)}})
+      .then(text=>{if(this.closed)return;art.save(this.dir,id,text);this.drawing.delete(id)})
+      .catch(e=>{job.error=controller.signal.aborted?'画太久了，先停了，可以再试一次。':'没画成：'+e.message})
+      .finally(()=>{clearTimeout(timer);if(!this.closed)this.changed(id)})
+    this.changed(id)
   }
   start({id,hash,command}){
     if(this.closed)throw conflict("总管正在关闭。")
@@ -269,6 +311,7 @@ export class Agents{
     this.closed=true
     clearInterval(this.timer)
     for(const job of this.jobs.values())job.controller.abort()
-    await Promise.allSettled([...this.jobs.values()].map(j=>j.done))
+    for(const job of this.drawing.values())job.controller.abort()
+    await Promise.allSettled([...[...this.jobs.values()].map(j=>j.done),...[...this.drawing.values()].map(j=>j.end)])
   }
 }

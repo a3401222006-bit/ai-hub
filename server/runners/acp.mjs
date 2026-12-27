@@ -4,6 +4,7 @@ import path from 'node:path'
 import {randomUUID} from 'node:crypto'
 import * as pool from './rpcpool.mjs'
 import {read,writer,history} from '../talks.mjs'
+import {after as dshUsage} from '../usage-dsh.mjs'
 
 const kinds=new Set()
 const kindOf=({agent})=>'acp:'+agent.id
@@ -47,6 +48,7 @@ function open(o){
     const r=await call(e,'initialize',{protocolVersion:1,clientCapabilities:{},clientInfo:{name:'ai-hub',version:'1'}})
     if(r.protocolVersion!==1)throw new Error('ACP 协议版本不兼容，需要 1，对方返回 '+r.protocolVersion)
     e.caps=r.agentCapabilities??{}
+    e.dsh=r.agentInfo?.name==='deepseek-harness-acp'
     if(r.agentCapabilities?.authRequired)throw login(agent)
   }})
 }
@@ -186,6 +188,7 @@ function updates(e,t,s,o,w){
 }
 function prompt(e,t,s,o,w,parts){
   const sessionId=s.sessionId,tools=updates(e,t,s,o,w)
+  const began=Date.now()
   let timer
   function stop(){
     if(t.stopped||e.turn!==t||e.dead)return
@@ -213,7 +216,7 @@ function prompt(e,t,s,o,w,parts){
       if(u&&(u.inputTokens!=null||u.input_tokens!=null||u.input!=null)){
         const cache=u.cachedReadTokens??u.cachedInputTokens??u.cached_input_tokens??u.cache??0
         w.put({type:'usage',id:w.id,model:o.model||plain(current(s,'model')||''),input:Math.max(0,(u.inputTokens??u.input_tokens??u.input)-cache),cache,output:u.outputTokens??u.output_tokens??u.output??0})
-      }
+      }else if(e.dsh)(await dshUsage(sessionId,began)).forEach((r,i)=>w.put({type:'usage',id:w.id+':'+i,...r}))
     }catch(err){result={status:'error',error:err.message}}
     result=w.finish(result)
     t.end()

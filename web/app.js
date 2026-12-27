@@ -5,12 +5,12 @@ import { NAME, PROVIDERS, BUILTINS, updateRoster, canRead } from '/roster.js';
 import { settings, initSettings, roles, styles, visibleRole } from '/settings.js';
 import { comparePage } from '/compare.js';
 import { markdown, copyButton, codeBlock, closesFence } from '/md.js';
-import { drawQuota, reading as quotaReading } from '/quota.js';
+import { drawQuota, reading as quotaReading, meterOf, spent } from '/quota.js';
 import { usagePage } from '/usage.js';
 import { sidePanel } from '/panel.js';
 import { filename } from '/filename.js';
 import * as steps from '/steps.js';
-import { face, setMood } from '/faces.js';
+import { face, setMood, setArt } from '/faces.js';
 import { GOOD_AT, initComposer } from '/composer.js';
 import { cleanTitle, shortTime } from '/titles.js';
 import { decisionsFeature, firstSentence, parseCarriedBlock } from '/decisions.js';
@@ -347,7 +347,7 @@ function setMembers(ids, agents) {
   if (S.newChat && !ids.includes(S.newProvider)) S.newProvider = ids[0];
   S.members = ids; storeLocal('members', ids.join());
   renderFilters(); renderList(); optionsChanged(); schedules.onOptions(); board.membersChanged();
-  if (S.quotas) drawQuota($('quota'), S.quotas, settings.lowQuota, shown());
+  if (S.quotas) drawQuota($('quota'), S.quotas, settings.lowQuota, shown(), S.meters);
   usage.membersChanged();
   if (S.options && !optReq && (changed || ids.join() !== S.options.members?.join())) loadOptions(true);
 }
@@ -547,6 +547,8 @@ function renderNewChat() {
   renderFolder(); renderStarters(kind);
 }
 const leftOf = id => {
+  const meter = meterOf(S.meters, S.quotas, id);
+  if (meter?.month.count) return '今天 ' + spent(meter, meter.days.at(-1));
   const all = ['300m', '10080m'].map(w => S.quotas && quotaReading(S.quotas, id, w)).filter(Boolean);
   return all.length ? '剩 ' + Math.max(0, 100 - Math.max(...all.map(q => q.used >= 90 || q === all[0] ? q.used : 0))) + '%' : '';
 };
@@ -2424,18 +2426,20 @@ async function renderStatus() {
     if (s.scanning) line('正在读取会话', `${s.filesDone} / ${s.filesTotal}`);
     const errors = s.sources.reduce((n, x) => n + (x.errors || 0), 0), unknown = s.sources.reduce((n, x) => n + (x.unknown || 0), 0);
     if (errors) line('读取出错', errors + ' 处', true); if (unknown) line('不认识的记录', unknown + ' 条', true);
-    setMembers(q.members, q.agents); S.quotas = q.quotas; drawQuota($('quota'), S.quotas, settings.lowQuota, shown()); board.setQuotas(S.quotas);
+    setMembers(q.members, q.agents); S.quotas = q.quotas; S.meters = q.meters; drawQuota($('quota'), S.quotas, settings.lowQuota, shown(), S.meters); board.setQuotas(S.quotas);
     f.hidden = !f.children.length; // 平时不占地方
   } catch { $('status').hidden = false; $('status').textContent = '后台没有响应，确认它还开着。' }
 }
 
 /* ---- 事件 ---- */
+const loadArt = later(() => api('/api/art').then(r => setArt(r.art), () => { }), 300);
+loadArt();
 const lazyThreads = later(loadThreads, 800), lazyRefresh = later(refresh, 250), lazyStatus = later(renderStatus, 500);
 let resuming = null;
 function connect() {
   const es = new EventSource('/api/events?ui=1');
   es.addEventListener('agents', () => {
-    refreshAgents();
+    refreshAgents(); loadArt();
     Promise.resolve(optReq).then(() => loadOptions(true));
   });
   es.addEventListener('compare', e => { const { id, ended } = JSON.parse(e.data); compare.schedule(); board.schedule(); lazyThreads(); lazyInbox(); if (ended) notifyEnd(id) });
@@ -2971,7 +2975,7 @@ const { openAgents, refreshAgents, reload: reloadSettings, optionsChanged, save:
     fillWho($('branch-who'), $('branch-who').value);
     previewBranch();
   }
-  if (S.quotas) drawQuota($('quota'), S.quotas, settings.lowQuota, shown());
+  if (S.quotas) drawQuota($('quota'), S.quotas, settings.lowQuota, shown(), S.meters);
   board.onSettings();
 }, () => {
   if (!enterFlows('settings', null)) return false;

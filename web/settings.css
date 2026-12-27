@@ -97,3 +97,4 @@ html[data-font-size=xlarge]{font-size:19px}
 .agent-row>div{min-width:0}
 .agent-row p{margin:.2rem 0 0;color:var(--mu);overflow-wrap:anywhere;user-select:text}
 .agent-row button{flex:none;margin:0!important}
+.agent-faces{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin:.7rem 0 .2rem}

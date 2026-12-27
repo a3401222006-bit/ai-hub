@@ -1,7 +1,7 @@
 import { BUILTINS } from './roster.js';
 const emptyDay = { new: 0, out: 0, cache: 0, replies: 0 };
 import { compact, modelName, ticks, linePath, dayName } from './usage-fmt.js';
-import { reading, when } from './quota.js';
+import { reading, when, meterOf, meterCard } from './quota.js';
 import { face } from './faces.js';
 
 export function usagePage({ $, el, api, NAME, PROVIDERS, shown = () => PROVIDERS, readLocal, storeLocal, enter }) {
@@ -60,17 +60,19 @@ export function usagePage({ $, el, api, NAME, PROVIDERS, shown = () => PROVIDERS
     el('h2', '', '花在哪了'), ranks, el('p', 'u-note', '处理量 = 新输入 + 输出，不含反复读取的缓存。它和订阅额度不是一回事，还剩多少以上面的额度为准。'), toggle, table);
 
   let quotaSignature = '';
-  function quota(current, history) {
+  function quota(current, history, meters) {
     const now = Date.now(), start = now - 7 * 86400000;
-    const signature = JSON.stringify([shown(), current, history, Math.floor(now / 60000)]);
+    const signature = JSON.stringify([shown(), current, history, meters, Math.floor(now / 60000)]);
     if (signature === quotaSignature) return;
     quotaSignature = signature;
     cards.replaceChildren();
     cards.style.setProperty('--members', shown().length);
     for (const p of shown()) {
-      if (!BUILTINS.includes(p) && !current.some(q => q.provider === p)) continue;
+      const meter = meterOf(meters, current, p);
+      if (!BUILTINS.includes(p) && !meter && !current.some(q => q.provider === p)) continue;
       const card = el('section', 'p-' + p);
       const name = el('b', 'u-who'); name.append(face(p, 'idle', { size: 26, key: p }), NAME[p]); card.append(name);
+      if (meter) { card.append(meterCard(meter), el('small', '', '按公开价格估的，只算在总管里聊的')); cards.append(card); continue }
       for (const [label, pool] of [['5 小时', '300m'], ['每周', '10080m']]) {
         const q = reading(current, p, pool), row = el('div', 'q-row');
         if (!q && !BUILTINS.includes(p)) continue;
@@ -216,7 +218,7 @@ export function usagePage({ $, el, api, NAME, PROVIDERS, shown = () => PROVIDERS
     refresh();
     const token = ++quotaRequest;
     Promise.all([api('/api/quotas'), api('/api/usage/quota?days=7')])
-      .then(([current, history]) => { if (token === quotaRequest) quota(current.quotas, history.quotas) }).catch(() => { if (token === quotaRequest && !cards.children.length) cards.textContent = '没读到额度，稍后再试。' });
+      .then(([current, history]) => { if (token === quotaRequest) quota(current.quotas, history.quotas, current.meters) }).catch(() => { if (token === quotaRequest && !cards.children.length) cards.textContent = '没读到额度，稍后再试。' });
     timer = setTimeout(update, 30000);
   }
   function show() {

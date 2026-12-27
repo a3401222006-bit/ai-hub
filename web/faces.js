@@ -135,13 +135,42 @@ const MOODS = {
 };
 const THIN = .78; // 和水滴 face.cs 里是同一个数
 const cache = new Map();
+// 外接 AI 自己画的，从后台来（格式见 server/art/guide.md），桌面水滴用的是同一份
+const OWN = new Map(), FISH = new Map();
+export const NAMES = Object.keys(ART.claude);
+let given = '';
+export function setArt(arts, keep = true) {
+  const text = JSON.stringify(arts ?? {});
+  if (text === given) return;
+  given = text; OWN.clear(); FISH.clear(); cache.clear();
+  for (const [id, art] of Object.entries(arts ?? {})) {
+    if (typeof art !== 'string' || Object.hasOwn(ART, id)) continue;
+    const faces = {};
+    for (const block of art.split('@').slice(1)) {
+      const [name, ...rows] = block.trim().split('\n');
+      if (name.startsWith('小鱼')) FISH.set(id, rows); else faces[name] = rows.join(';');
+    }
+    if (NAMES.every(n => faces[n])) OWN.set(id, faces);
+  }
+  if (keep) try { localStorage.setItem('hub:ai-art', text) } catch { }
+  if (typeof document !== 'undefined') for (const box of document.querySelectorAll('.face')) if (box.who && !Object.hasOwn(ART, box.who)) { box.mood = ''; setMood(box, ...box.args) }
+}
 export function artwork(id) {
-  return Object.hasOwn(ART, id) ? id : pick(Object.keys(ART), id);
+  return Object.hasOwn(ART, id) || OWN.has(id) ? id : pick(Object.keys(ART), id);
+}
+export function fish(id) {
+  if (!FISH.has(id)) return null;
+  const box = svg('svg', { viewBox: '0 0 120 80', width: 72, height: 48, 'aria-hidden': 'true' });
+  for (const row of FISH.get(id)) {
+    const [, color, alpha, d] = row.split('|'), e = /^E (\S+) (\S+) (\S+) (\S+)$/.exec(d), paint = { fill: '#' + color, 'fill-opacity': alpha };
+    box.append(e ? svg('ellipse', { ...paint, cx: e[1], cy: e[2], rx: e[3], ry: e[4] }) : svg('path', { ...paint, d }));
+  }
+  return box;
 }
 function parse(provider, name) {
   provider = artwork(provider);
   const id = provider + name;
-  if (!cache.has(id)) cache.set(id, (ART[provider]?.[name] || '').split(';').filter(Boolean).map(row => {
+  if (!cache.has(id)) cache.set(id, ((OWN.get(provider) ?? ART[provider])?.[name] || '').split(';').filter(Boolean).map(row => {
     const [part, color, draw, d] = row.split('|'), e = /^E (\S+) (\S+) (\S+) (\S+)/.exec(d);
     const paint = color === 'ink' ? 'var(--ink)' : color === 'white' ? '#fff' : '#' + color;
     return { part, tag: e ? 'ellipse' : 'path', attrs: { class: 'f-' + part, ...(draw === 'fill' ? { fill: paint, 'fill-rule': 'evenodd' } : { fill: 'none', stroke: paint, 'stroke-width': draw.slice(1) * THIN, 'stroke-linecap': 'round', 'stroke-linejoin': 'round' }),
@@ -161,10 +190,19 @@ export function face(provider, mood = 'idle', { size = 32, live = false, key = '
   setMood(box, provider, mood, key);
   return box;
 }
+// 指定某一张，设置页里预览用
+export function sample(provider, name, size = 32) {
+  const box = face(provider, 'idle', { size });
+  box.querySelector('.f-draw').replaceChildren(...parse(provider, name).map(p => svg(p.tag, p.attrs)));
+  box.who = '';
+  return box;
+}
 // 换表情只换里面的线条，外面的水滴不重画
 export function setMood(box, provider, mood, key = '') {
   const name = pick(MOODS[mood] || MOODS.idle, key + mood);
+  box.who = provider; box.args = [provider, mood, key];
   if (box.mood === name) return;
   box.mood = name;
   box.querySelector('.f-draw').replaceChildren(...parse(provider, name).map(p => svg(p.tag, p.attrs)));
 }
+try { setArt(JSON.parse(localStorage.getItem('hub:ai-art')), false) } catch { }

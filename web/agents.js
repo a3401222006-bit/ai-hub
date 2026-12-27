@@ -1,4 +1,4 @@
-import { face } from './faces.js';
+import { face, fish, sample, artwork } from './faces.js';
 import { validId } from './roster.js';
 
 const states = {
@@ -76,6 +76,23 @@ export function agentPanel({ api, el, agents, recheck }) {
       box.append(link);
     } catch { }
   }
+  // 让它按同一份说明和素材画自己的脸和小鱼，桌面水滴和这里都会换上
+  function drawing(box, a, action) {
+    const art = a.art ?? {};
+    if (art.drawing) { box.append(el('p', '', art.done ? `正在画自己的表情和小鱼，已画 ${art.done} / 39 张…` : '正在想怎么画自己的表情和小鱼，要等几分钟…')); return }
+    if (art.message) box.append(el('p', 'bad', art.message));
+    if (!art.has) { box.append(action('让它画自己的表情和小鱼', 'draw'), el('p', 'explain', '现在的脸是借来的。画一次要几分钟，会用掉它的一点额度。')); return }
+    const mine = el('details', 'agent-art'), grid = el('div', 'agent-faces');
+    mine.append(el('summary', '', '它画的表情和小鱼'));
+    mine.ontoggle = () => {
+      if (!mine.open || grid.children.length || artwork(a.id) !== a.id) return;
+      for (const n of ['待机1', '待机4', '待机6', '待机8', '干活1', '干活3', '说话1', '倾听1', '等你定1', '做完1', '做完3', '撞1', '低额度1', '用完1', '睡着1']) { const f = sample(a.id, n, 40); f.append(document.createElementNS(f.namespaceURI, 'title')); f.lastChild.textContent = n; grid.append(f) }
+      const f = fish(a.id); if (f) grid.append(f);
+    };
+    mine.append(grid, action('重画一套', 'draw'));
+    if (art.back) mine.append(action('换回上一套', 'undraw'));
+    box.append(mine);
+  }
   function card(a) {
     const box = el('article', 'agent-card'), title = el('h3', '', a.name || a.id);
     if (validId(a.id)) title.prepend(face(a.id, 'idle', { size: 32, key: a.id }));
@@ -106,6 +123,7 @@ export function agentPanel({ api, el, agents, recheck }) {
     }
     if (a.state === 'missing') install(box, a);
     if (a.state === 'ready') box.append(button('开始聊', () => recheck(a.id), a.name));
+    if (a.state === 'ready') drawing(box, a, action);
     const more = el('details');
     more.append(el('summary', '', '更多'));
     if (a.state === 'ready') more.append(action('重新自检', 'check'));
