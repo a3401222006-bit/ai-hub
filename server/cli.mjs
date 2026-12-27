@@ -24,7 +24,7 @@ export async function refreshPath(){
   process.env.PATH=addDirs(process.env.PATH??'',got.split(/[;\r\n]+/).map(x=>x.trim()))
 }
 // 官方安装程序放的地方，有的不会加进 PATH
-const usual=()=>win?[path.join(os.homedir(),'.local','bin'),...process.env.LOCALAPPDATA?[path.join(process.env.LOCALAPPDATA,'Microsoft','WinGet','Links'),path.join(process.env.LOCALAPPDATA,'agy','bin')]:[]]:[]
+const usual=()=>win?[path.join(os.homedir(),'.local','bin'),...process.env.LOCALAPPDATA?[path.join(process.env.LOCALAPPDATA,'Microsoft','WinGet','Links'),path.join(process.env.LOCALAPPDATA,'agy','bin')]:[]]:[path.join(os.homedir(),'.local','bin'),'/opt/homebrew/bin','/usr/local/bin']
 export function onPath(...names){
   for(const dir of [...(process.env.PATH??'').split(path.delimiter),...usual()])if(path.isAbsolute(dir))for(const n of names){
     const f=path.join(dir,n)

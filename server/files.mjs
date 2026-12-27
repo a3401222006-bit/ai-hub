@@ -282,12 +282,13 @@ async function save(chat,box,file,body){
   }finally{unlock()}
 }
 
-export function panel(db,chat,home){
-  const preview=new Preview(relative,hidden),recent=new Map()
+export function panel(db,chat,home,sockets){
+  const previews=new Preview(relative,hidden,sockets),recent=new Map()
   const protectedDirs=[home,...['.claude/projects','.codex/sessions','.claude/codex-gpt/sessions','.gemini/antigravity/brain','.gemini/antigravity-cli/brain'].map(d=>path.join(chat.sourceHome,d))].filter(Boolean)
   return {
-    stop:()=>preview.stop(),
-    async handle(id,action,q,body,send){
+    stop:()=>previews.stop(),
+    async handle(id,action,q,body,send,hub){
+      const preview={url:(box,file,load)=>previews.url(box,file,load,hub)}
       try{
         const n=db.prepare('SELECT v.cwd FROM threads t JOIN natives v ON v.id=t.current_ref WHERE t.id=?').get(id)
         const box=await folder(n?.cwd,protectedDirs)

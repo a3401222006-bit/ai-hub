@@ -20,6 +20,7 @@ import { memoryPage } from '/memory.js';
 import { commandPalette } from '/palette.js';
 import { arrivals } from '/arrivals.js';
 import * as desktop from '/desktop.js';
+import { hostsUi } from '/hosts.js';
 const $ = id => document.getElementById(id);
 const JEV = { pass: 'Jev 放行', check: 'Jev 要人看', fail: 'Jev 判没交出结果', none: 'Jev 没跑' };
 const FROM = { review: '复核', app: '', ask_gpt: '派活', ask_gemini: '派活', scheduled: '定时', subagent: '子 agent', hub: '总管' };
@@ -2443,12 +2444,13 @@ function connect() {
     Promise.resolve(optReq).then(() => loadOptions(true));
   });
   es.addEventListener('compare', e => { const { id, ended } = JSON.parse(e.data); compare.schedule(); board.schedule(); lazyThreads(); lazyInbox(); if (ended) notifyEnd(id) });
+  if (machines) es.addEventListener('hosts', e => machines.update(JSON.parse(e.data)));
   es.addEventListener('decisions', () => decisions.onUpdate());
   es.addEventListener('memory', () => memory.onUpdate());
   es.addEventListener('schedules', () => { schedules.onUpdate(); board.schedule(); lazyInbox(); lazyThreads() });
   es.addEventListener('thread.updated', e => { lazyThreads(); lazyStatus(); board.schedule(); const id = JSON.parse(e.data).threadId; if (resuming?.id === id) resuming.changed = true; if (id === S.cur) lazyRefresh(); if (S.flowId) scheduleFlowRefresh() });
   es.addEventListener('progress', () => { lazyStatus(); lazyThreads(); board.schedule() });
-  es.addEventListener('resync', () => { compare.schedule(); board.schedule(); schedules.onUpdate(); reloadItems(); reloadSettings(); lazyThreads(); lazyStatus(); lazyRefresh(); if (S.cur) loadRun(S.cur, S.token); if (S.flowId) scheduleFlowRefresh() });
+  es.addEventListener('resync', () => { machines?.refresh(); compare.schedule(); board.schedule(); schedules.onUpdate(); reloadItems(); reloadSettings(); lazyThreads(); lazyStatus(); lazyRefresh(); if (S.cur) loadRun(S.cur, S.token); if (S.flowId) scheduleFlowRefresh() });
   es.addEventListener('settings', reloadSettings);
   desktop.on('resume', () => es.dispatchEvent(new Event('resync'))); // 电脑睡醒，中间可能漏了更新
   es.addEventListener('quota', () => { lazyStatus(); if (S.cur && S.run?.runs?.[0]?.status === 'error') loadRun(S.cur, S.token) }); // 出错后才查到额度满了，那张卡片也要跟着变
@@ -2485,11 +2487,11 @@ function connect() {
     if (e.data) {
       try {
         const { threadId } = JSON.parse(e.data);
-        if (threadId) { window.focus(); open(threadId) }
+        if (threadId) { window.focus(); machines?.home(); open(threadId) }
       } catch { }
       return;
     }
-    compare.schedule(); board.schedule(); schedules.onUpdate(); lazyThreads(); syncInbox(); reloadSettings(); if (S.cur) loadRun(S.cur, S.token);
+    machines?.refresh(); compare.schedule(); board.schedule(); schedules.onUpdate(); lazyThreads(); syncInbox(); reloadSettings(); if (S.cur) loadRun(S.cur, S.token);
   });
   es.addEventListener('run', e => {
     lazyInbox();
@@ -2921,14 +2923,14 @@ async function notifyEnd(id) {
     const { items } = await api('/api/inbox');
     const item = items.find(i => (i.compareId || i.runId) === id);
     if (!item) return;
-    const watching = !document.hidden && document.hasFocus() && (item.compareId ? compare.id === id :
+    const watching = !document.hidden && !machines?.away() && document.hasFocus() && (item.compareId ? compare.id === id :
       S.cur === item.threadId && !$('stage').hidden && $('stage').getClientRects().length);
     const body = notificationBody(item.kind, settings.notify, !!watching, notified.has(id + item.kind));
     notified.add(id + item.kind); // 做完之后又要你定，还得再说一声
     if (notified.size > 500) notified.delete(notified.values().next().value);
     if (!body) return;
     const n = new Notification(item.title || '新会话', { body, tag: id });
-    n.onclick = () => { window.focus(); n.close(); item.scheduleId ? schedules.show(item.scheduleId) : item.compareId ? compare.show(id) : item.threadId ? open(item.threadId) : board.show() };
+    n.onclick = () => { window.focus(); n.close(); machines?.home(); item.scheduleId ? schedules.show(item.scheduleId) : item.compareId ? compare.show(id) : item.threadId ? open(item.threadId) : board.show() };
   } catch { }
 }
 let runningChanges = null, inboxVersion = 0, itemsToRead = [];
@@ -2949,7 +2951,7 @@ async function syncInbox() {
 function markSeen() {
   const id = S.cur;
   if (!id || !S.thread || !S.run || S.run.active || reviewBusy(S.run.review) ||
-    document.hidden || !document.hasFocus() || $('stage').hidden || !$('stage').getClientRects().length) return;
+    document.hidden || machines?.away() || !document.hasFocus() || $('stage').hidden || !$('stage').getClientRects().length) return;
   api('/api/threads/' + id + '/seen', { at: S.run.seenAt }, 'POST').then(lazyInbox).catch(() => {});
 }
 let armed = 0;
@@ -2967,6 +2969,7 @@ $('stop-all').onclick = async () => {
 };
 window.addEventListener('focus', markSeen);
 document.addEventListener('visibilitychange', markSeen);
+const machines = desktop.embedded ? null : hostsUi({ api, el, $ });
 const { openAgents, refreshAgents, reload: reloadSettings, optionsChanged, save: saveSetting, open: openSettingsPage } = initSettings(api, $, el, () => {
   $('input').placeholder = normalHint();
   if (S.newChat) { S.newProvider = curProvider(); renderNewChat() }
@@ -2988,7 +2991,7 @@ const { openAgents, refreshAgents, reload: reloadSettings, optionsChanged, save:
   if (!id) return;
   if (!providerInfo(id)?.ok) throw new Error('现在还不能聊天，请重新检查。');
   await startWith(id, '');
-});
+}, machines);
 const arrive = arrivals({ el, api, NAME, PROVIDERS: BUILTINS, onReady: () => loadOptions(true), start: p => { storeLocal('arrived', '1'); if (p) startWith(p, ''); else openNewChat() } });
 const palette = commandPalette({ $, el, api, NAME, enabled: availableMembers, startWith,
   threads: () => [...S.threads, ...comparisons].sort((a, b) => b.updatedAt - a.updatedAt),
@@ -3032,6 +3035,16 @@ function renderWelcome() {
   reconcile(box, entries, welcomeCache);
   box.hidden = false;
 }
+// 远程的文件夹没法用本机的选择窗口，边输边列出那一层的子文件夹
+if (desktop.embedded) {
+  let asked = 0;
+  const list = later(async () => {
+    const n = ++asked, { dirs } = await api('/api/dirs?path=' + encodeURIComponent($('cwd').value.trim())).catch(() => ({ dirs: [] }));
+    if (n === asked && dirs.length) $('folders').replaceChildren(...dirs.map(d => { const o = el('option'); o.value = d; return o }));
+  }, 150);
+  $('cwd').placeholder = '输入路径，会列出子文件夹';
+  $('cwd').addEventListener('input', list); $('cwd').addEventListener('focus', list);
+}
 // 在自己的窗口里才有的
 if (desktop.inApp) {
   desktop.followTheme();
@@ -3045,7 +3058,7 @@ if (desktop.inApp) {
     const ta = $('input'); if (!ta.getClientRects().length || ta.disabled) return;
     ta.setRangeText(desktop.quotePaths(paths), ta.selectionStart, ta.selectionEnd, 'end'); ta.oninput(); ta.focus();
   });
-  desktop.on('new', () => openNewChat());
+  desktop.on('new', () => { machines?.home(); openNewChat() });
 }
 async function resume() {
   const id = readLocal('thread');

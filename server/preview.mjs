@@ -3,6 +3,7 @@ import {randomBytes} from 'node:crypto'
 import {once} from 'node:events'
 import {pipeline} from 'node:stream/promises'
 import path from 'node:path'
+import fs from 'node:fs'
 
 const types=new Map()
 for(const [kind,group] of Object.entries({
@@ -73,9 +74,10 @@ function range(header,size){
 }
 
 export class Preview{
-  constructor(relative,hidden){this.relative=relative;this.hidden=hidden}
+  // sockets：在远程机器上时放套接字的目录。八个固定位置，SSH 把它们接到本机总管端口后面的八个端口
+  constructor(relative,hidden,sockets){Object.assign(this,{relative,hidden,sockets})}
   folders=new Map()
-  async url(box,file,load){
+  async url(box,file,load,hub){
     if(this.closed||this.hidden(file))return
     let entry=this.folders.get(box.root)
     if(!entry){
@@ -85,14 +87,17 @@ export class Preview{
         if(res.headersSent)return res.destroy()
         res.writeHead(e.status===403?403:404).end()
       }))
-      entry.server.listen(0,'127.0.0.1')
-      entry.ready=once(entry.server,'listening')
+      if(this.sockets)entry.ready=this.place(entry)
+      else{
+        entry.server.listen(0,'127.0.0.1')
+        entry.ready=once(entry.server,'listening')
+      }
       this.folders.set(box.root,entry)
     }
     // 每个文件夹占一个端口，只留最近用的 8 个；看过的旧图也只留最近 60 张
     this.folders.delete(box.root)
     this.folders.set(box.root,entry)
-    if(this.folders.size>8){
+    if(this.folders.size>8&&!this.sockets){
       const [root,old]=this.folders.entries().next().value
       this.folders.delete(root)
       void this.end(old)
@@ -104,16 +109,36 @@ export class Preview{
       entry.blobs.set(file,load)
       if(entry.blobs.size>60)entry.blobs.delete(entry.blobs.keys().next().value)
     }
-    return 'http://127.0.0.1:'+entry.server.address().port+'/'+entry.token+'/'+file.split('/').map(encodeURIComponent).join('/')
+    return 'http://127.0.0.1:'+(entry.slot?hub+entry.slot:entry.server.address().port)+'/'+entry.token+'/'+file.split('/').map(encodeURIComponent).join('/')
+  }
+  async place(entry){
+    const used=new Set([...this.folders.values()].map(x=>x.slot))
+    let slot=1
+    while(used.has(slot))slot++
+    if(slot>8){
+      const [root,old]=this.folders.entries().next().value
+      this.folders.delete(root)
+      slot=old.slot
+      entry.slot=slot // 先占住，再等旧的让位
+      await this.end(old)
+    }
+    entry.slot=slot
+    entry.fresh=true
+    const file=process.platform==='win32'?this.sockets+slot:path.join(this.sockets,'p'+slot+'.sock')
+    if(process.platform!=='win32')fs.rmSync(file,{force:true})
+    entry.server.listen(file)
+    await once(entry.server,'listening')
   }
   async serve(entry,req,res){
     res.setHeader('Cache-Control','no-store')
     res.setHeader('X-Content-Type-Options','nosniff')
     res.setHeader('Referrer-Policy','no-referrer')
-    if(req.headers.host!=='127.0.0.1:'+req.socket.localPort)return res.writeHead(403).end()
+    const port=/^127\.0\.0\.1:(\d{1,5})$/.exec(req.headers.host)?.[1]
+    if(!port||(entry.slot?Number(port)%10!==entry.slot:port!==String(req.socket.localPort)))return res.writeHead(403).end()
     if(!['GET','HEAD'].includes(req.method))return res.writeHead(405).end()
     const [,token,...parts]=req.url.split('?')[0].split('/')
     if(token!==entry.token||!req.url.startsWith('/'))return res.writeHead(404).end()
+    if(entry.fresh){entry.fresh=false;res.setHeader('Clear-Site-Data','"storage"')} // 这个位置上一个项目留下的网页数据，不给下一个看
     let file
     try{file=this.relative(decodeURIComponent(parts.join('/')))}catch{return res.writeHead(403).end()}
     if(this.hidden(file))return res.writeHead(403).end()

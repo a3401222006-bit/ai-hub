@@ -2,11 +2,12 @@ import {execFile} from 'node:child_process'
 import {promisify} from 'node:util'
 import {find,childEnv,refreshPath} from './cli.mjs'
 
+const win=process.platform==='win32',mac=process.platform==='darwin'
 const providers={
-  claude:['Claude Code','claude',['auth','status'],'claude auth login','winget install Anthropic.ClaudeCode'],
-  codex:['Codex','codex',['login','status'],'codex login','winget install OpenAI.Codex'],
-  antigravity:['Antigravity','agy',['usage'],'agy','winget install Google.AntigravityCLI'],
-  git:['Git','git',null,'','winget install Git.Git']
+  claude:['Claude Code','claude',['auth','status'],'claude auth login',win?'winget install Anthropic.ClaudeCode':'curl -fsSL https://claude.ai/install.sh | bash'],
+  codex:['Codex','codex',['login','status'],'codex login',win?'winget install OpenAI.Codex':'npm install -g @openai/codex'],
+  antigravity:['Antigravity','agy',['usage'],'agy',win?'winget install Google.AntigravityCLI':''],
+  git:['Git','git',null,'',win?'winget install Git.Git':mac?'xcode-select --install':'sudo apt install git']
 }
 const item=(id,state,message,fix='',version=null)=>({id,name:providers[id]?.[0]??'Jev',state,version,message,fix})
 async function jev(real){
@@ -24,7 +25,7 @@ async function jev(real){
 async function check(db,cli,id){
   const [,bin,args,login,install]=providers[id]
   const cmd=Object.hasOwn(cli,id)?cli[id]:id==='git'?['git']:find(id)
-  const missing=()=>item(id,'bad',id==='git'?'找不到 Git，没法存快照和撤回':'没找到 '+bin,install)
+  const missing=()=>item(id,'bad',id==='git'?'找不到 Git，没法存快照和撤回':'没找到 '+bin+(install?'':'，请按它官网的说明安装'),install)
   if(!cmd?.length)return missing()
   let version=null
   const run=async (args,timeout=20000)=>{

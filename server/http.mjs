@@ -15,6 +15,7 @@ import {panel} from './files.mjs'
 import {decisionsApi} from './decisions.mjs'
 import {board} from './activity.mjs'
 import {memoryApi} from './memory.mjs'
+import os from 'node:os'
 
 const web=fileURLToPath(new URL('../web/',import.meta.url))
 const types={'.html':'text/html','.js':'text/javascript','.mjs':'text/javascript','.css':'text/css','.svg':'image/svg+xml','.png':'image/png','.ico':'image/x-icon'}
@@ -81,9 +82,18 @@ function full(i){
     return {text:i.text,toolInput:str(input),toolOutput:str(output)}
   }finally{fs.closeSync(fd)}
 }
-export function api(db,chat,home){
+// 选远程文件夹用：正在输入的那一层里有哪些子文件夹
+function dirs(text){
+  const at=text.replace(/^~(?=\/|$)/,os.homedir())||os.homedir()+'/'
+  const full=path.isAbsolute(at)?at:path.join(os.homedir(),at),top=/[\\/]$/.test(full)?full:path.dirname(full),head=/[\\/]$/.test(full)?'':path.basename(full).toLowerCase()
+  try{
+    return fs.readdirSync(top,{withFileTypes:true}).filter(d=>!d.name.startsWith('.')&&d.name.toLowerCase().startsWith(head)&&(d.isDirectory()||d.isSymbolicLink()&&fs.statSync(path.join(top,d.name),{throwIfNoEntry:false})?.isDirectory()))
+      .map(d=>path.join(top,d.name)).sort().slice(0,60)
+  }catch{return []}
+}
+export function api(db,chat,home,{remotes,socket,parents:parentFile=socket&&path.join(path.dirname(socket),'parents'),version}={}){
   const usage=usageApi(db)
-  const files=chat&&panel(db,chat,home)
+  const files=chat&&panel(db,chat,home,socket&&(process.platform==='win32'?socket+'-p':path.dirname(socket)))
   const claims=new Map() // 哪个窗口领走了哪批没发出的话
   const P=sql=>db.prepare(sql)
   const clients=new Map(),windows=new Set(),flow=flows(db)
@@ -95,6 +105,11 @@ export function api(db,chat,home){
   const decisions=decisionsApi(db,emit,chat?.agents)
   const dataHome=home??(chat&&path.dirname(chat.settings.file))
   const memory=dataHome&&memoryApi(db,{home:dataHome,sourceHome:chat?.sourceHome,emit})
+  // 远程界面只许嵌在本机总管的窗口里，端口由 remote-agent 记下来
+  const parents=()=>{
+    if(!socket)return "'none'"
+    try{return fs.readFileSync(parentFile,'utf8').split('\n').filter(p=>/^\d{1,5}$/.test(p)).map(p=>'http://127.0.0.1:'+p+' http://localhost:'+p).join(' ')||"'none'"}catch{return "'none'"}
+  }
   // 外壳靠它认出这真是总管的后台，不是占了端口的别的程序：钥匙只在用户自己的文件夹里，不出这台机器
   let secret
   const key=()=>{
@@ -125,6 +140,7 @@ export function api(db,chat,home){
     }
   }
   chat?.listen(emit,()=>clients.size>0)
+  if(remotes)remotes.emit=view=>emit('hosts',view)
   const timer=setInterval(()=>{for(const res of clients.keys())res.write(': keepalive\n\n')},20000)
   async function handle(req,res){
     const send=(status,obj={})=>{
@@ -132,8 +148,9 @@ export function api(db,chat,home){
       res.end(JSON.stringify(obj,(_,v)=>mask(v)))
     }
     const host=req.headers.host,port=req.socket.localPort
-    if(!['127.0.0.1:'+port,'localhost:'+port].includes(host))return send(403)
-    const get=req.method==='GET'
+    // 经 SSH 接过来时没有端口号可对，只认本机地址，照样挡得住别的网站冒名
+    if(socket?!/^(?:127\.0\.0\.1|localhost):\d{1,5}$/.test(host):!['127.0.0.1:'+port,'localhost:'+port].includes(host))return send(403)
+    const get=req.method==='GET',hub=Number(host.split(':')[1])
     if(!get&&(req.headers['x-ai-hub']!=='1'||('origin' in req.headers&&req.headers.origin!=='http://'+host)))return send(403)
     const {pathname,searchParams:q}=new URL(req.url,'http://'+host)
     const [,prefix,route,id,action,extra]=pathname.split('/')
@@ -143,7 +160,7 @@ export function api(db,chat,home){
       if(on)setImmediate(()=>process.emit('SIGTERM','SIGTERM'))
       return
     }
-    if(prefix==='api'&&route==='hello'&&get)return send(200,{proof:createHmac('sha256',key()).update(String(q.get('n')).slice(0,100)).digest('hex')})
+    if(prefix==='api'&&route==='hello'&&get)return send(200,{proof:createHmac('sha256',key()).update(String(q.get('n')).slice(0,100)).digest('hex'),...socket&&{version,busy:!!chat?.active.size,plain:process.env.AI_HUB_PLAIN==='1'}})
     if(prefix!=='api'){
       if(!get)return send(405)
       const name=decodeURIComponent(pathname.slice(1))||'index.html'
@@ -153,7 +170,7 @@ export function api(db,chat,home){
         if(!file.startsWith(fs.realpathSync(web)+path.sep))return send(404)
         const data=fs.readFileSync(file)
         res.writeHead(200,{'Content-Type':types[path.extname(file)]||'application/octet-stream',
-          'Content-Security-Policy':"default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: http://127.0.0.1:*; media-src 'self' http://127.0.0.1:*; frame-src http://127.0.0.1:* http://localhost:* https:; frame-ancestors 'none'",
+          'Content-Security-Policy':"default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: http://127.0.0.1:*; media-src 'self' http://127.0.0.1:*; frame-src http://127.0.0.1:* http://localhost:* https:; frame-ancestors "+parents()+"",
           'X-Content-Type-Options':'nosniff'})
         return res.end(data)
       }catch{return send(404)}
@@ -164,7 +181,7 @@ export function api(db,chat,home){
     const clear=route==='runs'&&id&&action==='unsent'&&extra==='clear'&&pathname.split('/').length===6
     if(extra!==undefined&&!reviewStop&&!clear)return send(404)
     if(files&&route==='threads'&&id&&['files','find','file','changes','tasks','diff'].includes(action)){
-      if(get)return files.handle(id,action,q,null,send)
+      if(get)return files.handle(id,action,q,null,send,hub)
       if(action!=='file'||req.method!=='POST')return send(405)
       const chunks=[]
       let size=0
@@ -175,7 +192,7 @@ export function api(db,chat,home){
       }
       const body=JSON.parse(Buffer.concat(chunks).toString())
       if(!body||typeof body!=='object')return send(400,{message:'请填文件路径和内容。'})
-      return files.handle(id,action,q,body,send)
+      return files.handle(id,action,q,body,send,hub)
     }
     if(!get){
       const openPost=req.method==='POST'&&route==='open'&&!id&&!action
@@ -190,8 +207,9 @@ export function api(db,chat,home){
       const post=req.method==='POST'&&chat&&(comparePost||reviewPost||(
         route==='chats'&&!id?'create':route==='threads'&&['send','stop','branch','warm','group'].includes(action)?action:route==='runs'&&['undo','queue'].includes(action)?action:null))
       const agentWrite=chat&&req.method==='POST'&&route==='agents'&&(!id&&!action||id&&['allow','key','check','remove','draw','undraw'].includes(action))
+      const hostWrite=remotes&&req.method==='POST'&&route==='hosts'&&(!id&&!action||id&&['connect','disconnect','stop','remove'].includes(action))
       const settings=route==='settings'&&!id&&chat
-      if(!agentWrite&&!openPost&&!decisionWrite&&!scheduleWrite&&!memoryWrite&&!phone&&!post&&(req.method!=='PATCH'||!settings&&(route!=='threads'||!id||action)))return send(405)
+      if(!agentWrite&&!hostWrite&&!openPost&&!decisionWrite&&!scheduleWrite&&!memoryWrite&&!phone&&!post&&(req.method!=='PATCH'||!settings&&(route!=='threads'||!id||action)))return send(405)
       const chunks=[]
       let size=0
       for await(const chunk of req){
@@ -201,13 +219,17 @@ export function api(db,chat,home){
       }
       let body
       try{body=!size&&(phone||comparePost||reviewPost||post==='warm'||decisionWrite&&action==='delete'||scheduleWrite&&['run','pause','resume','delete'].includes(action))?{}:JSON.parse(Buffer.concat(chunks).toString())}catch(e){
-        if(agentWrite)return send(400,{message:'请提交 JSON 对象。'})
+        if(agentWrite||hostWrite)return send(400,{message:'请提交 JSON 对象。'})
         if(settings)return send(400,{error:'bad_request',message:'设置内容的格式不对。'})
         throw e
       }
       if(agentWrite){
         try{return send(...await chat.agents.request(id,action,body))}
         catch(e){return send(e.status??500,{error:e.status?e.code:'agent_error',message:e.status?e.message:'保存失败，请检查文件权限。'})}
+      }
+      if(hostWrite){
+        try{return send(...await remotes.request(id,action,body))}
+        catch(e){return send(e.status??500,{error:e.status?e.code:'host_error',message:e.status?e.message:'没办成，请再试一次。'})}
       }
       if(openPost){
         if(!body||typeof body!=='object'||Array.isArray(body)||typeof body.threadId!=='string'||!body.threadId.trim())return send(400,{error:'bad_request',message:'请提供会话编号。'})
@@ -446,6 +468,8 @@ export function api(db,chat,home){
       if(fresh)chat.members(true)
       return send(200,result)
     }
+    if(route==='hosts'&&!id&&remotes)return send(200,remotes.view())
+    if(route==='dirs'&&!id&&socket)return send(200,{dirs:dirs(String(q.get('path')??'').slice(0,4000))})
     if(route==='agents'&&!id&&chat)return send(200,chat.agents.view())
     if(route==='options'&&chat)return send(200,await chat.options())
     if(route==='threads'&&action==='card'&&chat){

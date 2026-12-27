@@ -68,7 +68,7 @@ export function optionalInstalls(items, ids) {
   const ai = items.filter(i => ids.includes(i.id));
   return new Set(ai.some(i => i.state === 'ok') ? ai.filter(i => i.state === 'bad' && !i.version) : []);
 }
-export function initSettings(api, $, el, changed, show, providers, openMemory, shown, recheck) {
+export function initSettings(api, $, el, changed, show, providers, openMemory, shown, recheck, hosts) {
   const page = $('settings'), error = el('div', 'alert'), controls = [];
   error.setAttribute('role', 'alert');
   error.hidden = true;
@@ -431,6 +431,7 @@ export function initSettings(api, $, el, changed, show, providers, openMemory, s
   const agents = section('加一家 AI');
   agents.tabIndex = -1;
   const panel = agentPanel({ api, el, agents, recheck });
+  if (hosts) hosts.panel(section('别的机器'));
   const team = section('协作');
   field(team, 'autoReview', '改了文件自动请别家复核');
   const reviewer = field(team, 'reviewer', '谁来复核', '自动时会选另一家来看这一轮。', { auto: '自动', ...Object.fromEntries(BUILTINS.map(id => [id, names[id]])) });
