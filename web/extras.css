@@ -102,3 +102,29 @@
 .compare-grid:has(.cmp-pick:hover) section:not(:has(.cmp-pick:hover)){opacity:.55}
 }
 #browse{width:calc(100% - 12px);margin:6px 6px 2px;justify-content:center}
+
+.b-providers,.seats,.u-cards{grid-template-columns:repeat(auto-fit,minmax(min(100%,206px),1fr))}
+.b-prov-head,.b-bench,#mentions,.pal-swap,.seat-name,.providers{flex-wrap:wrap}
+.b-bench{max-width:100%;justify-content:center;gap:14px;max-height:16rem;overflow:auto}
+.b-bench button{max-width:8rem;overflow-wrap:anywhere}
+.b-prov-name,.seat-name b,.u-who,#mentions button,#group-edit label,.u-detail,.u-ranks,.providers button,.q-card h3{min-width:0;overflow-wrap:anywhere;white-space:normal}
+.pal-swap{max-width:48%;max-height:90px;overflow:auto}
+#mentions{max-height:24vh;overflow:auto}
+#group-edit,.q-pop{max-height:75vh;overflow:auto}
+.b-prov-meter[hidden]{display:none}
+.seat-pick:disabled .body{white-space:normal;overflow-wrap:anywhere}
+@media(max-width:760px){.b-providers,.seats,.u-cards{grid-template-columns:minmax(0,1fr)}}
+.seat-tx,.group-fields label,.group-fields select,#mentions button,.b-prov-name,.q-who,.u-row>*{max-width:100%;overflow-wrap:anywhere}
+.seat-name b,.b-prov-name,.q-who{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.seat-pick:disabled .body{font-size:12px}
+.p-notes{flex-wrap:wrap;max-width:100%}
+#providers:has(.seat:nth-child(4)) .seat-pick{gap:8px;padding:10px}
+#providers:has(.seat:nth-child(4)) .seat-pick .face{width:36px;height:36px}
+#providers .seat{min-width:0}
+.q-btn:has(.q-pill:nth-child(4)):has(.q-least) .q-pill:not(.q-least){display:none}
+.q-who{max-width:7em}
+@media(max-width:1000px){.q-btn .q-who{max-width:5em}}
+.seat-name b{max-width:100%;min-width:0}
+.b-prov-name{flex-wrap:nowrap}
+#group-edit :is(label,select),#mentions button{min-width:0;overflow-wrap:anywhere}
+.agent-card .face{flex:none}

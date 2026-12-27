@@ -1,8 +1,12 @@
-import { cleanTitle, shortTime } from '/titles.js';
-import { face } from '/faces.js';
+import { TARGETS, canRead } from './roster.js';
+import { cleanTitle, shortTime } from './titles.js';
+import { face } from './faces.js';
 
 // 命令面板（Ctrl+K）：找会话、调命令、直接派活，一个框。
-export const TARGETS = ['claude', 'codex', 'antigravity', 'group', 'compare'];
+export { TARGETS };
+export function usableTargets(ids) {
+  return TARGETS.filter(t => t === 'compare' ? ids.filter(canRead).length > 1 : t === 'group' ? ids.length > 1 : ids.includes(t));
+}
 const norm = s => String(s || '').toLowerCase().replace(/\s+/g, '');
 // 标题里连着出现算命中，越靠前越好；拆开的几个词都在也算
 export function score(text, q) {
@@ -40,15 +44,15 @@ export function commandPalette({ $, el, api, NAME, enabled, threads, waiting, co
   list.id = 'pal-list'; list.setAttribute('role', 'listbox');
   box.append(input, list, tip); document.body.append(box);
   let rows = [], at = 0, target = enabled()[0] || 'claude', hits = [], timer, asked = 0;
-  const usable = () => TARGETS.filter(t => t in NAME ? enabled().includes(t) : enabled().length > 1);
+  const usable = () => usableTargets(enabled());
   const targetName = t => NAME[t] || (t === 'group' ? '群聊' : '同题对比');
 
   function lead(o) {
     if (o.command) { const i = el('span', 'pal-icon'); i.dataset.icon = o.command.icon || 'play'; return i }
     const box = el('span', 'pal-lead'), t = o.thread;
-    const who = 'send' in o ? target in NAME ? [target] : enabled() : t?.grp ? t.grp.members : t?.members?.map(m => m.provider) || [t?.provider || o.hit?.provider];
-    if ('send' in o) box.append(...who.map(p => face(p, 'listen', { size: who.length > 1 ? 20 : 26, key: p })));
-    else box.append(...who.filter(Boolean).map(p => el('i', 'dot drop p-' + p)));
+    const who = 'send' in o ? target in NAME ? [target] : target === 'compare' ? enabled().filter(canRead).slice(0, 3) : enabled() : t?.grp ? t.grp.members : t?.members?.map(m => m.provider) || [t?.provider || o.hit?.provider];
+    if ('send' in o) box.append(...who.slice(0, 3).map(p => face(p, 'listen', { size: who.length > 1 ? 20 : 26, key: p })));
+    else box.append(...who.filter(Boolean).slice(0, 3).map(p => el('i', 'dot drop p-' + p)));
     return box;
   }
   // 换派给谁：Tab 轮着换，鼠标直接点

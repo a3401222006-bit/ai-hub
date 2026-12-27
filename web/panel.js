@@ -360,6 +360,14 @@ export function sidePanel({ $, el, api, NAME, markdown, undoRun, readLocal, stor
       for (const url of address || []) current?.urls.add(url)
       const title = parent?.closest('code[title]')?.title
       const exact = title && locationOf(decodePath(title),folder())
+      if (title && !exact && /^([a-z]:[\\/]|[\\/]{2})/i.test(decodePath(title))) { // 不在这个会话的文件夹里，右边开不了，至少能找到它
+        const b = button(raw, e => b.oncontextmenu(e))
+        b.className = 'panel-link'
+        b.title = decodePath(title)+'（不在这个会话的文件夹里）'
+        fileMenu(b,decodePath(title).replace(/(:\d+){1,2}$|#L\d+.*$/i,''))
+        t.replaceWith(b)
+        continue
+      }
       const refs = exact ? [{...exact,index:0,label:raw}] : references(raw,folder())
       if (!refs.length) continue
       const fragment = document.createDocumentFragment()
@@ -370,6 +378,7 @@ export function sidePanel({ $, el, api, NAME, markdown, undoRun, readLocal, stor
           b.onclick = () => current?.showImage(ref.path)
         }
         b.textContent = ref.label
+        fileMenu(b,ref.path,true)
         fragment.append(raw.slice(pos,ref.index),b)
         pos = ref.index+ref.label.length
       }
@@ -417,8 +426,24 @@ export function sidePanel({ $, el, api, NAME, markdown, undoRun, readLocal, stor
     const b = button(label, () => openFile(s,path))
     b.title = path
     b.className = 'panel-entry'
+    return fileMenu(b,path)
+  }
+  // 对话里的文件链接和文件树共用；open 表示右边能打开
+  function fileMenu(b,path,open) {
     b.oncontextmenu = e => {
       e.preventDefault()
+      const actions = []
+      if (open) {
+        const text = button('复制文件内容', async () => {
+          try {
+            const {text:value,truncated} = await api('/api/threads/'+current.id+'/file?path='+encode(path))
+            if (value == null || truncated) throw new Error()
+            await navigator.clipboard.writeText(value)
+            menu.hidePopover()
+          } catch { text.textContent = '这个文件没法整份复制' }
+        })
+        actions.push(button('打开', () => { menu.hidePopover(); b.click() }),text)
+      }
       const copy = button('复制路径', async () => {
         try { await navigator.clipboard.writeText(path); menu.hidePopover() }
         catch { copy.textContent = '请手动复制：'+path }
@@ -431,13 +456,15 @@ export function sidePanel({ $, el, api, NAME, markdown, undoRun, readLocal, stor
         menu.append(address)
         address.select()
       })
-      for (const action of [copy,reveal]) action.setAttribute('role','menuitem')
-      menu.replaceChildren(copy,reveal)
+      actions.splice(open ? 1 : 0,0,copy)
+      actions.push(reveal)
+      for (const action of actions) action.setAttribute('role','menuitem')
+      menu.replaceChildren(...actions)
       menu.back = b
       menu.showPopover()
-      menu.style.left = Math.max(0,Math.min(innerWidth-menu.offsetWidth,e.clientX))+'px'
-      menu.style.top = Math.max(0,Math.min(innerHeight-menu.offsetHeight,e.clientY))+'px'
-      copy.focus()
+      menu.style.left = Math.max(0,Math.min(innerWidth-menu.offsetWidth,e.clientX || b.getBoundingClientRect().left))+'px'
+      menu.style.top = Math.max(0,Math.min(innerHeight-menu.offsetHeight,e.clientY || b.getBoundingClientRect().bottom))+'px'
+      actions[0].focus()
     }
     return b
   }

@@ -1,3 +1,4 @@
+import { BUILTINS, canRead } from './roster.js';
 // 定时任务页面与新建/修改弹窗
 import { firstSentence } from './decisions.js';
 
@@ -584,6 +585,7 @@ export function schedulesFeature({
 
   mTime.oninput = mHours.oninput = mOnce.oninput = updatePreview;
 
+  mWrite.addEventListener('change', () => { if (modalCtx) renderModalProviders() });
   function renderModalProviders() {
     const opts = getOptions();
     const map = new Map((opts?.providers || []).map(p => [p.id, p]));
@@ -594,7 +596,9 @@ export function schedulesFeature({
       const b = el('button', 'p-' + id);
       b.type = 'button';
       b.append(el('span', 'dot p-' + id), (NAME[id] || id) + (shown().includes(id) ? '' : '（没装）'));
-      b.disabled = !!opts && info && !info.ok && modalCtx.provider !== id;
+      const blocked = !canRead(id) && !mWrite.checked;
+      b.disabled = blocked || (!!opts && !info?.ok && modalCtx.provider !== id);
+      if (blocked) b.title = '这家不支持只读，请先勾选可改文件。';
       b.setAttribute('aria-pressed', String(modalCtx.provider === id));
       b.onclick = () => {
         if (modalCtx.provider === id) return;
@@ -637,7 +641,9 @@ export function schedulesFeature({
     const opts = getOptions();
     const prov = (opts?.providers || []).find(p => p.id === modalCtx.provider);
     const models = prov?.models || [];
-    mModel.replaceChildren(new Option('自动', 'auto'), new Option('默认模型', ''));
+    mModel.replaceChildren(new Option('默认模型', ''));
+    if (BUILTINS.includes(modalCtx.provider)) mModel.prepend(new Option('自动', 'auto'));
+    else if (modalCtx.model === 'auto') modalCtx.model = '';
     for (const m of models) mModel.add(new Option(m.name || m.id, m.id));
     if (modalCtx.model === 'auto' || !modalCtx.model) mModel.value = modalCtx.model || '';
     else if (models.some(m => m.id === modalCtx.model)) mModel.value = modalCtx.model;
@@ -698,6 +704,10 @@ export function schedulesFeature({
   form.onsubmit = async e => {
     e.preventDefault();
     if (!modalCtx || modalCtx.saving) return;
+    if (!mWrite.checked && !canRead(modalCtx.provider)) {
+      mErr.textContent = '这家不支持只读，请换一家。';
+      return;
+    }
     const text = mText.value.trim();
     if (!text) { mErr.textContent = '请写清楚要 AI 做什么。'; mText.focus(); return }
     const name = mName.value.trim() || clip(firstSentence(text) || text.split(/\r?\n/)[0].trim(), 60);

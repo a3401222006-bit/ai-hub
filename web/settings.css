@@ -75,3 +75,22 @@ html[data-font-size=xlarge]{font-size:19px}
 
 /* 藏起来给读屏用的小元素是绝对定位，要圈在自己的滚动区里，不然整页会多出一条滚动条 */
 #settings,#flows,#compare,#msgs{position:relative}
+
+#settings .agent-list{display:block;min-width:0}
+.agent-list h3{display:flex;gap:.6rem;align-items:center;margin:1.5rem 0 .6rem;font-size:1rem}
+.agent-card{padding:1rem;margin:.65rem 0;border:1px solid var(--bd);border-radius:var(--radius);background:var(--card)}
+.agent-card h3{margin-top:0}
+.agent-card code{display:block;white-space:pre-wrap;overflow-wrap:anywhere;user-select:text;background:var(--bg);font-family:var(--f-mono);padding:.7rem;margin:.6rem 0}
+.agent-list button,.agent-list input{margin:.55rem .55rem 0 0;max-width:100%}
+.agent-list input{background:var(--bg);border:1px solid var(--bd);color:var(--tx);border-radius:var(--radius);padding:.45rem}
+.agent-card a,.agent-steps .passed{color:var(--focus)}
+.agent-note:not(:empty){position:sticky;top:6rem;background:var(--bg);padding:.5rem;z-index:1}
+.agent-steps{padding-left:1.6rem;color:var(--mu);line-height:1.9}
+.agent-steps .passed{font-weight:600}
+@media(prefers-reduced-motion:no-preference){.agent-steps .passed{transition:color .25s ease}}
+#settings section:has(.agent-list){scroll-margin-top:7rem}
+#settings .agent-list[hidden]{display:none}
+.agent-list summary{cursor:pointer}
+.agent-card input{font:inherit}
+.agent-list [inert]{opacity:.65}
+.agent-steps .bad{color:var(--bad)}

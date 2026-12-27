@@ -1,6 +1,7 @@
 import { foldedGroups, flowGroups, hiddenSteps, noticeDelay } from '/ui.js';
 import { tool, states, canStop, clean, decodeDrafts, mergeDraft, mergeRunning, afterSend, recent, canResume, rowIndex } from '/ui.js';
 import { relativeTime, speechText, quoteText, undoMatch } from '/ui.js';
+import { NAME, PROVIDERS, BUILTINS, updateRoster, canRead } from '/roster.js';
 import { settings, initSettings, roles, styles, visibleRole } from '/settings.js';
 import { comparePage } from '/compare.js';
 import { markdown, copyButton, codeBlock, closesFence } from '/md.js';
@@ -20,10 +21,8 @@ import { commandPalette } from '/palette.js';
 import { arrivals } from '/arrivals.js';
 import * as desktop from '/desktop.js';
 const $ = id => document.getElementById(id);
-const NAME = { claude: 'Claude', codex: 'GPT', antigravity: 'Gemini', jev: 'Jev', user: '你', peer: '别的会话', system: '系统' };
 const JEV = { pass: 'Jev 放行', check: 'Jev 要人看', fail: 'Jev 判没交出结果', none: 'Jev 没跑' };
 const FROM = { review: '复核', app: '', ask_gpt: '派活', ask_gemini: '派活', scheduled: '定时', subagent: '子 agent', hub: '总管' };
-const PROVIDERS = ['claude', 'codex', 'antigravity'];
 const FORCEABLE = new Set(['no_snapshot', 'recently_active', 'desktop_session', 'changed_since']);
 const FILE_ST = { A: '新增', M: '修改', D: '删除' };
 const stripReq = s => (s || '').replace(/^<USER_REQUEST>\n?(?:\/plan )?|\n?<\/USER_REQUEST>[\s\S]*$/g, '');
@@ -303,7 +302,7 @@ function renderList() {
           entries.push({ key: 'c:' + t.id, sig: JSON.stringify(t), make: () => compare.entry(t) });
           continue;
         }
-        entries.push({ key: 'r:' + t.id, sig: [t.title, t.provider, t.grp?.members, t.tags, t.origin, t.archived, t.updatedAt, shortTime(t.updatedAt)].join('\0'), make: () => ({ node: row(t, [[t.grp && t.grp.members.map(id => NAME[id]).join(' / '), t.origin === 'scheduled' && '定时', t.archived && '已归档'].filter(Boolean).join(' · ')], () => open(t.id)) }) });
+        entries.push({ key: 'r:' + t.id, sig: [t.title, t.provider, NAME[t.provider], t.grp?.members?.map(id => NAME[id]), t.tags, t.origin, t.archived, t.updatedAt, shortTime(t.updatedAt)].join('\0'), make: () => ({ node: row(t, [[t.grp && t.grp.members.map(id => NAME[id] || id).join(' / '), t.origin === 'scheduled' && '定时', t.archived && '已归档'].filter(Boolean).join(' · ')], () => open(t.id)) }) });
       }
     }
     if (!shown.length) { const msg = S.scanning ? '正在读取会话…' : '没有会话。'; entries.push({ key: 'note', sig: msg, make: () => ({ node: el('p', 'note', msg) }) }) }
@@ -321,23 +320,40 @@ function renderList() {
     }
   }
 }
-const shown = () => S.members.length ? S.members : PROVIDERS;
+const shown = () => S.members.length ? S.members : BUILTINS;
 const withCurrent = current => PROVIDERS.filter(p => shown().includes(p) || p === current);
-const memberName = p => NAME[p] + (shown().includes(p) ? '' : '（没装）');
+const memberName = p => (NAME[p] || p) + (shown().includes(p) ? '' : '（没装）');
 function effectiveRole(key) {
-  return visibleRole(settings.roles[key], shown());
+  const eligible = ['advise', 'review'].includes(key) ? shown().filter(canRead) : shown();
+  return visibleRole(settings.roles[key], eligible);
 }
-function setMembers(ids) {
-  if (!ids?.length || ids.join() === shown().join()) return;
+function setMembers(ids, agents) {
+  const changed = updateRoster(agents);
+  ids = (ids?.length ? ids : BUILTINS).filter(id => PROVIDERS.includes(id));
+  if (!changed && ids.join() === shown().join()) return;
+  if (S.filter && !PROVIDERS.includes(S.filter)) S.filter = '';
+  for (const [key, draft] of S.drafts) {
+    const removed = draft.who?.startsWith('p:') && !PROVIDERS.includes(draft.who.slice(2));
+    if (removed || draft.group?.members.some(id => !ids.includes(id))) {
+      delete draft.who;
+      delete draft.group;
+      delete draft.picked;
+      delete draft.model;
+      delete draft.effort;
+      if (key === '__new__') S.newGroup = null;
+    }
+  }
+  if (S.newGroup?.members.some(id => !ids.includes(id))) S.newGroup = null;
+  if (S.newChat && !ids.includes(S.newProvider)) S.newProvider = ids[0];
   S.members = ids; storeLocal('members', ids.join());
-  renderFilters(); optionsChanged(); schedules.onOptions(); board.membersChanged();
+  renderFilters(); renderList(); optionsChanged(); schedules.onOptions(); board.membersChanged();
   if (S.quotas) drawQuota($('quota'), S.quotas, settings.lowQuota, shown());
   usage.membersChanged();
-  if (S.options && ids.join() !== S.options.members?.join()) loadOptions(true);
+  if (S.options && !optReq && (changed || ids.join() !== S.options.members?.join())) loadOptions(true);
 }
 function renderFilters() {
   const f = $('filters'); f.replaceChildren();
-  const ids = PROVIDERS.filter(p => shown().includes(p) || S.filter === p || S.threads.some(t => t.provider === p || t.members?.some(m => m.provider === p)));
+  const ids = PROVIDERS.filter(p => !BUILTINS.includes(p) || shown().includes(p) || S.filter === p || S.threads.some(t => t.provider === p || t.members?.some(m => m.provider === p)));
   f.hidden = ids.length < 2;
   for (const k of ['', ...ids]) {
     const n = NAME[k] || '全部';
@@ -401,7 +417,7 @@ async function loadOptions(force) {
   if (optReq) return optReq;
   S.optErr = '';
   optReq = api('/api/options').then(o => {
-    S.options = o; setMembers(o.members); optionsChanged(); schedules.onOptions();
+    S.options = o; setMembers(o.members, o.agents); optionsChanged(); schedules.onOptions();
     if ($('branch').open) { fillWho($('branch-who'), $('branch-who').value || currentWho()); previewBranch() }
     const dl = $('folders'); dl.replaceChildren();
     for (const f of o.folders || []) {
@@ -417,7 +433,7 @@ async function loadOptions(force) {
     if (!S.newProvider || !(o.providers || []).some(p => p.id === S.newProvider && p.ok)) S.newProvider = ok?.id || '';
     if (S.newChat) {
       const draft = S.drafts.get(draftKey());
-      if (ok && availableMembers().length < 2 && (comparing() || selected() === 'group') && draft) draft.who = 'p:' + ok.id;
+      if (ok && (comparing() && availableMembers().filter(canRead).length < 2 || selected() === 'group' && availableMembers().length < 2) && draft) draft.who = 'p:' + ok.id;
       S.newProvider = curProvider(); renderNewChat();
     }
     renderModels(); renderComposer();
@@ -431,6 +447,8 @@ async function loadOptions(force) {
 function renderNewChat() {
   const box = $('providers'), notes = $('p-notes');
   box.replaceChildren(); notes.replaceChildren(); box.style.setProperty('--members', shown().length);
+  const connect = el('button', '', '加一家 AI');
+  connect.type = 'button'; connect.onclick = openAgents; notes.append(connect);
   if (!S.options) {
     if (S.optErr) {
       const p = el('p', 'bad', S.optErr + ' '), b = el('button', '', '重试');
@@ -445,8 +463,8 @@ function renderNewChat() {
   $('modes').replaceChildren(...[['solo', '单聊'], ['group', '群聊'], ['compare', '同题对比']].map(([key, label]) => {
     const b = el('button', '', label);
     b.type = 'button'; b.setAttribute('aria-pressed', String(kind === key));
-    b.disabled = key !== 'solo' && ok.length < 2;
-    if (b.disabled) b.title = shown().length < 2 ? '再装一家就能用' : '再登录一家就能用';
+    b.disabled = key === 'compare' ? ok.filter(canRead).length < 2 : key === 'group' && ok.length < 2;
+    if (b.disabled) b.title = key === 'compare' ? '需要两家支持只读的 AI' : shown().length < 2 ? '再装一家就能用' : '再登录一家就能用';
     b.onclick = () => { if (kind !== key) choose(key === 'solo' ? 'p:' + S.newProvider : key) };
     return b;
   }));
@@ -454,10 +472,14 @@ function renderNewChat() {
   for (const id of shown()) {
     const p = providerInfo(id) || { id, ok: false, message: '不可用' }, on = picked.includes(id) && (p.ok || kind === 'group');
     const seat = el('div', 'seat p-' + id), b = el('button', 'seat-pick'), text = el('span', 'seat-tx');
-    b.type = 'button'; b.dataset.seat = id; b.disabled = !p.ok && !on;
+    b.type = 'button'; b.dataset.seat = id;
+    const reason = kind === 'compare' && !canRead(id) ? '不支持只读，不能参加对比'
+      : kind === 'compare' && !on && picked.length >= 3 ? '最多选三家' : '';
+    b.disabled = !p.ok && !on || !!reason;
+    if (reason) b.title = reason;
     b.setAttribute('aria-pressed', String(on));
     const top = el('span', 'seat-name'); top.append(el('b', '', NAME[id]), el('small', '', p.ok ? leftOf(id) : ''));
-    text.append(top, el('span', 'body', p.ok ? GOOD_AT[id] : '还不能用'));
+    text.append(top, el('span', 'body', reason || (p.ok ? GOOD_AT[id] || '' : '还不能用')));
     b.append(face(id, !p.ok ? 'off' : on ? 'done' : 'idle', { size: 44, key: id, live: on }), text);
     b.onclick = () => {
       if (kind === 'solo') { choose('p:' + id); return $('input').focus() }
@@ -485,7 +507,7 @@ function renderNewChat() {
     box.append(seat);
   }
   if (keep) box.querySelector(`[data-seat="${keep}"]`)?.focus();
-  const missing = PROVIDERS.filter(p => !shown().includes(p));
+  const missing = BUILTINS.filter(p => !shown().includes(p));
   if (missing.length) {
     const add = el('button', '', '加上 ' + missing.map(p => NAME[p]).join('、'));
     add.type = 'button'; add.onclick = () => arrive.show(); notes.append(add);
@@ -505,7 +527,7 @@ function renderNewChat() {
   $('role-btn').classList.toggle('on', !!role);
   $('role-pop').replaceChildren(...Object.entries(roles).map(([key, label]) => {
     const who = 'r:' + key, id = target(who).provider, b = el('button', 'pick-item');
-    b.type = 'button'; b.disabled = !providerInfo(id)?.ok;
+    b.type = 'button'; b.disabled = !providerInfo(id)?.ok || ['r:advise', 'r:review'].includes(who) && !canRead(id);
     b.setAttribute('role', 'menuitemradio'); b.setAttribute('aria-checked', String(role === key));
     b.append(el('span', 'dot drop p-' + id), el('b', '', label), el('span', 'pick-side', NAME[id]));
     b.onclick = () => { $('role-pop').hidePopover(); choose(role === key ? 'p:' + id : who); $('input').focus() };
@@ -1134,7 +1156,7 @@ function renderPending() {
 function reviewAuthor(text) {
   const help = /^【帮忙结果 · (GPT|Claude|Gemini) · ([^】]+)】/.exec(text);
   if (help) return help[1] + '（' + help[2] + '）的回答';
-  const m = /^【复核意见 · (GPT|Claude|Gemini) · 第 [12] 次】/.exec(text);
+  const m = /^【复核意见 · ([^\r\n]{1,20}) · 第 [12] 次】/.exec(text);
   return m && m[1] + ' 的复核意见';
 }
 const reviewBusy = r => ['reviewing', 'fixing'].includes(r?.status);
@@ -1443,7 +1465,7 @@ const currentWho = () => S.thread?.role ? 'r:' + S.thread.role : 'p:' + (S.newCh
 const comparing = () => S.newChat && selected() === 'compare';
 const selected = () => S.drafts.get(draftKey())?.who || currentWho();
 function target(who) {
-  if (who === 'compare') return { provider: availableMembers()[0], role: null };
+  if (who === 'compare') return { provider: availableMembers().find(canRead), role: null };
   if (who === 'group') return { provider: groupInfo()?.host, role: null };
   const role = who.startsWith('r:') ? who.slice(2) : null;
   if (S.thread && who === currentWho() && (!role || shown().includes(S.thread.provider))) return { role, provider: S.thread.provider }; // 设置里后来改了角色配的 AI，不能连带改掉旧会话
@@ -1536,7 +1558,7 @@ function mentionMenu() {
   const caret = ta.selectionStart;
   mentionIndex = 0; mentionStart = match.index;
   for (const id of g.members) {
-    if (!NAME[id].toLowerCase().startsWith(match[1].toLowerCase())) continue;
+    if (!(NAME[id] || id).toLowerCase().startsWith(match[1].toLowerCase())) continue;
     const button = el('button', 'p-' + id), first = !menu.childElementCount;
     button.append(face(id, first ? 'listen' : 'idle', { size: 26, key: id, live: first }), NAME[id]);
     button.type = 'button';
@@ -1583,7 +1605,7 @@ function fillWho(sel, value) {
   group.label = '角色'; ai.label = 'AI';
   function add(box, label, key, id) {
     const o = new Option(label, key);
-    o.disabled = !providerInfo(id)?.ok;
+    o.disabled = !providerInfo(id)?.ok || ['r:advise', 'r:review'].includes(key) && !canRead(id);
     box.append(o);
   }
   for (const [key, title] of Object.entries(roles)) {
@@ -1759,9 +1781,9 @@ function renderModels() {
   const prev = d?.picked ? d.model : role ? role.model : settings.autoPick ? 'auto' : '';
   const models = providerInfo(pId)?.models || [];
   sel.replaceChildren(el('option', '', '默认模型')); sel.firstChild.value = '';
-  sel.prepend(new Option('自动', 'auto'));
+  if (BUILTINS.includes(pId)) sel.prepend(new Option('自动', 'auto'));
   for (const m of models) { const o = el('option', '', m.name || m.id); o.value = m.id; sel.append(o) }
-  sel.value = prev === 'auto' || models.some(m => m.id === prev) ? prev : '';
+  sel.value = prev === 'auto' && BUILTINS.includes(pId) || models.some(m => m.id === prev) ? prev : '';
   renderEfforts(d?.picked ? d.effort : role?.effort);
 }
 function renderEfforts(wantEffort) {
@@ -1900,6 +1922,7 @@ async function send(e) {
   const grp = structuredClone(groupInfo());
   if (grp && (grp.members.length < 2 || !grp.members.includes(grp.host))) return setErr('群聊至少选两家，并从中选主持人。');
   const providers = comparing() && compare.choices();
+  if (['advise', 'review'].includes(role) && !canRead(provider)) return setErr('这家不支持只读，请换一家。');
   if (providers && providers.length < 2) return setErr('请至少选两家来对比。');
   if (!providers && !grp && !providerInfo(provider)?.ok) return setErr('请先选一个能用的 AI。');
   if ((S.run?.active || reviewBusy(S.run?.review)) && pendingSwitch()) return setErr('等这一轮做完再换。');
@@ -2401,7 +2424,7 @@ async function renderStatus() {
     if (s.scanning) line('正在读取会话', `${s.filesDone} / ${s.filesTotal}`);
     const errors = s.sources.reduce((n, x) => n + (x.errors || 0), 0), unknown = s.sources.reduce((n, x) => n + (x.unknown || 0), 0);
     if (errors) line('读取出错', errors + ' 处', true); if (unknown) line('不认识的记录', unknown + ' 条', true);
-    setMembers(q.members); S.quotas = q.quotas; drawQuota($('quota'), S.quotas, settings.lowQuota, shown()); board.setQuotas(S.quotas);
+    setMembers(q.members, q.agents); S.quotas = q.quotas; drawQuota($('quota'), S.quotas, settings.lowQuota, shown()); board.setQuotas(S.quotas);
     f.hidden = !f.children.length; // 平时不占地方
   } catch { $('status').hidden = false; $('status').textContent = '后台没有响应，确认它还开着。' }
 }
@@ -2411,6 +2434,10 @@ const lazyThreads = later(loadThreads, 800), lazyRefresh = later(refresh, 250), 
 let resuming = null;
 function connect() {
   const es = new EventSource('/api/events?ui=1');
+  es.addEventListener('agents', () => {
+    refreshAgents();
+    Promise.resolve(optReq).then(() => loadOptions(true));
+  });
   es.addEventListener('compare', e => { const { id, ended } = JSON.parse(e.data); compare.schedule(); board.schedule(); lazyThreads(); lazyInbox(); if (ended) notifyEnd(id) });
   es.addEventListener('decisions', () => decisions.onUpdate());
   es.addEventListener('memory', () => memory.onUpdate());
@@ -2936,7 +2963,7 @@ $('stop-all').onclick = async () => {
 };
 window.addEventListener('focus', markSeen);
 document.addEventListener('visibilitychange', markSeen);
-const { reload: reloadSettings, optionsChanged, save: saveSetting, open: openSettingsPage } = initSettings(api, $, el, () => {
+const { openAgents, refreshAgents, reload: reloadSettings, optionsChanged, save: saveSetting, open: openSettingsPage } = initSettings(api, $, el, () => {
   $('input').placeholder = normalHint();
   if (S.newChat) { S.newProvider = curProvider(); renderNewChat() }
   if (draftKey()) { renderModels(); renderRunControls(); autoGrow() }
@@ -2951,8 +2978,14 @@ const { reload: reloadSettings, optionsChanged, save: saveSetting, open: openSet
   silence();
   ++S.token;
   return true;
-}, () => S.options?.providers || [], () => memory.show(), shown, () => loadOptions(true));
-const arrive = arrivals({ el, api, NAME, PROVIDERS, onReady: () => loadOptions(true), start: p => { storeLocal('arrived', '1'); if (p) startWith(p, ''); else openNewChat() } });
+}, () => S.options?.providers || [], () => memory.show(), shown, async id => {
+  await optReq;
+  await loadOptions(true);
+  if (!id) return;
+  if (!providerInfo(id)?.ok) throw new Error('现在还不能聊天，请重新检查。');
+  await startWith(id, '');
+});
+const arrive = arrivals({ el, api, NAME, PROVIDERS: BUILTINS, onReady: () => loadOptions(true), start: p => { storeLocal('arrived', '1'); if (p) startWith(p, ''); else openNewChat() } });
 const palette = commandPalette({ $, el, api, NAME, enabled: availableMembers, startWith,
   threads: () => [...S.threads, ...comparisons].sort((a, b) => b.updatedAt - a.updatedAt),
   waiting: () => itemsToRead.filter(i => i.kind !== 'done' && i.threadId).map(i => S.threads.find(t => t.id === i.threadId)).filter(Boolean),
@@ -2960,8 +2993,8 @@ const palette = commandPalette({ $, el, api, NAME, enabled: availableMembers, st
   commands: () => [
     { title: '新会话', icon: 'plus', key: 'Ctrl+Shift+O', run: openNewChat },
     { title: '状态台', icon: 'board', also: '在忙 进度', run: () => board.show() },
-    ...shown().length > 1 ? [{ title: '开群聊', icon: 'flow', also: shown().length === 3 ? '三家一起' : '两家一起', run: () => startWith('group', '') },
-    { title: '同题对比', icon: 'compare', also: '比一比', run: () => startWith('compare', '') }] : [],
+    ...shown().length > 1 ? [{ title: '开群聊', icon: 'flow', also: '大家一起', run: () => startWith('group', '') }] : [],
+    ...availableMembers().filter(canRead).length > 1 ? [{ title: '同题对比', icon: 'compare', also: '比一比', run: () => startWith('compare', '') }] : [],
     { title: 'AI 之间', icon: 'flow', also: '派活 复核 流程', run: () => $('flows-btn').click() },
     { title: '决定', icon: 'decision', also: '决定墙', run: () => decisions.show() },
     { title: '定时任务', icon: 'clock', run: () => schedules.show() },

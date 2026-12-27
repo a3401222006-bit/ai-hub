@@ -1,6 +1,6 @@
 // 右上角的余量：平时每家一条 5 小时还剩多少，点开看 5 小时、每周和重置时间。
 import { face } from './faces.js';
-const NAME = { claude: 'Claude', codex: 'GPT', antigravity: 'Gemini' };
+import { NAME, BUILTINS, PROVIDERS } from './roster.js';
 const el = (tag, cls, text) => { const n = document.createElement(tag); if (cls) n.className = cls; if (text != null) n.textContent = text; return n };
 export function when(ms) {
   if (!ms) return '还没开始计时'; const m = Math.max(1, Math.round((ms - Date.now()) / 60000)), d = new Date(ms);
@@ -14,7 +14,7 @@ export function reading(quotas, id, w) {
   return q && { ...q, used: q.resetsAt && q.resetsAt <= Date.now() ? 0 : Math.round(q.usedPct), resetsAt: q.resetsAt > Date.now() ? q.resetsAt : null };
 }
 const left = q => Math.max(0, 100 - q.used);
-export function drawQuota(root, quotas, lowQuota = 70, members = Object.keys(NAME)) {
+export function drawQuota(root, quotas, lowQuota = 70, members = PROVIDERS) {
   const level = q => q.used >= 90 ? ' full' : q.used >= lowQuota ? ' warn' : '';
   function bar(q) {
     const b = el('span', 'q-bar' + level(q)), i = el('i');
@@ -30,6 +30,7 @@ export function drawQuota(root, quotas, lowQuota = 70, members = Object.keys(NAM
     const h = read(id, '300m'), w = read(id, '10080m'), pill = el('span', 'q-pill p-' + id);
     // 平时看 5 小时的；每周的更紧就看每周的
     const top = h && w ? (w.used >= 90 && w.used > h.used ? w : h) : h ?? w;
+    if (!top && !BUILTINS.includes(id)) continue;
     if (top && (!least || top.used > least.used)) least = top;
     pill.append(el('span', 'dot drop p-' + id)); pill.title = NAME[id];
     if (top) pill.append(el('span', 'q-who', NAME[id]), bar(top), num(top)); else pill.append(el('span', 'q-num', '…'));
@@ -37,6 +38,7 @@ export function drawQuota(root, quotas, lowQuota = 70, members = Object.keys(NAM
     const card = el('section', 'q-card p-' + id), worst = Math.max(h?.used ?? 0, w?.used ?? 0);
     card.append(face(id, !h && !w ? 'sleepy' : worst >= 100 ? 'out' : worst >= lowQuota ? 'low' : 'idle', { size: 32 }), el('h3', '', NAME[id]));
     for (const [n, q] of [['5 小时', h], ['每周', w]]) {
+      if (!q && !BUILTINS.includes(id)) continue;
       const r = el('div', 'q-row'); r.append(el('span', '', n)); if (q) r.append(bar(q), el('b', 'q-num' + level(q), `剩 ${left(q)}%`), el('small', '', when(q.resetsAt))); else r.append(el('small', '', '还没查到'));
       card.append(r);
     }

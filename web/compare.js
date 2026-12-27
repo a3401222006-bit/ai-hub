@@ -1,3 +1,4 @@
+import { canRead } from './roster.js';
 import { face, setMood } from './faces.js';
 import { modelName, plainError } from './steps.js';
 export const busy = m => ['starting', 'running'].includes(m.status);
@@ -29,11 +30,17 @@ export function comparePage({ $, el, api, NAME, markdown, copyButton, enter, ope
   let chosen;
   // 选哪几家来比：记在本机，用不了的那家不算
   function choices() {
-    chosen ??= (readLocal('compare-providers') || PROVIDERS.join(',')).split(',');
-    return enabled().filter(p => chosen.includes(p));
+    if (chosen === undefined) {
+      const saved = readLocal('compare-providers');
+      chosen = saved ? saved.split(',') : null;
+    }
+    const eligible = enabled().filter(canRead);
+    if (chosen?.length && !chosen.some(p => PROVIDERS.includes(p))) chosen = null;
+    return eligible.filter(p => !chosen || chosen.includes(p)).slice(0, 3);
   }
   function toggle(p) {
     const now = choices();
+    if (!canRead(p) || (now.length >= 3 && !now.includes(p))) return;
     chosen = now.includes(p) ? now.filter(x => x !== p) : [...now, p];
     storeLocal('compare-providers', chosen.join(','));
   }

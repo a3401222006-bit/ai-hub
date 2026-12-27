@@ -5,6 +5,7 @@ import {hostname} from 'node:os'
 import {createHash} from 'node:crypto'
 import {parentPort,workerData} from 'node:worker_threads'
 import {open,uid,tx,event} from './db.mjs'
+import generic from './adapters/generic.mjs'
 import claude from './adapters/claude.mjs'
 import codex from './adapters/codex.mjs'
 import antigravity from './adapters/antigravity.mjs'
@@ -53,7 +54,7 @@ function reorder(db,id){
   db.prepare("INSERT INTO events(at,type,thread_id) VALUES(?,'resync',?)").run(Date.now(),id)
 }
 function ingest(db,{file,provider,origin,size},fd){
-  const P=sql=>db.prepare(sql),VERSION=VERSIONS[provider]
+  const P=sql=>db.prepare(sql),VERSION=Object.hasOwn(VERSIONS,provider)?VERSIONS[provider]:1
   const head=Buffer.alloc(Math.min(4096,size))
   fs.readSync(fd,head,0,head.length,0)
   const lf=head.indexOf(10)
@@ -68,7 +69,7 @@ function ingest(db,{file,provider,origin,size},fd){
   let n=P('SELECT * FROM natives WHERE provider=? AND native_id=? AND machine=?').get(provider,nid,machine)
   if(n?.read_offset===size&&n.head_hash===hash&&n.state==='active'&&n.path===file&&n.adapter_version===VERSION)return false
   const fresh=!n
-  if(fresh)n={id:uid(),thread_id:uid(),read_offset:0,cursor_state:'{}'}
+  if(fresh)n={provider,id:uid(),thread_id:uid(),read_offset:0,cursor_state:'{}'}
   const reset=!fresh&&(size<n.read_offset||hash!==n.head_hash||n.adapter_version!==VERSION)
   if(reset){n.read_offset=0;n.cursor_state='{}'}
   let S=JSON.parse(n.cursor_state),ord=0
@@ -116,7 +117,7 @@ function ingest(db,{file,provider,origin,size},fd){
       }
       const before=ord
       for(const [line,next] of rows){
-        try{if(line.length)adapters[provider](JSON.parse(line.toString()),offset,api)}
+        try{if(line.length)(Object.hasOwn(adapters,provider)?adapters[provider]:generic)(JSON.parse(line.toString()),offset,api)}
         catch(e){if(e.code==='ERR_SQLITE_ERROR')throw e;S.errors++}
         S.line++
         offset=next
@@ -140,7 +141,7 @@ function ingest(db,{file,provider,origin,size},fd){
   return !first
 }
 
-export function scan(db,root,progress=()=>{},quiet=false){
+export function scan(db,root,progress=()=>{},quiet=false,home=workerData?.home??root){
   const files=[],seen=new Set()
   function walk(dir,provider,origin,depth=0){
     let entries
@@ -148,7 +149,7 @@ export function scan(db,root,progress=()=>{},quiet=false){
     for(const entry of entries){
       const file=path.join(dir,entry.name)
       if(entry.isDirectory()){
-        if(provider!=='antigravity'||!depth||entry.name===['','.system_generated','logs'][depth])
+        if(Object.hasOwn(adapters,provider)&&(provider!=='antigravity'||!depth||entry.name===['','.system_generated','logs'][depth]))
           walk(file,provider,origin,depth+1)
       }else if(entry.isFile()&&(provider==='antigravity'?depth===3&&entry.name==='transcript_full.jsonl':file.endsWith('.jsonl'))){
         seen.add(file)
@@ -157,6 +158,12 @@ export function scan(db,root,progress=()=>{},quiet=false){
     }
   }
   for(const [dir,p,o] of roots)walk(path.join(root,dir),p,o)
+  const talks=path.join(home,'talks')
+  if(fs.existsSync(talks))for(const d of fs.readdirSync(talks,{withFileTypes:true})){
+    if(d.isDirectory()&&/^[a-z][a-z0-9-]{1,23}$/.test(d.name)&&
+      !'claude codex antigravity jev user peer system hub group compare all review'.split(' ').includes(d.name))
+      walk(path.join(talks,d.name),d.name,'app')
+  }
   let filesDone=0,changed=false
   const report=scanning=>progress({scanning,filesDone,filesTotal:files.length})
   for(const f of files.sort((a,b)=>b.mtimeMs-a.mtimeMs)){
@@ -186,14 +193,15 @@ const roots=[['.claude/projects','claude','app'],['.codex/sessions','codex','app
   ['.claude/codex-gpt/sessions','codex','ask_gpt'],...['antigravity','antigravity-cli'].map(x=>['.gemini/'+x+'/brain','antigravity','app'])]
 if(parentPort&&workerData?.sourceHome){
   const db=open(workerData.home)
+  const talks=path.join(workerData.home,'talks')
+  fs.mkdirSync(talks,{recursive:true})
   const watches=new Map()
   let timer,started=false,more
   function resume(){
     if(backfill(db,chunks))more=setTimeout(resume,50)
   }
   function run(){
-    for(const [dir] of roots){
-      const file=path.join(workerData.sourceHome,dir)
+    for(const file of [talks,...roots.map(([dir])=>path.join(workerData.sourceHome,dir))]){
       if(watches.has(file))continue
       try{ // 路径里有 RUNNER~1 这种短名时，直接监听会让整个 Node 崩掉，先换成全名
         const watch=fs.watch(fs.realpathSync.native(file),{recursive:true},()=>{

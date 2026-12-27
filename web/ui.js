@@ -1,3 +1,4 @@
+import { PROVIDERS } from './roster.js';
 const TOOL = {
   Bash: '运行命令',
   PowerShell: '运行命令',
@@ -104,17 +105,19 @@ export function canStop({ dialog, popup, otherInput, text, pictures, visible, di
   return visible && !disabled && !dialog && !popup && !otherInput && !text && !pictures;
 }
 
-const provider = id => ['claude', 'codex', 'antigravity'].includes(id);
+const provider = id => PROVIDERS.includes(id);
 export function clean(key, d) {
   if (!d || typeof d.text !== 'string') return;
   const out = { text: d.text };
   if (Number.isFinite(d.savedAt)) out.savedAt = d.savedAt;
-  if (d.picked === true) {
+  const direct = typeof d.who === 'string' && d.who.startsWith('p:');
+  const known = direct && provider(d.who.slice(2));
+  if (d.picked === true && (!direct || known)) {
     out.picked = true;
     out.model = typeof d.model === 'string' ? d.model : '';
     out.effort = typeof d.effort === 'string' ? d.effort : '';
   }
-  if (typeof d.who === 'string' && /^(p:(claude|codex|antigravity)|r:(decide|do|advise|review))$/.test(d.who)) out.who = d.who;
+  if (known || typeof d.who === 'string' && /^r:(decide|do|advise|review)$/.test(d.who)) out.who = d.who;
   if (key === '__new__' && d.who === 'compare') out.who = 'compare';
   const g = d.group;
   if (key === '__new__' && d.who === 'group' && Array.isArray(g?.members) &&

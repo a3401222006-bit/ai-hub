@@ -9,19 +9,21 @@ const count=n=>Number.isSafeInteger(n)&&n>0?n:0
 function record(n,s,line,put,clear){
   const ordinal=s.line++
   const text=line.toString()
-  if(!markers[n.provider]?.test(text))return
+  if(!(Object.hasOwn(markers,n.provider)?markers[n.provider]:/"usage"/).test(text))return
   let o
   try{o=JSON.parse(text)}catch{return}
   if(!o)return
   const p=o.payload||{},m=o.message
-  const stamp=o.timestamp??o.created_at??p.timestamp
+  const stamp=o.at??o.timestamp??o.created_at??p.timestamp
   const at=typeof stamp==='number'?stamp:Date.parse(stamp)
   const good=at>=1577836800000&&at<=Date.now()+86400000 // 2020 年以前和未来的都是坏时间
   function add(key,model,input,cache,output){
     if(key==null||!good)return
     put.run(String(key),n.id,at,typeof model==='string'?model:null,s.effort??null,count(input),count(cache),count(output))
   }
-  if(n.provider==='claude'){
+  if(!Object.hasOwn(markers,n.provider)){
+    if(o.type==='usage')add(o.id,o.model,o.input,o.cache,o.output)
+  }else if(n.provider==='claude'){
     const u=m?.usage
     if(o.type==='assistant'&&u&&typeof u==='object'&&m.model!=='<synthetic>'&&typeof m.id==='string'&&m.id)
       add(m.id,m.model,count(u.input_tokens)+count(u.cache_creation_input_tokens),u.cache_read_input_tokens,u.output_tokens)
@@ -165,9 +167,9 @@ export function summarize(db,days,who,now=Date.now()){
       const k=p+'/'+model
       let m=models.get(k)
       if(!m)models.set(k,m={provider:p,model,...empty()})
-      add(day[p],input,cache,out)
+      add(day[p]??=empty(),input,cache,out)
       add(project,input,cache,out)
-      add(project.byProvider[p],input,cache,out)
+      add(project.byProvider[p]??=empty(),input,cache,out)
       add(m,input,cache,out)
       add(totals,input,cache,out)
     }
@@ -181,7 +183,7 @@ export function summarize(db,days,who,now=Date.now()){
       result.push(bucket)
     }
     const values=byDay.get(+d)
-    if(values)for(const p of Object.keys(values))for(const k of Object.keys(values[p]))bucket[p][k]+=values[p][k]
+    if(values)for(const p of Object.keys(values))for(const k of Object.keys(values[p]))(bucket[p]??=empty())[k]+=values[p][k]
   }
   const sorted=map=>[...map.values()].sort((a,b)=>b.new+b.out-a.new-a.out)
   return {unit:weekly?'week':'day',days:result,projects:sorted(projects),models:sorted(models),totals,prev}
