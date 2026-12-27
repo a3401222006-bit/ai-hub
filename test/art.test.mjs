@@ -6,7 +6,7 @@ import path from 'node:path'
 import zlib from 'node:zlib'
 import * as art from '../server/art.mjs'
 import {meters,rate} from '../server/meter.mjs'
-import {read} from '../server/usage-dsh.mjs'
+import {read,frame} from '../server/usage-dsh.mjs'
 import {Agents} from '../server/agents.mjs'
 import {NAMES,setArt,artwork} from '../web/faces.js'
 globalThis.document={addEventListener(){}}
@@ -98,6 +98,15 @@ test('DeepSeek 会话记录：一段一段压缩的也读得全，只算这一�
   fs.writeFileSync(path.join(dir,'session.v4.jsonl.zstd'),Buffer.concat([row(1,10),row(5,20),row(6,30),row(7,40).subarray(0,20)]))
   assert.deepEqual(read('abcdefgh-1',5,root).map(r=>[r.input,r.cache,r.output]),[[21,3,2],[31,3,2]])
   assert.deepEqual(read('../../x',0,root),[])
+})
+test('压缩数据分段：大小、有没有校验都切得准，半段不算',()=>{
+  for(const size of [0,1,200,300,70000,400000])for(const sum of [0,1])for(const fill of ['a','x1y2']){
+    const z=zlib.zstdCompressSync(fill==='a'?Buffer.alloc(size,'a'):Buffer.from(Array.from({length:size},(_,i)=>i*7919%251)),{params:{[zlib.constants.ZSTD_c_checksumFlag]:sum}})
+    assert.equal(frame(Buffer.concat([z,z])),z.length)
+    assert.equal(frame(Buffer.concat([z,z]),z.length),z.length)
+    assert.equal(frame(z.subarray(0,-1)),0)
+  }
+  assert.equal(frame(Buffer.from('not zstd')),0)
 })
 test('说明文件的 price：好的收，乱写的拦；自带的价格不写进文件',t=>{
   const home=tmp(t),a=new Agents(home,{keys:null})

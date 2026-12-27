@@ -124,12 +124,14 @@ export function save(dir,id,text){
   fs.writeFileSync(tmp,text)
   if(fs.existsSync(f.mine))fs.renameSync(f.mine,f.old)
   fs.renameSync(tmp,f.mine)
+  cache.delete(f.mine) // 连着存两次，时间和大小可能都一样
 }
 export function swap(dir,id){
   const f=files(dir,id),tmp=f.mine+'.tmp',had=fs.existsSync(f.mine)
   if(had)fs.renameSync(f.mine,tmp)
   if(fs.existsSync(f.old))fs.renameSync(f.old,f.mine)
   if(had)fs.renameSync(tmp,f.old)
+  cache.delete(f.mine)
 }
 
 export const guide=()=>fs.readFileSync(path.join(import.meta.dirname,'art','guide.md'),'utf8')
