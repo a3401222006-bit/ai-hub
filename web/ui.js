@@ -117,7 +117,7 @@ export function clean(key, d) {
     out.model = typeof d.model === 'string' ? d.model : '';
     out.effort = typeof d.effort === 'string' ? d.effort : '';
   }
-  if (known || typeof d.who === 'string' && /^r:(decide|do|advise|review)$/.test(d.who)) out.who = d.who;
+  if (known || typeof d.who === 'string' && /^r:(decide|do|advise|review|c_[a-z0-9]{8})(?::[a-z][a-z0-9-]{1,23})?$/.test(d.who)) out.who = d.who;
   if (key === '__new__' && d.who === 'compare') out.who = 'compare';
   const g = d.group;
   if (key === '__new__' && d.who === 'group' && Array.isArray(g?.members) &&

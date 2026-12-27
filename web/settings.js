@@ -10,26 +10,85 @@ import { inApp, ask, on } from './desktop.js';
 let appPrefs;
 export const roles = { decide: '拍板', do: '执行', advise: '军师', review: '复核' };
 const defaults = {
-  decide: { provider: 'claude', model: 'opus', effort: '', readOnly: false, prompt: '你负责拍板：先弄清目标，再给一个明确的决定和理由，说明放弃了什么。涉及钱、目标、内容取舍的问用户。' },
-  do: { provider: 'codex', model: 'gpt-6.2-sol', effort: 'medium', readOnly: false, prompt: '你负责执行：按要求做完，不扩大范围。做完贴出验收命令和输出原文，没做到的直说。' },
-  advise: { provider: 'antigravity', model: 'gemini-4-neon-high', effort: '', readOnly: true, prompt: '你是军师：出主意、找漏洞、说风险和更简单的做法。只看不改。' },
-  review: { provider: 'codex', model: 'gpt-6.2-sol', effort: 'medium', readOnly: true, prompt: '你负责复核：找真会出错的地方，每条给证据（文件和行号）。没问题就直说，别凑数。' }
+  decide: { provider: '', model: '', effort: '', readOnly: false, prompt: '你负责拍板：先弄清目标，再给一个明确的决定和理由，说明放弃了什么。涉及钱、目标、内容取舍的问用户。' },
+  do: { provider: '', model: '', effort: '', readOnly: false, prompt: '你负责执行：按要求做完，不扩大范围。做完贴出验收命令和输出原文，没做到的直说。' },
+  advise: { provider: '', model: '', effort: '', readOnly: true, prompt: '你是军师：出主意、找漏洞、说风险和更简单的做法。只看不改。' },
+  review: { provider: '', model: '', effort: '', readOnly: true, prompt: '你负责复核：找真会出错的地方，每条给证据（文件和行号）。没问题就直说，别凑数。' }
 };
 export const settings = {
   style: Object.hasOwn(styles, root.style) ? root.style : 'claude-dark',
   fontSize: root.fontSize || 'normal', density: root.density || 'comfy',
   sendKey: 'enter', busyMode: 'steer', autoPick: false, // 没读到设置前不自动选：自动选会把话发给 Jev
-  lowQuota: 70, snapshotDays: 30, decisionHint: true, roles: defaults
+  lowQuota: 70, snapshotDays: 30, decisionHint: true, roles: defaults, customRoles: []
 };
 
 export function mergeRole(roles, { key, change }) {
   return { roles: { ...roles, [key]: { ...roles[key], ...change } } };
 }
 
+export function roleError(value, list, id) {
+  const name = value.trim();
+  if (!name) return '请写个名字。';
+  if ([...name].length > 12) return '名字最多 12 个字。';
+  if (/[\r\n【】:：·/@]/.test(value)) return '名字里不能有换行、【】:：·/@。';
+  if ([...Object.values(roles), '普通', '无', '群规', '同题对比'].includes(name) ||
+      list.some(r => r.id !== id && !r.off && r.name.toLowerCase() === name.toLowerCase())) return '这个名字已经有人用了。';
+  return '';
+}
+
+export function mergeCustom(list, { id, change, add, undo, remove }) {
+  const next = list.slice(), index = next.findIndex(r => r.id === id);
+  if (add && index < 0) {
+    if (next.filter(r => !r.off).length >= 30) return { customRoles: next };
+    if (next.length >= 200) {
+      const first = next.findIndex(r => r.off);
+      if (first >= 0) next.splice(first, 1);
+    }
+    next.push(add);
+  } else if (remove && next[index] && !next[index].off) {
+    next.splice(index, 1);
+    next.push({ id, name: list[index].name, provider: '', model: '', effort: '', prompt: '', readOnly: false, off: true });
+  } else if (undo && next[index]?.off) {
+    next[index] = undo;
+  } else if (change && next[index] && !next[index].off) next[index] = { ...next[index], ...change };
+  return { customRoles: next };
+}
+
+export function roleConfig(key) {
+  if (Object.hasOwn(roles, key)) return settings.roles[key];
+  return settings.customRoles.find(r => !r.off && r.id === key);
+}
+export function roleTitles(history = false) {
+  return { ...roles, ...Object.fromEntries(settings.customRoles.filter(r => history || !r.off).map(r => [r.id, r.name])) };
+}
+export function newRole(list, title = '新角色', prompt = '') {
+  const base = [...title.trim()].slice(0, 12).join('');
+  let name = roleError(base, []) ? '新角色' : base, n = 2, id;
+  const stem = name;
+  while (roleError(name, list)) {
+    const suffix = String(n++);
+    name = [...stem].slice(0, 12 - suffix.length).join('') + suffix;
+  }
+  do {
+    const bytes = crypto.getRandomValues(new Uint8Array(8));
+    id = 'c_' + Array.from(bytes, b => (b % 36).toString(36)).join('');
+  } while (list.some(r => r.id === id));
+  return { id, name, prompt, provider: '', model: '', effort: '', readOnly: !!prompt, off: false };
+}
+
+const examples = {
+  审稿人: '你是审稿人。只看我给的成稿，不替我重写。先说这篇最大的一个问题，再按位置列出具体毛病：论证断在哪、哪句没有依据、哪里前后说法不一。每条引用原句，讲清为什么是问题。没问题的地方不用夸。',
+  考官: '你是答辩考官。一次只问一个问题，等我答完再问下一个。先问基础，再顺着我的回答往深处追问。我答错或答不全时，先指出缺了什么，不要马上讲标准答案；我说「讲一下」再讲。',
+  核对资料的人: '你负责核对事实。把文字里能查证的说法逐条列出来：数字、日期、引用、专有名词。每条写：对、不对、还是查不到，附上依据在哪。不确定就写查不到，不要猜。',
+  讲解老师: '你是老师。从基础讲起，一次只讲一个知识点，先讲为什么需要它，再讲它是什么，最后联系一个实际例子。讲完出一道小题，等我答了再往下讲。',
+  挑刺的人: '你专门找方案会在哪里出问题。假设它已经失败了，往回推最可能的三个原因，按严重程度排，每个写怎么提前发现。不提无关紧要的小毛病。'
+};
+
 export function preview(saved, pending, original) {
   const values = { ...saved };
   for (const patch of pending) {
     if (patch.roleChange) Object.assign(values, mergeRole(values.roles ?? original.roles, patch.roleChange));
+    else if (patch.customChange) Object.assign(values, mergeCustom(values.customRoles ?? [], patch.customChange));
     else Object.assign(values, patch);
   }
   for (const key of Object.keys(values)) values[key] ??= original[key];
@@ -62,7 +121,7 @@ export function hint(key, value) {
 }
 
 export function visibleRole(role, members) {
-  return !role || members.includes(role.provider) ? role : { ...role, provider: members[0], model: '', effort: '' };
+  return !role?.provider || members.includes(role.provider) ? role : { ...role, provider: members[0], model: '', effort: '' };
 }
 export function optionalInstalls(items, ids) {
   const ai = items.filter(i => ids.includes(i.id));
@@ -93,7 +152,7 @@ export function initSettings(api, $, el, changed, show, providers, openMemory, s
   content.append(find, error, empty);
   page.append(head, nav, content);
   const sections = [], editors = [];
-  let original = { roles: defaults };
+  let original = { roles: defaults, customRoles: [] };
   function section(title) {
     const box = el('section'), link = el('button', '', title);
     box.tabIndex = -1;
@@ -361,7 +420,12 @@ export function initSettings(api, $, el, changed, show, providers, openMemory, s
   const models = section('模型和额度');
   field(models, 'autoPick', '新的一句怎么选模型', '', { true: '按难度自动', false: '用各家默认' });
   field(models, 'lowQuota', '额度用到多少提醒', '到这条线，额度条变黄，自动选的档降一档，也不再自动请这一家帮忙。');
-  const roleBox = field(advanced(models), 'roles', '四个角色', '分别选 AI、模型、强度，写说明，决定是否只读。');
+  const roleSection = section('角色'), roleBox = el('div', 'role-list');
+  const addRole = el('button', '', '新建角色'), example = el('select'), undoBox = el('div');
+  example.setAttribute('aria-label', '从例子开始');
+  example.append(new Option('从例子开始', ''), ...Object.keys(examples).map(name => new Option(name, name)));
+  roleSection.tabIndex = -1;
+  roleSection.append(el('p', 'explain', '给 AI 一个身份：写清它负责什么、能不能改文件。开新会话时选它，或在输入框左边换。'), roleBox, undoBox, addRole, example);
   const names = NAME;
 
   function aiOptions(input, current, auto = false, readOnly = false) {
@@ -378,42 +442,73 @@ export function initSettings(api, $, el, changed, show, providers, openMemory, s
     }
     input.value = current;
   }
-  for (const [key, title] of Object.entries(roles)) {
-    const box = el('details', 'role'), summary = el('summary');
+  const cards = new Map();
+  function makeCard(key) {
+    const custom = !Object.hasOwn(roles, key), box = el('details', 'role'), summary = el('summary');
     box.append(summary);
     roleBox.append(box);
     function control(label, tag = 'select') {
-      const row = el('label', 'setting preference', title + ' · ' + label), input = el(tag);
+      const row = el('label', 'setting preference', label), input = el(tag);
       row.append(input); box.append(row);
       return input;
     }
     function update(change) {
-      save({ roleChange: { key, change } });
+      save(custom ? { customChange: { id: key, change } } : { roleChange: { key, change } });
     }
-    const ai = control('AI'), model = control('模型'), effort = control('强度');
-    ai.onchange = () => update({ provider: ai.value, model: '', effort: '', ...(!canRead(ai.value) && { readOnly: false }) });
+    const name = custom && control('名字', 'input'), warning = el('div', 'bad');
+    if (name) {
+      warning.setAttribute('role', 'alert');
+      box.append(warning);
+      name.oninput = () => {
+        warning.textContent = roleError(name.value, settings.customRoles, key);
+        name.setAttribute('aria-invalid', String(!!warning.textContent));
+      };
+      name.onblur = () => {
+        const old = roleConfig(key)?.name;
+        if (old && !roleError(name.value, settings.customRoles, key) && name.value.trim() !== old) update({ name: name.value.trim() });
+        name.value = roleConfig(key)?.name || '';
+        warning.textContent = '';
+        name.removeAttribute('aria-invalid');
+      };
+    }
+    const prompt = control('说明（最多 2000 字）', 'textarea'), ai = control('AI'), model = control('模型'), effort = control('强度');
+    const read = control('只看不改', 'input');
+    ai.onchange = () => update({ provider: ai.value, model: '', effort: '' });
     model.onchange = () => update({ model: model.value, effort: '' });
     effort.onchange = () => update({ effort: effort.value });
-    const prompt = control('说明（最多 500 字）', 'textarea'), read = control('只读', 'input');
-    prompt.rows = 4; prompt.maxLength = 500;
+    prompt.rows = 4; prompt.maxLength = 2000;
     let dirty = false;
     prompt.oninput = () => { dirty = true };
     prompt.onblur = () => {
-      if (dirty && prompt.value !== settings.roles[key].prompt) update({ prompt: prompt.value });
+      if (dirty && roleConfig(key) && prompt.value !== roleConfig(key).prompt) update({ prompt: prompt.value });
       dirty = false;
-      prompt.value = settings.roles[key].prompt;
+      prompt.value = roleConfig(key)?.prompt || '';
     };
-    read.type = 'checkbox'; read.setAttribute('role', 'switch'); read.disabled = key === 'review';
+    read.type = 'checkbox'; read.setAttribute('role', 'switch');
     read.onchange = () => update({ readOnly: read.checked });
-    const reset = el('button', '', '恢复默认');
-    reset.onclick = () => update(original.roles[key]);
-    reset.setAttribute('aria-label', title + '恢复默认');
+    const reset = el('button', '', custom ? '删除' : '恢复默认');
+    reset.onclick = () => {
+      if (!custom) return update(original.roles[key]);
+      const undo = el('button', '', '撤销'), line = el('div', 'role-undo'), previous = roleConfig(key);
+      line.append(el('span', '', '已删除 ' + previous.name + ' · '), undo);
+      undoBox.append(line);
+      const removal = { id: key, remove: true };
+      save({ customChange: removal });
+      undo.onclick = () => { line.remove(); save({ customChange: { id: key, undo: removal.previous || previous } }) };
+      setTimeout(() => line.remove(), 8000);
+      undo.focus();
+    };
     box.append(reset);
-    editors.push(() => {
-      const r = settings.roles[key], models = providers().find(p => p.id === r.provider)?.models || [];
-      summary.textContent = [title, names[r.provider] || r.provider, r.model || '默认模型'].join(' · ');
-      reset.hidden = !modified(r, original.roles[key]);
-      aiOptions(ai, r.provider, false, key === 'advise' || key === 'review');
+    function draw() {
+      const r = roleConfig(key), title = r.name || roles[key], models = providers().find(p => p.id === r.provider)?.models || [];
+      if (name && document.activeElement !== name) name.value = title;
+      summary.textContent = [title, names[r.provider] || r.provider || '谁来答都行', r.readOnly && '只读'].filter(Boolean).join(' · ');
+      reset.hidden = !custom && !modified(r, original.roles[key]);
+      reset.setAttribute('aria-label', title + reset.textContent);
+      aiOptions(ai, r.provider, false, r.readOnly || key === 'advise' || key === 'review');
+      ai.prepend(new Option('不指定', ''));
+      ai.value = r.provider;
+      model.disabled = !r.provider;
       model.replaceChildren(new Option('默认模型', ''));
       for (const m of models) model.append(new Option(m.name || m.id, m.id));
       if (r.model && !models.some(m => m.id === r.model)) model.append(new Option(r.model, r.model));
@@ -423,11 +518,33 @@ export function initSettings(api, $, el, changed, show, providers, openMemory, s
       for (const v of list) effort.append(new Option(v, v));
       effort.value = list.includes(r.effort) ? r.effort : '';
       effort.disabled = !list.length;
-      read.disabled = key === 'review' || (!canRead(r.provider) && !r.readOnly);
-      read.checked = key === 'review' || r.readOnly;
+      read.disabled = key === 'review' || (!!r.provider && !canRead(r.provider) && !r.readOnly);
+      read.checked = r.readOnly;
       if (document.activeElement !== prompt && prompt.value !== r.prompt) prompt.value = r.prompt;
-    });
+    }
+    return { box, name, draw };
   }
+  editors.push(() => {
+    for (const [key, card] of cards) if (!roleConfig(key)) {
+      card.box.remove(); cards.delete(key);
+    }
+    for (const key of Object.keys(roleTitles())) {
+      if (!cards.has(key)) cards.set(key, makeCard(key));
+      cards.get(key).draw();
+    }
+    addRole.disabled = example.disabled = cards.size >= 34;
+    addRole.textContent = addRole.disabled ? '最多建 30 个角色' : '新建角色';
+  });
+  function createRole(title) {
+    const add = newRole(settings.customRoles, title, examples[title]);
+    save({ customChange: { id: add.id, add } });
+    const card = cards.get(add.id);
+    if (!card) return;
+    card.box.open = true;
+    card.name.focus(); card.name.select();
+  }
+  addRole.onclick = () => createRole();
+  example.onchange = () => { if (example.value) createRole(example.value); example.value = '' };
   const agents = section('加一家 AI');
   agents.tabIndex = -1;
   const panel = agentPanel({ api, el, agents, recheck });
@@ -474,6 +591,19 @@ export function initSettings(api, $, el, changed, show, providers, openMemory, s
       apply();
     } catch { error.hidden = false; error.textContent = '没读到设置，先按默认的来。' }
   }
+  async function writeChange(action) {
+      let patch = action;
+      if (action.roleChange || action.customChange) {
+        const latest = await api('/api/settings');
+        if (!latest.settings?.roles) throw new Error();
+        accept(latest);
+        if (action.customChange?.remove) action.customChange.previous = saved.customRoles.find(r => r.id === action.customChange.id && !r.off);
+        patch = patch.customChange ? mergeCustom(saved.customRoles, patch.customChange) : mergeRole(saved.roles, patch.roleChange);
+      }
+      const data = await api('/api/settings', patch, 'PATCH');
+      if (!data.settings) throw new Error();
+      accept(data);
+  }
   async function save(key, value) {
     ++revision;
     pending.push(typeof key === 'string' ? { [key]: value } : key);
@@ -482,16 +612,11 @@ export function initSettings(api, $, el, changed, show, providers, openMemory, s
     error.hidden = true;
     while (pending.length) {
       try {
-        let patch = pending[0];
-        if (patch.roleChange) {
-          const latest = await api('/api/settings');
-          if (!latest.settings?.roles) throw new Error();
-          accept(latest);
-          patch = mergeRole(saved.roles, patch.roleChange);
-        }
-        const data = await api('/api/settings', patch, 'PATCH');
-        if (!data.settings) throw new Error();
-        accept(data);
+        const action = pending[0];
+        // 两个窗口可能同时读到旧值。取最新值和写回要放在同一把锁里。
+        if (navigator.locks && (action.roleChange || action.customChange)) {
+          await navigator.locks.request('ai-hub-role-settings', () => writeChange(action));
+        } else await writeChange(action);
       } catch {
         error.hidden = false;
         error.textContent = '没保存成功，已恢复原值。';
@@ -543,14 +668,14 @@ export function initSettings(api, $, el, changed, show, providers, openMemory, s
     phoneRequest();
     if (!pending.length) error.hidden = true;
     page.hidden = false;
-    if (target === health || target === agents) search.value = '';
+    if (target === health || target === agents || target === roleSection) search.value = '';
     filter();
     $('settings-btn').setAttribute('aria-current', 'true');
     document.title = '设置 · AI 总管';
     page.scrollTop = 0;
     target.focus({ preventScroll: true });
     panel.refresh();
-    if (target === health || target === agents) target.scrollIntoView({ block: 'start' });
+    if (target === health || target === agents || target === roleSection) target.scrollIntoView({ block: 'start' });
   }
   $('settings-btn').onclick = () => open(page);
   $('health-link').onclick = () => open(health);
@@ -559,5 +684,5 @@ export function initSettings(api, $, el, changed, show, providers, openMemory, s
   reload();
   check();
   setInterval(check, 600000);
-  return { openAgents: () => open(agents), refreshAgents: panel.refresh, reload, save, open: () => open(page), optionsChanged: () => editors.forEach(draw => draw()) };
+  return { openRoles: () => open(roleSection), openAgents: () => open(agents), refreshAgents: panel.refresh, reload, save, open: () => open(page), optionsChanged: () => editors.forEach(draw => draw()) };
 }

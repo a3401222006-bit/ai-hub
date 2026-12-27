@@ -2,7 +2,7 @@ import { foldedGroups, flowGroups, hiddenSteps, noticeDelay } from '/ui.js';
 import { tool, states, canStop, clean, decodeDrafts, mergeDraft, mergeRunning, afterSend, recent, canResume, rowIndex } from '/ui.js';
 import { relativeTime, speechText, quoteText, undoMatch } from '/ui.js';
 import { NAME, PROVIDERS, BUILTINS, updateRoster, canRead } from '/roster.js';
-import { settings, initSettings, roles, styles, visibleRole } from '/settings.js';
+import { settings, initSettings, roleConfig, roleTitles, styles, visibleRole } from '/settings.js';
 import { comparePage } from '/compare.js';
 import { markdown, copyButton, codeBlock, closesFence } from '/md.js';
 import { drawQuota, reading as quotaReading, meterOf, spent } from '/quota.js';
@@ -324,9 +324,11 @@ function renderList() {
 const shown = () => S.members.length ? S.members : BUILTINS;
 const withCurrent = current => PROVIDERS.filter(p => shown().includes(p) || p === current);
 const memberName = p => (NAME[p] || p) + (shown().includes(p) ? '' : '（没装）');
+const needsRead = key => roleConfig(key)?.readOnly || ['advise', 'review'].includes(key);
+const roleId = who => who?.startsWith('r:') ? who.split(':')[1] : null;
 function effectiveRole(key) {
-  const eligible = ['advise', 'review'].includes(key) ? shown().filter(canRead) : shown();
-  return visibleRole(settings.roles[key], eligible);
+  const eligible = needsRead(key) ? shown().filter(canRead) : shown();
+  return visibleRole(roleConfig(key), eligible);
 }
 function setMembers(ids, agents) {
   const changed = updateRoster(agents);
@@ -483,7 +485,7 @@ function renderNewChat() {
     text.append(top, el('span', 'body', reason || (p.ok ? GOOD_AT[id] || '' : '还不能用')));
     b.append(face(id, !p.ok ? 'off' : on ? 'done' : 'idle', { size: 44, key: id, live: on }), text);
     b.onclick = () => {
-      if (kind === 'solo') { choose('p:' + id); return $('input').focus() }
+      if (kind === 'solo') { choose(seat(id)); return $('input').focus() }
       if (kind === 'compare') compare.toggle(id);
       else {
         const members = g.members.includes(id) ? g.members.filter(x => x !== id) : PROVIDERS.filter(x => x === id || g.members.includes(x));
@@ -522,18 +524,22 @@ function renderNewChat() {
   $('mode-note').textContent = kind === 'compare' ? picked.length < 2 ? '至少选两家来比。' : '同一个问题各答各的，只看不改文件。每家各用一份额度。'
     : kind === 'group' ? picked.length < 2 ? '至少选两家。' : '' : '';
   // 角色
-  const role = kind === 'solo' && selected().startsWith('r:') ? selected().slice(2) : '';
+  const role = kind === 'solo' && roleId(selected());
   $('role-btn').hidden = kind !== 'solo';
-  $('role-btn').textContent = role ? roles[role] : '角色';
+  $('role-btn').textContent = role ? roleTitles()[role] : '角色';
   $('role-btn').classList.toggle('on', !!role);
-  $('role-pop').replaceChildren(...Object.entries(roles).map(([key, label]) => {
-    const who = 'r:' + key, id = target(who).provider, b = el('button', 'pick-item');
-    b.type = 'button'; b.disabled = !providerInfo(id)?.ok || ['r:advise', 'r:review'].includes(who) && !canRead(id);
+  $('role-pop').replaceChildren(...Object.entries(roleTitles()).map(([key, label]) => {
+    const who = 'r:' + key, id = roleConfig(key).provider ? target(who).provider : curProvider(), b = el('button', 'pick-item');
+    b.type = 'button'; b.disabled = !providerInfo(id)?.ok || needsRead(key) && !canRead(id);
     b.setAttribute('role', 'menuitemradio'); b.setAttribute('aria-checked', String(role === key));
-    b.append(el('span', 'dot drop p-' + id), el('b', '', label), el('span', 'pick-side', NAME[id]));
+    b.append(el('span', 'dot drop p-' + id), el('b', '', label), el('span', 'pick-side', roleConfig(key).provider ? NAME[id] : '谁来答都行'));
     b.onclick = () => { $('role-pop').hidePopover(); choose(role === key ? 'p:' + id : who); $('input').focus() };
     return b;
   }));
+  const manage = el('button', 'pick-item', '管理角色…');
+  manage.type = 'button'; manage.setAttribute('role', 'menuitem');
+  manage.onclick = () => { $('role-pop').hidePopover(); openRoles() };
+  $('role-pop').append(manage);
   const paths = (S.options.folders || []).map(f => f.cwd).filter(p => !/[\\/]g-p-[0-9a-f]+$/.test(p)).slice(0, 6); // ChatGPT 项目的文件夹名是一串编号，不列
   $('recent').replaceChildren(...paths.map(path => {
     const b = el('button', 'pick-item'), text = el('span', 'pick-tx');
@@ -1006,7 +1012,7 @@ const EFFORT = { off: '关', low: '低', medium: '中', high: '高', xhigh: '很
 function modelNote(run) {
   const name = [run.model ? modelName(run.model) : '默认模型', EFFORT[run.effort] || run.effort].filter(Boolean).join(' · ');
   const show = S.thread?.providers?.length > 1 || run.role || S.thread?.role || S.run?.runs?.some(r => r.role);
-  const prefix = show ? [NAME[run.provider], roles[run.role]].filter(Boolean).join(' · ') : '';
+  const prefix = show ? [NAME[run.provider], roleTitles(true)[run.role]].filter(Boolean).join(' · ') : '';
   return el('p', 'run-note', (prefix ? prefix + ' · ' : '') + name + (run.pick?.reason ? ' · ' + run.pick.reason : ''));
 }
 /* ---- 直播：只更新变的那一块 ---- */
@@ -1186,7 +1192,7 @@ function renderReview() {
   if (v) {
     const ai = NAME[v.reviewer] || 'AI', d = el('details', 'run-card team');
     const labels = v.kind === 'help' ? {
-      reviewing: '正在请 ' + ai + '（' + roles[v.role] + '）帮忙…', fixing: '正在把回答发回去，接着做…',
+      reviewing: '正在请 ' + ai + '（' + (roleTitles(true)[v.role] || '普通') + '）帮忙…', fixing: '正在把回答发回去，接着做…',
       passed: '已请 ' + ai + ' 帮忙，接着做完了', stopped: '已停止请教', error: (v.opinion ? '对方答了，但没接着做完：' : '没请成：') + (v.note || '请看详情')
     } : { reviewing: ai + ' 正在复核…', fixing: ai + ' 挑出问题，' + (NAME[curProvider()] || '执行者') + ' 正在改',
       passed: /(你选了就这样|已按你的选择修改)。$/.exec(v.note || '')?.[0] || '复核通过', /* 你拍板的不能写成复核通过 */ needs_you: '要你定：' + ((v.note || '').split('\n').at(-1) || '复核有疑问。'),
@@ -1464,18 +1470,29 @@ async function refresh() {
 
 /* ---- 输入区 ---- */
 const draftKey = () => S.newChat ? '__new__' : S.cur;
-const currentWho = () => S.thread?.role ? 'r:' + S.thread.role : 'p:' + (S.newChat ? S.newProvider || shown()[0] : S.thread?.provider || '');
+const currentWho = () => roleConfig(S.thread?.role) ? 'r:' + S.thread.role : 'p:' + (S.newChat ? S.newProvider || shown()[0] : S.thread?.provider || '');
 const comparing = () => S.newChat && selected() === 'compare';
-const selected = () => S.drafts.get(draftKey())?.who || currentWho();
+function selected() {
+  const who = S.drafts.get(draftKey())?.who || currentWho();
+  return roleId(who) && !roleConfig(roleId(who)) ? currentWho() : who;
+}
+function seat(id) {
+  const key = roleId(selected());
+  return key && !roleConfig(key)?.provider ? 'r:' + key + ':' + id : 'p:' + id;
+}
 function target(who) {
   if (who === 'compare') return { provider: availableMembers().find(canRead), role: null };
   if (who === 'group') return { provider: groupInfo()?.host, role: null };
-  const role = who.startsWith('r:') ? who.slice(2) : null;
+  const role = roleId(who), config = roleConfig(role);
+  if (role && !config?.provider) {
+    const provider = who.split(':')[2] || (S.newChat ? S.newProvider : S.thread?.provider) || shown()[0];
+    return { role: config ? role : null, provider };
+  }
   if (S.thread && who === currentWho() && (!role || shown().includes(S.thread.provider))) return { role, provider: S.thread.provider }; // 设置里后来改了角色配的 AI，不能连带改掉旧会话
   return { role, provider: role ? effectiveRole(role).provider : who.slice(2) };
 }
 const curProvider = () => target(selected()).provider;
-const pendingSwitch = () => !groupInfo() && !S.newChat && (selected() !== currentWho() || curProvider() !== S.thread?.provider);
+const pendingSwitch = () => !groupInfo() && !S.newChat && (target(selected()).role !== target(currentWho()).role || curProvider() !== S.thread?.provider);
 const providerInfo = id => S.options?.providers?.find(p => p.id === id);
 function availableMembers() {
   return shown().filter(id => S.options ? providerInfo(id)?.ok : true);
@@ -1608,22 +1625,26 @@ function fillWho(sel, value) {
   group.label = '角色'; ai.label = 'AI';
   function add(box, label, key, id) {
     const o = new Option(label, key);
-    o.disabled = !providerInfo(id)?.ok || ['r:advise', 'r:review'].includes(key) && !canRead(id);
+    o.disabled = !providerInfo(id)?.ok || needsRead(roleId(key)) && !canRead(id);
     box.append(o);
   }
-  for (const [key, title] of Object.entries(roles)) {
-    const id = target('r:' + key).provider;
-    add(group, title + ' · ' + memberName(id), 'r:' + key, id);
+  for (const [key, title] of Object.entries(roleTitles())) {
+    const who = 'r:' + key, fixed = roleConfig(key).provider;
+    const id = fixed ? target(who).provider : target(value).provider;
+    add(group, title + ' · ' + (fixed ? memberName(id) : '谁来答都行'), fixed ? who : who + ':' + id, id);
   }
   for (const id of withCurrent(value.startsWith('p:') && value.slice(2))) add(ai, memberName(id), 'p:' + id, id);
   sel.replaceChildren(group, ai);
-  sel.value = value;
+  const key = roleId(value);
+  sel.value = key && !roleConfig(key)?.provider ? 'r:' + key + ':' + target(value).provider : value;
+  if (!sel.value && key) sel.value = 'p:' + target(value).provider;
 }
 function choose(who) {
   if (S.newChat && who === 'group' && !S.newGroup) {
     const members = availableMembers();
     S.newGroup = { members, host: members.includes('claude') ? 'claude' : members[0] };
   }
+  if (roleId(who) && !roleConfig(roleId(who))?.provider && !who.split(':')[2]) who += ':' + curProvider();
   if (S.newChat) S.newProvider = who === 'group' ? S.newGroup.host : target(who).provider;
   S.drafts.set(draftKey(), { ...S.drafts.get(draftKey()), text: $('input').value, who, picked: false });
   remember(draftKey());
@@ -1781,7 +1802,7 @@ function renderModels() {
   const sel = $('model'), pId = curProvider(), d = S.drafts.get(draftKey());
   fillWho($('who'), selected());
   const role = effectiveRole(target(selected()).role);
-  const prev = d?.picked ? d.model : role ? role.model : settings.autoPick ? 'auto' : '';
+  const prev = d?.picked ? d.model : role?.provider ? role.model : settings.autoPick ? 'auto' : '';
   const models = providerInfo(pId)?.models || [];
   sel.replaceChildren(el('option', '', '默认模型')); sel.firstChild.value = '';
   if (BUILTINS.includes(pId)) sel.prepend(new Option('自动', 'auto'));
@@ -1925,7 +1946,7 @@ async function send(e) {
   const grp = structuredClone(groupInfo());
   if (grp && (grp.members.length < 2 || !grp.members.includes(grp.host))) return setErr('群聊至少选两家，并从中选主持人。');
   const providers = comparing() && compare.choices();
-  if (['advise', 'review'].includes(role) && !canRead(provider)) return setErr('这家不支持只读，请换一家。');
+  if (needsRead(role) && !canRead(provider)) return setErr('这家不支持只读，请换一家。');
   if (providers && providers.length < 2) return setErr('请至少选两家来对比。');
   if (!providers && !grp && !providerInfo(provider)?.ok) return setErr('请先选一个能用的 AI。');
   if ((S.run?.active || reviewBusy(S.run?.review)) && pendingSwitch()) return setErr('等这一轮做完再换。');
@@ -2093,6 +2114,10 @@ $('branch-form').onsubmit = async e => {
     return;
   }
   const { provider, role } = target(sel.value);
+  if (needsRead(role) && !canRead(provider)) {
+    $('branch-error').textContent = '这家不支持只读，请换一家。';
+    return;
+  }
   const body = { provider, text, images: source.pics.map(p => p.id), upto: source.upto };
   if (role) body.role = role;
   const config = effectiveRole(role);
@@ -2652,7 +2677,7 @@ document.addEventListener('keydown', e => {
   if (e.altKey && !mod && !e.shiftKey && /^Digit[123]$/.test(e.code) && !document.querySelector('dialog[open]') && !$('foot').hidden && !$('compose').hidden) {
     const id = shown()[e.code.at(-1) - 1];
     e.preventDefault();
-    if (!groupInfo() && !comparing() && !$('who').disabled && providerInfo(id)?.ok) { choose('p:' + id); $('input').focus() }
+    if (!groupInfo() && !comparing() && !$('who').disabled && providerInfo(id)?.ok) { choose(seat(id)); $('input').focus() }
     return;
   }
   if (mod && !e.altKey && !e.shiftKey && key === 'b' && !focus.isContentEditable) { e.preventDefault(); $('side-toggle').click(); return }
@@ -2970,7 +2995,7 @@ $('stop-all').onclick = async () => {
 window.addEventListener('focus', markSeen);
 document.addEventListener('visibilitychange', markSeen);
 const machines = desktop.embedded ? null : hostsUi({ api, el, $ });
-const { openAgents, refreshAgents, reload: reloadSettings, optionsChanged, save: saveSetting, open: openSettingsPage } = initSettings(api, $, el, () => {
+const { openRoles, openAgents, refreshAgents, reload: reloadSettings, optionsChanged, save: saveSetting, open: openSettingsPage } = initSettings(api, $, el, () => {
   $('input').placeholder = normalHint();
   if (S.newChat) { S.newProvider = curProvider(); renderNewChat() }
   if (draftKey()) { renderModels(); renderRunControls(); autoGrow() }

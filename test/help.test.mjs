@@ -34,7 +34,11 @@ function rig(t,delegate=true){
   chat.snaps.diff=async()=>[]
   chat.snaps.patch=async()=>''
   assert.equal(chat.settings.values.delegate,false)
-  chat.settings.patch({delegate})
+  const roles=structuredClone(chat.settings.values.roles)
+  roles.advise.provider='antigravity'
+  roles.do.provider='codex'
+  roles.decide.provider='claude'
+  chat.settings.patch({delegate,roles})
   const start=async(text='做完',provider='claude')=>(await chat.create({text,cwd,provider}))[1].threadId
   const end=async(text,status)=>{
     const call=calls.at(-1)

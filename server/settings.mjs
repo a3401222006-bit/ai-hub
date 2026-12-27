@@ -6,30 +6,59 @@ import {randomUUID} from 'node:crypto'
 
 export const ROLES={decide:'拍板',do:'执行',advise:'军师',review:'复核'}
 const roles={
-  decide:{provider:'claude',model:'opus',effort:'',readOnly:false,prompt:'你负责拍板：先弄清目标，再给一个明确的决定和理由，说明放弃了什么。涉及钱、目标、内容取舍的问用户。'},
-  do:{provider:'codex',model:'gpt-6.2-sol',effort:'medium',readOnly:false,prompt:'你负责执行：按要求做完，不扩大范围。做完贴出验收命令和输出原文，没做到的直说。'},
-  advise:{provider:'antigravity',model:'gemini-4-neon-high',effort:'',readOnly:true,prompt:'你是军师：出主意、找漏洞、说风险和更简单的做法。只看不改。'},
-  review:{provider:'codex',model:'gpt-6.2-sol',effort:'medium',readOnly:true,prompt:'你负责复核：找真会出错的地方，每条给证据（文件和行号）。没问题就直说，别凑数。'}
+  decide:{provider:'',model:'',effort:'',readOnly:false,prompt:'你负责拍板：先弄清目标，再给一个明确的决定和理由，说明放弃了什么。涉及钱、目标、内容取舍的问用户。'},
+  do:{provider:'',model:'',effort:'',readOnly:false,prompt:'你负责执行：按要求做完，不扩大范围。做完贴出验收命令和输出原文，没做到的直说。'},
+  advise:{provider:'',model:'',effort:'',readOnly:true,prompt:'你是军师：出主意、找漏洞、说风险和更简单的做法。只看不改。'},
+  review:{provider:'',model:'',effort:'',readOnly:true,prompt:'你负责复核：找真会出错的地方，每条给证据（文件和行号）。没问题就直说，别凑数。'}
 }
 export function effectiveRole(role,members){
-  return !role||members.includes(role.provider)?role:{...role,provider:members[0],model:'',effort:''}
+  return !role?.provider||members.includes(role.provider)?role:{...role,provider:members[0],model:'',effort:''}
 }
-export const defaultProvider=key=>roles[key].provider
+export function roleOf(values,key){
+  if(Object.hasOwn(ROLES,key))return values.roles[key]
+  return values.customRoles.find(r=>r.id===key&&!r.off)
+}
+export function roleName(values,key){
+  return Object.hasOwn(ROLES,key)?ROLES[key]:values.customRoles.find(r=>r.id===key)?.name
+}
+export function roleNames(values){
+  return {...ROLES,...Object.fromEntries(values.customRoles.filter(r=>!r.off).map(r=>[r.id,r.name]))}
+}
+export const needsRead=(key,r)=>r?.readOnly||key==='advise'||key==='review'
+
 function exact(v,sample){
   if(!v||typeof v!=='object'||Array.isArray(v))return false
   const keys=Object.keys(sample)
   return Object.keys(v).length===keys.length&&keys.every(k=>Object.hasOwn(v,k))
 }
-function validRoles(v){
-  return exact(v,roles)&&Object.entries(v).every(([k,r])=>exact(r,roles[k])&&
-    (builtin(r.provider)||external(r.provider))&&
+function validRole(r){
+  return (r.provider===''&&!r.model&&!r.effort||builtin(r.provider)||external(r.provider))&&
     typeof r.model==='string'&&(!r.model||/^\w[\w.:[\]/@-]{0,79}$/.test(r.model))&&
     typeof r.effort==='string'&&(!r.effort||/^[a-z]{1,10}$/.test(r.effort))&&
-    typeof r.prompt==='string'&&r.prompt.length<=500&&typeof r.readOnly==='boolean'&&(k!=='review'||r.readOnly))
+    typeof r.prompt==='string'&&[...r.prompt].length<=2000&&typeof r.readOnly==='boolean'
+}
+function validRoles(v){
+  return exact(v,roles)&&Object.entries(v).every(([k,r])=>exact(r,roles[k])&&validRole(r)&&(k!=='review'||r.readOnly))
+}
+function validCustom(list){
+  if(!Array.isArray(list)||list.length>200)return false
+  const ids=new Set(),names=new Set(),reserved=[...Object.values(ROLES),'普通','无','群规','同题对比']
+  for(const r of list){
+    if(!exact(r,{...roles.do,id:'',name:'',off:false})||!validRole(r)||typeof r.off!=='boolean')return false
+    if(typeof r.id!=='string'||!/^c_[a-z0-9]{8}$/.test(r.id)||ids.has(r.id))return false
+    ids.add(r.id)
+    if(typeof r.name!=='string'||!r.name.trim()||[...r.name.trim()].length>12||/[\r\n【】:：·/@]/.test(r.name))return false
+    const name=r.name.trim().toLowerCase()
+    if(reserved.includes(name))return false
+    if(r.off)continue
+    if(names.has(name)||names.size>=30)return false
+    names.add(name)
+  }
+  return true
 }
 const choices={
   bark:[false,true],barkWhen:['away','always'],barkEvents:['all','wait'],quietFrom:[''],quietTo:[''],
-  roles:[roles],
+  roles:[roles],customRoles:[[]],
   style:['claude-dark','claude-light','kanagawa','catppuccin','rose-pine','tokyonight','terminal','rack','chart','day'],
   fontSize:['normal','small','large','xlarge'],density:['comfy','compact'],sendKey:['enter','ctrl-enter'],
   busyMode:['steer','queue','interrupt'],autoPick:[true,false],lowQuota:[70],snapshotDays:[30],
@@ -40,6 +69,7 @@ const defaults=Object.fromEntries(Object.entries(choices).map(([k,v])=>[k,v[0]])
 function valid(k,v){
   if(k==='quietFrom'||k==='quietTo')return typeof v==='string'&&(!v||/^(?:[01]\d|2[0-3]):[0-5]\d$/.test(v))
   if(k==='reviewer')return v==='auto'||builtin(v)||external(v)
+  if(k==='customRoles')return validCustom(v)
   if(k==='roles')return validRoles(v)
   if(k==='lowQuota')return Number.isInteger(v)&&v>=50&&v<=95
   if(k==='snapshotDays')return Number.isInteger(v)&&v>=0&&v<=365
@@ -52,6 +82,8 @@ function merge(current,body){
     if(!Object.hasOwn(defaults,k)||v!==null&&!valid(k,v))return null
     next[k]=structuredClone(v??defaults[k])
   }
+  if(Object.hasOwn(body,'customRoles'))next.customRoles=next.customRoles.map(r=>r.off?
+    {id:r.id,name:r.name.trim(),provider:'',model:'',effort:'',readOnly:false,prompt:'',off:true}:{...r,name:r.name.trim()})
   return next
 }
 export class Settings{
@@ -71,8 +103,9 @@ export class Settings{
   patch(body){
     const next=merge(this.values,body)
     if(!next)return null
-    const allowed=(id,old)=>id===old||builtin(id)||this.agents?.known(id)
+    const allowed=(id,old)=>id===''||id===old||builtin(id)||this.agents?.known(id)
     if(!allowed(next.reviewer,this.values.reviewer)||Object.entries(next.roles).some(([key,x])=>!allowed(x.provider,this.values.roles[key].provider)))return null
+    if(next.customRoles.some(r=>!allowed(r.provider,this.values.customRoles.find(old=>old.id===r.id)?.provider)))return null
     const diff=Object.fromEntries(Object.entries(next).filter(([k,v])=>!isDeepStrictEqual(v,defaults[k])))
     const tmp=this.file+'.'+randomUUID()
     try{

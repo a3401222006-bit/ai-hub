@@ -214,7 +214,7 @@ export function api(db,chat,home,{remotes,socket,parents:parentFile=socket&&path
       let size=0
       for await(const chunk of req){
         size+=chunk.length
-        if(size>(memoryWrite?3*1024*1024:post||scheduleWrite?1048576:65536))return send(413)
+        if(size>(memoryWrite?3*1024*1024:post||scheduleWrite||settings?1048576:65536))return send(413)
         chunks.push(chunk)
       }
       let body

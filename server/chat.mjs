@@ -3,7 +3,7 @@ import {Compares} from './compare.mjs'
 import {Schedules} from './schedule.mjs'
 import {Reviews,lastAnswer} from './review.mjs'
 import {mask} from './mask.mjs'
-import {Settings,ROLES,effectiveRole} from './settings.mjs'
+import {Settings,roleOf,roleName,roleNames,needsRead,effectiveRole} from './settings.mjs'
 import {card,rolePrefix,roleOff,roleKey,sinceFor} from './card.mjs'
 import {validate,route,rules,relay} from './group.mjs'
 import {auto} from './auto.mjs'
@@ -32,7 +32,6 @@ function check(b,dir){
   if(b.images.length&&b.text==null)b.text=''
   if(typeof b.text!=='string'||!b.text.trim()&&!b.images.length)throw bad('没有内容')
   if(b.provider!==undefined&&!builtin(b.provider)&&!external(b.provider))throw bad('没有这个 AI')
-  if(b.role!=null&&!Object.hasOwn(ROLES,b.role))throw bad('没有这个角色')
   if(b.auto===true&&!external(b.provider))return
   if(b.model!=null&&!/^\w[\w.:[\]/@-]{0,79}$/.test(b.model))throw bad('模型名不对')
   if(b.effort!=null&&!/^[a-z]{1,10}$/.test(b.effort))throw bad('强度不对')
@@ -116,15 +115,27 @@ export class Chat{
     return [...base,...extra]
   }
   role(key){
-    const role=this.settings.values.roles[key]
-    const members=this.members().filter(id=>builtin(id)||!(role?.readOnly||key==='advise'||key==='review')||this.agents.get(id).canReadOnly)
+    const role=roleOf(this.settings.values,key)
+    const members=this.members().filter(id=>builtin(id)||!needsRead(key,role)||this.agents.get(id).canReadOnly)
     if(role&&!members.length)throw bad('没有通过只读自检的 AI。')
     return effectiveRole(role,members)
   }
-  forRole(b){
-    if(!b.role||!Object.hasOwn(ROLES,b.role))return b
-    const role=this.role(b.role)
-    if(role===this.settings.values.roles[b.role])return b
+  forRole(b,now){
+    const key=b.role===undefined?now?.role:b.role
+    if(key==null)return b
+    const def=roleOf(this.settings.values,key)
+    if(!def){
+      if(key===now?.role)return {...b,role:null}
+      throw bad('没有这个角色')
+    }
+    if(!def.provider){
+      const provider=b.provider??now?.provider??this.members()[0]
+      if(needsRead(key,def)&&external(provider))this.agents.ready(provider,true)
+      return {...b,provider}
+    }
+    if(b.role===undefined)return b
+    const role=this.role(key)
+    if(role===def)return b
     return {...b,provider:role.provider,model:null,effort:null,auto:false}
   }
   cmd(id){
@@ -212,11 +223,11 @@ export class Chat{
   }
   // 另开会话：原会话不动，只能看的也行
   async branch(id,b){
-    if(!b.provider)throw bad('没有选 AI')
+    if(!b.provider&&!b.role)throw bad('没有选 AI')
     const n=this.current(id)
     if(!n)throw new HubError(404,'not_found','没有这个会话')
     this.spot(id,b.upto)
-    return this.create(b,await this.cwdOf(n),id)
+    return this.create({...b,provider:b.provider??n.provider},await this.cwdOf(n),id)
   }
   // 「从这里另开」认的是消息编号；顺序号会随重排变
   spot(id,item){
@@ -299,7 +310,8 @@ export class Chat{
         run.skipReview=true
         this.remember(run)
         if(mode==='steer'&&(b.to!==run.o.provider||b.relay.multi))mode='queue'
-      }else if(b.provider&&b.provider!==run.o.provider||b.role!==undefined&&b.role!==run.o.role)
+      }else if(b.role!=null&&b.role!==run.o.role&&!roleOf(this.settings.values,b.role))throw bad('没有这个角色')
+      else if(b.provider&&b.provider!==run.o.provider||b.role!==undefined&&b.role!==run.o.role)
         throw new HubError(409,'switch_busy','等这一轮做完（或先停止）再换。')
       if(run.cancel&&!run.handle)throw new HubError(409,'stopping','上一句正在停，稍等一下再发。')
       run.skipReview=true
@@ -307,6 +319,10 @@ export class Chat{
       if(run.status==='starting'&&mode==='interrupt'){run.replaced=true;return this.enqueue(run,b,true)} // 还没启动好，一启动就打断
       if(run.status==='stopping'&&mode==='steer'||run.status==='starting')return this.enqueue(run,b)
       if(mode==='interrupt'){this.enqueue(run,b,true);this.halt(run);return [202,{runId:run.id,queued:true}]}
+      if(run.o.role&&mode==='steer'){
+        const def=roleOf(this.settings.values,run.o.role)
+        if(!def||def.readOnly&&!run.roleReadOnly)mode='queue'
+      }
       let steered=false
       if(mode==='steer'){
         try{steered=await run.handle.steer((b.decisions||'')+b.text,b.images)}finally{checkStop()}
@@ -327,7 +343,7 @@ export class Chat{
     if(!now)throw new HubError(404,'not_found','没有这个会话，或原文件已经不在了。')
     const why=this.reason(now)
     if(why)throw new HubError(409,'read_only',why)
-    b=this.forRole(b)
+    b=this.forRole(b,now)
     const provider=b.provider??now.provider,swap=provider!==now.provider
     const n=swap?this.other(id,provider):now,cmd=this.cmd(provider) // 换来的那家以前没聊过就没有 n
     if(b.force!==true){
@@ -402,7 +418,7 @@ export class Chat{
   async launch(o,queue){
     if(this.closing)throw new HubError(503,'closing','总管正在关闭')
     if(this.active.has(o.threadId))throw new HubError(409,'thread_busy','这个会话刚刚已经开始跑了，稍等再发。')
-    o.role??=null
+    if(!roleOf(this.settings.values,o.role))o.role=null
     if(external(o.provider)){
       o.auto=false
       o.cmd=this.agents.ready(o.provider).cmd
@@ -449,7 +465,8 @@ export class Chat{
     try{
       if(o.grp&&(o.chained||!o.fresh))save()
       this.emit('run',{threadId:o.threadId});this.push(run)
-      const role=o.role&&this.role(o.role),readOnly=o.readOnly||role?.readOnly||external(o.provider)&&['advise','review'].includes(o.role)
+      const role=o.role&&this.role(o.role),readOnly=o.readOnly||role?.readOnly||external(o.provider)&&needsRead(o.role,role)
+      run.roleReadOnly=!!readOnly
       if(!o.auto)run.warm=this.warmUp(o,o.model,o.effort,readOnly,run.quit.signal) // 自动选档要等选完才知道模型；手选的现在就能备
       // 选档、发送前快照、备命令行并行。快照必须在命令行动文件之前存好（撤回靠它），下面 await 完才往下走
       const picking=o.auto?auto(this,o).then(p=>{Object.assign(o,p);run.warm=this.warmUp(o,p.model,p.effort,readOnly,run.quit.signal);this.push(run)}):null
@@ -469,12 +486,12 @@ export class Chat{
       const had=!o.grp&&o.prior?o.prior.back.key:o.nativeId&&this.other(o.threadId,o.provider)?.role_key
       // Gemini 在只读模式下爱写「实施计划」等人确认（2026-12-27 实测），要说明白；选中后接着聊时会撤掉这段
       const prompt=o.compare&&o.provider==='antigravity'?'这次只是问答：不要写实施计划，不要生成文档，也不要等确认，直接在回复里把完整答案写出来。这里不能运行终端命令、不能改文件，要看文件就用读文件工具。':(role?.prompt.trim()??'')+(role?.readOnly&&o.provider==='antigravity'?'\n这里不能运行终端命令，要看文件就用读文件工具。':'') // 它一碰命令被拒，整轮就白跑
-      const name=o.grp?'群规':o.compare?'同题对比':ROLES[o.role]??'普通'
+      const name=o.grp?'群规':o.compare?'同题对比':roleName(this.settings.values,o.role)??'普通'
       run.canAsk=!o.compare&&!o.grp&&!o.scheduleId&&this.settings.values.delegate&&!o.reviewId&&this.members().length>1
-      const hint=run.canAsk?'只有真需要第二意见时，才在最后一个非空行写【请帮忙：'+ROLES.advise+'】一句问题。可请'+Object.values(ROLES).join('、')+'，一次只问一个问题，每句用户消息最多请一次。':''
+      const hint=run.canAsk?'只有真需要第二意见时，才在最后一个非空行写【请帮忙：'+roleName(this.settings.values,'advise')+'】一句问题。可请'+Object.values(roleNames(this.settings.values)).slice(0,12).join('、')+'，一次只问一个问题，每句用户消息最多请一次。':''
       const instructions=[prompt,hint,o.grp&&rules(o.grp,this.agents.names())].filter(Boolean).join('\n\n')
       // 发回和复核修改沿用原会话的说明，免得下次用户说话又发一遍。
-      const hash=instructions&&roleKey({name,prompt:instructions})
+      const hash=(role||instructions)&&roleKey({name,prompt:instructions})
       const key=o.reviewId&&o.nativeId?had||null:run.canAsk?'help:'+hash:hash||null
       const off=!run.canAsk&&!o.reviewId&&had?.startsWith('help:')?'之前互相请教的说明不再适用。\n':''
       const intro=key===(had||null)?'':key?rolePrefix(name,off+instructions):roleOff()
@@ -688,13 +705,13 @@ export class Chat{
       if(this.closing||this.active.has(id)||!b||typeof b!=='object'||b.provider!==undefined&&!builtin(b.provider)&&!external(b.provider))return [202,{}]
       const now=this.native(id)
       if(!now||this.reason(now))return [202,{}]
-      b=this.forRole(b)
+      b=this.forRole(b,now)
       const provider=b.provider??now.provider,n=provider!==now.provider?this.other(id,provider):now
       const from=n??now
       if(!from.cwd&&from.provider==='antigravity')return [202,{}] // 要先开命令行才查得到文件夹，不为备机去做这件事
-      const role=b.role===undefined?now.role:b.role,def=role&&Object.hasOwn(ROLES,role)&&this.role(role)
+      const role=b.role===undefined?now.role:b.role,def=roleOf(this.settings.values,role)
       const ok=x=>typeof x==='string'&&/^[\w.:[\]/@-]{1,80}$/.test(x)?x:null
-      this.warmUp({provider,cwd:await this.cwdOf(from),cmd:this.cmd(provider),nativeId:n?.native_id,desktop:n?this.desktop(n):false},ok(b.model),ok(b.effort),def?.readOnly)
+      this.warmUp({provider,cwd:await this.cwdOf(from),cmd:this.cmd(provider),nativeId:n?.native_id,desktop:n?this.desktop(n):false},ok(b.model),ok(b.effort),def?.readOnly||external(provider)&&needsRead(role,def))
     }catch{}
     return [202,{}]
   }

@@ -98,3 +98,13 @@ html[data-font-size=xlarge]{font-size:19px}
 .agent-row p{margin:.2rem 0 0;color:var(--mu);overflow-wrap:anywhere;user-select:text}
 .agent-row button{flex:none;margin:0!important}
 .agent-faces{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin:.7rem 0 .2rem}
+
+.role-list{margin:.8rem 0;min-width:0;overflow-wrap:anywhere}
+.role-list .role{padding-block:.6rem}
+.role-list summary{padding:.35rem 0}
+.role-list input:not([type=checkbox]){min-width:0;max-width:65%;padding:.4rem;background:var(--card);color:var(--tx);border:1px solid var(--bd);border-radius:var(--radius)}
+.role-list textarea{box-sizing:border-box}
+.role-undo{margin-block:.6rem;overflow-wrap:anywhere}
+#role-pop{max-height:min(65dvh,32rem);overflow-y:auto;max-width:calc(100vw - 16px)}
+#role-pop b,#who-pop b{overflow-wrap:anywhere;white-space:normal}
+#branch-who{min-width:0;max-width:100%}

@@ -60,6 +60,7 @@ test('members and effective roles',async t=>{
   const {chat}=rig(t)
   assert.deepEqual(chat.members(),all.slice(0,2))
   assert.throws(()=>chat.cmd('antigravity'),{code:'no_cli'})
+  chat.settings.values.roles.advise.provider='antigravity'
   const saved=structuredClone(chat.settings.values.roles)
   assert.deepEqual(chat.role('advise'),{...saved.advise,provider:'claude',model:'',effort:''})
   chat.cli.antigravity=['fake']
@@ -101,6 +102,7 @@ test('one member runs a missing role without delegation or automatic review',asy
   const {chat,cwd,calls,end}=rig(t,['codex','antigravity'])
   chat.settings.patch({autoReview:true})
   chat.snaps.diff=async()=>[{status:'M',path:'a'}]
+  Object.assign(chat.settings.values.roles.do,{provider:'codex',model:'gpt-6.2-sol',effort:'medium'})
   const saved=structuredClone(chat.settings.values.roles.do)
   const [, {threadId}]=await chat.create({text:'go',cwd,provider:'codex',role:'do',model:saved.model,effort:saved.effort})
   const call=calls[0]

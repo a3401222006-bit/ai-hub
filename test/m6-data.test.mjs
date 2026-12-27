@@ -135,7 +135,7 @@ test('角色设置严格校验、旧配置和按内容恢复默认',t=>{
   fs.writeFileSync(file,'{"density":"compact"}')
   const s=new Settings(home),roles=s.view().settings.roles
   assert.deepEqual(Object.keys(roles),Object.keys(ROLES))
-  for(const bad of [{x:true},{provider:'bad'},{prompt:'x'.repeat(501)},{model:'-a'},{model:'x y'},{model:'x'.repeat(81)},{effort:'A'},{readOnly:false}]){
+  for(const bad of [{x:true},{provider:'bad'},{prompt:'x'.repeat(2001)},{model:'-a'},{model:'x y'},{model:'x'.repeat(81)},{effort:'A'},{readOnly:false}]){
     assert.equal(s.patch({roles:{...roles,review:{...roles.review,...bad}}}),null)
   }
   assert.equal(s.patch({roles:{...roles,extra:{}}}),null)
