@@ -72,6 +72,32 @@ test('电脑换了时区，每天几点的任务按新地方的钟走，隔几�
   assert.equal(s.one(every).nextAt,next)
 })
 
+test('换了时区，新地方五分钟前刚到点的照样补跑一次，不重来',async t=>{
+  const old=process.env.TZ
+  t.after(()=>{if(old===undefined)delete process.env.TZ;else process.env.TZ=old})
+  process.env.TZ='Asia/Shanghai'
+  const {started,make,go,s}=schedules(t),id=make('甲',{rule:{type:'daily',time:'01:05'}}) // 现在是上海 08:00、伦敦 01:00
+  go(0)
+  process.env.TZ='Europe/London'
+  go(10*60_000)
+  assert.equal(started.length,1)
+  started[0].end();await settle()
+  process.env.TZ='Asia/Shanghai';go(1000);process.env.TZ='Europe/London';go(1000)
+  assert.equal(started.length,1)
+  assert.equal(s.one(id).runs.length,1)
+})
+test('排队时换成额度快用完的那家，轮到时跳过',async t=>{
+  const {db,s,started,make,go,now}=schedules(t);make('甲')
+  const b=make('乙')
+  go(3600_000)
+  s.patch(b,{provider:'codex'})
+  db.prepare('INSERT INTO quotas VALUES(?,?,?,?,?,?,?)').run(uid(),'codex','codex/300m',99,null,now(),'x')
+  started[0].end();await settle()
+  assert.equal(started.length,1)
+  assert.match(s.one(b).runs[0].note,/额度到 99%/)
+  assert.equal(s.one(b).running,false)
+})
+
 test('作废的决定不能再带给 AI',t=>{
   const env=makeEnv(),db=open(env.home)
   t.after(()=>{db.close();env.cleanup()})
@@ -116,6 +142,9 @@ test('原地写：内容对不上就不写；写到一半出错，把原来的�
     assert.equal(fs.readFileSync(f,'utf8'),'原来的内容')
     assert.equal(await overwrite(fd,Buffer.from('原来的内容'),Buffer.from('短')),true)
     assert.equal(fs.readFileSync(f,'utf8'),'短')
+    const other=await fs.promises.open(f,'r+') // 另一个入口同时存
+    try{assert.deepEqual(await Promise.all([overwrite(fd,Buffer.from('短'),Buffer.from('甲'.repeat(50000))),overwrite(other,Buffer.from('短'),Buffer.from('乙'))]),[true,false])}finally{await other.close()}
+    assert.equal(fs.readFileSync(f,'utf8'),'甲'.repeat(50000))
   }finally{await fd.close()}
 })
 

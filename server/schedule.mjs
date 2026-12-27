@@ -410,11 +410,10 @@ export class Schedules{
           this.prune(row.id)
           return
         }
-        const pct=quotaUsed(this.chat.db,row.provider,now)
-        const limit=this.chat.settings.values.lowQuota
-        if(pct>=limit){
+        const low=this.lowQuota(row.provider)
+        if(low){
           this.sql("INSERT INTO schedule_runs(id,schedule_id,due_at,at,status,thread_id,note) VALUES(?,?,?,?,'skipped',NULL,?)")
-            .run(runId,row.id,lastDue,now,`${NAME[row.provider]} 额度到 ${Math.round(pct)}% 了`)
+            .run(runId,row.id,lastDue,now,low)
           this.prune(row.id)
           return
         }
@@ -428,6 +427,10 @@ export class Schedules{
     if(changed)this.chat.emit('schedules',{})
     this.drain()
   }
+  lowQuota(provider){
+    const pct=quotaUsed(this.chat.db,provider,this.now())
+    return pct>=this.chat.settings.values.lowQuota?`${NAME[provider]} 额度到 ${Math.round(pct)}% 了`:''
+  }
   // 电脑换了时区：「每天 8:30」按新地方的钟重算；隔几小时的和一次性的不动
   follow(){
     if(!process.env.TZ)delete process.env.TZ // 让 Node 重新看一眼系统时区
@@ -436,9 +439,10 @@ export class Schedules{
     const now=this.now()
     tx(this.chat.db,()=>{
       this.sql("INSERT INTO meta(key,value) VALUES('schedule_tz',?) ON CONFLICT(key) DO UPDATE SET value=excluded.value").run(tz)
-      if(row)for(const s of this.sql("SELECT id,rule FROM schedules WHERE state='on' AND next_at IS NOT NULL").all()){
+      if(row)for(const s of this.sql("SELECT id,rule,(SELECT max(due_at) FROM schedule_runs WHERE schedule_id=schedules.id) last FROM schedules WHERE state='on' AND next_at IS NOT NULL").all()){
         const rule=JSON.parse(s.rule)
-        if(['daily','weekly'].includes(rule.type))this.sql('UPDATE schedules SET next_at=? WHERE id=?').run(nextAt(rule,now),s.id)
+        // 从十分钟前算起：新地方刚过点的照样补跑，已经跑过的那次不重来
+        if(['daily','weekly'].includes(rule.type))this.sql('UPDATE schedules SET next_at=? WHERE id=?').run(nextAt(rule,Math.max(now-GRACE_MS,s.last??0)),s.id)
       }
     })
     if(row)this.chat.emit('schedules',{})
@@ -451,6 +455,12 @@ export class Schedules{
       const row=this.sql('SELECT * FROM schedules WHERE id=?').get(job.scheduleId)
       if(!row)continue
       const provider=job.by||row.provider,same=provider===row.provider
+      const low=!job.manual&&this.lowQuota(provider) // 排队这会儿额度可能用完了，也可能换了一家
+      if(low){
+        this.sql("UPDATE schedule_runs SET status='skipped',note=? WHERE id=?").run(low,job.runId)
+        this.chat.emit('schedules',{})
+        continue
+      }
       const model=row.model==='auto'?'auto':same?row.model:null
       Object.assign(job,{name:row.name,text:row.text,provider,model,effort:same&&model&&model!=='auto'?row.effort:null,
         cwd:row.cwd,canWrite:!!row.can_write,limitMin:row.limit_min})

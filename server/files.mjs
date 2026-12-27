@@ -238,7 +238,14 @@ async function read(box,file,preview){
   }finally{await fd.close()}
 }
 // 在核对过的那个文件里原地写：权限和附加信息都留着，路径中途被换掉也写不到别处。写不下就把原来的放回去
-export async function overwrite(fd,before,after){
+// 文件面板和记忆页都走这里，一份一份写：后来的比对时就看得到前面写进去的
+let writing=Promise.resolve()
+export function overwrite(...args){
+  const job=writing.then(()=>rewrite(...args))
+  writing=job.catch(()=>{})
+  return job
+}
+async function rewrite(fd,before,after){
   const now=Buffer.alloc(before.length+1)
   let size=0,n
   while(size<now.length&&(n=(await fd.read(now,size,now.length-size,size)).bytesRead))size+=n

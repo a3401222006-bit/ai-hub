@@ -65,7 +65,7 @@ class Backend {
         return got == BitConverter.ToString(h.ComputeHash(Encoding.UTF8.GetBytes(n))).Replace("-", "").ToLowerInvariant();
     } catch { return false; }
   }
-  bool Taken() { try { using (var c = new System.Net.Sockets.TcpClient()) { var u = new Uri(url); c.Connect(u.Host, u.Port); return true; } } catch { return false; } }
+  public bool Taken() { try { using (var c = new System.Net.Sockets.TcpClient()) { var u = new Uri(url); c.Connect(u.Host, u.Port); return true; } } catch { return false; } }
   public void Start() {
     string main = Path.Combine(root, "server", "main.mjs"), own = Path.Combine(root, "runtime", "node.exe");
     if (!File.Exists(main)) throw new Exception("找不到 server\\main.mjs。这个程序要留在它自己的文件夹里，桌面上放快捷方式。");
@@ -352,17 +352,22 @@ class Shell : Form {
   async void Quit() {
     if (quitting) return;
     int n = await Task.Run((Func<int>)back.Busy);
-    if (n < 0 && !await Task.Run((Func<bool>)back.Up)) n = 0; // 后台本来就没开
+    if (n < 0 && !await Task.Run((Func<bool>)back.Taken)) n = 0; // 后台本来就没开
     if (n != 0) { Up(); if (MessageBox.Show(this, (n > 0 ? "还有 " + n + " 件活在干，退出会让它们停下。" : "问不到后台在忙什么，可能有活在干，退出会让它停下。") + "\n定时任务也要等下次打开才会跑。", "全部退出？", MessageBoxButtons.OKCancel, MessageBoxIcon.Warning, MessageBoxDefaultButton.Button2) != DialogResult.OK) return; }
     if (quitting) return; watch.Stop(); quitting = true; Hide();
     while (checking) await Task.Delay(100); // 看护正拉到一半的话等它完，免得刚关又起来
     bool still = await Task.Run((Func<bool>)delegate {
-      if (!back.Up()) return false;
-      try { back.Ask("api/quit", "POST", 5000); } catch { }
-      for (int i = 0; i < 100; i++) { if (!back.Up()) return false; Thread.Sleep(100); }
+      bool told = false;
+      for (var until = DateTime.Now.AddSeconds(15); DateTime.Now < until; Thread.Sleep(100)) { // 端口真空出来了才算停了，一时没回应的不算
+        if (!back.Taken()) return false;
+        if (!told && back.Up()) try { back.Ask("api/quit", "POST", 5000); told = true; } catch { }
+      }
       return true;
     });
-    if (still) { quitting = false; watch.Start(); Up(); MessageBox.Show(this, "后台没停下来，先不退出。过一会儿再试一次。", "AI 总管", MessageBoxButtons.OK, MessageBoxIcon.Warning); return; }
+    if (still) {
+      Up();
+      if (MessageBox.Show(this, "后台没停下来，正在干的活和定时任务可能还在跑。\n\n点「重试」回到窗口，过一会儿再退；点「取消」只关掉窗口。", "AI 总管", MessageBoxButtons.RetryCancel, MessageBoxIcon.Warning) == DialogResult.Retry) { quitting = false; watch.Start(); return; }
+    }
     Close();
   }
   // 后台不见了就拉起来，十分钟内最多三次
