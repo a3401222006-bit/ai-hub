@@ -544,7 +544,7 @@ nextAt 四种规则（跨月、跨年、周几、夏令时两头；用注入的�
   - 项目规则：总管里见过的会话文件夹（natives.cwd，origin='app'，最近用过的 40 个，还存在的）下的 `CLAUDE.md`、`CLAUDE.local.md`、`AGENTS.md`、`GEMINI.md`、`.claude/CLAUDE.md`，只列存在的，以及它们导入的文件。
   - 记忆：`~/.claude/projects/*/memory/*.md`（项目名：能对上已知文件夹就显示文件夹名；对不上的临时目录——名字含 Temp、scratch——不列）。
 - 每个文件：`{id,group:'global'|'project'|'memory',providers:['claude'…]（谁会读它）,name,title（记忆取 frontmatter 的 description 或第一个标题）,path,project,size,mtime,importedBy,git:{root,dirty}|null}`。id 是路径的 sha256，接口只收 id，不收路径；每次用 id 都在现查的名单里找。
-- 读写安全：打开后核对真实路径还在原来的目录里（记忆文件夹、~/.claude、~/.codex 本身可以是链接，名单里认出来的真实路径算数）；不许设备名、`:` 流；单个 ≤1MB；二进制和认不出编码的只读；保留原来的 BOM 和换行（混合换行只读）；疑似密钥的行在返回时用 mask 处理，**有被遮的内容就只读**，免得把星号存回去。能复用 `server/files.mjs` 里的函数就导出来用，别抄一份。
+- 读写安全：打开后核对真实路径还在原来的目录里（记忆文件夹、~/.claude、~/.codex 本身可以是链接，名单里认出来的真实路径算数）；不许设备名、`:` 流；单个 ≤1MB；二进制和认不出编码的只读；保留原来的 BOM 和换行（两种换行混着的，存时统一成占多数的那种，旧内容在备份里）；疑似密钥的行在返回时用 mask 处理，**有被遮的内容就只读**，免得把星号存回去。能复用 `server/files.mjs` 里的函数就导出来用，别抄一份。
 - 接口（写操作走现有检查）：
   - `GET /api/memory`：`{files:[…]}`；`GET /api/memory/:id`：`{…,text,hash,readOnly,why}`；
   - `PATCH /api/memory/:id {text,hash}`：哈希对不上 409（带最新内容和哈希）；存之前把旧内容存到 `~/.ai-hub/memory-backup/<id 前 16 位>/<时间>.md`，每个文件留最近 20 份；写临时文件再替换；

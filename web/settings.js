@@ -269,7 +269,7 @@ export function initSettings(api, $, el, changed, show, providers, openMemory) {
   function drawPhone() {
     const { ready, tail, last } = info;
     phone.disabled = busy || !ready;
-    help.textContent = ready ? '手机上只显示会话标题。' : '先在手机装 Bark，把它给你的地址粘进来。';
+    help.textContent = ready ? '手机上只显示你自己起的标题；没起过的只写项目名。' : '先在手机装 Bark，把它给你的地址粘进来。';
     state.textContent = ready && !editing ? '已设好 ····' + tail : '';
     replace.hidden = remove.hidden = test.hidden = !ready;
     replace.textContent = editing ? '取消' : '换一个';

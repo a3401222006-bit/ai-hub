@@ -41,6 +41,9 @@ body:has(#panel:not([inert])) #main,#main:has(#panel-toggle:not([hidden])){trans
 #panel .panel-area iframe{min-width:0}
 #panel .panel-viewport{display:block;overflow:hidden;border:1px solid var(--bd);border-radius:var(--radius);background:var(--side)}
 #panel .panel-viewport iframe{height:100%;display:block}
+#panel .panel-run{padding:8px 10px;gap:10px;border:1px solid var(--bd);border-radius:var(--radius);background:var(--card);color:var(--mu);font-size:13px}
+#panel .panel-run span{flex:1;min-width:0}
+#panel .panel-run button{flex:none}
 #panel .panel-ask{background:var(--card)}
 .panel-pane{padding:10px;gap:9px}
 .panel-pane[id=pane-3]{overflow:auto}

@@ -49,15 +49,23 @@ static class Native {
 }
 
 class Backend {
-  readonly string url, root, log;
-  public Backend(string url, string root, string home) { this.url = url; this.root = root; log = Path.Combine(home, "server.log"); }
+  readonly string url, root, log, key;
+  public Backend(string url, string root, string home) { this.url = url; key = Path.Combine(home, "shell.key"); this.root = root; log = Path.Combine(home, "server.log"); }
   public string Log { get { return log; } }
   public string Ask(string path, string method, int timeout) {
     var r = (HttpWebRequest)WebRequest.Create(url + path);
     r.Proxy = null; r.Timeout = timeout; r.ReadWriteTimeout = timeout; r.Method = method; r.Headers["x-ai-hub"] = "1"; r.ContentLength = 0;
     using (var res = r.GetResponse()) using (var s = new StreamReader(res.GetResponseStream(), Encoding.UTF8)) return s.ReadToEnd();
   }
-  public bool Up() { try { Ask("api/state", "GET", 2000); return true; } catch { return false; } }
+  // 在，而且真是总管的后台：对一次暗号，别的程序占了这个端口也冒充不了
+  public bool Up() {
+    try {
+      string n = Guid.NewGuid().ToString("N"), got = (string)new JavaScriptSerializer().Deserialize<Dictionary<string, object>>(Ask("api/hello?n=" + n, "GET", 2000))["proof"];
+      using (var h = new HMACSHA256(Encoding.UTF8.GetBytes(File.ReadAllText(key).Trim())))
+        return got == BitConverter.ToString(h.ComputeHash(Encoding.UTF8.GetBytes(n))).Replace("-", "").ToLowerInvariant();
+    } catch { return false; }
+  }
+  bool Taken() { try { using (var c = new System.Net.Sockets.TcpClient()) { var u = new Uri(url); c.Connect(u.Host, u.Port); return true; } } catch { return false; } }
   public void Start() {
     string main = Path.Combine(root, "server", "main.mjs"), own = Path.Combine(root, "runtime", "node.exe");
     if (!File.Exists(main)) throw new Exception("找不到 server\\main.mjs。这个程序要留在它自己的文件夹里，桌面上放快捷方式。");
@@ -72,7 +80,7 @@ class Backend {
     if (Up()) return;
     Start();
     for (int i = 0; i < 100; i++) { Thread.Sleep(200); if (Up()) return; }
-    throw new Exception("后台没有启动成功。");
+    throw new Exception(Taken() ? "后台没有启动成功：" + new Uri(url).Port + " 端口被占着，可能是别的程序，也可能是旧版还没退干净。" : "后台没有启动成功。");
   }
   // 正在干的活有几件；问不到算 -1
   public int Busy() {
@@ -261,7 +269,7 @@ class Shell : Form {
       case "terminal": Terminal(Str(m, "cwd")); break;
       case "reveal":
         var file1 = Str(m, "path").Replace('/', '\\');
-        if (file1.IndexOf('"') < 0 && (File.Exists(file1) || Directory.Exists(file1))) try { Process.Start("explorer.exe", "/select,\"" + Path.GetFullPath(file1) + "\""); } catch { }
+        if (file1.IndexOf('"') < 0 && (File.Exists(file1) || Directory.Exists(file1))) try { Process.Start(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Windows), "explorer.exe"), "/select,\"" + Path.GetFullPath(file1) + "\""); } catch { }
         break;
       case "dictate": if (Native.GetForegroundWindow() == Handle) { web.Focus(); Native.WinH(); } break;
       case "find": var f = web.CoreWebView2.Find.StartAsync(env.CreateFindOptions()); break;
@@ -290,7 +298,9 @@ class Shell : Form {
   }
   static void Terminal(string cwd) {
     if (!Directory.Exists(cwd)) cwd = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
-    foreach (var t in new[] { new[] { "wt.exe", "-d ." }, new[] { "powershell.exe", "-NoLogo" } }) // 路径走工作目录，不拼进命令行
+    string wt = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Microsoft", "WindowsApps", "wt.exe");
+    string ps = Path.Combine(Environment.SystemDirectory, "WindowsPowerShell", "v1.0", "powershell.exe");
+    foreach (var t in new[] { new[] { wt, "-d ." }, new[] { ps, "-NoLogo" } }) // 都写全路径，免得开到那个文件夹里的同名程序；文件夹走工作目录，不拼进命令行
       try { Process.Start(new ProcessStartInfo(t[0], t[1]) { WorkingDirectory = cwd, UseShellExecute = true }); return; } catch { }
   }
 
@@ -340,10 +350,19 @@ class Shell : Form {
   }
   // 连后台一起停；有活在干先问
   async void Quit() {
+    if (quitting) return;
     int n = await Task.Run((Func<int>)back.Busy);
-    if (n > 0) { Up(); if (MessageBox.Show(this, "还有 " + n + " 件活在干，退出会让它们停下。\n定时任务也要等下次打开才会跑。", "全部退出？", MessageBoxButtons.OKCancel, MessageBoxIcon.Warning, MessageBoxDefaultButton.Button2) != DialogResult.OK) return; }
-    watch.Stop(); quitting = true; Hide(); tray.Visible = false;
-    await Task.Run((Action)delegate { try { back.Ask("api/quit", "POST", 5000); } catch { } for (int i = 0; i < 50 && back.Up(); i++) Thread.Sleep(100); });
+    if (n < 0 && !await Task.Run((Func<bool>)back.Up)) n = 0; // 后台本来就没开
+    if (n != 0) { Up(); if (MessageBox.Show(this, (n > 0 ? "还有 " + n + " 件活在干，退出会让它们停下。" : "问不到后台在忙什么，可能有活在干，退出会让它停下。") + "\n定时任务也要等下次打开才会跑。", "全部退出？", MessageBoxButtons.OKCancel, MessageBoxIcon.Warning, MessageBoxDefaultButton.Button2) != DialogResult.OK) return; }
+    if (quitting) return; watch.Stop(); quitting = true; Hide();
+    while (checking) await Task.Delay(100); // 看护正拉到一半的话等它完，免得刚关又起来
+    bool still = await Task.Run((Func<bool>)delegate {
+      if (!back.Up()) return false;
+      try { back.Ask("api/quit", "POST", 5000); } catch { }
+      for (int i = 0; i < 100; i++) { if (!back.Up()) return false; Thread.Sleep(100); }
+      return true;
+    });
+    if (still) { quitting = false; watch.Start(); Up(); MessageBox.Show(this, "后台没停下来，先不退出。过一会儿再试一次。", "AI 总管", MessageBoxButtons.OK, MessageBoxIcon.Warning); return; }
     Close();
   }
   // 后台不见了就拉起来，十分钟内最多三次
@@ -351,7 +370,7 @@ class Shell : Form {
     if (checking || quitting) return; checking = true;
     try {
       if (await Task.Run((Func<bool>)back.Up)) { misses = 0; if (revived > 0 && ++idle > 40) revived = idle = 0; return; }
-      if (++misses < 2 || revived >= 3) return;
+      if (quitting || ++misses < 2 || revived >= 3) return;
       misses = 0; revived++; await Task.Run((Action)delegate { try { back.Ensure(); } catch { } });
     } finally { checking = false; }
   }

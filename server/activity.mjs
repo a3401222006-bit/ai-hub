@@ -391,7 +391,10 @@ export function board(db,chat,now=Date.now()){
   const waiting=[],done=[],failed=[]
   const fileCount=raw=>{try{return JSON.parse(raw||'[]').length}catch{return 0}}
 
+  // 刚交卷只摆 20 条，先挑好再去取正文，攒了几千条没看也不慢
+  const shown=new Set(inboxItems.filter(x=>x.kind==='done').sort((a,b)=>b.at-a.at).slice(0,20))
   for(const item of inboxItems){
+    if(item.kind==='done'&&!shown.has(item))continue
     if(item.kind==='needs_you'){
       const rv=getReview.get(item.threadId)
       waiting.push({
@@ -427,5 +430,5 @@ export function board(db,chat,now=Date.now()){
   done.sort((a,b)=>b.at-a.at)
   failed.sort((a,b)=>b.at-a.at)
 
-  return {waiting,running,done:done.slice(0,20),failed}
+  return {waiting,running,done,failed}
 }

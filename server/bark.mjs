@@ -45,9 +45,9 @@ function notice(items,summary){
   const first=items[0]
   const who={claude:'Claude',codex:'GPT',antigravity:'Gemini'}[first.provider]||'AI'
   const action={done:'做完了',error:'没做成',needs_you:'等你处理'}[first.kind]
-  // 对比的标题是从问题里截出来的，不能带到手机上。
+  // 自动起的标题是从你的原话里截的，不带到手机上：只写哪个项目。自己起的名字才写。
   const title=summary?'有 '+items.length+' 件事等你看':first.compareId?'同题对比出结果了':who+' '+action
-  return {title,body:summary||first.compareId?'':mask(first.title||''),...wait&&{level:'timeSensitive'}}
+  return {title,body:summary||first.compareId?'':mask((first.named===false?first.project:first.title)||''),...wait&&{level:'timeSensitive'}}
 }
 
 export class Bark{

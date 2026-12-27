@@ -89,9 +89,21 @@ export class Preview{
       entry.ready=once(entry.server,'listening')
       this.folders.set(box.root,entry)
     }
+    // 每个文件夹占一个端口，只留最近用的 8 个；看过的旧图也只留最近 60 张
+    this.folders.delete(box.root)
+    this.folders.set(box.root,entry)
+    if(this.folders.size>8){
+      const [root,old]=this.folders.entries().next().value
+      this.folders.delete(root)
+      void this.end(old)
+    }
     await entry.ready
     if(this.closed)return
-    if(load)entry.blobs.set(file,load)
+    if(load){
+      entry.blobs.delete(file)
+      entry.blobs.set(file,load)
+      if(entry.blobs.size>60)entry.blobs.delete(entry.blobs.keys().next().value)
+    }
     return 'http://127.0.0.1:'+entry.server.address().port+'/'+entry.token+'/'+file.split('/').map(encodeURIComponent).join('/')
   }
   async serve(entry,req,res){
@@ -147,10 +159,12 @@ export class Preview{
     this.closed=true
     const all=[...this.folders.values()]
     this.folders.clear()
-    await Promise.all(all.map(async({server,ready})=>{
-      await ready.catch(()=>{})
-      server.closeAllConnections()
-      await new Promise(resolve=>server.close(resolve))
-    }))
+    await Promise.all(all.map(x=>this.end(x)))
+  }
+  async end({server,ready}){
+    await ready.catch(()=>{})
+    const closed=new Promise(resolve=>server.close(resolve))
+    server.closeAllConnections()
+    await closed
   }
 }

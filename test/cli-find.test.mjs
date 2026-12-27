@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
-import {find,addDirs,expand,refreshPath} from '../server/cli.mjs'
+import {find,addDirs,refreshPath} from '../server/cli.mjs'
 
 const win=process.platform==='win32'
 function sandbox(t){ // 假装一台什么都没装的电脑
@@ -27,7 +27,6 @@ test('官方安装程序没加 PATH 也找得到',{skip:!win},t=>{
 })
 test('补 PATH：不重复、不改先后、不收相对路径',{skip:!win},()=>{
   assert.equal(addDirs('C:\\a;C:\\b',['c:\\A\\','C:\\c','.','','C:\\c']),'C:\\a;C:\\b;C:\\c')
-  assert.equal(expand('%systemroot%\\x;%没有%\\y',{SystemRoot:'C:\\W'}),'C:\\W\\x;%没有%\\y')
 })
 test('重新检查时，从系统设置里拿到新的 PATH',{skip:!win},async t=>{
   sandbox(t)

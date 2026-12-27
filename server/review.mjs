@@ -336,7 +336,7 @@ export class Reviews{
   }
   inbox(unreadOnly=false){
     const items=[...this.chat.compares.inbox(),...(this.chat.schedules?.inbox()??[])]
-    for(const r of this.sql(`SELECT t.id threadId,t.title,n.provider,u.id runId,u.status,u.ended_at,u.answer,u.error,s.at seen,
+    for(const r of this.sql(`SELECT t.id threadId,t.title,t.title_by_user named,t.project,n.provider,u.id runId,u.status,u.ended_at,substr(u.answer,1,200) answer,substr(u.error,1,200) error,s.at seen,
       v.kind,v.status review,v.updated_at,v.note,v.opinion FROM threads t JOIN natives n ON n.id=t.current_ref
       JOIN runs u ON u.rowid=(SELECT rowid FROM runs WHERE thread_id=t.id ORDER BY started_at DESC,rowid DESC LIMIT 1)
       LEFT JOIN seen s ON s.thread_id=t.id
@@ -350,7 +350,7 @@ export class Reviews{
       if((unreadOnly||kind!=='needs_you')&&at<=r.seen)continue
       if(kind!=='needs_you'&&(!['done','error'].includes(kind)||current&&r.review==='stopped'))continue
       const text=kind==='done'?r.answer:current?[r.note,r.opinion].filter(Boolean).join('\n'):r.error
-      items.push({threadId,runId:r.runId,title,provider,kind,text:(text||'').slice(0,200),at})
+      items.push({threadId,runId:r.runId,title,named:!!r.named,project:r.project,provider,kind,text:(text||'').slice(0,200),at})
     }
     const rank={needs_you:0,error:1,done:2}
     return {items:items.sort((a,b)=>rank[a.kind]-rank[b.kind]||b.at-a.at),running:this.running()}

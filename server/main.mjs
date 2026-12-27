@@ -4,6 +4,7 @@ import {Worker} from 'node:worker_threads'
 import {once} from 'node:events'
 import os from 'node:os'
 import path from 'node:path'
+import {DatabaseSync} from 'node:sqlite'
 import {open} from './db.mjs'
 import {api} from './http.mjs'
 import {Chat} from './chat.mjs'
@@ -13,14 +14,18 @@ export async function start({
   port=Number(process.env.AI_HUB_PORT??4777),
   home=process.env.AI_HUB_HOME||path.join(os.homedir(),'.ai-hub'),
   sourceHome=process.env.AI_HUB_SOURCE_HOME||os.homedir(),
-  classify,cli,now,minuteMs // 测试用：{claude:[程序,...参数],…}
+  classify,cli,now,minuteMs,lockMs=8000 // 测试用：{claude:[程序,...参数],…}
 }={}){
+  // 同一份数据只许一个后台：第二个会把第一个正在干的活记成失败，定时任务也会跑两遍。进程没了锁自动放开
+  fs.mkdirSync(home,{recursive:true})
+  const lock=new DatabaseSync(path.join(home,'lock.db'))
+  try{lock.exec('PRAGMA busy_timeout='+lockMs+'; BEGIN EXCLUSIVE')}catch{lock.close();throw Object.assign(new Error('已经有一个后台在用这份数据了。'),{code:'already_running'})}
   const db=open(home)
   const chat=new Chat(db,{home,sourceHome,cli,classify,now,minuteMs})
   const app=api(db,chat,home)
   const server=createServer(app.handle)
   server.listen(port,'127.0.0.1')
-  try{await once(server,'listening')}catch(e){app.stop();await chat.close();db.close();throw e}
+  try{await once(server,'listening')}catch(e){app.stop();await chat.close();db.close();lock.close();throw e}
   const worker=new Worker(new URL('./importer.mjs',import.meta.url),{workerData:{home,sourceHome}})
   worker.on('message',app.update)
   worker.on('error',e=>console.error(e))
@@ -35,6 +40,7 @@ export async function start({
       server.closeAllConnections()
       await closed
       db.close()
+      lock.close()
     }
   }
 }

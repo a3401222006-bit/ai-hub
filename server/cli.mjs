@@ -14,14 +14,14 @@ export const addDirs=(now,more)=>{ // 只往后补没有的，原来的先后不
   for(const d of more)if(path.isAbsolute(d)&&!have.has(same(d))){have.add(same(d));extra.push(d)}
   return [now,...extra].filter(Boolean).join(path.delimiter)
 }
-export const expand=(s,env=process.env)=>s.replace(/%([^%]+)%/g,(all,k)=>env[Object.keys(env).find(x=>x.toLowerCase()===k.toLowerCase())]??all)
 // 总管开着的时候新装了命令行：自己手里的 PATH 还是旧的，从系统设置里重新拿一遍
 export async function refreshPath(){
   if(!win)return
-  const reg=path.join(process.env.SystemRoot??'C:\\Windows','System32','reg.exe')
-  const read=key=>promisify(execFile)(reg,['query',key,'/v','Path'],{windowsHide:true,timeout:5000}).then(r=>r.stdout.match(/REG(?:_EXPAND)?_SZ\s+(.*)/)?.[1]??'',()=>'')
-  const got=await Promise.all([read('HKLM\\SYSTEM\\CurrentControlSet\\Control\\Session Manager\\Environment'),read('HKCU\\Environment')])
-  process.env.PATH=addDirs(process.env.PATH??'',got.flatMap(s=>expand(s.trim()).split(';')))
+  // 用 PowerShell 读：reg.exe 的输出按系统老编码走，中文路径会读坏
+  const ps=path.join(process.env.SystemRoot??'C:\\Windows','System32','WindowsPowerShell','v1.0','powershell.exe')
+  const code="[Console]::OutputEncoding=[Text.Encoding]::UTF8;'Machine','User'|%{[Environment]::GetEnvironmentVariable('Path',$_)}"
+  const got=await promisify(execFile)(ps,['-NoProfile','-NonInteractive','-Command',code],{windowsHide:true,timeout:15000}).then(r=>r.stdout,()=>'')
+  process.env.PATH=addDirs(process.env.PATH??'',got.split(/[;\r\n]+/).map(x=>x.trim()))
 }
 // 官方安装程序放的地方，有的不会加进 PATH
 const usual=()=>win?[path.join(os.homedir(),'.local','bin'),...process.env.LOCALAPPDATA?[path.join(process.env.LOCALAPPDATA,'Microsoft','WinGet','Links'),path.join(process.env.LOCALAPPDATA,'agy','bin')]:[]]:[]

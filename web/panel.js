@@ -970,7 +970,10 @@ export function sidePanel({ $, el, api, NAME, markdown, undoRun, readLocal, stor
     filter.oninput = draw
     draw()
   }
+  // 网页一跑脚本，就能读这个文件夹里的文件，也能往外发，所以头一次先问一句，按文件夹记住
+  const allowed = () => { try { return JSON.parse(localStorage.getItem('hub-run-pages')) || [] } catch { return [] } }
   function browser(s,area,f) {
+    let run = allowed().includes(f.root)
     const frame = el('iframe'), address = field('输入网址'), form = el('form','panel-row panel-bar')
     const choices = el('datalist'), origin = new URL(f.url).origin
     let current = f.url
@@ -980,7 +983,7 @@ export function sidePanel({ $, el, api, NAME, markdown, undoRun, readLocal, stor
     const kept = s.view?.path === f.path ? s.view : s.view = { path:f.path, address:f.path, size:0 }
     address.value = kept.address // 真地址带一长串随机字，只在里面用
     // 不许弹窗、不许把整个总管带走
-    frame.setAttribute('sandbox','allow-scripts allow-same-origin allow-forms allow-modals')
+    const box = () => frame.setAttribute('sandbox','allow-same-origin'+(run ? ' allow-scripts allow-forms allow-modals' : ''))
     frame.title = f.path
     frame.referrerPolicy = 'no-referrer'
     const external = button('在浏览器里打开', () => window.open(current,'_blank','noopener,noreferrer'),'outside')
@@ -991,7 +994,8 @@ export function sidePanel({ $, el, api, NAME, markdown, undoRun, readLocal, stor
         const url = new URL(text === f.path ? f.url : text.includes('://') ? text : (/^(localhost|127\.0\.0\.1)(:|\/|$)/.test(text) ? 'http://' : 'https://')+text)
         if (url.protocol !== 'https:' && !(url.protocol === 'http:' && ['localhost','127.0.0.1'].includes(url.hostname))) throw new Error()
         pick(false)
-        point.hidden = url.origin !== origin
+        point.hidden = !run || url.origin !== origin
+        box()
         frame.src = current = url.href
         kept.address = text
         address.setCustomValidity('')
@@ -1022,7 +1026,18 @@ export function sidePanel({ $, el, api, NAME, markdown, undoRun, readLocal, stor
     }
     form.append(button('刷新',load,'refresh'),address,choices,widths,point,external)
     viewport.append(frame)
-    area.append(form,viewport)
+    area.append(form)
+    if (!run && (f.truncated || /<script|<iframe|<object|<embed|\son\w+\s*=|javascript:/i.test(f.text || ''))) {
+      const ask = el('div','panel-row panel-run')
+      ask.append(el('span','','脚本先没跑。跑起来的网页能读这个文件夹里的文件、也能上网，来路不明的别点。'),button('运行脚本', () => {
+        run = true
+        try { localStorage.setItem('hub-run-pages',JSON.stringify([...allowed().filter(x => x !== f.root),f.root].slice(-100))) } catch {}
+        ask.remove()
+        load()
+      }))
+      area.append(ask)
+    }
+    area.append(viewport)
     new ResizeObserver(fit).observe(viewport)
     load()
   }

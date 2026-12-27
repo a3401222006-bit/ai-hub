@@ -1,6 +1,7 @@
 import fs from 'node:fs'
 import path from 'node:path'
 import {fileURLToPath} from 'node:url'
+import {createHmac,randomBytes} from 'node:crypto'
 import {mask} from './mask.mjs'
 import {tx,event} from './db.mjs'
 import {flows} from './flows.mjs'
@@ -89,6 +90,14 @@ export function api(db,chat,home){
   const decisions=decisionsApi(db,emit)
   const dataHome=home??(chat&&path.dirname(chat.settings.file))
   const memory=dataHome&&memoryApi(db,{home:dataHome,sourceHome:chat?.sourceHome,emit})
+  // 外壳靠它认出这真是总管的后台，不是占了端口的别的程序：钥匙只在用户自己的文件夹里，不出这台机器
+  let secret
+  const key=()=>{
+    if(secret)return secret
+    const file=path.join(dataHome,'shell.key')
+    try{fs.writeFileSync(file,randomBytes(32).toString('hex'),{flag:'wx',mode:0o600})}catch(e){if(e.code!=='EEXIST')throw e}
+    return secret=fs.readFileSync(file,'utf8').trim()
+  }
   const bark=chat&&new Bark(dataHome,chat.settings,()=>chat.reviews.inbox(true).items,()=>clients.size>0)
   const phoneTimer=setInterval(()=>{
     try{bark?.tick().catch(()=>{})}catch{} // 手机通知出了问题，聊天照常用
@@ -129,6 +138,7 @@ export function api(db,chat,home){
       if(on)setImmediate(()=>process.emit('SIGTERM','SIGTERM'))
       return
     }
+    if(prefix==='api'&&route==='hello'&&get)return send(200,{proof:createHmac('sha256',key()).update(String(q.get('n')).slice(0,100)).digest('hex')})
     if(prefix!=='api'){
       if(!get)return send(405)
       const name=decodeURIComponent(pathname.slice(1))||'index.html'

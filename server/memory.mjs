@@ -10,7 +10,7 @@ import {execFile} from 'node:child_process'
 import {promisify} from 'node:util'
 import {HubError} from './snapshot.mjs'
 import {mask} from './mask.mjs'
-import {same,relative,hash,decode,encodeGBK} from './files.mjs'
+import {same,relative,hash,decode,encodeGBK,overwrite} from './files.mjs'
 
 const runGit=promisify(execFile)
 const MAX_BYTES=1024*1024
@@ -129,9 +129,9 @@ async function inspectInside(baseReal,relPath){
   return {full:cur,info,safeRel}
 }
 
-async function openSafe(baseReal,relPath){
+async function openSafe(baseReal,relPath,write){
   const {full,info}=await inspectInside(baseReal,relPath)
-  const fd=await fs.open(full,constants.O_RDONLY|(constants.O_NOFOLLOW||0)|(constants.O_NONBLOCK||0))
+  const fd=await fs.open(full,(write?constants.O_RDWR:constants.O_RDONLY)|(constants.O_NOFOLLOW||0)|(constants.O_NONBLOCK||0))
   try{
     const actual=await fd.stat({bigint:true})
     const again=await inspectInside(baseReal,relPath)
@@ -545,17 +545,13 @@ export function memoryApi(db,{home,sourceHome=os.homedir(),emit=()=>{}}={}){
     const dir=path.join(backupRoot,entry.id.slice(0,16))
     await fs.mkdir(dir,{recursive:true})
     let at=Date.now()
-    while(true){
-      const dest=path.join(dir,at+'.md')
-      try{
-        const h=await fs.open(dest,'wx')
-        try{await h.writeFile(rawBytes)}finally{await h.close()}
-        break
-      }catch(e){
-        if(e.code==='EEXIST'){at++;continue}
-        throw e
-      }
-    }
+    while(await stat(path.join(dir,at+'.md')).then(()=>true,()=>false))at++
+    // 先写到临时名，写全了才算一份备份
+    const half=path.join(dir,'.half-'+randomUUID())
+    try{
+      await fs.writeFile(half,rawBytes,{flag:'wx'})
+      await fs.rename(half,path.join(dir,at+'.md'))
+    }catch(e){await fs.rm(half,{force:true}).catch(()=>{});throw e}
     if(saveMeta&&entry.group==='memory'){
       const meta={
         id:entry.id,group:'memory',name:entry.name,
@@ -575,28 +571,19 @@ export function memoryApi(db,{home,sourceHome=os.homedir(),emit=()=>{}}={}){
     return at
   }
 
-  async function atomicReplace(entry,cur,resultBytes,expectedHash){
-    const tmpName='.hub-mem-'+randomUUID()
-    const tempPath=path.join(entry.baseReal,tmpName)
-    const handle=await fs.open(tempPath,'wx',Number(cur.info.mode)&0o777)
-    let created
-    try{
-      created=await handle.stat({bigint:true})
-      if(!same(created,(await inspectInside(entry.baseReal,tmpName)).info))throw denied()
-      await handle.writeFile(resultBytes)
-      await handle.close()
-      const again=await readSafe(entry.baseReal,entry.relFromBase)
-      if(!same(again.info,cur.info)||again.hash!==expectedHash){
-        throw conflictError(again)
-      }
-      if(!same(created,(await inspectInside(entry.baseReal,tmpName)).info)||!same(cur.info,(await inspectInside(entry.baseReal,entry.relFromBase)).info)){
-        throw denied()
-      }
-      await fs.rename(tempPath,cur.full)
-    }finally{
-      await handle.close().catch(()=>{})
-      try{if(created&&same(created,(await inspectInside(entry.baseReal,tmpName)).info))await fs.unlink(tempPath)}catch{}
-    }
+  async function replace(entry,cur,resultBytes){
+    const {fd,info}=await openSafe(entry.baseReal,entry.relFromBase,true)
+    let ok=false
+    try{ok=same(info,cur.info)&&await overwrite(fd,cur.data,resultBytes)}finally{await fd.close()}
+    if(!ok)throw conflictError(await readSafe(entry.baseReal,entry.relFromBase))
+  }
+
+  // 改、恢复、删除一件一件来，两边同时存时后来的会看到前面的结果
+  let turn=Promise.resolve()
+  const serial=fn=>(...args)=>{
+    const job=turn.then(()=>fn(...args))
+    turn=job.catch(()=>{})
+    return job
   }
 
   function conflictError(cur){
@@ -647,7 +634,7 @@ export function memoryApi(db,{home,sourceHome=os.homedir(),emit=()=>{}}={}){
     const result=Buffer.concat([cur.data.subarray(0,cur.bom),encoded])
     if(result.length>MAX_BYTES)throw new HubError(413,'too_large','保存后超过了 1 MB，请精简后再存。')
     await writeBackup(entry,cur.data,false)
-    await atomicReplace(entry,cur,result,body.hash)
+    await replace(entry,cur,result)
     emit('memory',{})
     return await get(id)
   }
@@ -732,10 +719,10 @@ export function memoryApi(db,{home,sourceHome=os.homedir(),emit=()=>{}}={}){
     if(entry){
       if(typeof body.hash!=='string'||!body.hash)throw bad('缺少当前版本哈希。')
       const cur=await readSafe(entry.baseReal,entry.relFromBase)
-      if(cur.hasSecret)throw new HubError(403,'read_only',cur.why)
+      if(cur.hasSecret||cur.truncated)throw new HubError(403,'read_only',cur.why)
       if(cur.hash!==body.hash)throw conflictError(cur)
       await writeBackup(entry,cur.data,false)
-      await atomicReplace(entry,cur,backupBytes,body.hash)
+      await replace(entry,cur,backupBytes)
       emit('memory',{})
       return await get(id)
     }
@@ -848,9 +835,10 @@ export function memoryApi(db,{home,sourceHome=os.homedir(),emit=()=>{}}={}){
     if(entry.group!=='memory')throw new HubError(403,'forbidden','只能删除记忆文件，规则文件不能在这里删。')
     const cur=await readSafe(entry.baseReal,entry.relFromBase)
     if(cur.hash!==body.hash)throw conflictError(cur)
+    if(cur.truncated)throw new HubError(403,'read_only','文件超过 1 MB，备份不全，不能在这里删。')
     const backupAt=await writeBackup(entry,cur.data,true)
-    const again=await inspectInside(entry.baseReal,entry.relFromBase)
-    if(!same(again.info,cur.info))throw denied()
+    const again=await readSafe(entry.baseReal,entry.relFromBase)
+    if(!same(again.info,cur.info)||again.hash!==cur.hash)throw conflictError(again)
     await fs.unlink(cur.full)
     emit('memory',{})
     return [200,{deleted:true,id,backupAt}]
@@ -887,5 +875,5 @@ export function memoryApi(db,{home,sourceHome=os.homedir(),emit=()=>{}}={}){
     return [200,{results}]
   }
 
-  return {list,get,patch,history,restore,create,remove,search}
+  return {list,get,patch:serial(patch),history,restore:serial(restore),create:serial(create),remove:serial(remove),search}
 }

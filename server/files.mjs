@@ -79,10 +79,10 @@ async function folder(cwd,protectedDirs){
     return {full,info}
   }
   // 打开之后再看一遍，核对手里拿到的文件和磁盘上的文件是不是同一个。
-  async function open(file){
+  async function open(file,write){
     const {full,info}=await check(file)
     if(!info.isFile())throw missing()
-    const fd=await fs.open(full,constants.O_RDONLY|(constants.O_NOFOLLOW||0)|(constants.O_NONBLOCK||0))
+    const fd=await fs.open(full,(write?constants.O_RDWR:constants.O_RDONLY)|(constants.O_NOFOLLOW||0)|(constants.O_NONBLOCK||0))
     try{
       const actual=await fd.stat({bigint:true})
       if(!same(actual,info)||!same(actual,(await check(file)).info))throw forbidden()
@@ -230,9 +230,26 @@ async function read(box,file,preview){
     }else if(!media(ext))view.kind='binary'
     const home=os.homedir().toLowerCase()===box.root.toLowerCase()
     // 整个用户文件夹都在脚下时，不让网页跑起来
-    if(preview&&!hidden(file)&&!(home&&kind==='html')&&(!decoded||kind==='html'||kind==='image'))view.url=await preview.url(box,file)
+    if(preview&&!hidden(file)&&!(home&&kind==='html')&&(!decoded||kind==='html'||kind==='image')){
+      view.url=await preview.url(box,file)
+      if(kind==='html')view.root=box.root // 「让这个文件夹里的网页跑脚本」按文件夹记
+    }
     return {view,info,data}
   }finally{await fd.close()}
+}
+// 在核对过的那个文件里原地写：权限和附加信息都留着，路径中途被换掉也写不到别处。写不下就把原来的放回去
+export async function overwrite(fd,before,after){
+  const now=Buffer.alloc(before.length+1)
+  let size=0,n
+  while(size<now.length&&(n=(await fd.read(now,size,now.length-size,size)).bytesRead))size+=n
+  if(size!==before.length||!now.subarray(0,size).equals(before))return false
+  const put=async data=>{
+    for(let at=0;at<data.length;)at+=(await fd.write(data,at,data.length-at,at)).bytesWritten
+    await fd.truncate(data.length)
+    await fd.sync()
+  }
+  try{await put(after)}catch(e){await put(before);throw e}
+  return true
 }
 async function save(chat,box,file,body){
   let unlock
@@ -250,26 +267,11 @@ async function save(chat,box,file,body){
     if(view.encoding==='utf-16be')bytes.swap16()
     const result=Buffer.concat([data.subarray(0,view.bom?view.encoding==='utf-8'?3:2:0),bytes])
     if(result.length>limit)throw new HubError(413,'too_large','保存后超过了 2 MB。')
-    // 临时文件放在项目根目录，子目录突然换成联接时，写入也不会跟过去。
-    const tmp='.hub-'+randomUUID()
-    const {full}=await box.check(file)
-    const temp=path.join(box.root,tmp)
-    const handle=await fs.open(temp,'wx',Number(info.mode)&0o777)
-    let created
+    const {fd,info:now}=await box.open(file,true)
     try{
-      created=await handle.stat({bigint:true})
-      if(!same(created,(await box.check(tmp)).info))throw forbidden()
-      await handle.writeFile(result)
-      await handle.close()
-      const current=await read(box,file)
-      if(!same(current.info,info)||current.view.hash!==body.hash)throw conflict()
-      if(!same(created,(await box.check(tmp)).info)||!same(info,(await box.check(file)).info))throw forbidden()
-      await fs.rename(temp,full)
-      return {path:file,hash:hash(result),size:result.length}
-    }finally{
-      await handle.close()
-      try{if(created&&same(created,(await box.check(tmp)).info))await fs.unlink(temp)}catch{}
-    }
+      if(!same(now,info)||!await overwrite(fd,data,result))throw conflict()
+    }finally{await fd.close()}
+    return {path:file,hash:hash(result),size:result.length}
   }finally{unlock()}
 }
 

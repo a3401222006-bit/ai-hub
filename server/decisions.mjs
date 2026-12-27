@@ -17,9 +17,9 @@ export function decisionText(db,ids){
   if(ids.length>20)throw bad('一次最多带上 20 条决定。')
   const unique=[...new Set(ids)]
   if(!unique.length)return ''
-  const get=db.prepare('SELECT id,text,why FROM decisions WHERE id=?')
+  const get=db.prepare('SELECT id,text,why FROM decisions WHERE id=? AND state=\'on\'')
   const rows=unique.map(id=>get.get(id))
-  if(rows.some(r=>!r))throw bad('选择的决定里有的已经不存在了。')
+  if(rows.some(r=>!r))throw bad('选的决定里有的已经作废、被替代或删掉了，请重新选。')
   let total=0
   const lines=rows.map((r,i)=>{
     total+=len(r.text)+len(r.why)

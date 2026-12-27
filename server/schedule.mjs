@@ -18,8 +18,9 @@ const len=s=>[...s].length
 const folderName=p=>path.win32.basename(p.replace(/[\\/]+$/,''))||p
 
 const fmtCache=new Map()
+const zone=()=>new Intl.DateTimeFormat().resolvedOptions().timeZone
 function formatter(tz){
-  const key=tz??('local:'+(process.env.TZ??''))
+  const key=tz??'local:'+zone()
   let f=fmtCache.get(key)
   if(!f){
     f=new Intl.DateTimeFormat('en-CA',{
@@ -331,6 +332,7 @@ export class Schedules{
       const row=this.sql('SELECT id FROM schedules WHERE id=?').get(id)
       if(!row)throw notFound('找不到这个定时任务。')
       this.sql("UPDATE schedules SET state='paused',paused_why=NULL,next_at=NULL,updated_at=? WHERE id=?").run(this.now(),id)
+      this.drop(q=>q.scheduleId===id&&!q.manual,'skipped','任务暂停了')
       updated=this.one(id)
     })
     this.chat.emit('schedules',{})
@@ -341,6 +343,7 @@ export class Schedules{
     tx(this.chat.db,()=>{
       const row=this.sql('SELECT * FROM schedules WHERE id=?').get(id)
       if(!row)throw notFound('找不到这个定时任务。')
+      if(row.state==='on'){updated=this.one(id);return} // 本来就开着，别把下次的时间往后推
       const now=this.now(),rule=JSON.parse(row.rule),next=nextAt(rule,now)
       if(rule.type==='once'&&next==null)throw bad('这个一次性任务的时间已经过了，先改到将来的时间再继续。')
       this.sql("UPDATE schedules SET state='on',paused_why=NULL,fails=0,next_at=?,updated_at=? WHERE id=?").run(next,now,id)
@@ -365,11 +368,7 @@ export class Schedules{
     const row=this.sql('SELECT * FROM schedules WHERE id=?').get(id)
     if(!row)throw notFound('找不到这个定时任务。')
     if(this.isBusy(id))throw busy('这个任务正在跑，等它跑完再试。')
-    const cwd=this.chat.dir(row.cwd)
-    const provider=body?.provider||row.provider
-    const sameProvider=provider===row.provider
-    const model=row.model==='auto'?'auto':sameProvider?row.model:null
-    const effort=sameProvider&&model&&model!=='auto'?row.effort:null
+    this.chat.dir(row.cwd)
     const runId=uid(),now=this.now()
     tx(this.chat.db,()=>{
       this.sql("INSERT INTO schedule_runs(id,schedule_id,due_at,at,status,thread_id,note) VALUES(?,?,?,?,'running',NULL,NULL)")
@@ -377,13 +376,14 @@ export class Schedules{
       this.prune(id)
     })
     const queued=!!this.current||this.queue.length>0
-    this.queue.push({runId,scheduleId:id,name:row.name,text:row.text,provider,model,effort,cwd,canWrite:!!row.can_write,limitMin:row.limit_min,manual:true})
+    this.queue.push({runId,scheduleId:id,by:body?.provider||null,manual:true})
     this.chat.emit('schedules',{})
     this.drain()
     return [202,{runId,queued}]
   }
   tick(){
     if(this.stopped||this.chat.closing)return
+    this.follow()
     const now=this.now()
     const due=this.sql("SELECT * FROM schedules WHERE state='on' AND next_at IS NOT NULL AND next_at<=? ORDER BY next_at ASC,rowid ASC").all(now)
     if(!due.length)return
@@ -421,23 +421,45 @@ export class Schedules{
         this.sql("INSERT INTO schedule_runs(id,schedule_id,due_at,at,status,thread_id,note) VALUES(?,?,?,?,'running',NULL,NULL)")
           .run(runId,row.id,lastDue,now)
         this.prune(row.id)
-        job={runId,scheduleId:row.id,name:row.name,text:row.text,provider:row.provider,model:row.model,effort:row.effort,cwd:row.cwd,canWrite:!!row.can_write,limitMin:row.limit_min}
+        job={runId,scheduleId:row.id}
       })
       if(job)this.queue.push(job)
     }
     if(changed)this.chat.emit('schedules',{})
     this.drain()
   }
+  // 电脑换了时区：「每天 8:30」按新地方的钟重算；隔几小时的和一次性的不动
+  follow(){
+    if(!process.env.TZ)delete process.env.TZ // 让 Node 重新看一眼系统时区
+    const tz=zone(),row=this.sql("SELECT value FROM meta WHERE key='schedule_tz'").get()
+    if(row?.value===tz)return
+    const now=this.now()
+    tx(this.chat.db,()=>{
+      this.sql("INSERT INTO meta(key,value) VALUES('schedule_tz',?) ON CONFLICT(key) DO UPDATE SET value=excluded.value").run(tz)
+      if(row)for(const s of this.sql("SELECT id,rule FROM schedules WHERE state='on' AND next_at IS NOT NULL").all()){
+        const rule=JSON.parse(s.rule)
+        if(['daily','weekly'].includes(rule.type))this.sql('UPDATE schedules SET next_at=? WHERE id=?').run(nextAt(rule,now),s.id)
+      }
+    })
+    if(row)this.chat.emit('schedules',{})
+  }
   drain(){
     if(this.current||this.stopped||this.chat.closing)return
     while(this.queue.length){
       const job=this.queue.shift()
-      if(!this.sql('SELECT 1 FROM schedules WHERE id=?').get(job.scheduleId))continue
+      // 排队时任务可能改过（内容、文件夹、能不能改文件），以现在的为准
+      const row=this.sql('SELECT * FROM schedules WHERE id=?').get(job.scheduleId)
+      if(!row)continue
+      const provider=job.by||row.provider,same=provider===row.provider
+      const model=row.model==='auto'?'auto':same?row.model:null
+      Object.assign(job,{name:row.name,text:row.text,provider,model,effort:same&&model&&model!=='auto'?row.effort:null,
+        cwd:row.cwd,canWrite:!!row.can_write,limitMin:row.limit_min})
       this.current=job
-      job.promise=this.execute(job).finally(()=>{
-        if(this.current===job)this.current=null
+      // 结果没存进库（比如磁盘满了）也不能带倒整个后台
+      job.promise=this.execute(job).catch(e=>console.error('定时任务的结果没存成',e?.message)).then(()=>{
+        this.current=null
         this.drain()
-      })
+      }).catch(e=>console.error('定时任务没接上',e?.message))
       return
     }
   }
@@ -541,13 +563,18 @@ export class Schedules{
     this.chat.emit('schedules',{id:job.scheduleId,paused:autoPaused})
     if(autoPaused)this.chat.emit('run',{threadId:'schedule:'+job.scheduleId,ended:job.runId})
   }
-  stopQueued(){
-    const dropped=this.queue.splice(0)
+  drop(which,status,note){
+    const dropped=this.queue.filter(which)
+    this.queue=this.queue.filter(q=>!dropped.includes(q))
     for(const q of dropped){
-      try{this.sql("UPDATE schedule_runs SET status='stopped',note='已停止' WHERE id=? AND status='running'").run(q.runId)}catch{}
+      try{this.sql("UPDATE schedule_runs SET status=?,note=? WHERE id=? AND status='running'").run(status,note,q.runId)}catch{}
     }
-    if(dropped.length)this.chat.emit('schedules',{})
     return dropped.length
+  }
+  stopQueued(){
+    const n=this.drop(()=>true,'stopped','已停止')
+    if(n)this.chat.emit('schedules',{})
+    return n
   }
   shutdown(){
     this.stopped=true
