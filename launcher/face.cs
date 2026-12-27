@@ -322,7 +322,7 @@ class Face : InkLayer, IDisposable {
     }
     static void Tile(Graphics canvas,double z,int x,int y,int unit,bool faces,string name) {
         var w=new Water{faces=faces,showFish=!faces};
-        w.Resize(z); w.Apply(new State{providers=new[]{"dsh"},meters=new Dictionary<string,Meter>{{"dsh",new Meter()}},agents=new[]{new Agent{id="dsh",name="DeepSeek",color=0x9fadff}},offline=name=="离线1"},true);
+        w.Resize(z); w.Apply(new State{providers=new[]{"dsh"},meters=new Dictionary<string,Meter>{{"dsh",new Meter()}},agents=new[]{new Agent{id="dsh",name="DeepSeek",color=0x4a86ff}},offline=name=="离线1"},true);
         var d=w.drops[0];
         if(name!=null) { d.face.force=name; d.face.state=name=="离线1"?Mood.Offline:Mood.Idle; }
         w.Draw(w.drops);

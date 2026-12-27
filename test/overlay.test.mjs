@@ -24,7 +24,7 @@ test('members and pending fallback',t=>{
 
 test('另外接的 AI：名字、颜色照总管给的，没准备好的不出现',()=>{
   const r=roster({members:['claude','qwen'],agents:[{id:'qwen',name:'Qwen Code',color:'#010203',ready:true},{id:'kimi',name:'Kimi',ready:false}]})
-  assert.deepEqual(r,{ids:['claude','qwen'],agents:[{id:'qwen',name:'Qwen Code',color:0x767677}]})
+  assert.deepEqual(r,{ids:['claude','qwen'],agents:[{id:'qwen',name:'Qwen Code',color:0x8d8d8e}]})
   assert.equal(roster({agents:[{id:'x1',name:'X',ready:true}]}).agents[0].color>0,true)
   assert.equal(roster({}).ids,null)
 })

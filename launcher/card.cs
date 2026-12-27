@@ -494,7 +494,7 @@ static class CardChecks {
                 row.week=new Quota{usedPct=name=="low"?96:name=="empty"?100:56,resetsAt=now+259200000};
             }
             if(name.StartsWith("metered")||name=="tokens"||name=="overview") {
-                var last=drops[2]; last.id="dsh"; last.name="DeepSeek"; last.color=0xa0affe; last.hour=last.week=null;
+                var last=drops[2]; last.id="dsh"; last.name="DeepSeek"; last.color=0x4a86ff; last.hour=last.week=null;
                 state.meters["dsh"]=new Meter{unit=name=="tokens"?null:"¥",page=name=="tokens"?null:"https://platform.deepseek.com/usage",month=new Day{cost=12.4,tokens=3400000,count=86},
                     days=new[]{.4,1.2,0,.08,2.6,.9,.004}.Select((v,i)=>new Day{day=DateTime.Today.AddDays(i-6).ToString("yyyy-MM-dd"),cost=v,tokens=(long)(v*210000),count=i}).ToArray()};
                 if(name!="overview") { d=last; info.provider="dsh"; info.model="deepseek-official/deepseek-flash"; info.tasks=new Work[0]; state.running=new Item[0]; }

@@ -15,14 +15,20 @@ export function members(findFn=find){
   return ids.length?ids:[...all]
 }
 // 总管里另外接的 AI；颜色没写的，按编号从和网页同一组里挑
-const colors=['#db83cf','#dbb54e','#ae91ed','#ef7895','#59cbd6']
+const colors=['#4fc6d6','#ef7895','#b5cc5a','#c9b08a','#8f9bd9']
+const light=c=>[.2126,.7152,.0722].reduce((sum,k,i)=>sum+k*((c[i]/255+.055)/1.055)**2.4,0)
+// 和网页 roster.js 的 tone 一样：够亮就用原色，太暗才一点点掺白
+export function tone(color){
+  const from=[1,3,5].map(i=>parseInt(color.slice(i,i+2),16))
+  let c=from
+  for(let k=1;k<=20&&light(c)<.24;k++)c=from.map(v=>Math.round(v+(255-v)*k*.05))
+  return c[0]<<16|c[1]<<8|c[2]
+}
 export function roster(q){
   const agents=(q.agents??[]).filter(a=>a.ready).map(({id,name,color})=>{
     let hash=0
     for(const c of id)hash=(hash*31+c.charCodeAt(0))>>>0
-    // 和网页 roster.js 一样掺白，深色的线画在上面才看得清
-    const pale=(color??colors[hash%colors.length]).slice(1).match(/../g).map(h=>Math.round(parseInt(h,16)*.54+255*.46))
-    return {id,name,color:pale[0]<<16|pale[1]<<8|pale[2]}
+    return {id,name,color:tone(color??colors[hash%colors.length])}
   })
   return {agents,ids:q.members?.length?q.members:null}
 }
