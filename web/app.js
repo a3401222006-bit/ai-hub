@@ -1195,7 +1195,7 @@ function renderReview() {
       reviewing: '正在请 ' + ai + '（' + (roleTitles(true)[v.role] || '普通') + '）帮忙…', fixing: '正在把回答发回去，接着做…',
       passed: '已请 ' + ai + ' 帮忙，接着做完了', stopped: '已停止请教', error: (v.opinion ? '对方答了，但没接着做完：' : '没请成：') + (v.note || '请看详情')
     } : { reviewing: ai + ' 正在复核…', fixing: ai + ' 挑出问题，' + (NAME[curProvider()] || '执行者') + ' 正在改',
-      passed: /(你选了就这样|已按你的选择修改)。$/.exec(v.note || '')?.[0] || '复核通过', /* 你拍板的不能写成复核通过 */ needs_you: '要你定：' + ((v.note || '').split('\n').at(-1) || '复核有疑问。'),
+      passed: /(你选了就这样|已按你的选择修改)。$/.exec(v.note || '')?.[0] || (v.minor ? '复核通过，有 ' + v.minor + ' 个小问题' : '复核通过'), /* 你拍板的不能写成复核通过 */ needs_you: '要你定：' + ((v.note || '').split('\n').at(-1) || '复核有疑问。'),
       stopped: '复核已停', error: '复核出错了' };
     reviewEl.dataset.id = v.id + v.status;
     d.open = !!expanded;
@@ -1218,6 +1218,10 @@ function renderReview() {
       const actions = el('div', 'review-actions ask');
       post(actions, '就这样', 'reviews/' + v.id + '/resolve', { action: 'accept' });
       if (v.opinion) post(actions, '让它按意见改', 'reviews/' + v.id + '/resolve', { action: 'fix' });
+      card.append(actions);
+    } else if (v.minor && !S.run.active) {
+      const actions = el('div', 'review-actions');
+      post(actions, '让它改小问题', 'reviews/' + v.id + '/resolve', { action: 'fix' });
       card.append(actions);
     }
   }

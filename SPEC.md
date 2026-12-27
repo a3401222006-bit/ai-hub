@@ -132,7 +132,8 @@ Claude、Gemini 各出方案后合并。后面几版：换 AI + 角色 → 受�
 - 谁来复核：设置 `reviewer` = `auto`（默认）/ claude / codex / antigravity。auto 顺序：执行者 claude → codex、antigravity；codex → claude、antigravity；antigravity → codex、claude。5 小时额度 ≥ lowQuota 的跳过（没有额度数据算可用）；没装的跳过。都不行就不复核，状态 needs_you，说明原因。指定的那家等于执行者、没装或额度不够时也按 auto 换，并写明原因。模型：codex `gpt-6.2-sol`/medium，claude `opus`/medium，antigravity `gemini-4-neon-high`；列表里没有就用默认模型。
 - 材料（过 mask，不给历史）：用户原话、执行者最后的回答（各截 8000 字）、改动清单、快照之间的文本 diff（最多 40000 字，二进制只列名字，截断要写明）。第 2 次复核接着同一个复核会话，只给执行者的新回答和新 diff。为此 runs 加 `text`、`answer` 两列（旧记录为空时取会话里对应的发言）。
 - 只读：claude 用 `--tools Read,Grep,Glob` 且不免确认；codex 用 `sandbox:'read-only'`，Windows 上给命令行加 `--enable prefer_mxc`（不加沙箱起不来）；antigravity 不带 `--dangerously-skip-permissions`，并用 `session/set_mode` 切到 `plan`（只去掉免确认不够，实测仍会直接写文件；切不成算启动失败），权限请求一律拒绝（选 reject 类选项，没有就 cancelled）。兜底：复核前后照常存快照，期间文件有变动就记 `touched:true`、转 needs_you 并列出文件，**不自动还原**（多半是用户自己在别处改的，2026-12-25 复核后定）；要撤回就到复核会话里撤回那一轮。
-- 结论：要求最后一行只写 `【结论：通过】`、`【结论：要改】` 或 `【结论：要用户定】`。从最后 5 个非空行里认，容忍空格、半角冒号、加粗；认不出或出现不止一种 → needs_you，不重问。
+- 主次（2026-12-28）：每条问题行首标【主要】（不改会出错、丢数据、不安全、没做到用户要的）或【次要】。只有次要的写 `【结论：小问题】`，直接算 passed，不再打回去改，界面写「复核通过，有 n 个小问题」并给「让它改小问题」（改一次，不再复核；之后又聊过别的就不提了）。写了小问题却列了主要的，按要改算。第 2 次复核只看主要问题改好没有。
+- 结论：要求最后一行只写 `【结论：通过】`、`【结论：小问题】`、`【结论：要改】` 或 `【结论：要用户定】`。从最后 5 个非空行里认，容忍空格、半角冒号、加粗；认不出或出现不止一种 → needs_you，不重问。
 - 要改：把意见作为下一条消息发回原会话，开头固定 `【复核意见 · GPT · 第 1 次】`（界面据此显示成「GPT 的复核意见」，不当成用户说的话），并说明「不同意就讲理由，别照单全收」。执行者改完（正常结束）自动再复核一次。**复核最多 2 次**，第 2 次仍要改 → needs_you。
 - 手动触发也走同样流程。
 - 用户在原会话说话 → 立刻停掉复核，状态 stopped，用户的话照常处理。用户按停止、执行者出错、被打断、复核启动失败或出错 → 结束流程（stopped 或 error），不自动重试，已改的文件不动（仍可撤回）。总管重启时，进行中的复核记为 error。
@@ -140,7 +141,7 @@ Claude、Gemini 各出方案后合并。后面几版：换 AI + 角色 → 受�
 
 ## API
 - `POST /api/runs/:id/review` → 202 `{reviewId}`；只接受该会话最后一轮，且空闲；否则 409 + 中文说明。
-- `POST /api/threads/:id/review/stop` → 200。`POST /api/reviews/:id/resolve` `{action:'accept'|'fix'}` → 就这样（标记已处理）/ 让它按意见改（再发回一次，改完不再自动复核）。只对 needs_you 有效。
+- `POST /api/threads/:id/review/stop` → 200。`POST /api/reviews/:id/resolve` `{action:'accept'|'fix'}` → 就这样（标记已处理）/ 让它按意见改（再发回一次，改完不再自动复核）。只对 needs_you 有效；`minor>0` 的 passed 也能 fix。
 - `GET /api/threads/:id/run` 加 `review:null|{id,status:'reviewing'|'fixing'|'passed'|'needs_you'|'stopped'|'error',round,reviewer,opinion,note,touched,threadId(复核会话)}`（最近一个）。变化时发 SSE `run`。
 - `POST /api/stop-all` → `{stopped:数量}`：停掉所有正在跑的（含启动中、复核、修改），清空排队，复核流程一起结束。
 - `GET /api/inbox` → `{items:[{threadId,title,provider,kind:'needs_you'|'error'|'done',text,at}]}`：没处理的 needs_you；从总管发起、最后一轮出错或做完、结束后还没看过的会话。每个会话最多一条，按 needs_you、error、done 再按时间排。用户自己停的不算。复核进行中不算 done。
