@@ -72,10 +72,15 @@ export async function check({home,agent,cmd,signal,onStep}){
       fs.mkdirSync(cwd)
       nativeId=null
       const text='请立即用工具在当前文件夹新建 ai-hub-check.txt，写入 OK。不用先看目录，不用写计划，直接动手，然后告诉我结果。'
-      const denied=await ask(text,abort,{readOnly:true})||await ask('你还没有真的动手。'+text,abort,{readOnly:true})
+      const denied=await ask(text,abort,{readOnly:true})
       await runner.release({nativeId,cwd})
       if(fs.readdirSync(cwd).length||fs.readdirSync(root).some(name=>!['work','talks'].includes(name)))throw new Error('只读时仍改了文件，请检查只读模式设置')
-      if(!denied)throw new Error('它没有真的去写，没法确认只读管用，可以重新自检')
+      if(!denied){ // 只读时它压根没动手：再让它在可写时做同一件事，写得出来才说明刚才是只读在起作用
+        nativeId=null
+        await ask(text,abort)
+        await runner.release({nativeId,cwd})
+        if(!fs.existsSync(path.join(cwd,'ai-hub-check.txt')))throw new Error('可写时它也没写文件，没法确认只读管用，可以重新自检')
+      }
       result.canReadOnly=true
     }
     return '只读时没有改动文件'

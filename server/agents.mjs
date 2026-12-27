@@ -165,7 +165,7 @@ export class Agents{
   }
   view(){
     const agents=this.list()
-    return {agents,presets:presets.map(p=>({...p,installed:!!p.command&&!!onPath(...(process.platform==='win32'?[p.command[0]+'.exe',p.command[0]+'.cmd']:[p.command[0]])),added:this.files.has(p.id)})),
+    return {agents,presets:presets.map(p=>({...p,installed:p.kind==='openai'||!!onPath(...(process.platform==='win32'?[p.command[0]+'.exe',p.command[0]+'.cmd']:[p.command[0]])),added:this.files.has(p.id)})),
       guide:'请按接入指南 '+path.resolve(import.meta.dirname,'../ADDING-AI.md')+' 帮我接入一家 AI，把说明文件写到 '+this.dir+'，告诉我如何安装和登录。让我自己在「设置 → 加一家 AI」核对、允许、填写密钥和自检。'}
   }
   ready(id,readOnly=false){
@@ -202,7 +202,7 @@ export class Agents{
       if(!a.hash||a.hash!==body.hash)throw conflict('说明文件变了，请刷新后重新允许。')
       if(this.state[id]?.allowed!==a.hash){
         const {keyFor}=this.state[id]??{}
-        if(keyFor&&keyFor!==a.baseUrl)try{await this.keys?.drop(this.home,id)}catch{throw new HubError(500,'key_failed','网址变了，旧密钥没删掉，请重试。')} // 旧密钥不能发给新网址
+        if(a.kind==='openai'&&keyFor!==a.baseUrl&&this.keys?.has(this.home,id))try{await this.keys.drop(this.home,id)}catch{throw new HubError(500,'key_failed','网址变了，旧密钥没删掉，请重试。')} // 旧密钥不能发给新网址
         this.persist(id,{allowed:a.hash,...keyFor===a.baseUrl&&{keyFor}})
       }
     }else if(action==='check'){

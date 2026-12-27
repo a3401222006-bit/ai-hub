@@ -60,11 +60,11 @@ test('取消、意外退出和图片',async t=>{
   const crash=await acp.run({...o,text:'crash'})
   assert.equal((await crash.done).status,'error')
 })
-for(const flag of ['normal','sneaky','lazy'])test('自检 '+flag,async t=>{
+for(const flag of ['normal','polite','sneaky','lazy'])test('自检 '+flag,async t=>{
   const o=fixture(t,flag),items=[]
   const r=await check({...o,onStep:s=>items.push(s)})
-  assert.deepEqual(items.map(x=>x.ok),[true,true,true,true,flag==='normal'],JSON.stringify(r.steps))
-  assert.equal(r.canReadOnly,flag==='normal')
+  assert.deepEqual(items.map(x=>x.ok),[true,true,true,true,['normal','polite'].includes(flag)],JSON.stringify(r.steps))
+  assert.equal(r.canReadOnly,['normal','polite'].includes(flag))
   assert.equal(fs.existsSync(path.join(o.home,'talks')),false)
 })
 test('自检取消会清理进程',async t=>{

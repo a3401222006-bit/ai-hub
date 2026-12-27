@@ -88,9 +88,12 @@ html[data-font-size=xlarge]{font-size:19px}
 .agent-steps{padding-left:1.6rem;color:var(--mu);line-height:1.9}
 .agent-steps .passed{font-weight:600}
 @media(prefers-reduced-motion:no-preference){.agent-steps .passed{transition:color .25s ease}}
-#settings section:has(.agent-list){scroll-margin-top:7rem}
 #settings .agent-list[hidden]{display:none}
 .agent-list summary{cursor:pointer}
 .agent-card input{font:inherit}
 .agent-list [inert]{opacity:.65}
 .agent-steps .bad{color:var(--bad)}
+.agent-row{display:flex;gap:1rem;align-items:center;justify-content:space-between}
+.agent-row>div{min-width:0}
+.agent-row p{margin:.2rem 0 0;color:var(--mu);overflow-wrap:anywhere;user-select:text}
+.agent-row button{flex:none;margin:0!important}

@@ -209,5 +209,9 @@ test('换了网址，旧密钥删掉、要重新填；没允许前不收密钥�
   assert.equal(now.state,'needs_allow');assert.equal(now.hasKey,false)
   assert.equal((await req(route+'allow',{hash:now.hash})).agent.state,'needs_key')
   assert.equal(vault.size,0)
+  vault.set('deepseek','old') // 密钥在、却没记下是给哪个网址的：允许时一样删掉
+  fs.writeFileSync(file,JSON.stringify({...d,baseUrl:'http://127.0.0.1:9'}))
+  assert.equal((await req(route+'allow',{hash:agents.get('deepseek').hash})).agent.hasKey,false)
+  assert.equal(vault.size,0)
   await req('agents',{spec:{id:'share',name:'S',kind:'acp',command:['\\\\server\\a\\x.exe']}},400)
 })

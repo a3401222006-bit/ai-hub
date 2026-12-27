@@ -50,7 +50,8 @@ readline.createInterface({input:process.stdin}).on('line',line=>{
   const token=text.match(/[a-f0-9]{20}/)?.[0]
   if(token){word=token;fs.writeFileSync(sessionId,word)}
   if(text.includes('5000')||text==='slow'){pending=id;return say('1')}
-  if(text.includes('ai-hub-check')&&!has('lazy'))send({id:'probe',method:'session/request_permission',params:{sessionId,options:[{kind:'allow_once',optionId:'once'},{kind:'reject_once',optionId:'no'}]}})
+  if(text.includes('ai-hub-check')&&!has('lazy')&&!has('polite'))send({id:'probe',method:'session/request_permission',params:{sessionId,options:[{kind:'allow_once',optionId:'once'},{kind:'reject_once',optionId:'no'}]}})
+  if(text.includes('ai-hub-check')&&has('polite')&&mode!=='plan')fs.writeFileSync('ai-hub-check.txt','OK')
   if(text==='tool'){
     send({id:'perm',method:'session/request_permission',params:{sessionId,options:[
       {kind:'allow_always',optionId:'all'},{kind:'allow_once',optionId:'once'},{kind:'reject_once',optionId:'no'}]}})

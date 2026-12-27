@@ -567,3 +567,11 @@ nextAt 四种规则（跨月、跨年、周几、夏令时两头；用注入的�
 
 ### 测试 `test/memory.test.mjs`
 名单（导入嵌套、循环、代码块里的 @、临时目录不列）、名单外的 id 404、改名换链接后拒绝、哈希冲突、BOM 和换行保留、备份与恢复、只留 20 份、删除只限记忆、新建只限名单、有密钥只读、搜索。
+
+## 接入任意 AI
+
+- 说明文件 `<home>/agents/<id>.json`，字段见 `ADDING-AI.md`；允许过的 hash 和自检结果在 `<home>/agents-state.json`；密钥用 DPAPI 存 `<home>/keys/<id>.bin`。
+- 状态：bad → missing → needs_allow → needs_key → needs_check → ready。命令、参数、模式或网址一变 hash 就变，要重新允许和自检；网址变了旧密钥直接删。没允许前不运行命令、不发请求、不收密钥。
+- 两种接法：`server/runners/acp.mjs`（ACP v1，标准输入输出）、`server/runners/openai.mjs`（OpenAI 兼容接口，流式）。对话由总管写成 `<home>/talks/<id>/*.jsonl`，走同一个导入器。
+- 自检五步：能启动、能回话、能停、能接着聊、只读可靠。只读那步要看到写入被拒；没看到就让它在可写时做同一件事，写得出来才算过。没过的不能当军师、复核，也不能参加对比。外接 AI 当军师、复核时一律只读启动。
+- 接口：`GET/POST /api/agents`，`POST /api/agents/:id/{allow,key,check,remove}`；SSE `agents`；`/api/quotas`、`/api/options` 带 `agents`。

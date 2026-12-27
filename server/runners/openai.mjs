@@ -85,7 +85,7 @@ export async function run(o){
   const kill=()=>{stopped=true;control.abort()}
   const pulse=()=>{
     clearTimeout(timer)
-    timer=setTimeout(()=>{timeout=true;control.abort()},60000)
+    timer=setTimeout(()=>{timeout=true;control.abort()},120000)
   }
   const proc={kill,exited:null,errorText:()=>error}
   const done=(async()=>{
@@ -103,7 +103,7 @@ export async function run(o){
       const result=await stream(request,{model:model||agent.model,messages,stream:true},signal,pulse,turn,images.length)
       return turn.finish(stopped?{status:'interrupted'}:result)
     }catch(err){
-      error=timeout?'60 秒没有收到数据，请检查网络':err instanceof ClientError?err.message:
+      error=timeout?'2 分钟没有收到数据，请检查网络':err instanceof ClientError?err.message:
         images.length?'请求失败，这个模型可能看不了图':'连接中断或回复格式有误，请检查地址和网络'
       const result=stopped?{status:'interrupted'}:{status:'error',error}
       return turn?turn.finish(result):result

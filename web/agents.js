@@ -83,7 +83,8 @@ export function agentPanel({ api, el, agents, recheck }) {
     if (!a.canReadOnly) box.append(el('p', 'explain', '不能当军师和复核，也不能参加对比'));
     if (!validId(a.id)) return box;
     const action = (label, route, data) => button(label, () => post(a.id, route, data), a.name);
-    if (a.busy || a.check?.steps?.length && ['needs_check', 'ready'].includes(a.state)) {
+    const passed = !a.busy && a.state === 'ready' && a.check?.steps?.every(s => s.ok); // 全过了就不占地方
+    if (!passed && (a.busy || a.check?.steps?.length && ['needs_check', 'ready'].includes(a.state))) {
       const progress = el('ol', 'agent-steps');
       for (const [id, label] of Object.entries(steps)) {
         const step = a.check?.steps?.find(s => s.id === id);
@@ -134,10 +135,11 @@ export function agentPanel({ api, el, agents, recheck }) {
     const options = presets.filter(p => !p.added && !keep.has(p.id) && validId(p.id)).sort((a, b) => Number(b.installed) - Number(a.installed));
     if (!options.length) nodes.push(el('p', 'explain', '暂时没有可添加的推荐。'));
     for (const p of options) {
-      const box = el('div', 'agent-card');
-      box.append(el('strong', '', p.name + (p.installed ? ' · 已装' : '')), el('p', '', p.about));
+      const box = el('div', 'agent-card agent-row'), text = el('div');
+      text.append(el('strong', '', p.name), el('p', '', p.about || (p.installed ? '已经装好，可以直接加' : p.install || '')));
+      box.append(text);
       if (p.installed) box.append(button('添加', () => post(p.id, '', { preset: p.id }), p.name));
-      else install(box, p);
+      else box.append(copy('复制安装命令', p.install));
       nodes.push(box);
     }
     nodes.push(el('h3', '', '没列出来？让你的 AI 来接'), el('p', '', '发给任意一家，它装好后这里会自己多出一张卡，等你点允许。'), copy('复制给你的 AI', guide));
