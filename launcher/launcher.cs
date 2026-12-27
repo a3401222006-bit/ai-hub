@@ -73,6 +73,7 @@ class Backend {
     string node = File.Exists(own) ? "\"" + own + "\"" : "node";
     var p = new ProcessStartInfo("cmd.exe", "/d /s /c \"" + node + " --no-warnings \"" + main + "\" > \"" + log + "\" 2>&1\"");
     p.UseShellExecute = false; p.CreateNoWindow = true; p.WorkingDirectory = root;
+    p.EnvironmentVariables["AI_HUB_HOME"] = Path.GetFullPath(Path.GetDirectoryName(log)); p.EnvironmentVariables["AI_HUB_PORT"] = new Uri(url).Port.ToString(); // 窗口指着哪份数据，后台就用哪份
     Process.Start(p).Dispose();
   }
   // 没开就拉起来，最多等 20 秒
