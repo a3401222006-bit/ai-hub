@@ -1,4 +1,4 @@
-import { projectName, flowProjects, flowSections, flowHighlights, foldedGroups, flowGroups, hiddenSteps, noticeDelay } from '/ui.js';
+import { projectName, setProjectNames, flowProjects, flowSections, flowHighlights, foldedGroups, flowGroups, hiddenSteps, noticeDelay } from '/ui.js';
 import { tool, states, canStop, clean, decodeDrafts, mergeDraft, mergeRunning, afterSend, recent, canResume, rowIndex } from '/ui.js';
 import { relativeTime, speechText, quoteText, undoMatch } from '/ui.js';
 import { NAME, PROVIDERS, BUILTINS, updateRoster, canRead } from '/roster.js';
@@ -162,7 +162,7 @@ const setErr = msg => { const n = $('err'); n.hidden = !msg; n.textContent = msg
 function row(t, sub, onclick) {
   const b = el('button', 'row p-' + t.provider), title = cleanTitle(t.title);
   b.type = 'button'; b.dataset.id = t.id;
-  b.title = [title, [NAME[t.provider], t.project, time(t.updatedAt)].filter(Boolean).join(' · ')].filter(Boolean).join('\n');
+  b.title = [title, [NAME[t.provider], t.project && projectName(t.project), time(t.updatedAt)].filter(Boolean).join(' · ')].filter(Boolean).join('\n');
   const name = el('b'), dot = el('span', 'live-dot'), more = el('span', 'row-more');
   dot.setAttribute('role', 'img'); more.setAttribute('aria-hidden', 'true'); more.dataset.icon = 'dots';
   const mark = t.grp ? el('span', 'trio') : el('span', 'dot drop p-' + t.provider); // 群聊是几颗叠着的小点
@@ -1351,7 +1351,7 @@ function renderHead() {
   $('back-flow').hidden = !S.fromFlow && !S.fromTalk; $('back-flow').textContent = S.fromTalk ? '回到原对话' : '回到流程图'; $('open-flow').hidden = !!S.fromFlow;
   $('pin').hidden = $('rename').hidden = $('archive').hidden = false;
   $('title').textContent = cleanTitle(t.title); $('title').title = t.title || ''; document.title = cleanTitle(t.title) + ' · AI 总管';
-  $('meta').textContent = t.project ? projectName(t.project) : ''; $('meta').title = [NAME[t.provider], FROM[t.origin], t.project].filter(Boolean).join(' · ');
+  $('meta').textContent = t.project ? projectName(t.project) : ''; $('meta').title = [NAME[t.provider], FROM[t.origin], t.project && projectName(t.project)].filter(Boolean).join(' · ');
   $('pin').textContent = t.pinned ? '取消置顶' : '置顶'; $('pin').dataset.icon = t.pinned ? 'pinned' : 'pin'; $('archive').textContent = t.archived ? '取消归档' : '归档';
 }
 // 标题左边的脸跟着这个会话的状态走
@@ -2585,7 +2585,7 @@ async function refreshFlow() {
 /* ---- 状态和额度 ---- */
 async function renderStatus() {
   try {
-    const [s, q] = await Promise.all([api('/api/state'), api('/api/quotas')]); S.scanning = s.scanning; const f = $('status'); f.replaceChildren();
+    const [s, q] = await Promise.all([api('/api/state'), api('/api/quotas')]); S.scanning = s.scanning; if (setProjectNames(s.projectNames) && S.threads) { renderList(); if (S.thread?.project) $('meta').textContent = projectName(S.thread.project) } const f = $('status'); f.replaceChildren();
     const line = (a, b, bad) => { const d = el('div', bad ? 'bad' : ''); d.append(el('span', '', a), el('span', '', b)); f.append(d) };
     if (s.scanning) line('正在读取会话', `${s.filesDone} / ${s.filesTotal}`);
     const errors = s.sources.reduce((n, x) => n + (x.errors || 0), 0), unknown = s.sources.reduce((n, x) => n + (x.unknown || 0), 0);

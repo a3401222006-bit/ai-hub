@@ -10,6 +10,7 @@ import claude from './adapters/claude.mjs'
 import codex from './adapters/codex.mjs'
 import antigravity from './adapters/antigravity.mjs'
 import {backfill} from './usage.mjs'
+import {titles,retitle} from './names.mjs'
 
 const adapters={claude,codex,antigravity}
 const VERSIONS={claude:2,codex:3,antigravity:2} // 转换规则改了就加 1，那一家的旧数据会自动重导
@@ -53,7 +54,7 @@ function reorder(db,id){
   rows.forEach((r,i)=>set.run(i+1,r.n))
   db.prepare("INSERT INTO events(at,type,thread_id) VALUES(?,'resync',?)").run(Date.now(),id)
 }
-function ingest(db,{file,provider,origin,size},fd){
+function ingest(db,{file,provider,origin,size},fd,name){
   const P=sql=>db.prepare(sql),VERSION=Object.hasOwn(VERSIONS,provider)?VERSIONS[provider]:1
   const head=Buffer.alloc(Math.min(4096,size))
   fs.readSync(fd,head,0,head.length,0)
@@ -133,7 +134,7 @@ function ingest(db,{file,provider,origin,size},fd){
         if(sources[0].id!==n.id)return
       }
       P('UPDATE threads SET title=CASE WHEN title_by_user THEN title ELSE ? END, project=?,updated_at=CASE WHEN ? THEN updated_at ELSE ? END WHERE id=?')
-        .run(S.custom||S.ai||S.first||'未命名',(S.cwd??n.cwd)?path.win32.basename(S.cwd??n.cwd):null,Number(sources.length>1),S.latest??null,n.thread_id)
+        .run(S.custom||(S.origin??origin)==='app'&&name(provider,nid)||S.ai||S.first||'未命名',(S.cwd??n.cwd)?path.win32.basename(S.cwd??n.cwd):null,Number(sources.length>1),S.latest??null,n.thread_id)
     })
   }
   for(const rows of chunks(fd,offset,size))save(rows)
@@ -165,11 +166,12 @@ export function scan(db,root,progress=()=>{},quiet=false,home=workerData?.home??
       walk(path.join(talks,d.name),d.name,'app')
   }
   let filesDone=0,changed=false
+  const name=titles(root)
   const report=scanning=>progress({scanning,filesDone,filesTotal:files.length})
   for(const f of files.sort((a,b)=>b.mtimeMs-a.mtimeMs)){
     try{
       const fd=fs.openSync(f.file,'r')
-      try{if(ingest(db,f,fd)){changed=true;report(true)}}finally{fs.closeSync(fd)}
+      try{if(ingest(db,f,fd,name)){changed=true;report(true)}}finally{fs.closeSync(fd)}
     }catch(e){console.error('导入失败',e.code)}
     filesDone++
   }
@@ -185,6 +187,7 @@ export function scan(db,root,progress=()=>{},quiet=false,home=workerData?.home??
     db.prepare("UPDATE meta SET value=coalesce((SELECT max(seq) FROM events WHERE at<?),value) WHERE key='events_pruned_to'").run(cutoff)
     db.prepare('DELETE FROM events WHERE at<?').run(cutoff)
   })
+  if(retitle(db,name))changed=true
   const pending=backfill(db,chunks)
   if(changed||!quiet)report(false) // 没变化就不打扰界面
   return pending

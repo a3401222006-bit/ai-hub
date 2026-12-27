@@ -240,7 +240,13 @@ export function noticeDelay(ms, hovered, focused) {
   return hovered || focused ? null : ms;
 }
 
-export const projectName = p => /^g-p-[0-9a-f]+$/.test(p) ? 'ChatGPT 项目' : p || '没有项目'; // 它的项目文件夹名是一串编号
+let chatgptProjects = {};
+export function setProjectNames(names = {}) { // 有变化才返回 true，好决定要不要重画
+  if (JSON.stringify(names) === JSON.stringify(chatgptProjects)) return false;
+  chatgptProjects = names;
+  return true;
+}
+export const projectName = p => /^g-p-[0-9a-f]+$/.test(p) ? Object.hasOwn(chatgptProjects, p) ? chatgptProjects[p] : 'ChatGPT 项目' : p || '没有项目'; // 它的项目文件夹名是一串编号
 
 export function flowProjects(rows) {
   const groups = new Map();

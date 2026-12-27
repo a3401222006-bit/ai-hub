@@ -1,3 +1,4 @@
+import {projects} from './names.mjs'
 import fs from 'node:fs'
 import {builtin} from './agents.mjs'
 import path from 'node:path'
@@ -394,7 +395,7 @@ export function api(db,chat,home,{remotes,socket,parents:parentFile=socket&&path
         sum(coalesce(json_extract(cursor_state,'$.errors'),0)) errors,
         sum(coalesce(json_extract(cursor_state,'$.unknown'),0)) unknown
         FROM natives v WHERE state='active' GROUP BY provider,origin`).all()
-      return send(200,{version:1,seq:seq(),...progress,sources})
+      return send(200,{version:1,seq:seq(),...progress,sources,projectNames:chat?.sourceHome?projects(chat.sourceHome):{}})
     }
     if(route==='threads'&&!id){
       const mine=q.get('mine')==='1',all=q.get('all')==='1'

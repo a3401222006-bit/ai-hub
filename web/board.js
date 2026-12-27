@@ -1,6 +1,7 @@
 import { BUILTINS, canRead } from './roster.js';
 // 工作状态台页面：顶上三家状态与 5 小时余量、等你、正在干（含接力链与二次确认停止）、没做成、刚交卷
 import { cleanTitle } from './titles.js';
+import { projectName } from './ui.js';
 import { face, setMood } from './faces.js';
 import { plainError } from './steps.js';
 
@@ -379,7 +380,7 @@ export function boardPage({
         } else if (item.provider) {
           metaParts.push(NAME[item.provider] || item.provider);
         }
-        if (item.project) metaParts.push(item.project);
+        if (item.project) metaParts.push(projectName(item.project));
         if (item.finished) metaParts.push('已出 ' + item.finished);
         if (item.queued > 0) metaParts.push('排队 ' + item.queued);
         if (!item.mine) metaParts.push('别的应用');
