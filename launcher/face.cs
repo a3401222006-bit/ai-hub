@@ -50,8 +50,11 @@ class Face : InkLayer, IDisposable {
     int act;
     double hold;
     bool swap;
-    public static string[] Names={"离线1","用完1","用完2","撞1","撞2","拖1","等你定1","等你定2","做完1","做完2","说话1","说话2","倾听1","干活1","干活2","干活3",
-        "低额度1","待机1","待机2","待机3","待机4","待机5","犯困1","睡着1"};
+    public static string[] Names={"离线1","用完1","用完2","用完3","撞1","撞2","撞3","拖1","拖2","等你定1","等你定2","等你定3","做完1","做完2","做完3","做完4",
+        "说话1","说话2","说话3","倾听1","倾听2","干活1","干活2","干活3","干活4","干活5","低额度1","低额度2",
+        "待机1","待机2","待机3","待机4","待机5","待机6","待机7","待机8","犯困1","睡着1","睡着2"};
+    static readonly Dictionary<string,string[]> sets=Names.GroupBy(n=>n.TrimEnd('1','2','3','4','5','6','7','8')).ToDictionary(a=>a.Key,a=>a.ToArray());
+    string Turn(string mood) { var set=sets[mood]; return set[turns[(int)state]%set.Length]; }
     public static readonly string[] Owners={"claude","codex","antigravity"};
     void Load(string id) {
         if(owner==id) return;
@@ -74,16 +77,16 @@ class Face : InkLayer, IDisposable {
             if(force!=null) return force;
             switch(state) {
                 case Mood.Offline: return "离线1";
-                case Mood.Dry: return "用完"+(1+turns[(int)state]%2);
-                case Mood.Hit: return "撞"+(1+turns[(int)state]%2);
-                case Mood.Drag: return "拖1";
-                case Mood.Wait: return "等你定"+(1+turns[(int)state]%2);
-                case Mood.Done: return "做完"+(1+turns[(int)state]%2);
-                case Mood.Link: return speaker?"说话"+(1+turns[(int)state]%2):"倾听1";
-                case Mood.Work: return "干活"+(1+turns[(int)state]%3);
-                case Mood.Low: return "低额度1";
-                case Mood.Sleep: return "睡着1";
-                default: return idle>Drowsy?"犯困1":act>0 && pulse>0?"待机"+(1+act):"待机1";
+                case Mood.Dry: return Turn("用完");
+                case Mood.Hit: return Turn("撞");
+                case Mood.Drag: return Turn("拖");
+                case Mood.Wait: return Turn("等你定");
+                case Mood.Done: return Turn("做完");
+                case Mood.Link: return Turn(speaker?"说话":"倾听");
+                case Mood.Work: return Turn("干活");
+                case Mood.Low: return Turn("低额度");
+                case Mood.Sleep: return Turn("睡着");
+                default: return idle>Drowsy?"犯困1":act>0 && pulse>0?sets["待机"][act]:"待机1";
             }
         }
     }
@@ -121,12 +124,12 @@ class Face : InkLayer, IDisposable {
         delay=Period(); glance++;
         pulse=next==Mood.Sleep?1.35:next==Mood.Dry?.44:low?1.55:glance%3==0?.72:.2;
         if(next==Mood.Dry) turns[(int)next]++;
-        // 有画稿的待机时眨几次眼来一个小动作：发呆、张望、打哈欠、自得其乐，轮着来
+        // 有画稿的待机时眨几次眼来一个小动作：发呆、张望、打哈欠、哼歌、坏笑、斜眼、卖萌，轮着来
         act=0;
         if(next==Mood.Idle && art.Count>0) {
             pulse=.2;
             if(idle>Drowsy) pulse=1.4;
-            else if(glance%4==2) { act=1+glance/4%4; pulse=Act; }
+            else if(glance%3==2) { act=1+glance/3%7; pulse=Act; }
         }
         return true;
     }
@@ -188,9 +191,11 @@ class Face : InkLayer, IDisposable {
         Load(d.id);
         Prepare(d,z,ox,oy,64);
         var color=state==Mood.Offline?Color.FromArgb(82,84,90):Color.FromArgb((d.color>>16)/4,((d.color>>8)&255)/4,(d.color&255)/4);
-        if(art.Count>0) Own(d,z,ox,oy,color); else Plain(d,z,ox,oy,color);
+        // 画稿是一根线的简笔画：深色线描白边会变成空心字，所以用浅色线，只衬一圈淡影
+        bool own=art.Count>0;
+        if(own) Own(d,z,ox,oy,Color.FromArgb(255,251,245)); else Plain(d,z,ox,oy,color);
         g.Flush();
-        Halo(z);
+        Halo(z,own);
     }
     static float Wave(double a) { return (float)Math.Sin(a); }
     void Own(Drop d,double z,double ox,double oy,Color color) {
@@ -200,9 +205,9 @@ class Face : InkLayer, IDisposable {
         if(!still) {
             if(state==Mood.Dry) dx+=(float)(pulse*4*Math.Sin(34*pulse));
             if(state==Mood.Done && age<.55) dy-=2.5f*Wave(age*Math.PI/.55);
-            if(name=="倾听1") dy+=1.3f*Wave(age*5);
+            if(name.StartsWith("倾听")) dy+=1.3f*Wave(age*5);
             if(name=="犯困1") dy+=1.6f*Wave(pulse/1.4*Math.PI); // 往下一点头
-            if(name=="待机5") lean=5*Wave(pulse*7);
+            if(name=="待机5" || name=="待机8") lean=5*Wave(pulse*7);
             if(name=="待机2") lean=4*Wave(pulse/Act*Math.PI);
             if(state==Mood.Sleep) dy+=.7f*Wave(pulse/1.35*Math.PI);
         }
@@ -332,13 +337,13 @@ class Face : InkLayer, IDisposable {
             Oval(Brushes.White,12,h,1,1.6f);
         }
     }
-    void Halo(double z) {
+    void Halo(double z,bool shade) {
         // 水面上方能透出深色桌面，给墨色边缘衬一圈浅光。
         if(mask==null || mask.Length!=pixels.Length) mask=new byte[pixels.Length];
         for(int k=0;k<pixels.Length;k++) {
             // 白、黄这些亮的小道具自己就看得清，再描一圈会糊成一团
             int c=pixels[k],a=(int)((uint)c>>24),top=Math.Max(Math.Max((c>>16)&255,(c>>8)&255),c&255);
-            mask[k]=(byte)(top*2<a?a:0);
+            mask[k]=(byte)(shade || top*2<a?a:0);
         }
         int r=Math.Max(1,(int)Math.Round(z*1.35));
         for(int j=r;j<size-r;j++) for(int i=r;i<size-r;i++) {
@@ -347,14 +352,14 @@ class Face : InkLayer, IDisposable {
             if(own==255) continue;
             int a=Math.Max(Math.Max(mask[k-r],mask[k+r]),Math.Max(mask[k-r*size],mask[k+r*size]));
             int light=a*(255-own)*9/2550;
-            pixels[k]=unchecked(pixels[k]+light*0x01010101);
+            pixels[k]=unchecked(pixels[k]+(shade?light*2/5<<24:light*0x01010101));
         }
     }
     static readonly string[] labels={"离线","用完","撞击","拖动","等你定","做完","协作","干活","低额度","空闲","睡着"};
-    // 三家的画稿总览：每家两行，次序同 Names
+    // 三家的画稿总览：每家三行，次序同 Names
     static void Sheets(string folder) {
         foreach(int unit in new[]{34,44,104})
-        using(var sheet=new Bitmap(unit*12,unit*6))
+        using(var sheet=new Bitmap(unit*13,unit*9))
         using(var canvas=Graphics.FromImage(sheet)) {
             for(int row=0;row<3;row++) {
                 var w=new Water{faces=true,showFish=false};
@@ -362,13 +367,13 @@ class Face : InkLayer, IDisposable {
                 w.Resize(z); w.Apply(new State{providers=new[]{Owners[row]}},true);
                 var d=w.drops[0];
                 for(int i=0;i<Names.Length;i++) {
-                    d.face.force=Names[i]; d.level=i==1 || i==2?0:i==16?.12:.6; w.data.offline=i==0; d.face.state=i==0?Mood.Offline:Mood.Idle;
+                    d.face.force=Names[i]; d.level=Names[i].StartsWith("用完")?0:Names[i].StartsWith("低额度")?.12:.6; w.data.offline=i==0; d.face.state=i==0?Mood.Offline:Mood.Idle;
                     w.Draw(w.drops);
                     using(var image=w.Image())
                     using(var tile=new Bitmap(unit,unit))
                     using(var g=Graphics.FromImage(tile)) {
                         g.DrawImageUnscaled(image,unit/2-(int)Math.Round((d.x-w.ox)*z),unit/2-(int)Math.Round((d.y-w.oy)*z));
-                        canvas.DrawImageUnscaled(tile,i%12*unit,(row*2+i/12)*unit);
+                        canvas.DrawImageUnscaled(tile,i%13*unit,(row*3+i/13)*unit);
                     }
                 }
                 w.DisposeFish();
@@ -503,7 +508,7 @@ class Face : InkLayer, IDisposable {
         d.Dispose(); peer.Dispose();
         Console.WriteLine("PASS faces, priority, glass, repeat, contrast");
     }
-    // 画稿：24 张齐全、不出玻璃、小尺寸两两能分清；同一状态的几张都轮得到；待机大部分时间停着
+    // 画稿：39 张齐全、不出玻璃、小尺寸两两能分清；同一状态的几张都轮得到；待机大部分时间停着
     static void Drawn(string id,Action<bool,string> check) {
         var d=new Drop(id); var f=d.face;
         f.Load(id);
@@ -532,11 +537,12 @@ class Face : InkLayer, IDisposable {
             if(seconds>100) check(rest>=all*.75,id+" rest "+rest*100/all);
         };
         f.Update(d,false,false,null,true,0); run(200);
-        foreach(string n in new[]{"待机1","待机2","待机3","待机4","待机5","犯困1","睡着1"}) check(shown.Contains(n),id+" idle "+n);
-        for(int j=0;j<2;j++) { f.Impact(9,0); f.Update(d,false,false,null,true,0); run(1); f.done=2; f.Update(d,false,false,null,true,0); run(3); }
-        foreach(string n in new[]{"撞1","撞2","做完1","做完2"}) check(shown.Contains(n),id+" twice "+n);
-        d.busy=true; run(25); d.busy=false; d.wait=true; run(20); d.wait=false;
-        foreach(string n in new[]{"干活1","干活2","干活3","等你定1","等你定2"}) check(shown.Contains(n),id+" busy "+n);
+        f.Reset(); f.Update(d,false,false,null,true,0); run(200);
+        foreach(string n in Names.Where(a=>a.StartsWith("待机") || a=="犯困1" || a.StartsWith("睡着"))) check(shown.Contains(n),id+" idle "+n);
+        for(int j=0;j<4;j++) { f.Impact(9,0); f.Update(d,false,false,null,true,0); run(1); f.done=2; f.Update(d,false,false,null,true,0); run(3); }
+        foreach(string n in Names.Where(a=>a.StartsWith("撞") || a.StartsWith("做完"))) check(shown.Contains(n),id+" twice "+n);
+        d.busy=true; run(42); d.busy=false; d.wait=true; run(26); d.wait=false;
+        foreach(string n in Names.Where(a=>a.StartsWith("干活") || a.StartsWith("等你定"))) check(shown.Contains(n),id+" busy "+n);
         d.Dispose();
     }
 }
