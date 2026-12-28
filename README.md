@@ -1,5 +1,7 @@
 # AI 总管
 
+[English](docs/i18n/README.en.md) · [繁體中文](docs/i18n/README.zh-TW.md) · [日本語](docs/i18n/README.ja.md) · [한국어](docs/i18n/README.ko.md) · [Español](docs/i18n/README.es.md) · [Français](docs/i18n/README.fr.md) · [Deutsch](docs/i18n/README.de.md) · [Português](docs/i18n/README.pt-BR.md) · [Русский](docs/i18n/README.ru.md)
+
 把 Claude Code、Codex（GPT）、Antigravity（Gemini）三家的命令行放进一个窗口：单聊、拉群商量、同一道题比三份答案，也能让它们互相派活和复核。想多接一家（比如 DeepSeek）也行。支持 Windows 和 Linux。
 
 用的是你电脑上已经装好的命令行和你自己的账号。软件只在本机跑，没有自己的服务器：你说的话和 AI 要看的文件，由各家命令行直接发给各家官方。
@@ -21,11 +23,10 @@
 - **侧边面板**：看文件、代码、图片、网页预览和改动对比，也能直接改。
 - **状态台**：谁在忙、谁在等你、哪件没做成。
 - **AI 之间**：谁派了活给谁、结果怎样，单独放一处，画成流程图，不和你自己的会话混在一起。
-- **接别的 AI**：支持 ACP 的命令行，或者 OpenAI 兼容的接口。把 [ADDING-AI.md](ADDING-AI.md) 交给手头的 AI，让它帮你接。
 - **额度和用量**：各家还剩多少、什么时候重置、每天用了多少。
 - **定时任务、决定墙、记忆和规则**。
 - **Ctrl + K**：找会话、调命令，或者直接说要干什么。
-- 10 种配色，每家一张会变表情的脸；Windows 上还有一颗桌面水滴。
+- 10 种配色，每家一张会变表情的脸。
 
 ![状态台](docs/board.jpg)
 
@@ -53,11 +54,11 @@ tar -xzf ai-hub-*-linux-x64.tar.gz -C ~     # 解压到 ~/ai-hub，以后别挪�
 ~/ai-hub/ai-hub                             # 打开
 ```
 
-装了 Chrome、Chromium、Edge 或 Brave 会开成单独的窗口，没有就用默认浏览器。关掉窗口后台还在，要停用 `ai-hub stop`。
+装了 Chrome、Chromium、Edge 或 Brave 会开成单独的窗口，没有就用默认浏览器。界面里的中文显示成方框，是系统没有中文字体，Ubuntu / Debian 上运行 `sudo apt install fonts-noto-cjk`。关掉窗口后台还在，要停用 `ai-hub stop`。
 
 - 其他命令：`ai-hub status` 看状态，`ai-hub autostart on` 开机自启，`ai-hub uninstall` 卸载（不删数据）。
-- 每次改动都会在 Ubuntu 上自动跑测试、装一遍、卸一遍；别的发行版没试过。登录后真正聊天的部分还没在 Linux 上长时间用过，碰到问题请提 issue。
-- 没有桌面水滴、托盘和系统通知，这些只有 Windows 有。
+- 每次改动都会在 Ubuntu 上自动跑测试、装一遍、卸一遍；别的发行版没试过。但还没在真的 Linux 电脑上登录账号聊过，碰到问题请提 issue。
+- 没有托盘和系统通知，这些只有 Windows 有。
 
 Mac 还没有安装包，也没测完。
 
@@ -84,7 +85,7 @@ Mac 还没有安装包，也没测完。
 - 会先问你，再往那台机器的 `~/.ai-hub-remote` 放一份后台；没有 Node 24 就从 nodejs.org 下载官方的，核对校验值。不用管理员权限。那边的后台不开网络端口，只能经 SSH 连进去。
 - 那边装命令行：Claude 用 `curl -fsSL https://claude.ai/install.sh | bash`，GPT 用 `npm install -g @openai/codex`。
 - 卸载：在设置里「停掉那边的后台」，再到那台机器上删掉 `~/.ai-hub-remote`。
-- 还做不到：桌面水滴只看这台电脑；拖文件、听写和系统通知只在本机的界面里有；远程不支持 Windows。
+- 还做不到：拖文件、听写和系统通知只在本机的界面里有；远程不支持 Windows。
 
 ## 关掉和卸载
 

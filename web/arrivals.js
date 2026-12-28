@@ -8,7 +8,7 @@ export function arrivals({ el, api, NAME, PROVIDERS, onReady, start }) {
   title.id = 'arr-title';
   const again = el('button', '', '重新检查'), go = el('button', 'arr-go');
   again.type = go.type = 'button'; again.dataset.icon = 'refresh';
-  const hint = el('p', 'arr-hint', '不知道终端在哪？按 Win 键，输入「终端」，回车。装好切回来，这里会自己再查一遍。');
+  const hint = el('p', 'arr-hint', '不知道终端在哪？' + (/Windows/.test(navigator.userAgent) ? '按 Win 键，输入「终端」，回车。' : /Mac/.test(navigator.userAgent) ? '按 ⌘ 加空格，输入「终端」，回车。' : '在应用菜单里搜「终端」。') + '装好切回来，这里会自己再查一遍。');
   if (embedded) hint.textContent = '点命令复制，到那台机器自己的终端里粘贴回车。装好切回来，这里会自己再查一遍。';
   if (inApp) {
     const term = el('button', '', '打开终端'); term.type = 'button'; term.dataset.icon = 'terminal'; term.onclick = () => ask('terminal', {});

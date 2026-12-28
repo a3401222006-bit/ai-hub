@@ -10,7 +10,7 @@ if ($major -lt 24) { throw "Node 要 24 或更新，现在是 $major" }
 $dist = Join-Path $root 'dist'; $dir = Join-Path $dist $name
 if (Test-Path $dir) { Remove-Item $dir -Recurse -Force }
 New-Item -ItemType Directory -Force (Join-Path $dir 'launcher'), (Join-Path $dir 'runtime') | Out-Null
-foreach ($x in 'server', 'web', 'package.json', 'README.md', 'docs', 'LICENSE', "$name.exe") { Copy-Item (Join-Path $root $x) $dir -Recurse }
+foreach ($x in 'server', 'web', 'package.json', 'README.md', 'docs', 'LICENSE', 'ADDING-AI.md', 'SPEC.md', "$name.exe") { Copy-Item (Join-Path $root $x) $dir -Recurse }
 Copy-Item (Join-Path $PSScriptRoot 'webview2') (Join-Path $dir 'launcher') -Recurse
 Copy-Item $Node (Join-Path $dir 'runtime\node.exe')
 # Node 自己的许可证要跟着走；装在哪都可能没带，就从同版本的源码里取

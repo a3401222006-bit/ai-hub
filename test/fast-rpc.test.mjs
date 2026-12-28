@@ -159,8 +159,10 @@ for(const kind of ['codex','agy']){
     const rw3=await ask(kind,c2,{text:'w'});await finish(rw3)
     assert.equal(c2.pids().length,2)
   })
-  test(kind+'：空闲进程最多留 4 个，超了关最旧的',async()=>{
+  test(kind+'：空闲进程最多留 4 个，超了关最旧的',async t=>{
     const cs=[]
+    process.env.AIHUB_RPC_IDLE_MS='60000' // 电脑忙时开 6 个可能超过 15 秒，别让超时先把它们关了
+    t.after(()=>{delete process.env.AIHUB_RPC_IDLE_MS})
     for(let i=0;i<6;i++){
       const c=ctx();cs.push(c)
       process.env.FAKE_DIR=c.dir

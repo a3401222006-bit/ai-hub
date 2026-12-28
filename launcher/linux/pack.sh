@@ -19,7 +19,7 @@ tmp=$(mktemp -d)
 trap 'rm -rf -- "$tmp"' EXIT
 dir=$tmp/ai-hub
 mkdir -p "$dir/runtime"
-cp -R server web package.json README.md docs LICENSE "$dir/"
+cp -R server web package.json README.md ADDING-AI.md SPEC.md docs LICENSE "$dir/"
 install -m755 launcher/linux/ai-hub "$dir/ai-hub"
 install -m755 "$node" "$dir/runtime/node"
 cp "$lic" "$dir/runtime/LICENSE-node.txt"
