@@ -799,6 +799,12 @@ export class Chat{
     }
     return {providers:await this.models,folders,members,agents:this.agents.summary()}
   }
+  // 命令行只认「opus」这种叫法，不说是几点几；看最近一次真用的是哪版，出了新版自己会变
+  version(family){
+    const {model}=this.db.prepare('SELECT model FROM usage WHERE model LIKE ? ORDER BY at DESC LIMIT 1').get('claude-'+family+'-%')??{}
+    const v=/^claude-[a-z]+-(\d{1,2})(?:-(\d{1,2}))?(?:-|$)/.exec(model)
+    return v?' '+[v[1],v[2]].filter(Boolean).join('.'):''
+  }
   async list(id,signal){
     if(!builtin(id)){
       const saved=this.agents.state[id]?.check?.models // 自检时已经问过一遍，不用再启动它
@@ -807,7 +813,7 @@ export class Chat{
       return runner.models({...this.connection(id),signal})
     }
     const cmd=this.cmd(id)
-    if(id==='claude')return ['opus','sonnet','haiku','fable'].map(m=>({id:m,name:m[0].toUpperCase()+m.slice(1),efforts:m==='haiku'?[]:['low','medium','high','xhigh','max']}))
+    if(id==='claude')return ['opus','sonnet','haiku','fable'].map(m=>({id:m,name:m[0].toUpperCase()+m.slice(1)+this.version(m),efforts:m==='haiku'?[]:['low','medium','high','xhigh','max']}))
     if(id==='codex')return BUILTIN.codex.runner.models(cmd,signal)
     const {stdout}=await promisify(execFile)(cmd[0],[...cmd.slice(1),'models'],{windowsHide:true,signal,timeout:20000,env:await childEnv()})
     return stdout.split('\n').map(l=>l.trim().split('\t')).filter(x=>x.length===2).map(([id,name])=>({id,name,efforts:[]}))

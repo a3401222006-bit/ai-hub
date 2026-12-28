@@ -6,6 +6,14 @@
 .host-form{display:flex;flex-wrap:wrap;gap:.6rem;align-items:end;margin-top:1rem}
 .host-form label{display:grid;gap:.2rem;font-size:.85rem;color:var(--mu)}
 .host-form label:first-child{flex:1 1 200px}
+.host-form label[hidden]{display:none}
+.host-form label,.host-form input{min-width:0}
+.agent-list select{max-width:100%;background:var(--bg);color:var(--tx);border:1px solid var(--bd);padding:.45rem;border-radius:var(--radius)}
+.device-dialog{box-sizing:border-box;width:min(420px,92vw);max-height:88dvh;overflow:auto;background:var(--bg);color:var(--tx);border:1px solid var(--bd);border-radius:var(--radius);padding:16px}
+.device-dialog::backdrop{background:#0007}
+.device-dialog,.host-card,.host-wait,.device-address{overflow-wrap:anywhere}
+.device-address{user-select:all}
+.pair-code{display:block;font:700 clamp(26px,8vw,38px) monospace;letter-spacing:.12em;margin:.5rem 0;user-select:all}
 .host-form label:nth-child(2){flex:0 1 130px}
 .host-form label:nth-child(3){flex:0 0 72px}
 .agent-list .host-form :is(input,button){margin:0;width:100%}
@@ -32,3 +40,5 @@
 .host-wait code{display:block;white-space:pre-wrap;overflow-wrap:anywhere;user-select:text;background:var(--card);font-family:var(--f-mono);padding:.7rem;margin:.6rem 0;border-radius:var(--radius)}
 .host-acts{display:flex;flex-wrap:wrap;gap:.55rem;margin-top:.7rem}
 .agent-list .host-acts button{margin:0}
+.device-on{display:flex;align-items:center;justify-content:space-between;gap:1rem}
+.device-on p{margin:0}

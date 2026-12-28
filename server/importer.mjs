@@ -219,6 +219,10 @@ if(parentPort&&workerData?.sourceHome){
     if(scan(db,workerData.sourceHome,p=>parentPort.postMessage(p),started))more=setTimeout(resume,50)
     started=true
   }
+  parentPort.on('message',()=>{ // 只会收到「停」：这时手上没有做到一半的读写
+    db.close()
+    process.exit()
+  })
   run()
   setInterval(run,30000)
 }

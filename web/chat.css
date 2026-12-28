@@ -101,3 +101,8 @@
 /* 公式 */
 .math{font-size:1.08em}
 div.math{margin:.7em 0;overflow-x:auto;overflow-y:hidden;padding:2px 0}
+.msg-pics{display:flex;flex-wrap:wrap;justify-content:flex-end;gap:8px;margin:0 0 6px;max-width:100%}
+.msg-pics button{padding:0;border:1px solid var(--bd);border-radius:var(--radius);background:none;overflow:hidden;cursor:zoom-in;max-width:100%}
+.msg-pics img{display:block;max-width:260px;max-height:200px;min-width:40px;min-height:40px}
+.msg-pics .big{cursor:zoom-out}
+.msg-pics .big img{max-width:100%;max-height:85vh}

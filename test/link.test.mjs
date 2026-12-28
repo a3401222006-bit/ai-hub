@@ -1,8 +1,9 @@
-﻿import test from 'node:test'
+import test from 'node:test'
 import assert from 'node:assert/strict'
 import fs from 'node:fs'
 import http from 'node:http'
 import path from 'node:path'
+import {Link} from '../server/link.mjs'
 import {once} from 'node:events'
 import {randomBytes} from 'node:crypto'
 import {setTimeout as wait} from 'node:timers/promises'
@@ -42,7 +43,7 @@ test('只连指定的门，过滤重定向、Cookie 和分块回显的凭证，�
   await once(server,'listening')
   t.after(()=>{server.close();server.closeAllConnections()})
   const id=await c.add(ip+':'+server.address().port)
-  await save(c.env.home,'link-'+id,auth)
+  await save(c.env.home,'link-'+id,auth+'@'+ip)
   await c.act('connect')
   const base=portOf(await c.state('connected'))
   const r=await rawRequest(base,{headers:{origin:'null',cookie:'x=1',authorization:'forged','x-ai-hub-base':'5000'}})
@@ -280,4 +281,17 @@ test('只连 Tailscale 地址：填别的 IP，或名字解析到别处，一个
     assert.match((await c.state('error')).message,/不是 Tailscale 地址/)
   }
   assert.equal(hits,0)
+})
+
+test('刚要占的端口被别的程序抢了，就换一组',async t=>{
+  const r={signal:new AbortController().signal,h:{},servers:[],r:{}}
+  const taken=http.createServer();taken.listen(0,ip);await once(taken,'listening')
+  t.after(()=>{taken.close();for(const s of r.servers)s.close()})
+  let n=0
+  r.r.reserve=async h=>{h.base=n++?0:taken.address().port}
+  // base 为 0 时九个都由系统挑，只看它有没有再试
+  Object.defineProperty(r.h,'base',{set(v){this.v=v},get(){return this.v}})
+  r.listen=Link.prototype.listen
+  await r.listen().catch(()=>{})
+  assert.ok(n>=2)
 })

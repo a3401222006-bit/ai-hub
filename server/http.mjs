@@ -55,6 +55,20 @@ function line(fd,pos){
     pos+=len
   }
 }
+// 库里只记「[图片]」，图本身回原文件取：第 n 个「[图片]」对应这句话里的第 n 张
+function picture(i,n){
+  const fd=fs.openSync(i.path,'r')
+  try{
+    const o=line(fd,i.raw_offset)
+    let list=o.payload?.item?.content??o.attachment?.prompt??o.message?.content
+    const at=/:(\d+)$/.exec(i.native_key)?.[1]
+    if(i.provider==='claude'&&at&&Array.isArray(list))list=[list[at]]
+    const b=Array.isArray(list)&&list.filter(x=>/^(?:input_)?image$/i.test(x?.type))[n]
+    const [,type,data]=b.source?.type==='base64'?[,b.source.media_type,b.source.data]:/^data:([^;,]+);base64,(.+)$/s.exec(b.image_url)
+    if(!/^image\/(?:png|jpeg|gif|webp)$/.test(type))throw Error()
+    return {type,data:Buffer.from(data,'base64')}
+  }finally{fs.closeSync(fd)}
+}
 function full(i){
   const fd=fs.openSync(i.path,'r')
   try{
@@ -92,6 +106,13 @@ function dirs(text){
     return fs.readdirSync(top,{withFileTypes:true}).filter(d=>!d.name.startsWith('.')&&d.name.toLowerCase().startsWith(head)&&(d.isDirectory()||d.isSymbolicLink()&&fs.statSync(path.join(top,d.name),{throwIfNoEntry:false})?.isDirectory()))
       .map(d=>path.join(top,d.name)).sort().slice(0,60)
   }catch{return []}
+}
+// 从别的设备连进来只管看和聊。会一直留着的东西（定时任务、记忆、通知发到哪、角色和权限）只能在本机改，不然移除了设备，它留下的还在起作用
+const looks=['sidebar','style','fontSize','density','sendKey']
+function localOnly(route,method,body){
+  if(method==='GET')return false
+  if(route==='settings')return !body||Object.keys(body).some(k=>!looks.includes(k))
+  return ['schedules','memory','bark'].includes(route)
 }
 export function api(db,chat,home,{remotes,gate,socket,parents:parentFile=socket&&path.join(path.dirname(socket),'parents'),version}={}){
   const usage=usageApi(db)
@@ -236,6 +257,7 @@ export function api(db,chat,home,{remotes,gate,socket,parents:parentFile=socket&
         if(settings)return send(400,{error:'bad_request',message:'设置内容的格式不对。'})
         throw e
       }
+      if(res.remoteHub&&localOnly(route,req.method,body))return send(403,{error:'local_only',message:'这个只能在那台电脑上改'})
       if(agentWrite){
         try{return send(...await chat.agents.request(id,action,body))}
         catch(e){return send(e.status??500,{error:e.status?e.code:'agent_error',message:e.status?e.message:'保存失败，请检查文件权限。'})}
@@ -475,6 +497,13 @@ export function api(db,chat,home,{remotes,gate,socket,parents:parentFile=socket&
         FROM items i JOIN natives v ON v.id=i.native_ref WHERE i.id=?`).get(id)
       if(!i)return send(404)
       try{return send(200,full(i))}catch{return send(410)}
+    }
+    if(route==='items'&&action==='image'){
+      const i=P("SELECT i.*,v.provider,v.path FROM items i JOIN natives v ON v.id=i.native_ref WHERE i.id=? AND i.kind='message'").get(id)
+      let pic
+      try{pic=picture(i,Number(q.get('n')??0))}catch{return send(404)}
+      res.writeHead(200,{'Content-Type':pic.type,'Content-Length':pic.data.length,'X-Content-Type-Options':'nosniff','Cache-Control':'private, max-age=86400'})
+      return res.end(pic.data)
     }
     if(route==='items'&&action==='child'){
       const threadId=flow.child(id)

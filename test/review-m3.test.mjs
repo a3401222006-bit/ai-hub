@@ -122,6 +122,7 @@ test('选档时点停止，马上停，命令行没有开跑', async t => {
   const app = await start({ ...env, port: 0, classify: () => ++calls > 0 && new Promise(r => setTimeout(() => r(f), 800)), cli: { claude: [process.execPath, path.join(import.meta.dirname, 'fake-cli.mjs'), 'claude', '--log', log] } })
   t.after(async () => { await app.close(); env.cleanup() })
   const req = async (p, body) => (await fetch(app.url + '/api/' + p, { method: body ? 'POST' : 'GET', headers: { 'x-ai-hub': '1' }, body: body && JSON.stringify(body) })).json()
+  await fetch(app.url + '/api/settings', { method: 'PATCH', headers: { 'x-ai-hub': '1' }, body: '{"claudePick":"auto"}' })
   const { threadId: id } = await req('chats', { provider: 'claude', cwd, text: long })
   await waitUntil(async () => !(await req(`threads/${id}/run`)).active)
   const first = req(`threads/${id}/send`, { auto: true, text: '不该发出去 ' + long })

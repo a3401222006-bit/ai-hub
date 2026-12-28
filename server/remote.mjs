@@ -300,16 +300,18 @@ export class Remotes{
       return [200,this.view()]
     }
     if(!['connect','disconnect','stop','remove'].includes(action)||action==='stop'&&h.kind==='hub')throw bad('不认识这个操作。')
+    if(h.removing)throw new HubError(409,'removing','正在移除这台机器。')
     if(action==='connect'&&h.task)return [202,this.view()]
     h.task?.abort()
     h.task=null
     if(action==='remove'){
       if(h.kind==='hub'){
+        h.removing=true // 等凭证存完的空当里，别让它又连上
         if(h.saving)await h.saving.catch(()=>{})
-        try{drop(this.home,'link-'+id)}catch{this.change(h,'off');throw new HubError(500,'drop_link','删除设备凭证失败。')}
+        try{drop(this.home,'link-'+id)}catch{h.removing=false;this.change(h,'off');throw new HubError(500,'drop_link','删除设备凭证失败。')}
       }
       this.hosts.delete(id)
-      try{this.save()}catch(e){this.hosts.set(id,h);this.change(h,'off');throw e}
+      try{this.save()}catch(e){h.removing=false;this.hosts.set(id,h);this.change(h,'off');throw e}
       this.emit(this.view())
     }else if(action==='disconnect')this.change(h,'off')
     else{

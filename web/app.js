@@ -22,6 +22,7 @@ import { memoryPage } from '/memory.js';
 import { commandPalette } from '/palette.js';
 import { arrivals } from '/arrivals.js';
 import * as desktop from '/desktop.js';
+import { devicesUi } from '/devices.js';
 import { hostsUi } from '/hosts.js';
 const $ = id => document.getElementById(id);
 const JEV = { pass: 'Jev 放行', check: 'Jev 要人看', fail: 'Jev 判没交出结果', none: 'Jev 没跑' };
@@ -1186,7 +1187,7 @@ function headNode(who, model, mood = 'idle', key = '') {
   if (model) w.append(el('small', '', modelName(model)));
   return w;
 }
-const { modelName } = steps;
+const modelName = m => /^[a-z]+$/.test(m) && providerInfo('claude')?.models?.find(x => x.id === m)?.name || steps.modelName(m);
 // 接话、换人：一条从左边那家的颜色过渡到右边那家的细线
 function relayNode(from, to, text, fresh) {
   const n = el('div', 'relay-note' + (fresh ? ' fresh' : '')), mid = el('span');
@@ -1196,6 +1197,23 @@ function relayNode(from, to, text, fresh) {
   if (PROVIDERS.includes(to)) mid.append(face(to, 'listen', { size: 24, key: text }));
   n.append(mid);
   return n;
+}
+// 句首和句尾的「[图片]」换成图；取不到（记录删了、或是手打的这几个字）就把字放回去
+function pictures(i, text) {
+  const [head] = /^(?:\s*\[图片\])*/.exec(text), rest = text.slice(head.length), [tail] = /(?:\s*\[图片\])*$/.exec(rest);
+  const count = s => s.split('[图片]').length - 1, mid = rest.slice(0, rest.length - tail.length);
+  const ns = [...Array(count(head)).keys(), ...[...Array(count(tail)).keys()].map(n => n + count(head) + count(mid))];
+  if (!i.id || !ns.length) return { text };
+  const box = el('div', 'msg-pics');
+  for (const n of ns) {
+    const b = el('button'), img = el('img');
+    b.type = 'button'; b.title = '点一下放大或缩小'; b.setAttribute('aria-label', '图片，点一下放大或缩小');
+    img.loading = 'lazy'; img.alt = '图片'; img.src = `/api/items/${encodeURIComponent(i.id)}/image?n=${n}`;
+    img.onerror = () => b.replaceWith('[图片]');
+    b.onclick = () => b.classList.toggle('big');
+    b.append(img); box.append(b);
+  }
+  return { text: mid.trim(), box };
 }
 const idOf = name => PROVIDERS.find(p => NAME[p] === name);
 function messageNode(i) {
@@ -1211,7 +1229,9 @@ function messageNode(i) {
     d.append(el('summary', '', '前面的内容压缩过，从这里接着聊 · 看摘要'), markdown(text));
     return d;
   }
-  b.append(markdown(user ? text : stripReq(text))); panel.link(b); m.append(b);
+  const pics = user && !feedback ? pictures(i, text) : { text: user ? text : stripReq(text) };
+  if (pics.box) m.append(pics.box);
+  if (pics.text || !pics.box) { b.append(markdown(pics.text)); panel.link(b); m.append(b) }
   if (user && !feedback && (text.length > 900 || text.split('\n').length > 18)) { // 贴进来的长文先收着
     b.classList.add('fold');
     const more = el('button', 'fold-btn', '展开全文'); more.type = 'button';
@@ -2099,7 +2119,11 @@ function renderModels() {
   const prev = d?.picked ? d.model : role?.provider ? role.model : settings.autoPick ? 'auto' : '';
   const models = providerInfo(pId)?.models || [];
   sel.replaceChildren(el('option', '', '默认模型')); sel.firstChild.value = '';
-  if (BUILTINS.includes(pId)) sel.prepend(new Option('自动', 'auto'));
+  if (BUILTINS.includes(pId)) {
+    const auto = new Option('自动', 'auto');
+    if (pId === 'claude' && settings.claudePick === 'fixed') auto.dataset.note = '固定用 Opus 中档，设置里能改';
+    sel.prepend(auto);
+  }
   for (const m of models) { const o = el('option', '', m.name || m.id); o.value = m.id; sel.append(o) }
   sel.value = prev === 'auto' && BUILTINS.includes(pId) || models.some(m => m.id === prev) ? prev : '';
   renderEfforts(d?.picked ? d.effort : role?.effort);
@@ -2892,13 +2916,14 @@ function connect() {
     Promise.resolve(optReq).then(() => loadOptions(true));
   });
   es.addEventListener('compare', e => { const { id, ended } = JSON.parse(e.data); compare.schedule(); board.schedule(); lazyThreads(); lazyInbox(); if (ended) notifyEnd(id) });
+  if (devices) es.addEventListener('devices', e => devices.update(JSON.parse(e.data)));
   if (machines) es.addEventListener('hosts', e => machines.update(JSON.parse(e.data)));
   es.addEventListener('decisions', () => decisions.onUpdate());
   es.addEventListener('memory', () => memory.onUpdate());
   es.addEventListener('schedules', () => { schedules.onUpdate(); board.schedule(); lazyInbox(); lazyThreads() });
   es.addEventListener('thread.updated', e => { lazyThreads(); lazyStatus(); board.schedule(); const id = JSON.parse(e.data).threadId; if (resuming?.id === id) resuming.changed = true; if (id === S.cur) lazyRefresh(); if (S.flowId) scheduleFlowRefresh() });
   es.addEventListener('progress', () => { lazyStatus(); lazyThreads(); board.schedule() });
-  es.addEventListener('resync', () => { machines?.refresh(); compare.schedule(); board.schedule(); schedules.onUpdate(); reloadItems(); reloadSettings(); lazyThreads(); lazyStatus(); lazyRefresh(); if (S.cur) loadRun(S.cur, S.token); if (S.flowId) scheduleFlowRefresh() });
+  es.addEventListener('resync', () => { machines?.refresh(); devices?.refresh(); compare.schedule(); board.schedule(); schedules.onUpdate(); reloadItems(); reloadSettings(); lazyThreads(); lazyStatus(); lazyRefresh(); if (S.cur) loadRun(S.cur, S.token); if (S.flowId) scheduleFlowRefresh() });
   es.addEventListener('settings', reloadSettings);
   desktop.on('resume', () => es.dispatchEvent(new Event('resync'))); // 电脑睡醒，中间可能漏了更新
   es.addEventListener('quota', () => { lazyStatus(); if (S.cur && S.run?.runs?.[0]?.status === 'error') loadRun(S.cur, S.token) }); // 出错后才查到额度满了，那张卡片也要跟着变
@@ -2939,7 +2964,7 @@ function connect() {
       } catch { }
       return;
     }
-    machines?.refresh(); compare.schedule(); board.schedule(); schedules.onUpdate(); lazyThreads(); syncInbox(); reloadSettings(); if (S.cur) loadRun(S.cur, S.token);
+    machines?.refresh(); devices?.refresh(); compare.schedule(); board.schedule(); schedules.onUpdate(); lazyThreads(); syncInbox(); reloadSettings(); if (S.cur) loadRun(S.cur, S.token);
   });
   es.addEventListener('run', e => {
     lazyInbox();
@@ -3616,6 +3641,7 @@ $('stop-all').onclick = async () => {
 };
 window.addEventListener('focus', markSeen);
 document.addEventListener('visibilitychange', markSeen);
+const devices = desktop.embedded ? null : devicesUi({ api, el });
 const machines = desktop.embedded ? null : hostsUi({ api, el, $ });
 const { openRoles, openAgents, refreshAgents, reload: reloadSettings, optionsChanged, save: saveSetting, open: openSettingsPage } = initSettings(api, $, el, () => {
   $('input').placeholder = normalHint();
@@ -3642,7 +3668,7 @@ const { openRoles, openAgents, refreshAgents, reload: reloadSettings, optionsCha
   if (!id) return;
   if (!providerInfo(id)?.ok) throw new Error('现在还不能聊天，请重新检查。');
   await startWith(id, '');
-}, machines);
+}, machines, devices);
 const arrive = arrivals({ el, api, NAME, PROVIDERS: BUILTINS, onReady: () => loadOptions(true), start: p => { storeLocal('arrived', '1'); if (p) startWith(p, ''); else openNewChat() } });
 const palette = commandPalette({ $, el, api, NAME, enabled: availableMembers, startWith, scope: () => S.filter, inLens,
   projectName, threads: () => [...S.threads, ...comparisons].sort((a, b) => b.updatedAt - a.updatedAt),

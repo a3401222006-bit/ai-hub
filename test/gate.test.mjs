@@ -242,6 +242,21 @@ test('浏览器 Cookie、Origin 和跨站检查，Bearer 拒绝 Origin，禁止�
   }
   assert.equal((await view()).devices.length,2)
 })
+test('远程不能留下长期生效的东西，看和界面偏好照常，本机不受影响',async t=>{
+  const {local,port,hub}=await app(t)
+  const go=(p,method,path,body)=>rawRequest(p,{method,path:'/api/'+path,body,headers:p===port?{...hub.headers,...write}:write})
+  for(const [method,path,body] of [['POST','schedules',{}],['POST','schedules/x/run',{}],['PATCH','schedules/x',{}],['POST','schedules/x/resume',{}],
+    ['POST','memory',{}],['PATCH','memory/x',{}],['POST','memory/x/restore',{}],['POST','bark',{url:'https://example.com'}],['POST','bark/test',{}],
+    ['PATCH','settings',{delegate:true}],['PATCH','settings',{density:'compact',claudePick:'auto'}]]){
+    const r=await go(port,method,path,body)
+    assert.equal(r.status,403,path+r.text)
+    assert.match(r.text,/这个只能在那台电脑上改/)
+  }
+  assert.equal((await go(port,'PATCH','settings',{density:'compact'})).status,200)
+  for(const path of ['settings','schedules'])assert.equal((await go(port,'GET',path)).status,200)
+  assert.equal((await go(port,'GET','settings')).headers['cache-control'],'no-store')
+  assert.equal((await go(local,'PATCH','settings',{delegate:true})).status,200)
+})
 test('本机伪造 base 无效，hub 经独立位置预览，Cookie 不能借预览执行脚本',async t=>{
   const {local,port,hub,browser}=await app(t)
   const id=await waitUntil(async()=>(await rawRequest(port,{path:'/api/threads',headers:hub.headers})).json().threads[0]?.id)

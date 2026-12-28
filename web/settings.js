@@ -18,7 +18,7 @@ const defaults = {
 export const settings = {
   style: Object.hasOwn(styles, root.style) ? root.style : 'claude-dark',
   fontSize: root.fontSize || 'normal', density: root.density || 'comfy',
-  sendKey: 'enter', busyMode: 'steer', autoPick: false, // 没读到设置前不自动选：自动选会把话发给 Jev
+  sendKey: 'enter', busyMode: 'steer', claudePick: 'fixed', autoPick: false, // 没读到设置前不自动选：自动选会把话发给 Jev
   lowQuota: 70, snapshotDays: 30, decisionHint: true, roles: defaults, customRoles: []
 };
 
@@ -115,6 +115,7 @@ export function hint(key, value) {
   }[value];
   if (key === 'sendKey') return value === 'enter' ? 'Shift + Enter 换行。' : 'Enter 换行。';
   if (key === 'snapshotDays') return value ? '过期后，这一轮就不能撤回了。0 表示一直留。' : '一直留，直到你改保留天数。';
+  if (key === 'claudePick') return value === 'auto' ? '简单的给 Sonnet，难的给 Opus。' : '每一句都用 Opus 中档，不看难度。单独选了模型的那句除外。';
   if (key === 'autoPick') return value ? '会把这句话发给 Jev 判断难度，密码和密钥会先遮掉。Jev 连不上时会请 GPT 判断。' : '用各家默认的模型和强度。';
   if (key === 'delegate') return value ? '会多用一点额度，被请的 AI 只能看，不能改。' : 'AI 不会自己找别家帮忙。';
   if (key === 'autoReview') return value ? '会把你的原话、最后的回答和改动发给另一家，密钥会先遮住。' : '改完文件后不会自动发给别家看。';
@@ -128,7 +129,7 @@ export function optionalInstalls(items, ids) {
   const ai = items.filter(i => ids.includes(i.id));
   return new Set(ai.some(i => i.state === 'ok') ? ai.filter(i => i.state === 'bad' && !i.version) : []);
 }
-export function initSettings(api, $, el, changed, show, providers, openMemory, shown, recheck, hosts) {
+export function initSettings(api, $, el, changed, show, providers, openMemory, shown, recheck, hosts, devices) {
   const page = $('settings'), error = el('div', 'alert'), controls = [];
   error.setAttribute('role', 'alert');
   error.hidden = true;
@@ -198,7 +199,7 @@ export function initSettings(api, $, el, changed, show, providers, openMemory, s
         if (q && !detail.hidden) detail.open = true;
         if (!q && expanded.has(detail)) detail.open = expanded.get(detail);
       }
-      link.hidden = box.hidden = rows.every(row => row.hidden);
+      link.hidden = box.hidden = box.dataset.unavailable || rows.every(row => row.hidden);
     }
     if (!q) expanded.clear();
     empty.hidden = sections.some(s => !s.box.hidden);
@@ -420,6 +421,7 @@ export function initSettings(api, $, el, changed, show, providers, openMemory, s
   }
   const models = section('模型和额度');
   field(models, 'autoPick', '新的一句怎么选模型', '', { true: '按难度自动', false: '用各家默认' });
+  field(models, 'claudePick', '自动选时，Claude 用哪一档', '', { fixed: '固定 Opus 中', auto: '按难度' });
   field(models, 'lowQuota', '额度用到多少提醒', '到这条线，额度条变黄，自动选的档降一档，也不再自动请这一家帮忙。');
   const roleSection = section('角色'), roleBox = el('div', 'role-list');
   const addRole = el('button', '', '新建角色'), example = el('select'), undoBox = el('div');
@@ -549,7 +551,15 @@ export function initSettings(api, $, el, changed, show, providers, openMemory, s
   const agents = section('加一家 AI');
   agents.tabIndex = -1;
   const panel = agentPanel({ api, el, agents, recheck });
-  if (hosts) hosts.panel(section('别的机器'));
+  function localPanel(ui, title) {
+    const box = section(title);
+    ui.panel(box, available => {
+      box.dataset.unavailable = available ? '' : '1';
+      filter();
+    });
+  }
+  if (hosts) localPanel(hosts, '别的机器');
+  if (devices) localPanel(devices, '允许别的设备连进来');
   const team = section('协作');
   field(team, 'autoReview', '改了文件自动请别家复核');
   const reviewer = field(team, 'reviewer', '谁来复核', '自动时会选另一家来看这一轮。', { auto: '自动', ...Object.fromEntries(BUILTINS.map(id => [id, names[id]])) });

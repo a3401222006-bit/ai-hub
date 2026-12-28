@@ -11,6 +11,7 @@ import {Chat} from './chat.mjs'
 import {mask} from './mask.mjs'
 import {Remotes} from './remote.mjs'
 import {Gate} from './gate.mjs'
+import {halt} from './halt.mjs'
 
 export async function start({
   port=Number(process.env.AI_HUB_PORT??4777),
@@ -44,7 +45,7 @@ export async function start({
       gate?.close()
       await remotes?.close()
       await chat.close()
-      await worker.terminate()
+      await halt(worker)
       await app.stop()
       const closed=once(server,'close')
       server.close()

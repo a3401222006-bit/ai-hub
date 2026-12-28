@@ -5,6 +5,7 @@ import path from 'node:path'
 import {makeEnv,writeFile,waitUntil} from './helper.mjs'
 import {start} from '../server/main.mjs'
 import {auto,tier} from '../server/auto.mjs'
+import {Chat} from '../server/chat.mjs'
 import {open} from '../server/db.mjs'
 
 const features={difficulty:2.1,stakes:1,kindConfidence:1,difficultyConfidence:1}
@@ -69,6 +70,39 @@ test('只升不降、短句不分类、额度优先但不破安全保底',async 
   assert.equal((await pick(long)).effort,'high')
 })
 
+test('接着聊原应用里的会话：原来用 Opus 就不换成 Sonnet，原来用 Sonnet 照常按难度升',async t=>{
+  const env=isolate(t),db=open(env.home)
+  t.after(()=>{db.close();env.cleanup()})
+  db.exec("INSERT INTO threads(id,machine) VALUES('t','m'); INSERT INTO natives(id,thread_id,provider,origin,native_id,machine,adapter_version) VALUES('n','t','claude','app','x','m',2)")
+  const use=(at,model)=>db.prepare("INSERT INTO usage(key,native_ref,at,model) VALUES(?,'n',?,?)").run('k'+at,at,model)
+  let f={...features,difficulty:1}
+  const chat={db,classify:()=>f,list:async()=>[{id:'opus'},{id:'sonnet'}],settings:{values:{lowQuota:70}}}
+  const pick=async text=>{const {model,effort}=await auto(chat,{threadId:'t',provider:'claude',text});return model+' '+effort}
+  assert.equal(await pick(long),'sonnet medium')
+  use(1,'claude-opus-5-6')
+  assert.equal(await pick(long),'opus low')
+  assert.equal(await pick('继续'),'opus low')
+  f={...features,difficulty:3}
+  assert.equal(await pick(long),'opus high')
+  use(2,'claude-sonnet-5-6')
+  assert.equal(await pick(long),'opus high')
+  f={...features,difficulty:1}
+  assert.equal(await pick(long),'sonnet medium')
+})
+
+test('Claude 固定档：不看难度、不分类、额度紧也不换；别家照旧',async t=>{
+  const env=isolate(t),db=open(env.home)
+  t.after(()=>{db.close();env.cleanup()})
+  db.prepare("INSERT INTO quotas VALUES('q','claude','claude/300m',95,NULL,1,'q')").run()
+  const chat={db,classify:()=>{throw Error('不该分类')},list:async()=>[{id:'opus'}],settings:{values:{lowQuota:70,claudePick:'fixed'}}}
+  const pick=()=>auto(chat,{threadId:'t',provider:'claude',text:long})
+  const r=await pick()
+  assert.deepEqual([r.model,r.effort],['opus','medium'])
+  assert.match(r.pick.reason,/固定/)
+  chat.list=async()=>[]
+  assert.equal((await pick()).model,null)
+})
+
 test('自动轮次遮住密钥，排队到开跑时才判断，手选清空理由，分类失败也能发送',async t=>{
   const env=isolate(t),cwd=path.join(env.root,'work'),seen=[]
   fs.mkdirSync(cwd)
@@ -79,6 +113,7 @@ test('自动轮次遮住密钥，排队到开跑时才判断，手选清空理�
   }
   const app=await start({...env,port:0,cli:{claude:[process.execPath,path.join(import.meta.dirname,'fake-cli.mjs'),'claude']},classify})
   t.after(async()=>{await app.close();env.cleanup()})
+  await fetch(app.url+'/api/settings',{method:'PATCH',headers:{'x-ai-hub':'1'},body:'{"claudePick":"auto"}'}) // 这里测的是按难度选
   const req=async(p,body)=>{
     const r=await fetch(app.url+'/api/'+p,{method:body?'POST':'GET',headers:{'x-ai-hub':'1'},body:JSON.stringify(body)})
     const data=await r.json()
@@ -103,4 +138,14 @@ test('自动轮次遮住密钥，排队到开跑时才判断，手选清空理�
     assert.ok(!JSON.stringify(await req('settings')).includes(s))
   }
   assert.match(seen[0],/已遮住/)
+})
+
+test('Claude 菜单带版本号，取最近真用过的那版，没用过就不写',t=>{
+  const env=isolate(t),db=open(env.home)
+  t.after(()=>{db.close();env.cleanup()})
+  db.exec("INSERT INTO threads(id,machine) VALUES('t','m'); INSERT INTO natives(id,thread_id,provider,origin,native_id,machine,adapter_version) VALUES('n','t','claude','app','x','m',2)")
+  const v=f=>Chat.prototype.version.call({db},f)
+  for(const [at,m] of [[1,'claude-opus-5-5'],[2,'claude-opus-5-6'],[3,'claude-haiku-4-5-20251001'],[4,'claude-sonnet-6']])
+    db.prepare("INSERT INTO usage(key,native_ref,at,model) VALUES(?,'n',?,?)").run('k'+at,at,m)
+  assert.deepEqual(['opus','haiku','sonnet','fable'].map(v),[' 5.6',' 4.5',' 6',''])
 })

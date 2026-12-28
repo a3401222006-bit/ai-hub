@@ -1,10 +1,10 @@
 import { inApp, ask } from './desktop.js';
 
 const said = {
-  off: '没连', checking: '正在看这台机器的情况…', confirm: '要先装点东西', installing: '正在装，头一次要几分钟…',
+  pairing: '等那边同意', off: '没连', checking: '正在看这台机器的情况…', confirm: '要先装点东西', installing: '正在装，头一次要几分钟…',
   starting: '正在把那边的后台叫起来…', connected: '连上了', retrying: '断了，正在重连…', error: '没连上'
 };
-const busy = ['checking', 'installing', 'starting', 'retrying'];
+const busy = ['pairing', 'checking', 'installing', 'starting', 'retrying'];
 
 // 别的机器：设置里管理，左上角切换。那台机器的界面整页嵌进来，它碰不到这边的窗口和文件。
 export function hostsUi({ api, el, $ }) {
@@ -43,7 +43,10 @@ export function hostsUi({ api, el, $ }) {
       row.append(copy);
       if (inApp) row.append(button('打开终端', async () => ask('terminal', {}), h.name, note));
     }
-    if (h.state === 'confirm') {
+    if (h.state === 'pairing') {
+      box.append(el('strong', 'pair-code', h.code), el('p', '', '到那台电脑上核对，点同意'));
+      row.append(act('算了', 'disconnect'));
+    } else if (h.state === 'confirm') {
       box.append(el('p', '', '要在「' + h.name + '」的 ~/.ai-hub-remote 文件夹里放一份总管的后台（约 2 MB）' +
         (h.need?.node ? '，再从 nodejs.org 下载官方的 Node 24（约 50 MB，会核对校验值）' : '') + '。别的地方不动，不用管理员权限；不想要了删掉这个文件夹就行。'));
       row.append(act('装上并连接', 'connect', { install: true }), act('先不装', 'disconnect'));
@@ -61,36 +64,57 @@ export function hostsUi({ api, el, $ }) {
     node.dataset.state = h.state; head.append(state);
     const d = detail(h);
     if (!busy.includes(h.state) && h.state !== 'confirm') {
-      if (h.state === 'connected') d.row.append(button('停掉那边的后台', async () => {
+      if (h.kind !== 'hub' && h.state === 'connected') d.row.append(button('停掉那边的后台', async () => {
         if (confirm('停掉「' + h.name + '」上的总管后台？那边正在干的活会一起停下。')) await post(h.id, 'stop');
       }, h.name, d.note));
       d.row.append(button('移除', async () => {
-        if (confirm('从名单里移除「' + h.name + '」？那边的后台和文件都不动。')) await post(h.id, 'remove');
+        if (confirm(h.kind === 'hub' ? '从名单里移除「' + h.name + '」？下次要重新添加。' : '从名单里移除「' + h.name + '」？那边的后台和文件都不动。')) await post(h.id, 'remove');
       }, h.name, d.note));
     }
     node.append(head, el('small', '', h.target + (h.port ? '，端口 ' + h.port : '')), d.box);
     return node;
   }
-  function panel(section) {
+  let available = false, visibility;
+  function panel(section, visible) {
+    visibility = visible;
+    visible(available);
     const box = el('div', 'preference agent-list'), cards = el('div'), form = el('form', 'host-form'), note = el('p', 'host-note');
     note.setAttribute('role', 'status'); cards.setAttribute('aria-live', 'polite');
+    const kind = el('select'), tip = el('p', 'host-tip');
+    kind.setAttribute('aria-label', '连接方式');
+    for (const [value, title] of [['hub', '另一台装了 AI 总管的电脑（Tailscale）'], ['ssh', 'Mac 或 Linux（SSH）']]) {
+      const option = el('option', '', title);
+      option.value = value; kind.append(option);
+    }
     const input = (label, hint, required) => {
       const wrap = el('label', '', label), i = el('input'); i.placeholder = hint; i.required = !!required; i.autocomplete = 'off'; i.spellcheck = false; wrap.append(i); form.append(wrap); return i;
     };
     const target = input('地址', '用户名@地址', true), name = input('名字', '比如 Mac'), port = input('端口', '22'), add = el('button', '', '加上并连接');
     port.inputMode = 'numeric'; name.maxLength = 20; form.append(add);
+    kind.onchange = () => {
+      const hub = kind.value === 'hub';
+      port.parentNode.hidden = hub;
+      target.placeholder = hub ? '100.开头的地址' : '用户名@地址';
+      tip.textContent = hub ? '在那台电脑的设置里点「添加设备」，填入那里显示的 100 开头的地址。' : '那台机器要先能用 SSH 密钥登录。Mac 在「系统设置 → 通用 → 共享」里打开「远程登录」。';
+    };
+    kind.onchange();
     form.onsubmit = async e => {
       e.preventDefault(); add.disabled = true; note.textContent = '';
       try {
         const old = new Set(hosts.map(h => h.id));
-        await post('', '', { target: target.value.trim(), ...name.value.trim() && { name: name.value.trim() }, ...port.value.trim() && { port: Number(port.value) } });
+        const data = { target: target.value.trim() };
+        if (kind.value === 'hub') {
+          data.kind = 'hub';
+          data.target = data.target.replace(/:4790$/, '');
+        } else if (port.value.trim()) data.port = Number(port.value);
+        if (name.value.trim()) data.name = name.value.trim();
+        await post('', '', data);
         form.reset();
         const h = hosts.find(h => !old.has(h.id));
         if (h) await post(h.id, 'connect');
       } catch (e) { note.textContent = e.data?.message || '没加上，请再试一次。' } finally { add.disabled = false }
     };
-    box.append(el('p', '', '让 AI 在另一台 Mac 或 Linux 上干活，在这里看、在这里聊。用的是那台机器上装好的 AI 和登录，关掉这边它也会接着干。'),
-      el('p', 'host-tip', '那台机器要先能用 SSH 密钥登录。Mac 在「系统设置 → 通用 → 共享」里打开「远程登录」。'), cards, form, note);
+    box.append(cards, kind, tip, form, note);
     section.append(box); panels.add(cards); draw();
   }
   function show(id) {
@@ -142,8 +166,15 @@ export function hostsUi({ api, el, $ }) {
     wait.hidden = !!live;
     if (!live) wait.replaceChildren(el('h2', '', h.name), el('p', 'host-state', said[h.state]), detail(h).box);
   }
-  function update(v) { hosts = v?.hosts || []; draw() }
-  const refresh = () => api('/api/hosts').then(update).catch(() => {});
+  function update(v) { if (!available) visibility?.(available = true); hosts = v?.hosts || []; draw() }
+  const refresh = () => api('/api/hosts').then(update).catch(e => {
+    if (e.status === 403) { available = false; visibility?.(false); hosts = []; draw() }
+  });
+  function poke() {
+    for (const h of hosts) if (h.kind === 'hub') api('/api/hosts/' + h.id + '/poke', {}, 'POST').catch(() => {});
+  }
+  document.addEventListener('visibilitychange', () => { if (!document.hidden) poke() });
+  window.addEventListener('online', poke);
   refresh();
   return { panel, update, refresh, home: () => show(null), away: () => !!current };
 }

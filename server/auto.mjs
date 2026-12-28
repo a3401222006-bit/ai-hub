@@ -69,10 +69,19 @@ async function judge(chat,r,task){
   return [mine,'，本地规则估的']
 }
 
-async function choose(chat,{provider:id,text},last){
+// 用户 2026-12-29 定：Claude 固定这一档，不按难度换
+const fixed={model:'opus',effort:'medium'}
+const offers=async(chat,id,model)=>(await (chat.cached?chat.cached(id):chat.list(id))).some(m=>m.id===model)
+const missing=()=>({model:null,effort:null,pick:{reason:'找不到选中的模型，用默认模型'}})
+async function choose(chat,{provider:id,text,threadId},last){
+  if(id==='claude'&&chat.settings.values.claudePick==='fixed')
+    return await offers(chat,id,fixed.model)?{...fixed,pick:{reason:'Claude 固定用 Opus 中档，设置里可以改成按难度选'}}:missing()
+  const {model:native,effort}=!last&&chat.db.prepare('SELECT u.model,u.effort FROM usage u JOIN natives n ON n.id=u.native_ref WHERE n.thread_id=? AND n.provider=? ORDER BY u.at DESC LIMIT 1').get(threadId,id)||{}
   const r=id==='claude'&&chat.classify?null:await router()
   const table=(id==='claude'?claude:id==='codex'?r.ROUTES:r.GEMINI_ROUTES)??[]
   const rank=x=>!x?-1:table.findIndex(t=>t.model===x.model&&(t.effort??null)===x.effort)
+  // 在原应用里聊开的会话，总管没派过活：看它原来用什么模型，别接过来就换成便宜的，还要重读一遍上文
+  if(!last&&native)last=table.find(t=>native===t.model&&(!effort||effort===t.effort)||native.includes('-'+t.model+'-'))
   const prev=rank(last)
   let choice,reason,stakes,cut=false
   if(prev>=0&&Array.from(text.trim()).length<12){
@@ -98,8 +107,7 @@ async function choose(chat,{provider:id,text},last){
     cut=true
     reason='额度已用 '+Math.round(pct)+'%，降一档'
   }
-  if(!(await (chat.cached?chat.cached(id):chat.list(id))).some(m=>m.id===choice.model))
-    return {model:null,effort:null,pick:{reason:'找不到选中的模型，用默认模型'}}
+  if(!await offers(chat,id,choice.model))return missing()
   return {model:choice.model,effort:choice.effort??null,pick:{reason,stakes,...cut&&{cut}}}
 }
 

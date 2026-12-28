@@ -40,7 +40,7 @@ export function initComposer({ $, el, NAME, leftOf, openSettings }) {
       pop.replaceChildren(...nodes);
     },
     model(pop) {
-      const nodes = [...model.options].map(o => item(o.text.replace(/^默认模型$/, '默认'), MODEL_NOTE[o.value], o.value === model.value, () => {
+      const nodes = [...model.options].map(o => item(o.text.replace(/^默认模型$/, '默认'), o.dataset.note || MODEL_NOTE[o.value], o.value === model.value, () => {
         set(model, o.value);
         if (effort.hidden) return done(pop);
         drawn.model(pop); pop.querySelector('.pick-seg button[aria-pressed=true]')?.focus(); // 还能选强度，先别关

@@ -92,7 +92,7 @@ const choices={
   roles:[roles],customRoles:[[]],
   style:['claude-dark','claude-light','kanagawa','catppuccin','rose-pine','tokyonight','terminal','rack','chart','day'],
   fontSize:['normal','small','large','xlarge'],density:['comfy','compact'],sendKey:['enter','ctrl-enter'],
-  busyMode:['steer','queue','interrupt'],autoPick:[true,false],lowQuota:[70],snapshotDays:[30],
+  busyMode:['steer','queue','interrupt'],autoPick:[true,false],claudePick:['fixed','auto'],lowQuota:[70],snapshotDays:[30],
   notify:[false,true],delegate:[false,true],autoReview:[false,true],reviewer:['auto'],
   decisionHint:[true,false]
 }

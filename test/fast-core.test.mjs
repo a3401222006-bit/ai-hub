@@ -150,6 +150,7 @@ test('自动选档：选完才 warm（带上选中的模型），选档不再等
   routerEnv(t,stubRouter)
   const ctx=await rig(t,{takeDelay:200})
   ctx.chat.cmd=id=>{if(id==='codex')throw Error('不该问 GPT');return ['fake']}
+  ctx.chat.settings.patch({claudePick:'auto'}) // 这里测的是按难度选
   ctx.chat.list=async()=>[{id:'opus'},{id:'sonnet'},{id:'haiku'}]
   const t0=Date.now()
   const r=await ctx.req('chats',{provider:'claude',cwd:ctx.cwd,auto:true,text:'把我的密码改掉并部署到线上，改完告诉我'})

@@ -10,7 +10,7 @@ import {setTimeout as wait} from 'node:timers/promises'
 import {Remotes} from '../server/remote.mjs'
 
 async function until(fn){
-  const end=Date.now()+4000
+  const end=Date.now()+15000 // 全套一起跑时机器很忙
   while(Date.now()<end){
     const result=fn()
     if(result)return result

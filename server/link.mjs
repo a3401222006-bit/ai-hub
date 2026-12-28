@@ -115,7 +115,16 @@ export class Link{
     return (this.r.allow??tail)(ip)?ip:fail(outside)
   }
   deadline(){
-    return AbortSignal.any([this.signal,AbortSignal.timeout(this.r.timeout??5000)])
+    // 不用 AbortSignal.any 加 timeout：Node 24.16 上高负载时会让整个进程崩掉（V8 致命错误，压测 12 次崩 5 次）。
+    const task=new AbortController(),stop=()=>{
+      clearTimeout(timer)
+      this.signal.removeEventListener('abort',stop)
+      task.abort()
+    }
+    const timer=setTimeout(stop,this.r.timeout??5000).unref()
+    if(this.signal.aborted)stop()
+    else this.signal.addEventListener('abort',stop)
+    return task.signal
   }
   async call(path,data,signal=this.deadline()){
     signal.throwIfAborted()
@@ -139,7 +148,7 @@ export class Link{
   }
   async hello(){
     const signal=this.deadline()
-    await this.resolve(signal)
+    this.checkLocal()
     const {status,data}=await this.call('/gate/hello',null,signal)
     if(status===401)return false
     if(!data?.hub||!data.ok)throw Error()
@@ -161,11 +170,30 @@ export class Link{
       if(!result?.ok||result.id!==id||typeof result.token!=='string'||!key.test(result.token))break
       this.signal.throwIfAborted()
       this.auth=id+'.'+result.token
-      this.h.saving=save(this.r.home,this.id,this.auth)
+      // 连地址一起存：以后只连配对时那台，名字被解析到别处也不会把凭证送过去
+      this.h.saving=save(this.r.home,this.id,this.auth+'@'+this.ip)
       try{await this.h.saving}catch{fail('保存设备凭证失败。')}finally{this.h.saving=null}
       return
     }
     fail('配对被拒绝或已过期，请重新申请。')
+  }
+  async listen(tries=3){
+    await this.r.reserve(this.h,this.signal)
+    this.signal.throwIfAborted()
+    try{
+      for(let slot=0;slot<=8;slot++){
+        const server=http.createServer((req,res)=>this.forward(req,res,slot))
+        this.servers.push(server)
+        server.listen({host:local,port:this.h.base+slot,signal:this.signal})
+        await once(server,'listening',{signal:this.signal})
+      }
+    }catch(e){
+      if(e.code!=='EADDRINUSE')throw e
+      // 看的时候空着，去占时被别的程序抢了：换一组
+      for(const server of this.servers.splice(0))if(server.listening)server.close()
+      if(tries<=1)fail('本机的端口都被占着，请重启总管再试。')
+      return this.listen(tries-1)
+    }
   }
   async connect(){
     try{
@@ -175,8 +203,9 @@ export class Link{
       try{this.auth=await load(this.r.home,this.id)}catch{fail('读取设备凭证失败，请重新配对。')}
       this.signal.throwIfAborted()
       if(this.auth){
-        const [id,token,extra]=this.auth.split('.')
-        if(extra!==undefined||!device.test(id)||!key.test(token))this.auth=null
+        const [auth,ip]=this.auth.split('@'),[id,token,extra]=auth.split('.')
+        this.auth=extra===undefined&&device.test(id)&&key.test(token)&&isIPv4(ip)?auth:null
+        if(this.auth)this.ip=this.trusted(ip)
       }
       if(!this.auth)await this.resolve()
       if(!this.auth||!await this.hello()){
@@ -185,19 +214,13 @@ export class Link{
         await this.pair()
       }
       this.signal.throwIfAborted()
-      await this.r.reserve(this.h,this.signal)
-      this.signal.throwIfAborted()
-      for(let slot=0;slot<=8;slot++){
-        const server=http.createServer((req,res)=>this.forward(req,res,slot))
-        this.servers.push(server)
-        server.listen({host:local,port:this.h.base+slot,signal:this.signal})
-        await once(server,'listening',{signal:this.signal})
-      }
+      await this.listen()
       this.signal.throwIfAborted()
       this.connected()
     }catch(e){this.error(message(e))}
   }
   connected(){
+    this.signal.throwIfAborted()
     this.misses=0
     this.r.change(this.h,'connected')
     this.timer=setTimeout(()=>this.poke(),this.r.beat)

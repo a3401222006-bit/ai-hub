@@ -118,11 +118,11 @@ export class Preview{
       else void this.end(old)
     }
     entry.slot=slot
+    entry.fresh=true
     if(!this.sockets){
       entry.server.listen(0,'127.0.0.1')
       return once(entry.server,'listening')
     }
-    entry.fresh=true
     const file=process.platform==='win32'?this.sockets+slot:path.join(this.sockets,'p'+slot+'.sock')
     if(process.platform!=='win32')fs.rmSync(file,{force:true})
     entry.server.listen(file)

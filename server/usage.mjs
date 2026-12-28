@@ -1,6 +1,7 @@
 import fs from 'node:fs'
 import path from 'node:path'
 import {DatabaseSync} from 'node:sqlite'
+import {halt} from './halt.mjs'
 import {Worker,parentPort,workerData} from 'node:worker_threads'
 import {tx} from './db.mjs'
 
@@ -253,6 +254,7 @@ if(workerData?.usageFile){
   const db=new DatabaseSync(workerData.usageFile,{readOnly:true})
   const read=reader(db)
   parentPort.on('message',args=>{
+    if(args==='stop'){db.close();process.exit()}
     try{parentPort.postMessage({data:read(args)})}
     catch(e){parentPort.postMessage({error:e.message})}
   })
@@ -287,5 +289,5 @@ export function usageApi(db){
       me.worker.postMessage(args)
     })
   }
-  return {query,stop(){stopped=true;return current?.worker.terminate()}}
+  return {query,stop(){stopped=true;return halt(current?.worker)}}
 }

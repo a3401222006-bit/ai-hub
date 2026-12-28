@@ -192,7 +192,7 @@ export class Gate{
       if(!this.devices.some(d=>d.id===id))return [404,{}]
       if(!this.save(this.on,this.devices.filter(d=>d.id!==id)))return [500,{message:'设备名单保存失败。'}]
       this.saved.delete(id)
-      for(const [socket,device] of this.active)if(device===id)socket.destroy()
+      for(const [socket,ids] of this.active)if(ids.has(id))socket.destroy()
     }else if(action==='approve'||action==='deny'){
       const p=this.pending.get(id)
       if(!p)return [404,{}]
@@ -267,8 +267,11 @@ export class Gate{
       if(/^\/(?:api|gate)(?:\/|$)/i.test(pathname)&&['cross-site','same-site'].includes(h['sec-fetch-site']))return json(res,403)
     }
     const socket=req.socket
-    if(!this.active.has(socket))socket.once('close',()=>this.active.delete(socket))
-    this.active.set(socket,id)
+    if(!this.active.has(socket)){
+      this.active.set(socket,new Set())
+      socket.once('close',()=>this.active.delete(socket))
+    }
+    this.active.get(socket).add(id) // 一条连接可能被几台先后用过，移除哪台都要断
     // 静态资源会一起到，避免每张图都重写名单、推送事件。
     d.lastAt=this.now()
     if(!this.saved.has(id)||d.lastAt-this.saved.get(id)>=minute){
@@ -299,6 +302,7 @@ export class Gate{
     if(!port)return json(res,502)
     const upstream=http.request({host:'127.0.0.1',port,path:url,method,headers,agent:false},reply=>{
       delete reply.headers['set-cookie']
+      if(/^\/api\//i.test(pathname))reply.headers['cache-control']='no-store' // 移除设备后，对面不该还能从缓存里翻出来
       res.writeHead(reply.statusCode,reply.headers)
       res.flushHeaders()
       reply.on('error',()=>res.destroy())

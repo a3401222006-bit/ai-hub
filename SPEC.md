@@ -86,6 +86,7 @@ server/main.mjs（启动、打印网址，不自动开浏览器；`export async 
 | sendKey | enter, ctrl-enter |
 | busyMode | steer, queue, interrupt（AI 正忙时发送的默认方式） |
 | autoPick | true, false（新选择器的默认是不是「自动」） |
+| claudePick | `fixed`（自动选档时 Claude 固定 Opus / medium，不分类、不降档；用户 2026-12-29 定）/ `auto`（按难度） |
 | lowQuota | 70（50–95 的整数：额度条变黄、自动选档开始降档的线） |
 | snapshotDays | 30（0=一直留，或 1–365 的整数） |
 
@@ -602,12 +603,14 @@ nextAt 四种规则（跨月、跨年、周几、夏令时两头；用注入的�
 - 移除一台或关掉开关：它的连接（含 SSE）当场断开，凭证作废。
 - hub 用 `Authorization: Bearer <id>.<凭证>`，带 Origin 的一律拒绝。browser 用 Cookie：非 GET 必须有 `x-ai-hub: 1` 且 Origin 等于自己的地址；`sec-fetch-site` 是 cross-site / same-site 的 API 请求拒绝。
 - 不许远程做的（403，「这个只能在那台电脑上改」）：`/api/quit`、`/api/hello`、`/api/devices*`、`/api/hosts*`、`/api/open`（会动那台电脑的窗口）、`/api/agents` 的所有写操作（加 AI = 指定要运行的程序，还有密钥）。用规整过的路径判断，并且只转发规整过的路径。
+- 远程也不许改会一直留着的东西：定时任务、记忆、手机通知，设置里只放行界面偏好（主题、字号、疏密、发送键、左栏）。在 `http.mjs` 里统一拦。聊天、停止、存文件、撤回照常。
+- 已知的限制：手机的 Cookie 按地址走，同一个 Tailscale 地址上别的端口也会收到；AI 本身能改文件，移除设备不会撤回它已经让 AI 做的事。
 - 只转发白名单里的请求头：accept、content-type、content-length、range、last-event-id、x-ai-hub、if-none-match；去掉回来的 set-cookie。请求体、回复、SSE 都用流，不攒在内存里；任一边断开，另一边跟着断。
 - 文件预览：每个预览文件夹是本机的一个随机端口。给它们编 1–8 的位置，hub 设备请求 `/preview/<位置>/…` 时转到那个端口。hub 带 `x-ai-hub-base`（合法的端口段）时，后台给的预览地址写成 `http://127.0.0.1:<base+位置>/…`。预览里是项目自己的网页，可能有恶意脚本：用 Cookie 来的请求一律不给 `/preview/`（同一个来源会借 Cookie 操作电脑），只有带 Bearer 的 hub 能用，在对面落到单独的端口。browser 第一版不支持预览，给一句说明。
 - 界面接口（只在本机）：`GET /api/devices`、`POST /api/devices {on}`、`POST /api/devices/<id>/approve|deny|remove`，变化时推 `devices` 事件。
 
 ### 去连的那台（`server/link.mjs`，挂在 Remotes 里，hosts.json 的一行加 `kind:'hub'`）
-- 填 Tailscale 地址（IP 或名字）。复用现有的端口段（base～base+8）、左上角切换和 iframe。
+- 填 Tailscale 地址（IP 或名字）。名字只在配对时解析一次，之后只连配对时的那个 IP，而且必须在 100.64.0.0/10。复用现有的端口段（base～base+8）、左上角切换和 iframe。
 - 本机 base 端口开一个代理，和总管后台同样严格地查 Host、Origin、sec-fetch-site，再带凭证转给对面；base+1～8 转 `/preview/<位置>/`。回来的 CSP 里 frame-ancestors 换成本机总管的地址。
 - 状态：checking → pairing（显示 6 位数，等对面同意）→ connected；断了 retrying 自动重连（沿用现有间隔）。隧道每 15 秒敲一下 `/gate/hello`，连着 3 次没回应就把手里所有连接断掉重连（睡眠、换网络会留下半开的死连接）；窗口重新可见时马上敲一次。凭证被移除：回到没配对，请用户重新配对，不自动重试。凭证存在本机钥匙文件里（keys.mjs），不进日志和界面。
 - 连不上要说清：这台没有 Tailscale 地址 →「这台电脑的 Tailscale 没连上」；拒绝连接 →「那台电脑开着，但总管没开，或没打开允许连接」；超时 →「那台电脑没响应：可能睡了、关机，或它的 Tailscale 没连上」。
