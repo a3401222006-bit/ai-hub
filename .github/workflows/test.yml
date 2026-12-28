@@ -23,6 +23,8 @@ jobs:
           node-version: 24
       - name: 测试
         run: node --no-warnings --test --test-reporter=spec test/*.test.mjs
+        env:
+          TMPDIR: ${{ runner.temp }} # Mac 默认的临时目录在链接后面，总管不收链接
   linux:
     runs-on: ubuntu-latest
     timeout-minutes: 15
