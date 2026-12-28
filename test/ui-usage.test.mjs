@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import {compact,modelName,ticks,linePath,dayName} from '../web/usage-fmt.js'
+import {compact,modelName,ticks,linePath,midnights,dayName} from '../web/usage-fmt.js'
 
 test('小数字留全，大数字用万和亿',()=>{
   assert.equal(compact(1234),'1,234')
@@ -26,6 +26,8 @@ test('每段额度各起一笔',()=>{
   const point=(at,usedPct)=>({at,usedPct})
   assert.equal(linePath([[point(0,10),point(5,90)],[point(10,2)]],0,10),'M0.00 90L150.00 10M300.00 98L300.00 98')
   assert.equal(linePath([],0,10),'')
+  const marks=midnights(+new Date(2026,11,29,12),+new Date(2027,0,2,12))
+  assert.deepEqual(marks.map(m=>[m.x,m.label]),[[12.5,'12/30'],[37.5,'31'],[62.5,'1/1'],[87.5,'2']])
 })
 test('日期说人话',()=>{
   const now=new Date(2026,11,27,3)

@@ -19,6 +19,15 @@ export function linePath(segments, start, end) {
   // 只有一个读数的段也补一笔，靠圆头显示成一个点。
   return segments.map(points => 'M' + at(points[0]) + points.slice(points.length > 1 ? 1 : 0).map(p => 'L' + at(p)).join('')).join('');
 }
+// 这段时间里每天零点在横轴上的位置（0–100）和日期；头一个和每月 1 号带月份
+export function midnights(start, end) {
+  const d = new Date(start), out = [];
+  for (let i = 1; ; i++) {
+    const at = new Date(d.getFullYear(), d.getMonth(), d.getDate() + i);
+    if (at >= end) return out;
+    out.push({ x: 100 * (at - start) / (end - start), label: (!out.length || at.getDate() === 1 ? at.getMonth() + 1 + '/' : '') + at.getDate() });
+  }
+}
 export function dayName(day, now = new Date()) {
   const [y, m, d] = day.split('-').map(Number), date = new Date(y, m - 1, d);
   const gap = Math.round((new Date(now.getFullYear(), now.getMonth(), now.getDate()) - date) / 86400000);

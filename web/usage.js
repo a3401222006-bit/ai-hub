@@ -1,6 +1,6 @@
 import { BUILTINS } from './roster.js';
 const emptyDay = { new: 0, out: 0, cache: 0, replies: 0 };
-import { compact, modelName, ticks, linePath, dayName } from './usage-fmt.js';
+import { compact, modelName, ticks, linePath, midnights, dayName } from './usage-fmt.js';
 import { reading, when, meterOf, meterCard } from './quota.js';
 import { face } from './faces.js';
 
@@ -90,9 +90,17 @@ export function usagePage({ $, el, api, NAME, PROVIDERS, shown = () => PROVIDERS
         const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
         svg.setAttribute('viewBox', '0 0 300 100'); svg.setAttribute('preserveAspectRatio', 'none');
         const line = document.createElementNS(svg.namespaceURI, 'path');
+        const grid = document.createElementNS(svg.namespaceURI, 'path'), days = midnights(start, now);
+        grid.setAttribute('class', 'u-grid');
+        grid.setAttribute('d', [0, 25, 50, 75, 100].map(y => 'M0 ' + y + 'H300').join('') + days.map(m => 'M' + (m.x * 3).toFixed(2) + ' 0V100').join(''));
+        const chart = el('div', 'u-line'), marks = el('div', 'u-marks'), dates = el('div', 'u-dates');
+        for (const n of [100, 50, 0]) marks.append(el('span', '', n + '%'));
+        for (const m of days) if (m.x < 95) { const s = el('span', '', m.label); s.style.left = m.x + '%'; dates.append(s) }
+        marks.setAttribute('aria-hidden', 'true'); dates.setAttribute('aria-hidden', 'true'); svg.setAttribute('aria-hidden', 'true');
+        svg.append(grid); chart.append(marks, svg, dates);
         line.setAttribute('d', linePath(segments.map(s => s.map(r => ({ ...r, usedPct: 100 - r.usedPct }))), start, now)); svg.append(line);
         const d = new Date(since);
-        card.append(svg, el('small', '', since > start + 86400000 ? '每周还剩多少，从 ' + (d.getMonth() + 1) + '月' + d.getDate() + '日 开始记' : '近 7 天，每周额度还剩多少'));
+        card.append(chart, el('small', '', since > start + 86400000 ? '每周还剩多少，从 ' + (d.getMonth() + 1) + '月' + d.getDate() + '日 开始记' : '近 7 天，每周额度还剩多少'));
       } else card.append(el('small', '', '还没有每周额度记录'));
       cards.append(card);
     }
