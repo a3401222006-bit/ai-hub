@@ -16,7 +16,7 @@ export async function start({
   port=Number(process.env.AI_HUB_PORT??4777),
   home=process.env.AI_HUB_HOME||path.join(os.homedir(),'.ai-hub'),
   sourceHome=process.env.AI_HUB_SOURCE_HOME||os.homedir(),
-  ssh,parents,gate:options,socket=process.env.AI_HUB_SOCKET, // 在远程机器上：不开端口，只听这个文件，由 SSH 接回去
+  ssh,parents,gate:options,link,socket=process.env.AI_HUB_SOCKET, // 在远程机器上：不开端口，只听这个文件，由 SSH 接回去
   classify,cli,now,minuteMs,lockMs=8000 // 测试用：{claude:[程序,...参数],…}
 }={}){
   // 同一份数据只许一个后台：第二个会把第一个正在干的活记成失败，定时任务也会跑两遍。进程没了锁自动放开
@@ -26,7 +26,7 @@ export async function start({
   const db=open(home)
   const chat=new Chat(db,{home,sourceHome,cli,classify,now,minuteMs})
   let server
-  const remotes=socket?null:new Remotes({home,ssh,root:path.dirname(import.meta.dirname),port:()=>server.address()?.port})
+  const remotes=socket?null:new Remotes({home,ssh,...link,root:path.dirname(import.meta.dirname),port:()=>server.address()?.port})
   const gate=socket?null:new Gate({home,hub:()=>server.address()?.port,version:process.env.AI_HUB_VERSION,...options})
   const app=api(db,chat,home,{remotes,gate,socket,parents,version:process.env.AI_HUB_VERSION})
   server=createServer(app.handle)

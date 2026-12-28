@@ -27,7 +27,10 @@ for(const flag of ['config','legacy'])test('模型、只读、恢复和工具 '+
   assert.deepEqual(await acp.models(o),[{id:'one',name:'One',efforts:[]}])
   assert.match(await o.ask({text:'tool',readOnly:true,model:'one'}),/^plan/)
   assert.match(await o.ask({text:'tool'}),/^code/)
-  assert.equal(fs.readFileSync(path.join(o.cwd,'permissions'),'utf8'),'noonce')
+  // 假命令行收到答复后才写文件，可能比这一轮结束还晚
+  const said=()=>fs.readFileSync(path.join(o.cwd,'permissions'),'utf8')
+  for(let i=0;i<100&&said()!=='noonce';i++)await new Promise(r=>setTimeout(r,20))
+  assert.equal(said(),'noonce')
   assert.equal(o.read().rows.find(x=>x.type==='result').output,'ok')
   assert.equal(o.read().rows.find(x=>x.type==='usage').input,10)
   await acp.release(o)

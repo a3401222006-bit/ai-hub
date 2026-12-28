@@ -9,18 +9,23 @@ import {setTimeout as wait} from 'node:timers/promises'
 import {onPath} from './cli.mjs'
 import {mask} from './mask.mjs'
 import {HubError} from './snapshot.mjs'
+import {Link,validTarget} from './link.mjs'
+import {drop} from './keys.mjs'
 
 const bad=m=>new HubError(400,'bad_host',m)
 const hex=()=>randomBytes(6).toString('hex')
 const versionId=/^[a-f0-9]{12}$/
 const validBase=n=>Number.isInteger(n)&&n>=4810&&n<=65520&&n%10===0
-function fields({target,name,port}){
-  if(typeof target!=='string'||!/^[A-Za-z0-9_][A-Za-z0-9_.@:%+-]{0,199}$/.test(target))throw bad('请填 SSH 别名或 用户名@主机名。')
+function fields({kind='ssh',target,name,port}){
+  if(kind==='hub'){
+    if(!validTarget(target))throw bad('请填 Tailscale 的 IPv4 地址或主机名。')
+    port=null
+  }else if(kind!=='ssh'||typeof target!=='string'||!/^[A-Za-z0-9_][A-Za-z0-9_.@:%+-]{0,199}$/.test(target))throw bad('请填 SSH 别名或 用户名@主机名。')
   if(name===undefined)name=target.slice(0,20)
   if(typeof name!=='string'||!name.trim()||[...name].length>20||/[\r\n\u2028\u2029]/.test(name))throw bad('名字要写 1～20 个字，不能换行。')
   if(port==null||port==='')port=null
   else if(!Number.isInteger(port)||port<1||port>65535)throw bad('端口要填 1～65535 的整数。')
-  return {name,target,port}
+  return {kind,name,target,port}
 }
 function client(){
   if(process.platform!=='win32')return onPath('ssh')
@@ -190,7 +195,7 @@ async function available(base){
   }catch{return false}
   finally{for(const s of servers)s.close()}
 }
-const idle=()=>({state:'off',message:'',fix:'',need:null,outdated:false})
+const idle=()=>({state:'off',code:undefined,message:'',fix:'',need:null,outdated:false})
 const options=['-T',...['BatchMode=yes','ConnectTimeout=15','ServerAliveInterval=15','ServerAliveCountMax=3','ForwardAgent=no','ForwardX11=no','PermitLocalCommand=no','ControlMaster=no','ControlPath=none','RemoteCommand=none','RequestTTY=no'].flatMap(x=>['-o',x])]
 const local=base=>'http://127.0.0.1:'+base+'/'
 const broken=()=>new HubError(500,'bad_hosts','机器名单读不出来，请先修好 hosts.json。')
@@ -202,8 +207,8 @@ function read(file){
   throw broken()
 }
 export class Remotes{
-  constructor({home,root,port=()=>0,emit=()=>{},ssh,spawn:run=spawn,delays=[1000,2000,5000,10000,30000],beat=15000}){
-    Object.assign(this,{root,port,emit,ssh,run,delays,beat})
+  constructor({home,root,port=()=>0,emit=()=>{},ssh,spawn:run=spawn,delays=[1000,2000,5000,10000,30000],beat=15000,addresses,allow,pollMs,timeout}){
+    Object.assign(this,{home,root,port,emit,ssh,run,delays,beat,addresses,allow,pollMs,timeout})
     this.file=path.join(home,'hosts.json')
     this.usedFile=path.join(home,'host-ports.json')
     try{this.used=JSON.parse(fs.readFileSync(this.usedFile,'utf8'))}catch{}
@@ -223,13 +228,13 @@ export class Remotes{
     }
   }
   view(){
-    return {hosts:Array.from(this.hosts.values(),({id,name,target,port,state,message,fix,need,base,outdated})=>({
-      id,name,target,port,state,message,fix,need:need&&{...need},url:state==='connected'?local(base):'',outdated
+    return {hosts:Array.from(this.hosts.values(),({id,kind,name,target,port,state,code,message,fix,need,base,outdated})=>({
+      id,kind,name,target,port,state,...state==='pairing'&&{code},message,fix,need:need&&{...need},url:state==='connected'?local(base):'',outdated
     }))}
   }
   save(){
     read(this.file)
-    const rows=Array.from(this.hosts.values(),({id,name,target,port,base,installed})=>({id,name,target,port,base,installed}))
+    const rows=Array.from(this.hosts.values(),({id,kind,name,target,port,base,installed})=>({id,kind,name,target,port,base,installed}))
     const tmp=this.file+'.'+hex()
     try{
       fs.mkdirSync(path.dirname(this.file),{recursive:true})
@@ -290,19 +295,28 @@ export class Remotes{
     }
     const h=this.hosts.get(id)
     if(!h)throw new HubError(404,'no_host','找不到这台机器。')
-    if(!['connect','disconnect','stop','remove'].includes(action))throw bad('不认识这个操作。')
+    if(action==='poke'){
+      if(h.kind==='hub'&&h.state==='connected')h.task?.poke()
+      return [200,this.view()]
+    }
+    if(!['connect','disconnect','stop','remove'].includes(action)||action==='stop'&&h.kind==='hub')throw bad('不认识这个操作。')
     if(action==='connect'&&h.task)return [202,this.view()]
     h.task?.abort()
     h.task=null
     if(action==='remove'){
+      if(h.kind==='hub'){
+        if(h.saving)await h.saving.catch(()=>{})
+        try{drop(this.home,'link-'+id)}catch{this.change(h,'off');throw new HubError(500,'drop_link','删除设备凭证失败。')}
+      }
       this.hosts.delete(id)
       try{this.save()}catch(e){this.hosts.set(id,h);this.change(h,'off');throw e}
       this.emit(this.view())
     }else if(action==='disconnect')this.change(h,'off')
     else{
-      const task=h.task=new AbortController()
+      const task=h.task=h.kind==='hub'?new Link(this,h):new AbortController()
       this.change(h,'checking')
-      this.connect(h,task,body?.install===true,action==='stop')
+      if(h.kind==='hub')task.connect()
+      else this.connect(h,task,body?.install===true,action==='stop')
       return [202,this.view()]
     }
     return [200,this.view()]
@@ -314,6 +328,7 @@ export class Remotes{
       h.task=null
       if(h.state!=='off')this.change(h,'off')
     }
+    await Promise.allSettled([...this.hosts.values()].map(h=>h.saving))
     await Promise.race([Promise.all([...this.children,this.queue]),wait(3000,null,{ref:false})]) // 跳板之类的子进程可能还攥着管道，不陪它等
   }
   command(h,signal,input,timeout,extra=[],command='sh -s'){

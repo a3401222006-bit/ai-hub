@@ -5,8 +5,8 @@ import http from 'node:http'
 import {isIPv4} from 'node:net'
 import {createHash,randomBytes,randomInt,timingSafeEqual} from 'node:crypto'
 
-const tail=ip=>isIPv4(ip)&&ip.startsWith('100.')&&(Number(ip.split('.')[1])&192)===64
-function addresses(){
+export const tail=ip=>isIPv4(ip)&&ip.startsWith('100.')&&(Number(ip.split('.')[1])&192)===64
+export function addresses(){
   return Object.entries(os.networkInterfaces()).flatMap(([name,list])=>
     /^(?:Tailscale$|utun|tailscale)/.test(name)?list.map(x=>x.address).filter(tail):[])
 }
