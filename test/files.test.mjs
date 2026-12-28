@@ -38,7 +38,9 @@ test('列目录、找文件、中文名、从操作记录还原改动和任务',
   assert.equal(list.files[0].dir,true)
   assert.ok(list.files.find(f=>f.name==='node_modules').quiet)
   assert.deepEqual(list.files.find(f=>f.name==='中文.txt').changed,['claude'])
-  assert.equal((await req('find?q='+encodeURIComponent('中说'))).json().results[0].path,'资料/中文说明.md')
+  let found // 找文件最多花 300 毫秒，电脑正忙时可能没找全，没找全就再找
+  for(let i=0;i<20&&(!found||found.truncated);i++)found=(await req('find?q='+encodeURIComponent('中说'))).json()
+  assert.equal(found.results[0].path,'资料/中文说明.md')
   const [r]=(await req('changes')).json().changes
   assert.equal(r.summary,'已完成')
   assert.equal(r.source,'tools')

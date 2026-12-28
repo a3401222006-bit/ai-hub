@@ -151,18 +151,23 @@ export function api(db,chat,home,{remotes,gate,socket,parents:parentFile=socket&
   let progress={scanning:true,filesTotal:0,filesDone:0}
   const pruned=()=>Number(P("SELECT value FROM meta WHERE key='events_pruned_to'").get().value)
   const seq=()=>P('SELECT max(seq) s FROM events').get().s??pruned()
-  function flush(){
-    for(const [res,last] of clients){
+  // only：刚连上的那一条，只给它补；别的连接等平时那次，免得连接一多，每来一条就全扫一遍
+  function flush(only){
+    const low=pruned(),sent=new Map() // 大家通常停在同一处，查一次库、拼一次就够
+    for(const [res,last] of only?[[only,clients.get(only)]]:clients){
       let cursor=last
-      if(cursor<pruned()){
+      if(cursor<low){
         res.write('event: resync\ndata: {}\n\n')
         cursor=seq()
       }
-      for(const e of P('SELECT * FROM events WHERE seq>? ORDER BY seq').all(cursor)){
-        res.write('id: '+e.seq+'\nevent: '+e.type+'\ndata: '+JSON.stringify({threadId:e.thread_id})+'\n\n')
-        cursor=e.seq
+      let news=sent.get(cursor)
+      if(!news){
+        const rows=P('SELECT * FROM events WHERE seq>? ORDER BY seq').all(cursor)
+        news={text:rows.map(e=>'id: '+e.seq+'\nevent: '+e.type+'\ndata: '+JSON.stringify({threadId:e.thread_id})+'\n\n').join(''),seq:rows.at(-1)?.seq??cursor}
+        sent.set(cursor,news)
       }
-      clients.set(res,cursor)
+      if(news.text)res.write(news.text)
+      if(news.seq!==last)clients.set(res,news.seq)
     }
   }
   chat?.listen(emit,()=>clients.size>0)
@@ -441,7 +446,7 @@ export function api(db,chat,home,{remotes,gate,socket,parents:parentFile=socket&
       clients.set(res,Number(req.headers['last-event-id']??seq())||0)
       if(ui)windows.add(res)
       res.on('close',()=>{clients.delete(res);windows.delete(res)})
-      flush()
+      flush(res)
       if(ui&&pendingOpen){
         const p=pendingOpen;pendingOpen=null
         if(Date.now()<=p.until)res.write('event: open\ndata: '+JSON.stringify({threadId:p.threadId})+'\n\n')
