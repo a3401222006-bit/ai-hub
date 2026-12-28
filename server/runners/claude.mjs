@@ -26,7 +26,7 @@ function sessionFile(cwd,id){
 }
 // 大小+mtime；没起过一轮的进程（warm）CLI 启动后会 touch 一下 mtime，所以只比大小（jsonl 只追加，内容变了大小必变）
 function sig(e){
-  const f=sessionFile(e.cwd,e.nativeId)
+  const f=e.nativePath||sessionFile(e.cwd,e.nativeId)
   try{const s=fs.statSync(f);return e.turned?s.size+':'+s.mtimeMs:String(s.size)}catch{return ''}
 }
 const spawnArgs=(o,id,resume)=>['-p','--input-format','stream-json','--output-format','stream-json','--include-partial-messages','--verbose',
@@ -59,6 +59,7 @@ async function claim(o,id){
   for(const e of [...idle]){
     if(e.dead||e.nativeId!==id)continue
     idle.delete(e);clearTimeout(e.timer)
+    if(o.nativePath)e.nativePath=o.nativePath
     if(!same(e,o,id)||sig(e)!==e.sig){e.p.kill();continue}
     if(e.model!==o.model){ // 换模型：用 set_model 在线切，不行就换新进程
       if(!o.model){e.p.kill();continue}
@@ -103,8 +104,14 @@ export async function run(o){
   let e=o.nativeId?await claim(o,id):null
   let reused=!!e
   if(!e)e=await spawnEntry(o,id,!!o.nativeId)
+  e.nativePath=o.nativePath
   onProc(e.p)
-  const sent=[user(text,o.images)]
+  const message=async()=>{
+    let prefix=''
+    if(o.repair&&!e.turned)try{prefix=await o.repair()}catch{}
+    return user(prefix+text,o.images)
+  }
+  const sent=[await message()]
   let result,stopped=false,got=false,over,graceT,stopT
   const done=new Promise(r=>over=r)
   const end=()=>{clearTimeout(graceT);clearTimeout(stopT);e.turn=null;over?.();over=null}
@@ -144,8 +151,10 @@ export async function run(o){
       if(pe.turn!==onMsg)return
       if(reused&&!got&&!stopped){ // 复用的进程在出声前就死了：换新进程重发，不把错误甩给用户
         reused=false // 只重来一次
-        spawnEntry(o,id,true).then(n=>{
+        spawnEntry(o,id,true).then(async n=>{
           e=n;onProc(n.p)
+          n.nativePath=o.nativePath
+          if(o.repair)sent[0]=await message()
           if(stopped){n.p.kill();return n.p.exited.then(end)} // 重开的空当里点了停止：不发了
           attach();for(const msg of sent)n.p.send(msg)
         },()=>end())

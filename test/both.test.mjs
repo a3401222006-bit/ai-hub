@@ -1,0 +1,132 @@
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import fs from 'node:fs'
+import path from 'node:path'
+import {fileURLToPath} from 'node:url'
+import {setTimeout as sleep} from 'node:timers/promises'
+import {makeEnv,writeFile,writeLines,waitUntil} from './helper.mjs'
+import {open} from '../server/db.mjs'
+import {Chat} from '../server/chat.mjs'
+import {busy,missing} from '../server/both.mjs'
+import {strip,repair} from '../server/card.mjs'
+import * as codex from '../server/runners/codex.mjs'
+
+const fake=fileURLToPath(new URL('./fake-cli.mjs',import.meta.url))
+function rig(t){
+  const env=makeEnv(),cwd=path.join(env.root,'work'),log=path.join(env.sourceHome,'.claude','projects',cwd.replace(/[^a-zA-Z0-9]/g,'-'),'log')
+  fs.mkdirSync(cwd)
+  process.env.AI_HUB_SOURCE_HOME=env.sourceHome
+  const cmd=id=>[process.execPath,fake,id,'--log',log]
+  const db=open(env.home),chat=new Chat(db,{...env,cli:{claude:cmd('claude'),codex:cmd('codex'),antigravity:cmd('agy')}})
+  chat.snaps.take=async()=>null
+  chat.snaps.diff=async()=>[]
+  t.after(async()=>{await chat.close();db.close();env.cleanup()})
+  const logs=()=>fs.readFileSync(log,'utf8').trim().split('\n').map(JSON.parse)
+  const create=async(provider,text)=>{
+    const [, {threadId:id}]=await chat.create({provider,text,cwd})
+    await chat.active.get(id).finished
+    db.prepare('UPDATE natives SET path=? WHERE thread_id=?').run(file,id)
+    db.prepare('UPDATE threads SET updated_at=? WHERE id=?').run(Date.now()+6000,id)
+    return id
+  }
+  const file=writeFile(log+'.desktop','')
+  const run=opts=>codex.run({cmd:cmd('codex'),cwd,nativeId:'thread',nativePath:file,text:'问题',onProc(){},live:{tool(){},text(){}},...opts})
+  return {run,log,logs,file,create,chat,db}
+}
+const event=payload=>JSON.stringify({type:'event_msg',payload})+'\n'
+const response=payload=>JSON.stringify({type:'response_item',payload})+'\n'
+const picked=client_id=>event({type:'item_completed',turn_id:'t',item:{type:'UserMessage',client_id}})
+
+test('GPT 两分钟内也能发送，桌面版分两次写进一个汉字，界面只收自己的回答',async t=>{
+  const {chat,create,file,logs}=rig(t)
+  const id=await create('codex','开始')
+  await codex.close()
+  await chat.send(id,{text:'问题'})
+  const r=chat.active.get(id),add=logs().find(x=>x.event==='add')
+  assert.equal(await r.handle.steer('插话'),false)
+  const data=Buffer.from(picked('other')+event({type:'task_complete',turn_id:'other'})+
+    picked(add.params.clientUserMessageId)+response({type:'function_call',name:'shell',arguments:'ls'})+
+    response({type:'message',role:'assistant',content:[{type:'output_text',text:'桌面回答'}]})+
+    event({type:'task_complete',turn_id:'t',last_agent_message:'桌面回答'}))
+  const i=data.indexOf('桌面回答')+1
+  fs.appendFileSync(file,data.subarray(0,i))
+  await waitUntil(()=>chat.view(id).active?.live.some(b=>b.text.includes('shell')))
+  fs.appendFileSync(file,data.subarray(i))
+  await r.finished
+  assert.equal(chat.view(id).runs[0].status,'done')
+  assert.deepEqual(r.live.filter(b=>b.kind==='text').map(b=>b.text),['桌面回答'])
+})
+
+test('没人接就撤回，删除时被接走就继续等',async t=>{
+  const {run,log,logs}=rig(t)
+  const r=await (await run({queueMs:0})).done
+  assert.equal(r.status,'error')
+  assert.match(r.error,/没有发出去/)
+  assert.equal(logs().find(x=>x.event==='delete').params.queuedSubmissionId,'q')
+  writeFile(log+'.race','')
+  let answer
+  const h=await run({queueMs:0,live:{tool(){},text:s=>answer=s}})
+  assert.equal((await h.done).status,'done')
+  assert.equal(answer,'接到了')
+  assert.equal(logs().filter(x=>x.event==='add').length,2)
+})
+
+test('排队时停止会删除，取走后只能到桌面版停止，只读和复核不排队',async t=>{
+  const {run,logs,file}=rig(t)
+  const a=await run()
+  a.stop()
+  assert.equal((await a.done).status,'interrupted')
+  assert.ok(logs().some(x=>x.event==='delete'))
+  const b=await run()
+  fs.appendFileSync(file,picked(logs().at(-1).params.clientUserMessageId))
+  await sleep(450)
+  b.stop()
+  assert.match((await b.done).error,/那边点停止/)
+  for(const opts of [{readOnly:true},{reviewId:'r'}])await assert.rejects(run(opts),{code:'open_elsewhere',status:409})
+  assert.equal(logs().filter(x=>x.event==='add').length,2)
+})
+
+const msg=(uuid,parentUuid,at,text)=>({uuid,parentUuid,timestamp:new Date(at).toISOString(),
+  type:text?'user':'assistant',message:{content:text??[{type:'text',text:'好了'}]}})
+test('Claude 沿当前分支认原话，短句对时间，压缩前和坏文件跳过',async t=>{
+  const {file}=rig(t),now=Date.now(),old=now-600000
+  const runs=[{started_at:now,text:'继续',answer:'好'}]
+  const rows=[msg('a',null,old,'继续'),msg('b','a',now,'继续'),msg('c','b',now)]
+  writeLines(file,rows)
+  assert.deepEqual(await missing(file,runs),[])
+  writeLines(file,[...rows,{...msg('tool','c',now),message:{content:[{type:'tool_use'}]}}])
+  assert.equal(await busy(file),true)
+  rows.push(msg('d','a',now+1,'桌面'))
+  writeLines(file,rows)
+  assert.deepEqual(await missing(file,runs),runs)
+  writeLines(file,[...rows,msg('told','d',now+2,repair(runs)+'下一句')])
+  assert.deepEqual(await missing(file,runs),[]) // 补过一次就不再补
+  rows.push({...msg('e','d',now+2,'摘要'),isCompactSummary:true})
+  writeLines(file,rows)
+  assert.deepEqual(await missing(file,runs),[])
+  writeFile(file,'{')
+  assert.deepEqual(await missing(file,runs),[])
+  const prefix=repair(Array.from({length:20},(_,i)=>({text:'原话'+i,answer:'字'.repeat(5000)})))
+  assert.ok(prefix.length<=8000)
+  assert.ok(/省略了 \d+ 轮/.test(prefix)&&prefix.includes('原话0'))
+  assert.equal(strip(prefix+'新问题'),'新问题')
+})
+
+test('Claude 用户刚问时拦，答完就放行，补话只发给命令行',async t=>{
+  const {create,chat,file,logs,db}=rig(t)
+  const id=await create('claude','总管说过')
+  const at=db.prepare('SELECT started_at FROM runs WHERE thread_id=?').get(id).started_at
+  const rows=[msg('a',null,at-1000,'最早'),msg('b','a',at,'总管说过'),msg('c','b',at),msg('d','a',at+1,'桌面')]
+  writeLines(file,rows)
+  await assert.rejects(chat.send(id,{text:'新问题'}),{code:'recently_active'})
+  await chat.send(id,{text:'强制',force:true})
+  await chat.active.get(id).finished
+  db.prepare('UPDATE threads SET updated_at=? WHERE id=?').run(Date.now()+6000,id)
+  writeLines(file,[...rows,msg('e','d',at+2)])
+  await chat.send(id,{text:'新问题'})
+  await chat.active.get(id).finished
+  const text=logs().findLast(x=>x.event==='prompt').text
+  assert.match(text,/用户：总管说过/)
+  assert.match(text,/你：claude-ok:总管说过/)
+  assert.equal(strip(text),'新问题')
+})
