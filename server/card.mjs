@@ -35,6 +35,21 @@ export function sinceFor(db,threadId,nativeId){
     FROM natives v WHERE v.thread_id=? AND v.id=?`).get(threadId,threadId,threadId,nativeId)?.at??0
 }
 
+export function repair(runs){
+  if(!runs.length)return ''
+  let body='',left=7800,skipped=runs.length
+  for(const r of runs){
+    if(left<100)break
+    if(body&&r.text.length+(r.answer??'').length+12>left)break
+    const limit=Math.floor((left-12)/2)
+    const part='用户：'+clip(safe(r.text),limit)+'\n你：'+clip(safe(r.answer??''),limit)+'\n'
+    body=part+body
+    left-=part.length
+    skipped--
+  }
+  return '【交接卡 · 补回对话】\n下面几轮是同一个用户在 AI 总管里和你聊的，你这边没有记录，当成已经发生过的对话。\n'+
+    (skipped>0?'前面省略了 '+skipped+' 轮。\n':'')+body+'【交接卡到此】\n\n'
+}
 function clip(s,n){
   if(s.length<=n)return s
   const half=Math.floor((n-4)/2)

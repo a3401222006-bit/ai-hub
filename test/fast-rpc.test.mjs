@@ -230,7 +230,7 @@ test('codex：桌面版开着同一会话的原报错保留；放不开写入权
   fs.writeFileSync(path.join(c.dir,'writer'),'')
   process.env.FAKE_WRITER=path.join(c.dir,'writer')
   try{
-    await assert.rejects(ask('codex',c,{text:'b',nativeId:a.id}),e=>e.code==='open_elsewhere'&&e.status===409&&/Codex 桌面版/.test(e.message))
+    await assert.rejects(ask('codex',c,{text:'b',nativeId:a.id}),e=>e.code==='open_elsewhere'&&e.status===409&&/ChatGPT 应用/.test(e.message))
     await until(()=>c.pids().every(p=>!alive(p)),'进程退出')
   }finally{delete process.env.FAKE_WRITER}
 })

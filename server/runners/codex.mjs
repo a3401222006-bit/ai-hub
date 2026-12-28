@@ -3,6 +3,9 @@ import {execFile} from 'node:child_process'
 import {promisify} from 'node:util'
 import fs from 'node:fs'
 import os from 'node:os'
+import {randomUUID} from 'node:crypto'
+import {StringDecoder} from 'node:string_decoder'
+import {setTimeout as sleep} from 'node:timers/promises'
 import {launch,rpc,childEnv} from '../cli.mjs'
 import * as pool from './rpcpool.mjs'
 import {HubError} from '../snapshot.mjs'
@@ -34,8 +37,8 @@ export function readOnlyArgs(cmd,cwd){
   p.catch(()=>{if(cache.get(k)?.p===p)cache.delete(k)})
   return p
 }
-const IDLE=60000 // 常驻的 app-server 占着会话写入权，用户去桌面版开同一会话会报 active writer；thread/unsubscribe 放不开（2026-12-25 实测），只能缩短空闲时间
-const open=(cmd,args,cwd)=>pool.open('codex',{cmd,args,cwd,idleMs:IDLE,init:async e=>{await e.c.call('initialize',hello);e.c.notify('initialized')}})
+const IDLE=15000 // 空闲时尽快把写入权还给桌面版
+const open=(cmd,args,cwd)=>pool.open('codex',{cmd,args,cwd,idleMs:IDLE,init:async e=>{await e.c.call('initialize',{...hello,capabilities:{experimentalApi:true}});e.c.notify('initialized')}})
 const keyOf=(cmd,args,cwd)=>JSON.stringify([cmd,args,cwd])
 const argsOf=async(cmd,cwd,readOnly)=>['app-server',...readOnly?await readOnlyArgs(cmd,cwd):[]]
 // 取空闲进程：已经载入这个会话的最好，其次是还没载入会话的；会话文件被别处改过的进程不能用
@@ -59,9 +62,94 @@ export async function warm({cmd,cwd,nativeId,readOnly,signal}){
   }catch{}
 }
 export const release=({nativeId,cwd})=>pool.drop('codex',e=>e.thread&&e.thread===nativeId?.slice(-36)||e.cwd===cwd)
-export const close=()=>pool.closeAll('codex')
+const following=new Set()
+export async function close(){
+  await Promise.all([...following].map(h=>{h.kill();return h.done}))
+  await pool.closeAll('codex')
+}
 
-export async function run({cmd,cwd,readOnly,nativeId,text,images,model,effort,onNative,onProc,live}){
+const elsewhere=message=>new HubError(409,'open_elsewhere',message)
+async function queued(e,t,{want:threadId,nativePath,text,images,live,queueMs=90000}){
+  const blocked=()=>elsewhere('请先在 ChatGPT 应用里关掉这个会话，再回来接着聊。')
+  if(!nativePath)throw blocked()
+  let pos=(await fs.promises.stat(nativePath)).size
+  if(t.killed)throw new Error('已停止')
+  t.proxy.kill=()=>{t.killed=true}
+  const clientUserMessageId=randomUUID()
+  const result=await e.c.call('thread/queue/add',{threadId,input:input(text,images),clientUserMessageId}).catch(err=>{
+    if(/method not found|unknown (variant|method)|unsupported method|not supported|unrecognized|not implemented|-32601/i.test(err.message))throw blocked()
+    throw err
+  })
+  const queuedSubmissionId=result.queuedSubmission?.id,until=Date.now()+queueMs
+  if(!queuedSubmissionId)throw blocked()
+  const decoder=new StringDecoder(),buf=Buffer.alloc(65536),abort=new AbortController()
+  let tail='',turn,stopping=false,taken=false,answered=false
+  live.tool('桌面版在答','这个会话在 ChatGPT 应用里开着，用的是它那边的模型和权限')
+  const release=()=>{
+    taken=true;t.end();e.p.end()
+    const timer=setTimeout(e.kill,1000)
+    e.p.exited.then(()=>clearTimeout(timer))
+  }
+  const stop=()=>{stopping=true;abort.abort()}
+  t.exit=t.proxy.kill=stop
+  if(t.killed)stop()
+  const handle={desktop:true,steer:()=>false,stop,kill:stop}
+  following.add(handle)
+  handle.done=follow().catch(err=>({status:'error',error:err.message})).finally(()=>{
+    following.delete(handle)
+    if(!taken)release()
+  })
+  return handle
+
+  function line(s){
+    let row
+    try{row=JSON.parse(s)}catch{return}
+    const p=row.payload
+    if(!p||p.thread_id&&p.thread_id!==threadId)return
+    if(row.type==='event_msg'){
+      if(!turn&&p.type==='item_completed'&&p.item?.type==='UserMessage'&&p.item.client_id===clientUserMessageId){
+        turn=p.turn_id
+        if(!taken)release()
+      }
+      if(!turn||p.turn_id!==turn)return
+      if(p.type==='turn_aborted')return {status:'interrupted'}
+      if(p.type==='task_complete'){
+        if(!answered&&p.last_agent_message)live.text(p.last_agent_message)
+        return {status:'done'}
+      }
+    }
+    if(!turn||row.type!=='response_item'||p.turn_id&&p.turn_id!==turn)return
+    if(p.type==='message'&&p.role==='assistant'){
+      for(const b of p.content??[])if(b.type==='output_text'){live.text(b.text,p.id);answered=true}
+    }else if(['function_call','custom_tool_call'].includes(p.type))live.tool(p.name,String(p.arguments??p.input??'').slice(0,160))
+  }
+  async function follow(){
+    const f=await fs.promises.open(nativePath)
+    try{
+      for(;;){
+        if(!taken&&(stopping||Date.now()>=until)){
+          const timer=setTimeout(e.kill,5000)
+          const {deleted}=await e.c.call('thread/queue/delete',{threadId,queuedSubmissionId}).finally(()=>clearTimeout(timer))
+          if(deleted)return stopping?{status:'interrupted',sent:false}:{status:'error',sent:false,error:'桌面版没有接这句，已经撤出队列，没有发出去。'}
+          release() // 删不掉是刚被取走了，等它写进文件
+        }
+        if(stopping)return {status:'error',error:'这一轮是 ChatGPT 应用在跑，请到那边点停止'}
+        const {bytesRead}=await f.read(buf,0,buf.length,pos)
+        pos+=bytesRead
+        if(!bytesRead){await sleep(300,null,{signal:abort.signal}).catch(()=>{});continue}
+        const lines=(tail+decoder.write(buf.subarray(0,bytesRead))).split('\n')
+        tail=lines.pop()
+        for(const s of lines){
+          const end=line(s)
+          if(end)return end
+        }
+      }
+    }finally{await f.close()}
+  }
+}
+
+export async function run(o){
+  const {cmd,cwd,readOnly,nativeId,model,effort,onProc}=o
   const args=await argsOf(cmd,cwd,readOnly),key=keyOf(cmd,args,cwd),want=nativeId?.slice(-36)
   if(want)await pool.drop('codex',x=>x.key!==key&&x.thread===want) // 只读换可写时，空闲的旧进程还占着写入权
   let e=await grab(key,want,{model,effort}),reused=!!e
@@ -69,17 +157,17 @@ export async function run({cmd,cwd,readOnly,nativeId,text,images,model,effort,on
     e??=await open(cmd,args,cwd)
     const t=pool.mkTurn(e,{thread:e.thread,stopped:false})
     onProc(t.proxy)
-    try{await e.ready;return await begin(e,t,{cwd,readOnly,nativeId,want,text,images,model,effort,onNative,live})}
+    try{await e.ready;return await begin(e,t,{...o,want})}
     catch(err){
       t.end()
       if(reused&&e.dead&&!t.killed&&!t.heard){e=null;reused=false;continue} // 复用的进程一点动静没有就死了：换新的重来。有过动静就不重发，免得同一件事做两遍
       e.kill()
-      if(/active writer/.test(err.message))throw new HubError(409,'open_elsewhere','这个会话正在 Codex 桌面版里开着，一次只能一边写。先退出 Codex 桌面版，再回来接着聊。')
       throw err
     }
   }
 }
-async function begin(e,t,{cwd,readOnly,nativeId,want,text,images,model,effort,onNative,live}){
+async function begin(e,t,o){
+  const {cwd,readOnly,nativeId,want,text,images,model,effort,onNative,live}=o
   let turn,finish,early=[]
   const finished=new Promise(r=>finish=r)
   const halt=()=>e.c.call('turn/interrupt',{threadId:t.thread,turnId:turn}).catch(()=>{})
@@ -102,7 +190,16 @@ async function begin(e,t,{cwd,readOnly,nativeId,want,text,images,model,effort,on
   }
   if(!(want&&e.thread===want)){ // 进程里还没有这个会话：接旧的或新建
     const opts={cwd,approvalPolicy:'never',sandbox:readOnly?'read-only':'danger-full-access',...model&&{model}}
-    const r=nativeId?await e.c.call('thread/resume',{threadId:want,...opts}):await e.c.call('thread/start',opts)
+    const r=nativeId?await e.c.call('thread/resume',{threadId:want,...opts}).catch(err=>{
+      if(!/active writer/i.test(err.message))throw err
+      if(readOnly||o.reviewId)throw elsewhere('ChatGPT 应用没法保证只读，请先在那边关掉这个会话再继续。')
+      return null
+    }):await e.c.call('thread/start',opts)
+    if(!r){
+      t.heard=true
+      t.notify=null
+      return queued(e,t,o)
+    }
     t.thread=e.thread=r.thread.id;e.file=r.thread.path
     if(!nativeId){
       if(!r.thread.path)throw new Error('Codex 没有给出会话文件的位置')

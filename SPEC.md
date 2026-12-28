@@ -54,8 +54,8 @@ server/main.mjs（启动、打印网址，不自动开浏览器；`export async 
 - `GET /api/threads/:id/run` → `{canSend, reason, active:null|{runId,startedAt,status:'starting'|'running'|'stopping',live:[{kind:'user'|'text'|'tool',text}],queued:[string]}, runs:[{id,model,effort,status:'done'|'interrupted'|'error',error,startedAt,endedAt,changedFiles:[{status:'A'|'M'|'D',path}],canUndo,undone}]}`，runs 最新在前，≤ 20 条。
 - `POST /api/runs/:id/undo` `{force?}` → 200 `{restored:数量, kept:[路径]}`（kept：这一轮新增、但现在被忽略或之前就在磁盘上的，不删）；撤不了时 409 `undo_failed`，文件保持原样
 - SSE 新增：`event: live`，data = `{threadId,active}`（active 同上，约每 120ms 最多一次，无 id）；`event: run`，data = `{threadId}`，表示一轮开始或结束，要重取 `/run`。
-- 另有 409 `open_elsewhere`：会话正被 Codex 桌面版占着，不能强行继续。
-- 会产生 409 且可带 force 重试的代码：`no_snapshot`、`recently_active`（这个会话两分钟内在别处有动静）、`desktop_session`（Antigravity 桌面版的会话，要先关桌面版）、`changed_since`。
+- GPT 会话被 ChatGPT 应用占用时，普通发送排队交给应用，用那边的模型和权限。90 秒没接就尝试撤回，接走后要到应用里停止。只读、复核或版本不支持排队时返回 409 `open_elsewhere`。
+- 会产生 409 且可带 force 重试的代码：`no_snapshot`、`recently_active`（两分钟内别处有动静，GPT 放行，Claude 只在还没答完时拦，接着聊会补回分叉漏掉的对话）、`desktop_session`（Antigravity 桌面版的会话，要先关桌面版）、`changed_since`。
 
 ## 软件模式
 `AI 总管.exe`（launcher/launcher.cs，用 Windows 自带的 csc 编译）：没启动就在后台拉起 node，不出现黑窗口；用 Edge 的应用窗口打开。

@@ -161,6 +161,8 @@ function runClaude() {
 }
 
 function runCodex() {
+  const desktop = logFile && fs.existsSync(logFile + '.desktop')
+  let clientId, experimental
   let threadId = null
   let activeTurnId = null
   let timer = null
@@ -196,6 +198,7 @@ function runCodex() {
     }
     const { id, method, params = {} } = msg
     if (method === 'initialize') {
+      experimental = params.capabilities?.experimentalApi
       if (process.env.FAKE_HANG && fs.existsSync(process.env.FAKE_HANG)) return
       return reply(id, { userAgent: 'fake-codex' })
     }
@@ -219,9 +222,25 @@ function runCodex() {
       return reply(id, { thread: { id: threadId, path: fakePath } })
     }
     if (method === 'thread/resume') {
+      if (desktop) return replyErr(id, 'thread already has an active writer')
       threadId = params.threadId || randomUUID()
       const fakePath = path.join(os.tmpdir(), 'fake-codex', `rollout-2026-12-24T00-00-00-${threadId}.jsonl`)
       return reply(id, { thread: { id: threadId, path: fakePath } })
+    }
+    if (method === 'thread/queue/add' && experimental) {
+      clientId = params.clientUserMessageId
+      log({ event: 'add', params })
+      return reply(id, { queuedSubmission: { id: 'q' } })
+    }
+    if (method === 'thread/queue/delete') {
+      log({ event: 'delete', params })
+      const deleted = !fs.existsSync(logFile + '.race')
+      if (!deleted) {
+        const event = payload => JSON.stringify({ type: 'event_msg', payload }) + '\n'
+        fs.appendFileSync(logFile + '.desktop', event({ type: 'item_completed', turn_id: 't', item: { type: 'UserMessage', client_id: clientId } }) +
+          event({ type: 'task_complete', turn_id: 't', last_agent_message: '接到了' }))
+      }
+      return reply(id, { deleted })
     }
     if (method === 'turn/steer') {
       const text = (params.input ?? []).map(x => x.text ?? '').join('')

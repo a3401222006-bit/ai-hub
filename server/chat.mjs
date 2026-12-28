@@ -3,8 +3,9 @@ import {Compares} from './compare.mjs'
 import {Schedules} from './schedule.mjs'
 import {Reviews,lastAnswer} from './review.mjs'
 import {mask} from './mask.mjs'
+import {busy,missing} from './both.mjs'
 import {Settings,roleOf,roleName,roleNames,needsRead,effectiveRole} from './settings.mjs'
-import {card,rolePrefix,roleOff,roleKey,sinceFor} from './card.mjs'
+import {card,repair,rolePrefix,roleOff,roleKey,sinceFor} from './card.mjs'
 import {validate,route,rules,relay} from './group.mjs'
 import {auto} from './auto.mjs'
 import {health} from './health.mjs'
@@ -379,7 +380,8 @@ export class Chat{
     const n=swap?this.other(id,provider):now,cmd=this.cmd(provider) // 换来的那家以前没聊过就没有 n
     if(b.force!==true){
       const last=this.db.prepare('SELECT max(ended_at) e FROM runs WHERE thread_id=?').get(id).e??0
-      if(now.updated_at>Date.now()-120000&&now.updated_at>last+5000)
+      if(now.provider!=='codex'&&now.updated_at>Date.now()-120000&&now.updated_at>last+5000&&
+        (now.provider!=='claude'||await busy(now.path)))
         throw new HubError(409,'recently_active','这个会话两分钟内在别处还有动静。两边同时聊会把记录弄乱，确定别处已经停了再继续。')
       if(n&&this.desktop(n))throw new HubError(409,'desktop_session','这是 Antigravity 桌面版的会话。先关掉桌面版再继续，免得两边同时写。')
     }
@@ -522,7 +524,18 @@ export class Chat{
       }
       if(!o.fresh&&!saved)save()
       else if(saved)P('UPDATE runs SET model=?,effort=?,before_ref=?,pick=? WHERE id=?').run(o.model,o.effort,run.before??null,o.pick&&JSON.stringify(o.pick),run.id)
-      const had=!o.grp&&o.prior?o.prior.back.key:o.nativeId&&this.other(o.threadId,o.provider)?.role_key
+      const native=o.nativeId&&this.other(o.threadId,o.provider)
+      const had=!o.grp&&o.prior?o.prior.back.key:native?.role_key
+      if(native?.path){
+        o.nativePath=native.path
+        if(o.provider==='claude'&&!o.card&&!o.reviewId)o.repair=async()=>{
+          const runs=P(`SELECT text,answer,started_at FROM runs WHERE thread_id=? AND provider='claude'
+            AND sent=1 AND review_id IS NULL AND started_at>=? AND coalesce(json_extract(relay,'$.hidden'),0)=0
+            ORDER BY started_at DESC,rowid DESC LIMIT 20`)
+            .all(o.threadId,Date.now()-7*86400000)
+          return repair(await missing(native.path,runs))
+        }
+      }
       // Gemini 在只读模式下爱写「实施计划」等人确认（2026-12-27 实测），要说明白；选中后接着聊时会撤掉这段
       const prompt=o.compare&&o.provider==='antigravity'?'这次只是问答：不要写实施计划，不要生成文档，也不要等确认，直接在回复里把完整答案写出来。这里不能运行终端命令、不能改文件，要看文件就用读文件工具。':(role?.prompt.trim()??'')+(role?.readOnly&&o.provider==='antigravity'?'\n这里不能运行终端命令，要看文件就用读文件工具。':'') // 它一碰命令被拒，整轮就白跑
       const name=o.grp?'群规':o.compare?'同题对比':roleName(this.settings.values,o.role)??'普通'
@@ -580,7 +593,7 @@ export class Chat{
     const {o}=run
     let r
     try{r=await run.handle.done}catch(e){r={status:'error',error:e.message}}
-    const said=run.said=r.status==='done'||run.live.some(b=>b.kind!=='user') // 一个字没答就停了：可能根本没收到前情
+    const said=run.said=r.sent??(r.status==='done'||run.live.some(b=>b.kind!=='user'))
     // 答完了：先告诉界面 status='finishing'（答案都在了，可以当完成显示），不等改动后快照。
     // active 仍在、文件夹仍锁着，直到快照存完；这期间发来的话一律排队。「能否撤回」和改动清单也要等快照存完才写
     run.status='finishing'
@@ -597,7 +610,8 @@ export class Chat{
     const initial=missed(run,note,[])
     // 新一轮登记成功之前，重开后台仍能从这一轮找回原话。
     const holding=o.grp&&run.queue.length?missed(run,note).json:initial.json
-    this.db.prepare('UPDATE runs SET status=?,error=?,after_ref=?,changed_files=?,ended_at=?,text=?,answer=?,sent=?,unsent=?,relay=? WHERE id=?').run(run.stopped?'interrupted':r.status,initial.error,after,JSON.stringify(files),Date.now(),mask(o.text||'[图片]'),answer,+said,holding,o.relay?JSON.stringify(o.relay):null,run.id)
+    const status=run.stopped&&!run.handle.desktop?'interrupted':r.status
+    this.db.prepare('UPDATE runs SET status=?,error=?,after_ref=?,changed_files=?,ended_at=?,text=?,answer=?,sent=?,unsent=?,relay=? WHERE id=?').run(status,initial.error,after,JSON.stringify(files),Date.now(),mask(o.text||'[图片]'),answer,+said,holding,o.relay?JSON.stringify(o.relay):null,run.id)
     if(!said&&o.back&&(o.grp||r.status==='error'||!run.queue.length))this.back({...o,joined:o.joined??o.prior?.joined})
     if(o.readOnly&&o.job)this.reviews.changed(run,after,files)
     unlock()
