@@ -89,10 +89,15 @@ test('列表显示、项目顺序和范围选择', () => {
   assert.equal(mergedPrefs(sidebar, 'a').sort, 'created');
   const keys = projectOrder(sidebar, ['c','b','a']);
   assert.deepEqual(keys, ['a','b','c']);
-  const next = reorder(sidebar, keys, 'b', -1);
+  const next = reorder(sidebar, keys, 'b', 'a');
   assert.deepEqual(next.order, ['b','a','c']);
   assert.deepEqual(next.projects.a, { name:'甲', within:1 });
   assert.ok(sidebar.projects.a.top);
+  assert.deepEqual(reorder(sidebar, keys, 'a', 'c', true).order, ['b','c','a']);
+  assert.deepEqual(reorder(sidebar, keys, 'c', 'b').order, ['a','c','b']);
+  assert.equal(reorder(sidebar, keys, 'a', 'a'), sidebar);
+  assert.equal(reorder(sidebar, keys, 'a', '没有'), sidebar);
+  assert.equal('order' in reorder(next, [], null), false);
   assert.deepEqual(rangeIds(keys, 'c','a'), keys);
   assert.deepEqual(rangeIds(keys, 'missing','a'), ['a']);
 });

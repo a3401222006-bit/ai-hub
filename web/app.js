@@ -426,11 +426,13 @@ $('filter-btn').onclick = () => {
     ...special === 'trash' ? [['全部恢复', () => batch(S.threads.map(t => t.id), 'restore'), '', !S.threads.length]] : []
   ]);
 };
+function placeProject(key, target, after) {
+  editSections(sidebar => reorder(sidebar, projectOrder(sidebar, [...new Set([...S.threads.map(t => t.project || ''), ...projectKeys])]), key, target, after));
+}
 function groupMenu(trigger, key, section, record, e) {
   const { ids, rows } = record;
   const entries = [], project = !section && key !== null;
   const targets = rows.filter(t => !t.members && !t.archived && inLens(t)).map(t => t.id);
-  const shift = step => editSections(sidebar => reorder(sidebar, projectKeys, key, step));
   if (section) {
     const i = sections().findIndex(s => s.id === section.id), saved = sections()[i];
     const move = step => editSections(sidebar => shiftSection(sidebar, section.id, step));
@@ -438,9 +440,9 @@ function groupMenu(trigger, key, section, record, e) {
   } else if (project) {
     const i = projectKeys.indexOf(key);
     if (key) entries.push(['新会话', () => newInProject(key), originalName(key)]);
-    entries.push(['改名', () => renameProject(trigger, key)], null, ['上移', () => shift(-1), '', i <= 0],
-      ['下移', () => shift(1), '', i === projectKeys.length - 1], ['排到最前', () => shift(-i), '', i <= 0]);
-    if (settings.sidebar?.order?.length) entries.push(['恢复自动排序', () => shift(null)]);
+    entries.push(['改名', () => renameProject(trigger, key)], null, ['上移', () => placeProject(key, projectKeys[i - 1]), '', !!special || i <= 0],
+      ['下移', () => placeProject(key, projectKeys[i + 1], true), '', !!special || i === projectKeys.length - 1], ['排到最前', () => placeProject(key, projectKeys[0]), '', !!special || i <= 0]);
+    if (settings.sidebar?.order?.length) entries.push(['恢复自动排序', () => editSections(sidebar => reorder(sidebar, [], null))]);
     entries.push(null);
   }
   entries.push(['全选', () => { record.expand(); selectRows(ids) }, '', !ids.length]);
@@ -3271,23 +3273,58 @@ async function archive(t) {
     notify('已归档', { label: '撤销', action: () => patch({ archived: false }, id), ms: 8000 });
   }
 }
-let dragging, hoverHead, hoverTimer;
+let dragging, hoverHead, hoverTimer, sorting;
 function clearDrop() {
   clearTimeout(hoverTimer);
-  hoverHead?.classList.remove('drop-on'); hoverHead = null;
+  hoverHead?.classList.remove('drop-on', 'drop-before', 'drop-after'); hoverHead = null;
 }
 const dragList = $('list');
 dragList.onpointerdown = e => {
   const row = e.target.closest('.row');
   if (row) row.draggable = e.pointerType === 'mouse' && e.button === 0 && !e.target.closest('.row-more');
+  const head = e.target.closest('h2');
+  if (head) head.draggable = e.pointerType === 'mouse' && e.button === 0 && !special && !e.target.closest('.ico,input') && sortHeads(head).length > 1;
 };
+const sortKind = head => head.classList.contains('section-head') ? 's' : head.dataset.group?.startsWith('p:') ? 'p' : '';
+const sortHeads = head => sortKind(head) ? [...dragList.querySelectorAll('h2')].filter(h => sortKind(h) === sortKind(head)) : [];
+// 拖标题时先把会话收起来，只剩标题，好对准；被拖的那个留在鼠标底下
+function startSort(head) {
+  if (sorting !== head) return;
+  const box = $('side-scroll'), y = head.getBoundingClientRect().top;
+  dragList.classList.add('sorting'); head.classList.add('sort-from');
+  box.scrollTop += head.getBoundingClientRect().top - y;
+  dragList.style.marginTop = Math.max(0, y - head.getBoundingClientRect().top) + 'px';
+}
+function endSort() {
+  const key = sorting?.dataset.group;
+  sorting?.classList.remove('sort-from'); sorting = null;
+  dragList.classList.remove('sorting'); dragList.style.marginTop = '';
+  if (key) listCache.get(key)?.node.scrollIntoView({ block: 'nearest' });
+}
 dragList.ondragstart = e => {
+  const head = e.target.closest('h2');
+  if (head?.draggable) {
+    sorting = head; closeMenu();
+    e.dataTransfer.setData('text/plain', head.querySelector('.fold span')?.textContent || ''); e.dataTransfer.effectAllowed = 'move';
+    return void setTimeout(startSort, 0, head); // 当场改布局，浏览器会取消拖动
+  }
   const row = e.target.closest('.row');
   if (!row || !row.draggable) return;
   dragging = row.dataset.id;
   e.dataTransfer.setData('text/plain', dragging); e.dataTransfer.effectAllowed = 'move';
 };
 dragList.ondragover = e => {
+  if (sorting) {
+    const all = sortHeads(sorting), over = e.target.closest('h2');
+    if (over && over !== sorting && all.includes(over)) {
+      if (over !== hoverHead) {
+        clearDrop(); hoverHead = over;
+        over.classList.add(all.indexOf(over) < all.indexOf(sorting) ? 'drop-before' : 'drop-after');
+      }
+    } else if (over) clearDrop();
+    if (hoverHead) { e.preventDefault(); e.dataTransfer.dropEffect = 'move' }
+    return;
+  }
   if (!dragging) return;
   const target = e.target.closest('[data-drop]')?.dataset.drop;
   const current = sections().find(s => s.threads.includes(dragging));
@@ -3302,8 +3339,18 @@ dragList.ondragover = e => {
   if (head) { e.preventDefault(); e.dataTransfer.dropEffect = 'move' }
 };
 dragList.ondragleave = e => { if (!dragList.contains(e.relatedTarget)) clearDrop() };
-dragList.ondragend = () => { clearDrop(); dragging = null };
+dragList.ondragend = () => { clearDrop(); dragging = null; if (sorting) endSort() };
 dragList.ondrop = e => {
+  if (sorting && hoverHead) {
+    e.preventDefault();
+    const from = sorting.dataset.group, to = hoverHead.dataset.group, after = hoverHead.classList.contains('drop-after');
+    if (sortKind(sorting) === 'p') placeProject(from.slice(2), to.slice(2), after);
+    else editSections(sidebar => {
+      const at = id => sidebar.sections.findIndex(s => s.id === id);
+      return at(from) < 0 || at(to) < 0 ? sidebar : shiftSection(sidebar, from, at(to) - at(from));
+    });
+    return dragList.ondragend();
+  }
   if (!dragging || !hoverHead) return;
   e.preventDefault();
   const target = hoverHead.dataset.drop, id = dragging;
@@ -3313,6 +3360,7 @@ dragList.ondrop = e => {
 const viaHead = button => async id => { await open(id); if (S.cur === id && S.thread) $(button).click() };
 const visibleIds = () => [...$('list').querySelectorAll('.row[data-id]')].map(b => b.dataset.id);
 function refreshSelection() {
+  if (sorting && !sorting.isConnected) endSort(); // 拖着的标题被刷新掉了，收不到松手事件
   const seen = new Set();
   for (const b of $('list').querySelectorAll('.row[data-id]')) {
     const id = b.dataset.id;

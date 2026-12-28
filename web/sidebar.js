@@ -70,14 +70,17 @@ export function projectOrder(sidebar, keys) {
   const order = new Set(sidebar.order || []);
   return [...new Set([...keys.filter(k => Object.hasOwn(sidebar.projects, k) && sidebar.projects[k].top), ...order, ...keys])].filter(k => keys.includes(k));
 }
-export function reorder(sidebar, keys, key, step) {
+// keys 要给全部项目，不能只给筛选后看得见的，不然没显示的会被挤到最后
+export function reorder(sidebar, keys, key, target, after) {
   let next = sidebar;
   for (const [k, p] of Object.entries(sidebar.projects)) if (p.top) next = changeProject(next, k, x => delete x.top);
-  if (step === null) { next = { ...next }; delete next.order; return next }
-  const order = [...new Set([...keys, ...sidebar.order || [], ...Object.keys(sidebar.projects).filter(k => sidebar.projects[k].top)])];
-  const i = order.indexOf(key);
-  order.splice(Math.max(0, i + step), 0, ...order.splice(i, 1));
-  return { ...next, order };
+  if (key === null) { next = { ...next }; delete next.order; return next }
+  if (key === target) return sidebar;
+  const order = [...new Set([...keys, ...sidebar.order || [], ...Object.keys(sidebar.projects).filter(k => sidebar.projects[k].top)])].filter(k => k !== key);
+  const i = order.indexOf(target);
+  if (i < 0) return sidebar;
+  order.splice(i + !!after, 0, key);
+  return { ...next, order: order.slice(0, 300) };
 }
 export function rangeIds(ids, start, end) {
   const a = ids.indexOf(start), b = ids.indexOf(end);
