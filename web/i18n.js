@@ -52,7 +52,10 @@ export function make(lang, dict) {
       result = t(key,...args); // 动态
       break;
     }
-    result ??= text.includes('\n') ? text.split('\n').map(ts).join('\n') : text;
+    if (result === undefined) { // 后台把几句拼在一起的，逐行、逐句翻
+      const lines = text.split('\n'), parts = lines.length > 1 ? lines : text.match(/[^。！？]+[。！？]*/gu) || [text];
+      result = parts.length > 1 ? parts.map(ts).join(lines.length > 1 ? '\n' : /^(zh|ja)/.test(lang) ? '' : ' ') : text;
+    }
     if (cache.size >= 1000) cache.delete(cache.keys().next().value);
     cache.set(text,result);
     return result;

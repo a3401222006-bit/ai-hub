@@ -8,7 +8,7 @@ O AI Hub usa as ferramentas de linha de comando já instaladas no seu computador
 
 ![Comparação de respostas à mesma pergunta](../compare.jpg)
 
-Por enquanto, a interface só está disponível em chinês. Basta instalar uma das ferramentas. Para conversar em grupo, comparar respostas, pedir ajuda a outra IA ou solicitar uma revisão, você precisa de pelo menos dois provedores.
+A interface está disponível em 10 idiomas, segue o sistema por padrão e pode ser alterada nas Configurações. Basta instalar uma das ferramentas. Para conversar em grupo, comparar respostas, pedir ajuda a outra IA ou solicitar uma revisão, você precisa de pelo menos dois provedores.
 
 ## O que você pode fazer
 

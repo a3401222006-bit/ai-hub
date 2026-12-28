@@ -8,7 +8,7 @@ Usa las herramientas de línea de comandos que ya tienes instaladas y tus propia
 
 ![Comparación de respuestas a una misma pregunta](../compare.jpg)
 
-Por ahora, la interfaz solo está en chino. Basta con instalar una herramienta. Para los chats de grupo, las comparaciones, las consultas a otra IA y las revisiones necesitas al menos dos proveedores.
+La interfaz está disponible en 10 idiomas, sigue el idioma del sistema por defecto y puedes cambiarlo en Ajustes. Basta con instalar una herramienta. Para los chats de grupo, las comparaciones, las consultas a otra IA y las revisiones necesitas al menos dos proveedores.
 
 ## Qué puedes hacer
 

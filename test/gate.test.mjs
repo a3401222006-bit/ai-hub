@@ -56,7 +56,8 @@ test('默认关闭，只听指定地址，核对来源和 Host，网卡变化时
   for(const Host of ['localhost:'+port,ip,ip+':1'])assert.equal((await hello({Host})).status,403)
   assert.deepEqual((await hello()).json(),{hub:true})
   const page=await rawRequest(port)
-  assert.match(page.text,/添加设备/)
+  assert.match(page.text,/Add device/)
+  assert.match((await rawRequest(port,{headers:{'accept-language':'zh-CN,zh;q=0.9'}})).text,/添加设备/)
   assert.equal((await pair(port)).status,403)
   assert.equal((await poll(port,{id:'x',secret:'x'})).status,403)
   ips=[]
@@ -101,7 +102,7 @@ test('配对码、拒绝、过期、每个地址等待和每小时次数限制',
   const port=await listen()
   act({pairing:true})
   const page=await rawRequest(port)
-  assert.match(page.text,/设备名/)
+  assert.match(page.text,/Device name/)
   assert.match(page.headers['content-security-policy'],/script-src 'nonce-/)
   assert.ok(!page.headers['content-security-policy'].includes('unsafe-inline'))
   assert.equal((await pair(port,'other')).status,400)

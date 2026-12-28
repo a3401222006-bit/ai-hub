@@ -199,7 +199,7 @@ h1:focus{outline:none}
 @container(max-width:640px){
  #meta,.page-top small{display:none}
  .page-top button[data-icon=plus]:not(.ico){font-size:0;gap:0;padding:8px}
- .page-top .mob-back{font-size:0;width:36px;padding:0}
+ .page-top .mob-back:not(.ico){font-size:0;width:36px;padding:0}
 }
 /* 没有图标的「会话」返回键，窄屏上画成箭头 */
 .mob-back:not([data-icon])::before{content:"←";font-size:18px}

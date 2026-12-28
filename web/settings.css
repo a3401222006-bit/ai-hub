@@ -23,7 +23,7 @@ html[data-font-size=xlarge]{font-size:19px}
 #settings input[type=search]{width:100%;min-width:0;padding:7px 12px}
 .preference,.setting{display:flex;align-items:center;justify-content:space-between;gap:1rem;padding-block:.8rem}
 [data-density=compact] :is(.preference,.setting){padding-block:.5rem}
-.choice{display:flex;align-items:center;justify-content:flex-end;gap:.65rem;flex-wrap:wrap;min-width:0;max-width:60%}
+.choice{display:flex;align-items:center;justify-content:flex-end;gap:.65rem;flex-wrap:wrap;flex:none;max-width:60%}
 .explain,#settings p{color:var(--mu);font-size:.92rem;margin:0}
 #settings .restore{font-size:.85rem;color:var(--focus);padding:0;border:0}
 #settings summary{cursor:pointer;padding-block:.5rem}
@@ -51,6 +51,7 @@ html[data-font-size=xlarge]{font-size:19px}
 @container (max-width:740px){
   .preference,.setting{flex-direction:column;align-items:stretch;gap:.5rem}
   .preference:has(.styles)>div:first-child{flex:auto}
+  .preference:has(.styles,.role){align-items:stretch}
   .choice{max-width:100%;justify-content:flex-start}
   .role select{max-width:100%}
 }

@@ -674,7 +674,7 @@ function lensMarks() {
     const id = b.dataset.id, on = S.filter === id, state = active.get(id) || '';
     const label = on ? tr('看全部') : state ? (state === 'run' ? tr('{0}，正在运行', NAME[id]) : tr('{0}，等你处理', NAME[id])) : tr('只看 {0}', NAME[id]);
     if (b.dataset.state !== state) b.dataset.state = state;
-    b.title = label; b.setAttribute('aria-label', label);
+    if (b.title !== label) { b.title = label; b.setAttribute('aria-label', label) }
     if (b.getAttribute('aria-pressed') !== String(on)) b.setAttribute('aria-pressed', String(on));
   }
 }
@@ -1315,7 +1315,7 @@ function headMoods(act) {
     const effort = EFFORT[from.effort] || from.effort, text = [from.model && modelName(from.model), effort].filter(Boolean).join(' · ');
     let tag = last.querySelector('small');
     if (!tag && text) last.append(tag = el('small'));
-    if (tag && text) { tag.textContent = text; tag.title = ts(from.pick?.reason) || '' }
+    if (tag && text) { if (tag.textContent !== text) tag.textContent = text; tag.title = ts(from.pick?.reason) || '' }
   }
   setMood(f, who, mood, act?.runId || '');
 }
@@ -1666,7 +1666,7 @@ function renderHead() {
   $('pin').hidden = $('rename').hidden = $('archive').hidden = false;
   $('title').textContent = cleanTitle(t.title); $('title').title = t.title || ''; document.title = tr('{0} · AI 总管', cleanTitle(t.title));
   $('meta').textContent = projectName(t.project); $('meta').title = [NAME[t.provider], FROM[t.origin], projectName(t.project)].filter(Boolean).join(' · ');
-  $('pin').textContent = t.pinned ? tr('取消置顶') : tr('置顶'); $('pin').dataset.icon = t.pinned ? 'pinned' : 'pin'; $('archive').textContent = t.archived ? tr('取消归档') : tr('归档');
+  $('pin').textContent = t.pinned ? tr('取消置顶') : tr('置顶#act'); $('pin').dataset.icon = t.pinned ? 'pinned' : 'pin'; $('archive').textContent = t.archived ? tr('取消归档') : tr('归档');
 }
 // 标题左边的脸跟着这个会话的状态走
 function headFace() {
@@ -2702,7 +2702,7 @@ function flowResults(term) {
         const meta = el('div', 'flow-meta'), snippet = el('div');
         meta.append(flowRoute(r.from, [r.to]), el('span', 'flow-stat', [r.hits > 1 && tr('共 {0} 处', r.hits), time(r.createdAt)].filter(Boolean).join(' · ')));
         for (const part of flowHighlights(r.snippet, term)) snippet.append(part.hit ? el('mark', '', part.text) : part.text);
-        b.append(meta, snippet, el('div', 'flow-meta', cleanTitle(r.flowTitle) + ' · ' + projectName(r.project)));
+        b.append(meta, snippet, el('div', 'flow-meta', (r.flowId === 'unlinked' ? ts(r.flowTitle) : cleanTitle(r.flowTitle)) + ' · ' + projectName(r.project)));
         b.onclick = () => r.childThreadId ? open(r.childThreadId, r.ord, r.flowId) : openFlow(r.flowId, r.stepId);
       }
       nodes.push(b);
@@ -2749,7 +2749,7 @@ function renderFlows(msg) {
         const b = el('button', 'flow-row'); b.type = 'button';
         const meta = el('div', 'flow-meta'), stat = el('span', 'flow-stat', [f.count != null && tr('{0} 次', f.count), time(f.updatedAt)].filter(Boolean).join(' · '));
         meta.append(flowRoute(f.provider, f.to), el('span', '', projectName(f.project)), stat);
-        b.append(el('div', 'flow-title', cleanTitle(f.title)), meta);
+        b.append(el('div', 'flow-title', f.threadId === 'unlinked' ? ts(f.title) : cleanTitle(f.title)), meta);
         b.onclick = () => openFlow(f.threadId);
         section.append(b);
       }
@@ -2840,11 +2840,11 @@ function renderFlow(msg) {
   if (msg) nodes.push(el('p', 'empty', msg));
   else if (!f?.steps?.length) nodes.push(el('p', 'empty', tr('这个会话没有派过活。')));
   else {
-    document.title = tr('{0} · AI 总管', f.title || tr('AI 之间'));
+    document.title = tr('{0} · AI 总管', ts(f.title) || tr('AI 之间'));
     const tree = el('div', 'flow-tree'), root = el('div', 'flow-root'), tx = el('div', 'f-root-tx');
     root.append(el('span', 'f-dot f-origin' + (f.provider ? ' p-' + f.provider : '')));
     if (f.provider && id !== 'unlinked') tx.append(tr('你'), ' → ', el('b', 'p-' + f.provider, NAME[f.provider] || f.provider), sep.colon, cleanTitle(f.title));
-    else tx.append(cleanTitle(f.title));
+    else tx.append(ts(f.title));
     root.append(tx);
     // 最近的在最上面，一路往下是更早的，最底下是发起的那句
     const skip = hiddenSteps(f.steps.length, S.flowExpanded.has('all'));
@@ -3525,7 +3525,7 @@ function rowMenuAt(node, x, y) {
   if (!multi && node.dataset.compare) return popup(node, [openRow, move], x, y);
   if (!multi && !t) return;
   const rows = [], pinned = multi ? ids.every(k => S.threads.find(a => a.id === k)?.pinned) : t.pinned;
-  rows.push([pinned ? tr('取消置顶') : tr('置顶'), () => batch(ids, pinned ? 'unpin' : 'pin'), '', false, 'P', pinned ? 'pinned' : 'pin']);
+  rows.push([pinned ? tr('取消置顶') : tr('置顶#act'), () => batch(ids, pinned ? 'unpin' : 'pin'), '', false, 'P', pinned ? 'pinned' : 'pin']);
   if (!multi) rows.push([tr('改名'), () => renameRow(node, t), '', false, 'R', 'edit'], [tr('标签'), () => viaHead('tags')(id), '', false, 'T', 'tag'],
     [tr('复制'), [[tr('会话名'),'title'],[tr('最后一条回答'),'answer'],[tr('全文'),'md'],[tr('会话编号'),'id']].map(([label, part]) => [label, () => copyPart(t, part)]), '', false, '', 'copy'], null);
   const read = ids.every(k => unread.has(k)), mixed = !read && ids.some(k => unread.has(k));
@@ -3589,7 +3589,7 @@ function updateTitle() {
   const title = document.title.startsWith(count) ? document.title.slice(count.length) : document.title;
   count = itemsToRead.length ? '(' + itemsToRead.length + ') ' : '';
   const next = count + title;
-  document.title = next;
+  if (document.title !== next) document.title = next; // 标题上挂着监听，没变也写会没完没了
 }
 new MutationObserver(updateTitle).observe(document.querySelector('title'), { childList: true });
 

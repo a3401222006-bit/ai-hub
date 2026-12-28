@@ -8,7 +8,7 @@ It uses the command-line tools already installed on your computer and your own a
 
 ![Same-question comparison](../compare.jpg)
 
-The interface is currently available only in Chinese. You can use AI Hub with just one provider. Group chat, comparisons, asking another AI for help, and reviews require at least two.
+The interface is available in 10 languages. It follows your system language by default, and you can change it in Settings. You can use AI Hub with just one provider. Group chat, comparisons, asking another AI for help, and reviews require at least two.
 
 ## What you can do
 

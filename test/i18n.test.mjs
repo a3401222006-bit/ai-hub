@@ -6,6 +6,7 @@ import { writeFileSync, mkdtempSync, readFileSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { execFileSync } from 'node:child_process'
+import { fileURLToPath } from 'node:url'
 
 test('语言匹配与设置', () => {
   const dir = mkdtempSync(join(tmpdir(),'settings-'))
@@ -43,6 +44,7 @@ test('后台整句、嵌套与逐行', () => {
   assert.equal(ts('出错：无'),'none')
   assert.equal(ts('错误\n出错：错误'),'error\nOops error')
   assert.equal(ts('我在这里'),'我在这里')
+  assert.equal(make('en',{'断了。':'Down.','再试{0}次。':'Retry {0}.'}).ts('断了。再试3次。'),'Down. Retry 3.')
   assert.equal(ts('用户说出错：错误'),'用户说出错：错误')
   assert.equal(ts(null),null)
   assert.equal(make('zh-CN',{'错误':'error'}).ts('错误'),'错误')
@@ -66,3 +68,35 @@ test('抽取与幂等', () => {
     assert.equal(run(),merged)
   } finally { rmSync(dir,{recursive:true,force:true}) }
 })
+
+// 词表：改了界面上的字，十种语言都要跟着补
+const scanned = JSON.parse(execFileSync(process.execPath, ['--expose-internals', 'test/i18n-scan.cjs', 'list'], { cwd: fileURLToPath(new URL('..', import.meta.url)), encoding: 'utf8', maxBuffer: 1e8 }));
+const wanted = new Set(['web', 'html', 'server', 'shell'].flatMap(g => scanned[g].map(x => x.key)));
+const holes = s => (s.replace(/#[a-z]+$/, '').match(/\{\d+\}/g) || []).sort().join();
+
+test('网页里没有漏抽的中文', () => {
+  assert.deepEqual(scanned.bare, []);
+  // 拿来比较、当键的中文只许是后台给的原始值
+  const raw = new Set(['已定下的事', '角色', '无', '群规', '从《', '[图片]', '月', '同题对比：', '未命名', '、', '【】:：·/@',
+    '浏览器', '网页', '搜网页', '读网页', '运行命令', '改文件', '写文件', '读文件', '看图片', '看文件', '看代码', '目录', '看目录', '搜索', '找文件',
+    '待机', '干活', '说话', '倾听', '等你定', '做完', '撞', '低额度', '用完', '睡着']);
+  assert.deepEqual(scanned.suspects.map(x => x.text).filter(x => !raw.has(x)), []);
+});
+
+for (const { code } of LANGS.filter(x => x.code !== 'zh-CN')) test('词表 ' + code, () => {
+  const dict = JSON.parse(readFileSync(new URL('../web/lang/' + code + '.json', import.meta.url), 'utf8'));
+  assert.deepEqual([...wanted].filter(k => !Object.hasOwn(dict, k)), [], '缺译文');
+  assert.deepEqual(Object.keys(dict).filter(k => !wanted.has(k)), [], '多余的');
+  const plural = new Intl.PluralRules(code).resolvedOptions().pluralCategories;
+  for (const [key, value] of Object.entries(dict)) {
+    const forms = typeof value === 'string' ? { other: value } : value;
+    assert.ok(forms.other?.trim(), key);
+    assert.equal(holes(forms.other), holes(key), key);
+    for (const [form, text] of Object.entries(forms)) {
+      assert.ok(plural.includes(form) && text.trim(), key + ' ' + form);
+      if (!/^(zh|ja)/.test(code)) assert.doesNotMatch(text.replace('AI 总管', ''), /[\p{Script=Han}，。、：；！？（）「」]/u, key);
+    }
+  }
+  for (const name of ['拍板', '执行', '军师', '复核#role', '新角色', '审稿人', '考官', '核对资料的人', '讲解老师', '挑刺的人'])
+    assert.ok([...dict[name]].length <= 12, name + ' → ' + dict[name]); // 角色名最多 12 个字
+});

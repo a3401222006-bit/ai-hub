@@ -8,7 +8,7 @@ AI Hub nutzt die bereits auf deinem Rechner installierten Kommandozeilenprogramm
 
 ![Antworten auf dieselbe Frage im Vergleich](../compare.jpg)
 
-Die Oberfläche ist derzeit nur auf Chinesisch verfügbar. Ein installiertes Programm reicht aus. Für Gruppenchats, Vergleiche, Rückfragen bei einer anderen KI und Prüfungen brauchst du mindestens zwei Anbieter.
+Die Oberfläche ist in 10 Sprachen verfügbar, richtet sich standardmäßig nach dem System und lässt sich in den Einstellungen ändern. Ein installiertes Programm reicht aus. Für Gruppenchats, Vergleiche, Rückfragen bei einer anderen KI und Prüfungen brauchst du mindestens zwei Anbieter.
 
 ## Was du tun kannst
 

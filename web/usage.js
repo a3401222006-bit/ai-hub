@@ -197,7 +197,7 @@ export function usagePage({ $, el, api, NAME, PROVIDERS, shown = () => PROVIDERS
         rows.push(row);
       }
       if (i % Math.ceil(sums.length / 5) === 0) {
-        const label = el('span', '', d.day.slice(5).replace('-', '/'));
+        const label = el('span', '', lang === 'zh-CN' ? d.day.slice(5).replace('-', '/') : new Date(d.day + 'T12:00').toLocaleDateString(lang, { month: 'numeric', day: 'numeric' }));
         label.style.left = i / sums.length * 100 + '%'; dates.push(label);
       }
     });

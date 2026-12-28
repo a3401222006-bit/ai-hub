@@ -17,7 +17,10 @@
 .q-card .face{grid-row:1/9;margin-top:2px}
 .q-card>:not(.face){grid-column:2}
 .q-card h3{margin:0;font-size:13.5px;color:var(--who)}
-.q-row{display:grid;grid-template-columns:44px minmax(0,1fr) auto;gap:2px 10px;align-items:center;font-size:13px;margin:4px 0}
+/* 每行各自成格，名字列要定宽进度条才对得齐；词长的语言放宽 */
+:root:lang(es),:root:lang(fr),:root:lang(pt){--q-name:52px}
+:root:lang(de),:root:lang(ru){--q-name:74px}
+.q-row{display:grid;grid-template-columns:var(--q-name,44px) minmax(0,1fr) auto;gap:2px 10px;align-items:center;font-size:13px;margin:4px 0}
 .q-row .q-bar{height:6px}.q-row b{font-weight:500;text-align:right}
 .q-row small{grid-column:2/-1;color:var(--mu);font-size:12px}
 .q-cards{display:flex;align-items:center;justify-content:space-between;gap:8px;font-size:12.5px;color:var(--mu);margin-top:4px}

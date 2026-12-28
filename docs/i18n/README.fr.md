@@ -8,7 +8,7 @@ AI Hub utilise les outils en ligne de commande déjà installés sur votre ordin
 
 ![Comparaison des réponses à une même question](../compare.jpg)
 
-L’interface est pour l’instant uniquement en chinois. Un seul outil installé suffit. Il faut au moins deux fournisseurs pour les discussions de groupe, les comparaisons, les demandes d’aide à une autre IA et les vérifications.
+L’interface est disponible en 10 langues, suit la langue du système par défaut et peut être modifiée dans les paramètres. Un seul outil installé suffit. Il faut au moins deux fournisseurs pour les discussions de groupe, les comparaisons, les demandes d’aide à une autre IA et les vérifications.
 
 ## Ce que vous pouvez faire
 

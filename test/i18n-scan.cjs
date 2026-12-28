@@ -100,6 +100,7 @@ function scan(file, wrap) {
               else if (n.arguments[0]?.type === 'TemplateLiteral' && !n.arguments[0].expressions.length) add('web',fold(n.arguments[0]).key,at(n))
               else if (!marked(n,'动态')) add('bare',src.slice(n.start,n.end),at(n))
             }
+            for (const x of n.arguments.slice(name === 'ts' ? 0 : 1)) visit(x,[...parents,n]) // 参数里还会嵌着别的句子
             return
           }
           if (n.callee.object?.name === 'console') return
