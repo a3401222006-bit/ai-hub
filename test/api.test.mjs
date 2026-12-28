@@ -122,6 +122,7 @@ test('mask：遮住常见密钥但不误伤普通词，并经由 threads、items
     assert.equal(threadsRes.status, 200)
     const { threads } = threadsRes.json()
     assert.equal(threads.length, 1)
+    assert.ok(Object.hasOwn(threads[0], 'createdAt'))
     assert.equal(threads[0].title, '标题含 [已遮住] 与 task-list')
     assert.ok(!threadsRes.text.includes(fakeSk))
 

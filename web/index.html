@@ -33,23 +33,23 @@
   </header>
   <button id="newchat" data-icon="plus" type="button">新会话</button>
   <button id="pal-btn" data-icon="search" type="button">搜索</button>
-  <div id="filter-pop" popover>
-    <div id="tag-box" hidden><span class="lbl">标签</span>
-    <div class="filters" id="tag-filter" role="group" aria-label="按标签筛选"></div></div>
-    <label class="check"><input id="all" type="checkbox"> 显示定时和已归档</label>
-  </div>
-  <div id="busy-line" hidden><button id="busy-go" type="button" title="去状态台看"></button><button type="button" id="stop-all" hidden>全停</button></div>
-  <div class="list-head"><button id="group-by" type="button" title="换成按时间或按项目分">按时间</button>
-    <button id="filter-btn" class="ico" data-icon="filter" aria-label="更多筛选" popovertarget="filter-pop" type="button"></button>
-  </div>
-  <div id="filter-now" hidden><span></span><button type="button">清除</button></div>
-  <nav id="list" aria-label="会话列表"></nav>
   <nav id="nav" aria-label="页面">
     <button id="board-btn" data-icon="board" title="状态台" type="button">状态台</button>
     <button id="flows-btn" data-icon="flow" title="AI 之间" type="button">AI 之间</button>
     <button id="decisions-btn" data-icon="decision" title="决定" type="button">决定</button>
     <button id="schedules-btn" data-icon="clock" title="定时" type="button">定时</button>
   </nav>
+  <div id="filter-pop" popover>
+    <div id="tag-box" hidden><span class="lbl">标签</span>
+    <div class="filters" id="tag-filter" role="group" aria-label="按标签筛选"></div></div>
+    <label class="check"><input id="all" type="checkbox"> 显示定时和已归档</label>
+  </div>
+  <div id="busy-line" hidden><button id="busy-go" type="button" title="去状态台看"></button><button type="button" id="stop-all" hidden>全停</button></div>
+  <div class="list-head"><button id="group-by" type="button" title="换成按时间或按项目分">按项目</button>
+    <button id="filter-btn" class="ico" data-icon="filter" aria-label="更多筛选" popovertarget="filter-pop" type="button"></button>
+  </div>
+  <div id="filter-now" hidden><span></span><button type="button">清除</button></div>
+  <nav id="list" aria-label="会话列表"></nav>
   <nav id="rail-live" aria-label="要看的会话"></nav>
   <div id="status" role="status"></div>
   <footer id="side-foot">

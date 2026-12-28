@@ -24,11 +24,14 @@ export function shortTime(ms, now = Date.now()) {
 }
 
 const day = d => Date.UTC(d.getFullYear(), d.getMonth(), d.getDate()) / 86400000;
+export function daysAgo(ms, now) {
+  return day(new Date(now)) - day(new Date(ms));
+}
 export function timeGroup(ms, now) {
-  const ago = day(new Date(now)) - day(new Date(ms));
+  const ago = daysAgo(ms, now);
   return ago <= 0 ? '今天' : ago < 7 ? '近 7 天' : ago < 30 ? '近 30 天' : '更早';
 }
 export function groupMode(provider, saved) {
   if (saved === 'time' || saved === 'project') return saved;
-  return provider === 'codex' ? 'project' : 'time';
+  return 'project';
 }

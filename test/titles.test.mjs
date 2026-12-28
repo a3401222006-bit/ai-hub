@@ -30,9 +30,9 @@ test('时间组按本地零点切，跨月跨年也一样', () => {
   assert.equal(timeGroup(new Date(2026, 0, 3).getTime() - 1, now), '近 7 天');
 });
 
-test('只有 GPT 默认按项目，优先用记住的分法', () => {
+test('默认按项目，优先用记住的分法', () => {
   assert.equal(groupMode('codex'), 'project');
-  for (const id of ['', 'claude', 'other']) assert.equal(groupMode(id), 'time');
+  for (const id of ['', 'claude', 'other']) assert.equal(groupMode(id), 'project');
   assert.equal(groupMode('codex', 'time'), 'time');
   assert.equal(groupMode('', 'project'), 'project');
 });

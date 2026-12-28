@@ -22,6 +22,12 @@ test('坏设置留底，改设置要全部合法，恢复默认后文件只留�
     assert.equal(r.json().error,'bad_request')
     assert.deepEqual((await get()).settings,defaults)
   }
+  const sidebar={projects:{'':{name:'  工作  ',top:true}},sections:[]}
+  assert.equal((await patch({sidebar})).status,200)
+  assert.equal((await patch({density:'compact'})).json().settings.sidebar.projects[''].name,'工作')
+  assert.equal((await patch({sidebar:{...sidebar,projects:JSON.parse('{"__proto__":{}}')}})).status,400)
+  assert.deepEqual((await get()).settings.sidebar.projects[''],{name:'工作',top:true})
+  assert.deepEqual((await patch({sidebar:null})).json().settings.sidebar,{projects:{},sections:[]})
   const stream=await openSse(app.port)
   try{
     assert.equal((await patch({snapshotDays:0,density:'compact'})).status,200)

@@ -44,8 +44,8 @@ export function comparePage({ $, el, api, NAME, markdown, copyButton, enter, ope
     chosen = now.includes(p) ? now.filter(x => x !== p) : [...now, p];
     storeLocal('compare-providers', chosen.join(','));
   }
-  function entry(t) {
-    const node = row(t, ['同题对比'], () => show(t.id));
+  function entry(t, hide) {
+    const node = row(t, ['同题对比'], () => show(t.id), hide);
     node.classList.remove('p-undefined');
     node.dataset.compare = '1';
     return { node };

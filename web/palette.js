@@ -39,7 +39,7 @@ export function arrange(q, { threads = [], hits = [], commands = [] }) {
   return groups.filter(g => g.items.length);
 }
 
-export function commandPalette({ $, el, api, NAME, enabled, scope, inLens, threads, waiting, commands, open, startWith }) {
+export function commandPalette({ $, el, api, NAME, enabled, scope, inLens, projectName, threads, waiting, commands, open, startWith }) {
   const box = el('dialog'); box.id = 'palette'; box.setAttribute('aria-label', '找会话、调命令、派活');
   const input = el('input'), list = el('div'), tip = el('footer');
   input.type = 'text'; input.placeholder = '找会话、调命令，或直接说要干什么'; input.autocomplete = 'off'; input.spellcheck = false;
@@ -86,9 +86,13 @@ export function commandPalette({ $, el, api, NAME, enabled, scope, inLens, threa
         const n = rows.length, row = el('div', 'pal-row'), main = el('span', 'pal-main');
         row.id = 'pal-' + n; row.setAttribute('role', 'option');
         let side = '';
-        if (o.thread) { main.append(cleanTitle(o.thread.title)); side = shortTime(o.thread.updatedAt) }
+        if (o.thread) { main.append(cleanTitle(o.thread.title), el('small', '', projectName(o.thread.project))); side = shortTime(o.thread.updatedAt) }
         else if (o.expand) main.append('再看这个会话里的 ' + (o.expand.hits - 1) + ' 处');
-        else if (o.hit) { main.append(cleanTitle(o.hit.title)); main.append(el('small', '', String(o.hit.snippet || o.hit.text || '').replace(/\s+/g, ' ').slice(0, 90))); side = shortTime(o.hit.createdAt) }
+        else if (o.hit) {
+          main.append(cleanTitle(o.hit.title));
+          const source = threads().find(t => t.id === o.hit.threadId) || o.hit;
+          if (source.project != null) main.append(el('small', '', projectName(source.project)));
+          main.append(el('small', '', String(o.hit.snippet || o.hit.text || '').replace(/\s+/g, ' ').slice(0, 90))); side = shortTime(o.hit.createdAt) }
         else if (o.command) { main.append(o.command.title); side = o.command.key || '' }
         else { row.classList.add('pal-send', 'p-' + target); main.append((target in NAME ? '派给 ' : '开') + targetName(target), el('small', '', o.send ? '放进新会话，看一眼再发' : '说说要干什么')) }
         row.append(lead(o), main, 'send' in o ? swap() : el('span', 'pal-side', side));

@@ -87,7 +87,8 @@ const examples = {
 export function preview(saved, pending, original) {
   const values = { ...saved };
   for (const patch of pending) {
-    if (patch.roleChange) Object.assign(values, mergeRole(values.roles ?? original.roles, patch.roleChange));
+    if (patch.sidebarChange) values.sidebar = patch.sidebarChange(values.sidebar ?? { projects: {}, sections: [] });
+    else if (patch.roleChange) Object.assign(values, mergeRole(values.roles ?? original.roles, patch.roleChange));
     else if (patch.customChange) Object.assign(values, mergeCustom(values.customRoles ?? [], patch.customChange));
     else Object.assign(values, patch);
   }
@@ -559,7 +560,7 @@ export function initSettings(api, $, el, changed, show, providers, openMemory, s
   undo.append(el('p', 'preference', 'AI 改文件、跑命令不会问你；每轮前后自动存一份，文件改动可以撤回。.gitignore 里排除的文件、文件夹以外的改动和联网操作撤不回；文件夹太大存不了时会提示。'));
   field(advanced(undo), 'snapshotDays', '撤回能保留几天');
   all.onclick = () => $('reset-settings').showModal();
-  $('reset-ok').onclick = () => save(Object.fromEntries(Object.keys(original).map(key => [key, null])));
+  $('reset-ok').onclick = () => save(Object.fromEntries(Object.keys(original).filter(key => key !== 'sidebar').map(key => [key, null])));
   all.disabled = true;
   function accept(data) {
     original = data.defaults || original;
@@ -593,12 +594,12 @@ export function initSettings(api, $, el, changed, show, providers, openMemory, s
   }
   async function writeChange(action) {
       let patch = action;
-      if (action.roleChange || action.customChange) {
+      if (action.sidebarChange || action.roleChange || action.customChange) {
         const latest = await api('/api/settings');
         if (!latest.settings?.roles) throw new Error();
         accept(latest);
         if (action.customChange?.remove) action.customChange.previous = saved.customRoles.find(r => r.id === action.customChange.id && !r.off);
-        patch = patch.customChange ? mergeCustom(saved.customRoles, patch.customChange) : mergeRole(saved.roles, patch.roleChange);
+        patch = action.sidebarChange ? { sidebar: action.sidebarChange(saved.sidebar) } : patch.customChange ? mergeCustom(saved.customRoles, patch.customChange) : mergeRole(saved.roles, patch.roleChange);
       }
       const data = await api('/api/settings', patch, 'PATCH');
       if (!data.settings) throw new Error();
@@ -614,11 +615,12 @@ export function initSettings(api, $, el, changed, show, providers, openMemory, s
       try {
         const action = pending[0];
         // 两个窗口可能同时读到旧值。取最新值和写回要放在同一把锁里。
-        if (navigator.locks && (action.roleChange || action.customChange)) {
+        if (navigator.locks && (action.sidebarChange || action.roleChange || action.customChange)) {
           await navigator.locks.request('ai-hub-role-settings', () => writeChange(action));
         } else await writeChange(action);
       } catch {
         error.hidden = false;
+        pending[0].failed?.();
         error.textContent = '没保存成功，已恢复原值。';
       }
       pending.shift();

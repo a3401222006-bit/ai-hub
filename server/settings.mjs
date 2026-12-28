@@ -56,7 +56,34 @@ function validCustom(list){
   }
   return true
 }
+export function validSidebar(v){
+  const record=x=>x&&Object.getPrototypeOf(x)===Object.prototype
+  const label=x=>typeof x==='string'&&!!x.trim()&&[...x.trim()].length<=40&&!/[\r\n\u2028\u2029]/.test(x)
+  if(!record(v)||!exact(v,{projects:{},sections:[]})||!record(v.projects)||Object.keys(v.projects).length>300)return false
+  const fields={
+    name:label,sort:x=>['updated','created','name'].includes(x),within:x=>[0,1,7,30].includes(x),
+    top:x=>typeof x==='boolean',archived:x=>typeof x==='boolean',
+    hide:x=>Array.isArray(x)&&new Set(x).size===x.length&&x.every(k=>k==='time'||k==='tags')
+  }
+  for(const [key,p] of Object.entries(v.projects)){
+    if(['__proto__','constructor','prototype'].includes(key)||[...key].length>200||!record(p))return false
+    if(Object.entries(p).some(([k,x])=>!Object.hasOwn(fields,k)||!fields[k](x)))return false
+  }
+  if(!Array.isArray(v.sections)||v.sections.length>30)return false
+  const ids=new Set(),threads=new Set()
+  for(const s of v.sections){
+    if(!record(s)||!exact(s,{id:'',name:'',threads:[]})||typeof s.id!=='string'||!/^s_[a-z0-9]{8}$/.test(s.id)||ids.has(s.id)||!label(s.name))return false
+    ids.add(s.id)
+    if(!Array.isArray(s.threads)||s.threads.length>1000)return false
+    for(const id of s.threads){
+      if(typeof id!=='string'||!id||threads.has(id))return false
+      threads.add(id)
+    }
+  }
+  return true
+}
 const choices={
+  sidebar:[{projects:{},sections:[]}],
   bark:[false,true],barkWhen:['away','always'],barkEvents:['all','wait'],quietFrom:[''],quietTo:[''],
   roles:[roles],customRoles:[[]],
   style:['claude-dark','claude-light','kanagawa','catppuccin','rose-pine','tokyonight','terminal','rack','chart','day'],
@@ -67,6 +94,7 @@ const choices={
 }
 const defaults=Object.fromEntries(Object.entries(choices).map(([k,v])=>[k,v[0]]))
 function valid(k,v){
+  if(k==='sidebar')return validSidebar(v)
   if(k==='quietFrom'||k==='quietTo')return typeof v==='string'&&(!v||/^(?:[01]\d|2[0-3]):[0-5]\d$/.test(v))
   if(k==='reviewer')return v==='auto'||builtin(v)||external(v)
   if(k==='customRoles')return validCustom(v)
@@ -81,6 +109,10 @@ function merge(current,body){
   for(const [k,v] of Object.entries(body)){
     if(!Object.hasOwn(defaults,k)||v!==null&&!valid(k,v))return null
     next[k]=structuredClone(v??defaults[k])
+  }
+  if(body.sidebar){
+    for(const p of Object.values(next.sidebar.projects))if(p.name)p.name=p.name.trim()
+    for(const s of next.sidebar.sections)s.name=s.name.trim()
   }
   if(Object.hasOwn(body,'customRoles'))next.customRoles=next.customRoles.map(r=>r.off?
     {id:r.id,name:r.name.trim(),provider:'',model:'',effort:'',readOnly:false,prompt:'',off:true}:{...r,name:r.name.trim()})

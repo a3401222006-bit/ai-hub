@@ -1,4 +1,5 @@
-import { projectName, setProjectNames, flowProjects, flowSections, flowHighlights, foldedGroups, flowGroups, hiddenSteps, noticeDelay } from '/ui.js';
+import { projectRows, visibleThread, changeProject } from '/sidebar.js';
+import { projectName as originalName, setProjectNames, flowProjects, flowSections, flowHighlights, foldedGroups, flowGroups, hiddenSteps, noticeDelay } from '/ui.js';
 import { tool, states, canStop, clean, decodeDrafts, mergeDraft, mergeRunning, afterSend, recent, canResume, rowIndex } from '/ui.js';
 import { relativeTime, speechText, quoteText, undoMatch } from '/ui.js';
 import { NAME, PROVIDERS, BUILTINS, updateRoster, canRead } from '/roster.js';
@@ -159,10 +160,10 @@ const time = ms => {
 const setErr = msg => { const n = $('err'); n.hidden = !msg; n.textContent = msg || '' };
 
 /* ---- 左栏 ---- */
-function row(t, sub, onclick) {
+function row(t, sub, onclick, hide = []) {
   const b = el('button', 'row p-' + t.provider), title = cleanTitle(t.title);
   b.type = 'button'; b.dataset.id = t.id;
-  b.title = [title, [NAME[t.provider], t.project && projectName(t.project), time(t.updatedAt)].filter(Boolean).join(' · ')].filter(Boolean).join('\n');
+  b.title = [title, [NAME[t.provider], projectName(t.project), time(t.updatedAt)].filter(Boolean).join(' · ')].filter(Boolean).join('\n');
   const name = el('b'), dot = el('span', 'live-dot'), more = el('span', 'row-more');
   dot.setAttribute('role', 'img'); more.setAttribute('aria-hidden', 'true'); more.dataset.icon = 'dots';
   const mark = el('span', 'row-faces');
@@ -170,7 +171,8 @@ function row(t, sub, onclick) {
   name.append(mark, el('span', 'vh', t.grp ? '群聊，' : ''), el('span', 'vh', NAME[t.provider] ? NAME[t.provider] + '，' : ''),
     el('span', 't-name', title), dot, el('span', 'r-time', shortTime(t.updatedAt)), more);
   b.append(name);
-  if (t.tags?.length) b.append(el('span', 'tags', t.tags.map(tag => '#' + tag).join(' ')));
+  if (hide.includes('time')) b.querySelector('.r-time').remove();
+  if (!hide.includes('tags') && t.tags?.length) b.append(el('span', 'tags', t.tags.map(tag => '#' + tag).join(' ')));
   const text = sub.filter(Boolean);
   if (text.length) { const s = el('small'); s.append(...text); b.append(s) }
   b.onclick = e => e.target.closest('.row-more') ? rowMenuAt(b, e.clientX, e.clientY) : onclick();
@@ -201,7 +203,7 @@ function updateRow(row) {
 function updateMarks() {
   const next = currentMarks();
   const previous = marks;
-  marks = next; groupDots(); renderRail(); lensMarks();
+  marks = next; renderList(); renderRail(); lensMarks();
   for (const { node } of listCache.values()) {
     const id = node.dataset.id;
     if (id && previous.get(id) !== next.get(id)) updateRow(node);
@@ -212,7 +214,7 @@ function setRunning(id, on) {
   if (S.running.has(id) === on) return;
   if (on) S.running.add(id); else S.running.delete(id);
   marks = currentMarks();
-  updateBusy(); renderRail(); lensMarks();
+  updateBusy(); renderList(); renderRail(); lensMarks();
   const row = listCache.get('r:' + id)?.node;
   if (row) updateRow(row);
 }
@@ -238,12 +240,158 @@ function renderRail() {
   }));
 }
 
+const expandedProjects = new Set(), rawFolds = foldedGroups(readLocal('foldedRaw'));
+let onlyProject = null;
+const prefsFor = key => {
+  const projects = settings.sidebar?.projects || {};
+  return Object.hasOwn(projects, key) ? projects[key] : {};
+};
+const projectName = key => prefsFor(key || '').name || originalName(key);
+const important = id => id === (S.cur || compare.id) || ['running', 'needs_you', 'error'].includes(marks.get(id));
 const listCache = new Map(), folded = foldedGroups(readLocal('folded'));
 const dates = foldedGroups(readLocal('foldedDates') || '["近 30 天","更早"]');
 const mode = () => groupMode(S.filter, readLocal('groupBy:' + S.filter));
 $('group-by').onclick = () => {
   storeLocal('groupBy:' + S.filter, mode() === 'time' ? 'project' : 'time'); renderList();
 };
+let sidebarSnapshot = '';
+function syncSidebar() {
+  const value = JSON.stringify(settings.sidebar);
+  if (value === sidebarSnapshot) return;
+  sidebarSnapshot = value;
+  filterNow(); renderList();
+  if (S.thread && !S.newChat) {
+    $('meta').textContent = projectName(S.thread.project);
+    $('meta').title = [NAME[S.thread.provider], FROM[S.thread.origin], projectName(S.thread.project)].filter(Boolean).join(' · ');
+  }
+  if (S.loaded || listVersion) loadThreads().catch(lazyThreads);
+}
+function editProject(key, change) {
+  const focused = document.activeElement;
+  saveSetting({ sidebarChange: sidebar => changeProject(sidebar, key, change), failed: () => notify('没保存成功，已恢复原值。') });
+  if (!focused.isConnected) listCache.get('p:' + key)?.node.querySelector('[data-icon=filter]')?.focus({ preventScroll: true });
+}
+async function newInProject(key) {
+  if (!S.options) await loadOptions();
+  const folders = S.options?.folders?.filter(f => f.name === key) || [];
+  const token = S.token;
+  await newFromSide();
+  if (!S.newChat || S.token !== token + 1) return;
+  if (document.body.classList.contains('side-over')) showSide(false);
+  $('cwd').value = folders.length === 1 ? folders[0].cwd : '';
+  $('cwd').oninput();
+  if (folders.length !== 1) {
+    setErr('没法确定文件夹，请先选一下。');
+    $('folder-pop').showPopover({ source: $('folder-btn') }); $('cwd').focus();
+  }
+}
+function projectButtons(node, key, title) {
+  node.className = 'project-head';
+  const add = (icon, label, run) => {
+    const b = el('button', 'ico');
+    b.type = 'button'; b.dataset.icon = icon; b.title = label; b.setAttribute('aria-label', label);
+    b.onclick = run; node.append(b); return b;
+  };
+  const trigger = add('filter', title + ' 的显示方式', () => projectMenu(trigger, key));
+  trigger.onkeydown = e => {
+    if (e.key === 'ArrowDown') { e.stopPropagation(); e.preventDefault(); trigger.click() }
+  };
+  trigger.setAttribute('aria-haspopup', 'menu');
+  if (key && !/^g-p-[0-9a-f]+$/i.test(key)) add('plus', '在这个项目里开新会话', () => newInProject(key));
+  node.oncontextmenu = e => { e.preventDefault(); trigger.click() };
+}
+function renameProject(trigger, key) {
+  const head = trigger.parentNode, field = el('input'), hint = el('span', '', '只改这里的显示，不动文件夹');
+  field.value = projectName(key); field.setAttribute('aria-label', hint.textContent);
+  head.classList.add('editing'); head.append(field, hint);
+  const finish = () => { field.remove(); hint.remove(); head.classList.remove('editing'); trigger.focus() };
+  field.onkeydown = e => {
+    if (e.isComposing) return;
+    e.stopPropagation();
+    if (e.key === 'Escape') { e.preventDefault(); finish() }
+    if (e.key !== 'Enter') return;
+    e.preventDefault();
+    const name = field.value.trim();
+    if ([...name].length > 40) return notify('名字最多 40 个字。');
+    finish(); editProject(key, p => { if (name) p.name = name; else delete p.name });
+  };
+  field.onblur = () => { field.remove(); hint.remove(); head.classList.remove('editing') };
+  field.focus(); field.select();
+}
+function projectMenu(trigger, key) {
+  const menu = el('div', 'project-menu'), head = trigger.parentNode;
+  menu.popover = 'auto'; menu.setAttribute('role', 'menu'); document.body.append(menu);
+  const prefs = prefsFor(key), rect = trigger.getBoundingClientRect();
+  let back;
+  const close = () => { menu.hidePopover(); trigger.focus({ preventScroll: true }) };
+  const save = change => { close(); editProject(key, change) };
+  const items = () => [...menu.querySelectorAll('button:enabled')];
+  function item(label, run, value = '', disabled = false) {
+    const b = el('button', '', label);
+    b.type = 'button'; b.disabled = disabled; b.setAttribute('role', 'menuitem');
+    if (value) b.append(el('small', '', value));
+    b.onclick = run; menu.append(b); return b;
+  }
+  function place(i) {
+    menu.style.left = Math.max(0, Math.min(rect.left, innerWidth - menu.offsetWidth)) + 'px';
+    menu.style.top = Math.max(0, Math.min(rect.bottom, innerHeight - menu.offsetHeight)) + 'px';
+    items()[i]?.focus();
+  }
+  function branch(label, value, fill) {
+    const b = item(label, () => {
+      const index = items().indexOf(b); menu.replaceChildren();
+      back = () => main(index);
+      item('‹ ' + label, back); fill(); place(1);
+    }, value + '  ›');
+    b.setAttribute('aria-haspopup', 'menu');
+  }
+  function choices(label, current, pairs, run) {
+    branch(label, pairs.find(([v]) => v === current)[1], () => {
+      for (const [v, text] of pairs) item(text, () => run(v), v === current ? '✓' : '');
+    });
+  }
+  function main(i) {
+    menu.replaceChildren(); back = null;
+    choices('分组依据', mode(), [['project', '项目'], ['time', '时间']], v => {
+      close(); storeLocal('groupBy:' + S.filter, v); renderList(); $('group-by').focus();
+    });
+    choices('排序方式', prefs.sort || 'updated', [['updated', '最近更新'], ['created', '创建时间'], ['name', '名称']], v => save(p => { p.sort = v }));
+    choices('最近活动', prefs.within || 0, [[0, '全部时间'], [1, '今天'], [7, '近 7 天'], [30, '近 30 天']], v => save(p => { p.within = v }));
+    branch('显示', '', () => {
+      for (const [part, text] of [['time', '时间'], ['tags', '标签'], ['archived', '已归档']]) {
+        const checked = part === 'archived' ? !!prefs.archived : !prefs.hide?.includes(part);
+        const b = item(text, () => save(p => {
+          if (part === 'archived') p.archived = !p.archived;
+          else p.hide = p.hide?.includes(part) ? p.hide.filter(x => x !== part) : [...(p.hide || []), part];
+        }), checked ? '✓' : '');
+        b.setAttribute('role', 'menuitemcheckbox'); b.setAttribute('aria-checked', String(checked));
+      }
+    });
+    menu.append(el('hr'));
+    item('改名', () => { close(); renameProject(trigger, key) });
+    item(prefs.top ? '取消排到最前' : '排到最前', () => save(p => { p.top = !p.top }));
+    menu.append(el('hr'));
+    item('恢复默认', () => save(null), '', !Object.keys(prefs).length);
+    item(onlyProject === key ? '看全部项目' : '只看这个项目', () => {
+      close(); onlyProject = onlyProject === key ? null : key; filterNow(); renderList();
+    });
+    place(i);
+  }
+  menu.onkeydown = e => {
+    const buttons = items(), at = buttons.indexOf(e.target);
+    e.stopPropagation();
+    if (e.key === 'Escape') close();
+    else if (e.key === 'ArrowLeft') back ? back() : close();
+    else if (e.key === 'ArrowRight') { if (e.target.hasAttribute('aria-haspopup')) e.target.click() }
+    else if (['ArrowDown', 'ArrowUp', 'Tab'].includes(e.key)) buttons.at((at + (e.key === 'ArrowUp' || e.shiftKey ? -1 : 1)) % buttons.length).focus();
+    else return;
+    e.preventDefault();
+  };
+  menu.ontoggle = () => {
+    if (!menu.matches(':popover-open')) { head.classList.remove('menu-open'); menu.remove() }
+  };
+  head.classList.add('menu-open'); menu.showPopover({ source: trigger }); main(0);
+}
 function foldButton(title, count, closed, toggle) {
   const b = el('button', 'fold');
   b.type = 'button'; b.dataset.icon = 'chevron';
@@ -252,45 +400,69 @@ function foldButton(title, count, closed, toggle) {
   return b;
 }
 function groupDots() {
-  const waiting = new Set([...unread, ...itemsToRead.map(i => i.threadId)]);
+  const waiting = new Set([...unread, ...itemsToRead.map(i => i.threadId), ...S.running]);
+  const current = S.cur || compare.id;
+  if (current && !listCache.has('r:' + current) && !listCache.has('c:' + current)) waiting.add(current);
   for (const { ids, node } of listCache.values()) {
-    if (ids) node.querySelector('i').hidden = !ids.some(id => waiting.has(id));
+    if (ids) node.querySelector('i').hidden = !ids.some(id => waiting.has(id) || marks.get(id) === 'running');
   }
 }
 function renderList() {
   const list = $('list'), entries = [];
   const byTime = mode() === 'time', now = Date.now();
   $('group-by').textContent = byTime ? '按时间' : '按项目';
-  const groups = new Map(), shown = S.threads.concat(comparisons).filter(matches).sort((a, b) => Number(!!b.pinned) - Number(!!a.pinned) || b.updatedAt - a.updatedAt);
+  const groups = new Map(), allRows = S.threads.concat(comparisons);
+  const shown = allRows.filter(matches).sort((a, b) => Number(!!b.pinned) - Number(!!a.pinned) || b.updatedAt - a.updatedAt);
+  if (!byTime && !readLocal('foldedRaw')) {
+    for (const t of allRows) {
+      if (folded.has(originalName(t.project))) rawFolds.add(t.project || '');
+    }
+    if (S.loaded && !S.scanning && allRows.length) storeLocal('foldedRaw', JSON.stringify([...rawFolds]));
+  }
   for (const t of shown) {
-    const k = t.pinned ? '置顶' : byTime ? timeGroup(t.updatedAt, now) : projectName(t.project);
+    const k = t.pinned ? null : byTime ? timeGroup(t.updatedAt, now) : t.project || '';
     if (!groups.has(k)) groups.set(k, []);
     groups.get(k).push(t);
   }
-  for (const k of groups.keys()) {
-    const dated = byTime && k !== '置顶', folds = dated ? dates : folded;
-    const ids = groups.get(k).map(t => t.id), closed = folds.has(k);
+  const rank = k => k === null ? 2 : Number(!byTime && !!prefsFor(k).top);
+  for (const k of [...groups.keys()].sort((a, b) => rank(b) - rank(a))) {
+    const dated = byTime && k !== null, project = !byTime && k !== null;
+    const title = project ? projectName(k) : k ?? '置顶', prefs = project ? prefsFor(k) : {};
+    const rows = groups.get(k), ids = rows.map(t => t.id), expanded = expandedProjects.has(k);
+    const { visible, count, more } = project ? projectRows(rows, prefs, now, expanded, important) : { visible: rows, count: ids.length };
+    const label = count === ids.length ? count : count + '/' + ids.length;
+    const key = project ? 'p:' + k : 'h:' + title;
+    const foldKey = project ? k : title;
+    const bucket = project ? rawFolds : dated ? dates : folded, closed = bucket.has(foldKey);
     const update = c => {
       c.ids = ids;
       c.button.setAttribute('aria-expanded', String(!closed));
-      c.button.querySelector('small').textContent = ids.length;
+      c.button.querySelector('small').textContent = label;
+      c.button.title = count === ids.length ? title : title + '，最近有活动的 ' + count + ' 条，共 ' + ids.length + ' 条';
     };
-    entries.push({ key: (dated ? 'd:' : 'h:') + k, sig: JSON.stringify([closed, ids]), update, make: () => {
-      const button = foldButton(k, ids.length, closed, () => {
-        if (folds.has(k)) folds.delete(k); else folds.add(k);
-        storeLocal(dated ? 'foldedDates' : 'folded', JSON.stringify([...folds])); renderList();
+    entries.push({ key, struct: title, sig: JSON.stringify([title, closed, ids, label]), update, make: () => {
+      const button = foldButton(title, label, closed, () => {
+        if (bucket.has(foldKey)) bucket.delete(foldKey); else bucket.add(foldKey);
+        storeLocal(project ? 'foldedRaw' : dated ? 'foldedDates' : 'folded', JSON.stringify([...bucket])); renderList();
       });
       const node = el('h2'); node.append(button);
-      return { node, button, ids };
+      if (project) projectButtons(node, k, title);
+      const record = { node, button, ids }; update(record); return record;
     } });
     if (closed) continue;
-    for (const t of groups.get(k)) {
+    const hide = prefs.hide || [];
+    for (const t of visible) {
       if (t.members) {
-        entries.push({ key: 'c:' + t.id, sig: JSON.stringify(t), make: () => compare.entry(t) });
+        entries.push({ key: 'c:' + t.id, sig: JSON.stringify([t, hide, title]), make: () => compare.entry(t, hide) });
         continue;
       }
-      entries.push({ key: 'r:' + t.id, sig: [t.title, t.provider, NAME[t.provider], t.grp?.members?.map(id => [id, NAME[id]]), t.tags, t.origin, t.archived, t.updatedAt, shortTime(t.updatedAt)].join('\0'), make: () => ({ node: row(t, [[t.grp && t.grp.members.map(id => NAME[id] || id).join(' / '), t.origin === 'scheduled' && '定时', t.archived && '已归档'].filter(Boolean).join(' · ')], () => open(t.id)) }) });
+      entries.push({ key: 'r:' + t.id, sig: [projectName(t.project), hide, t.title, t.provider, NAME[t.provider], t.grp?.members?.map(id => [id, NAME[id]]), t.tags, t.origin, t.archived, t.updatedAt, shortTime(t.updatedAt)].join('\0'), make: () => ({ node: row(t, [[t.grp && t.grp.members.map(id => NAME[id] || id).join(' / '), t.origin === 'scheduled' && '定时', t.archived && '已归档'].filter(Boolean).join(' · ')], () => open(t.id), hide) }) });
     }
+    if (more) entries.push({ key: 'more:' + k, sig: [expanded, count].join(), make: () => {
+      const node = el('button', 'project-more', expanded ? '收起' : '查看全部（' + count + '）');
+      node.onclick = () => { if (expanded) expandedProjects.delete(k); else expandedProjects.add(k); renderList() };
+      return { node };
+    } });
   }
   if (!shown.length) { const msg = S.scanning ? '正在读取会话…' : '没有会话。'; entries.push({ key: 'note', sig: msg, make: () => ({ node: el('p', 'note', msg) }) }) }
   const focus = list.contains(document.activeElement) && document.activeElement;
@@ -363,20 +535,20 @@ function renderFilters() {
 }
 // 筛着的时候要一直看得见，免得以为会话丢了
 function filterNow() {
-  const said = [S.tag && '#' + S.tag, $('all').checked && '含定时和已归档'].filter(Boolean);
+  const said = [onlyProject !== null && '只看 ' + projectName(onlyProject), S.tag && '#' + S.tag, $('all').checked && '含定时和已归档'].filter(Boolean);
   $('filter-now').hidden = !said.length;
   $('filter-now').firstElementChild.textContent = said.join(' · ');
   $('filter-btn').classList.toggle('on', !!said.length);
 }
 $('filter-now').lastElementChild.onclick = () => {
   const all = $('all').checked;
-  S.tag = ''; $('all').checked = false;
+  onlyProject = null; S.tag = ''; $('all').checked = false;
   renderFilters();
   for (const b of $('tag-filter').children) b.setAttribute('aria-pressed', 'false');
   if (all) loadThreads(); else renderList();
 };
 function matches(t) {
-  return inLens(t) && (!S.tag || t.tags?.includes(S.tag));
+  return (onlyProject === null || (t.project || '') === onlyProject) && inLens(t) && (!S.tag || t.tags?.includes(S.tag));
 }
 function inLens(t) {
   return !S.filter || providersOf(t).includes(S.filter);
@@ -411,17 +583,19 @@ function newFromSide() {
 let listVersion = 0;
 async function loadThreads() {
   const version = ++listVersion;
-  const [{ threads }, { compares }] = await Promise.all([
-    api('/api/threads?mine=1&all=' + ($('all').checked ? 1 : 0)), api('/api/compares')
+  const all = $('all').checked, include = all || Object.values(settings.sidebar?.projects || {}).some(p => p.archived);
+  const [{ threads: fetched }, { compares }] = await Promise.all([
+    api('/api/threads?mine=1&all=' + (include ? 1 : 0)), api('/api/compares')
   ]);
   if (version !== listVersion) return;
+  const threads = fetched.filter(t => visibleThread(t, all, prefsFor(t.project || '')));
   comparisons = compares; S.threads = threads; updateMarks();
   renderFilters(); S.loaded = true; renderWelcome();
   if (!threads.length && !readLocal('arrived') && !document.querySelector('dialog[open]')) arrive.show(); // 头一回打开
   const counts = new Map();
   for (const t of threads) for (const tag of t.tags) counts.set(tag, (counts.get(tag) || 0) + 1);
   const top = [...counts.keys()].sort((a, b) => counts.get(b) - counts.get(a)).slice(0, 12);
-  if (!top.includes(S.tag)) S.tag = '';
+  if (!top.includes(S.tag)) { S.tag = ''; filterNow() }
   const group = $('tag-filter');
   $('tag-box').hidden = !top.length;
   const focused = group.contains(document.activeElement) && document.activeElement.textContent;
@@ -1378,7 +1552,7 @@ function renderHead() {
   $('back-flow').hidden = !S.fromFlow && !S.fromTalk; $('back-flow').textContent = S.fromTalk ? '回到原对话' : '回到流程图'; $('open-flow').hidden = !!S.fromFlow;
   $('pin').hidden = $('rename').hidden = $('archive').hidden = false;
   $('title').textContent = cleanTitle(t.title); $('title').title = t.title || ''; document.title = cleanTitle(t.title) + ' · AI 总管';
-  $('meta').textContent = t.project ? projectName(t.project) : ''; $('meta').title = [NAME[t.provider], FROM[t.origin], t.project && projectName(t.project)].filter(Boolean).join(' · ');
+  $('meta').textContent = projectName(t.project); $('meta').title = [NAME[t.provider], FROM[t.origin], projectName(t.project)].filter(Boolean).join(' · ');
   $('pin').textContent = t.pinned ? '取消置顶' : '置顶'; $('pin').dataset.icon = t.pinned ? 'pinned' : 'pin'; $('archive').textContent = t.archived ? '取消归档' : '归档';
 }
 // 标题左边的脸跟着这个会话的状态走
@@ -3179,6 +3353,7 @@ const { openRoles, openAgents, refreshAgents, reload: reloadSettings, optionsCha
     if (gone || !was) sel.value = ''; // 空着就创建不了，等重新选
     previewBranch();
   }
+  syncSidebar();
   refreshQuota();
   board.onSettings();
 }, () => {
@@ -3195,7 +3370,7 @@ const { openRoles, openAgents, refreshAgents, reload: reloadSettings, optionsCha
 }, machines);
 const arrive = arrivals({ el, api, NAME, PROVIDERS: BUILTINS, onReady: () => loadOptions(true), start: p => { storeLocal('arrived', '1'); if (p) startWith(p, ''); else openNewChat() } });
 const palette = commandPalette({ $, el, api, NAME, enabled: availableMembers, startWith, scope: () => S.filter, inLens,
-  threads: () => [...S.threads, ...comparisons].sort((a, b) => b.updatedAt - a.updatedAt),
+  projectName, threads: () => [...S.threads, ...comparisons].sort((a, b) => b.updatedAt - a.updatedAt),
   waiting: () => itemsToRead.filter(i => i.kind !== 'done' && i.threadId).map(i => S.threads.find(t => t.id === i.threadId)).filter(Boolean),
   open: (t, ord) => t.members ? compare.show(t.id) : open(t.id, ord),
   commands: () => [
