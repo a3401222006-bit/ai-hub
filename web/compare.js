@@ -48,7 +48,6 @@ export function comparePage({ $, el, api, NAME, markdown, copyButton, enter, ope
     const node = row(t, ['同题对比'], () => show(t.id));
     node.classList.remove('p-undefined');
     node.dataset.compare = '1';
-    node.querySelector('.dot').replaceWith(...t.members.map(m => el('span', 'dot drop p-' + m.provider)));
     return { node };
   }
   function leave() {

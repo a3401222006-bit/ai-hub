@@ -29,28 +29,33 @@ export function arrange(q, { threads = [], hits = [], commands = [] }) {
   const groups = [
     { name: '会话', items: found.map(thread => ({ thread })) },
     { name: '命令', items: cmds.map(command => ({ command })) },
-    { name: '聊到过', items: more.map(hit => ({ hit })) }
+    { name: '聊到过', items: more.flatMap(hit => {
+      if (hit.details) return hit.details.map(item => ({ hit: item }));
+      return hit.hits > 1 ? [{ hit }, { expand: hit }] : [{ hit }];
+    }) }
   ];
   const send = { name: '直接派活', items: [{ send: k }] };
   if (Array.from(k).length > 8 && !found.length && !cmds.length) groups.unshift(send); else groups.push(send);
   return groups.filter(g => g.items.length);
 }
 
-export function commandPalette({ $, el, api, NAME, enabled, threads, waiting, commands, open, startWith }) {
+export function commandPalette({ $, el, api, NAME, enabled, scope, inLens, threads, waiting, commands, open, startWith }) {
   const box = el('dialog'); box.id = 'palette'; box.setAttribute('aria-label', '找会话、调命令、派活');
   const input = el('input'), list = el('div'), tip = el('footer');
   input.type = 'text'; input.placeholder = '找会话、调命令，或直接说要干什么'; input.autocomplete = 'off'; input.spellcheck = false;
   input.setAttribute('role', 'combobox'); input.setAttribute('aria-expanded', 'true'); input.setAttribute('aria-controls', 'pal-list'); input.setAttribute('aria-label', '找会话、调命令，或直接说要干什么');
   list.id = 'pal-list'; list.setAttribute('role', 'listbox');
   box.append(input, list, tip); document.body.append(box);
-  let rows = [], at = 0, target = enabled()[0] || 'claude', hits = [], timer, asked = 0;
+  let rows = [], at = 0, target = enabled()[0] || 'claude', hits = [], wide = false, timer, asked = 0;
+  const placeholder = input.placeholder;
+  const seen = t => wide || inLens(t.threadId && threads().find(x => x.id === t.threadId) || t); // 搜到的只写了主答那家，群聊要看成员
   const usable = () => usableTargets(enabled());
   const targetName = t => NAME[t] || (t === 'group' ? '群聊' : '同题对比');
 
   function lead(o) {
     if (o.command) { const i = el('span', 'pal-icon'); i.dataset.icon = o.command.icon || 'play'; return i }
     const box = el('span', 'pal-lead'), t = o.thread;
-    const who = 'send' in o ? target in NAME ? [target] : target === 'compare' ? enabled().filter(canRead).slice(0, 3) : enabled() : t?.grp ? t.grp.members : t?.members?.map(m => m.provider) || [t?.provider || o.hit?.provider];
+    const who = 'send' in o ? target in NAME ? [target] : target === 'compare' ? enabled().filter(canRead).slice(0, 3) : enabled() : t?.grp ? t.grp.members : t?.members?.map(m => m.provider) || [t?.provider || o.hit?.provider || o.expand?.provider];
     if ('send' in o) box.append(...who.slice(0, 3).map(p => face(p, 'listen', { size: who.length > 1 ? 20 : 26, key: p })));
     else box.append(...who.filter(Boolean).slice(0, 3).map(p => el('i', 'dot drop p-' + p)));
     return box;
@@ -68,9 +73,9 @@ export function commandPalette({ $, el, api, NAME, enabled, threads, waiting, co
     return box;
   }
   function draw() {
-    const q = input.value, groups = q.trim() ? arrange(q, { threads: threads(), hits, commands: commands() }) : [
-      { name: '等你', items: waiting().slice(0, 3).map(thread => ({ thread })) },
-      { name: '最近', items: threads().slice(0, 5).map(thread => ({ thread })) },
+    const q = input.value, groups = q.trim() ? arrange(q, { threads: threads().filter(seen), hits: hits.filter(seen), commands: commands() }) : [
+      { name: '等你', items: waiting().filter(inLens).slice(0, 3).map(thread => ({ thread })) },
+      { name: '最近', items: threads().filter(inLens).slice(0, 5).map(thread => ({ thread })) },
       { name: '常用', items: commands().slice(0, 4).map(command => ({ command })) }
     ].filter(g => g.items.length);
     rows = []; list.replaceChildren();
@@ -82,7 +87,8 @@ export function commandPalette({ $, el, api, NAME, enabled, threads, waiting, co
         row.id = 'pal-' + n; row.setAttribute('role', 'option');
         let side = '';
         if (o.thread) { main.append(cleanTitle(o.thread.title)); side = shortTime(o.thread.updatedAt) }
-        else if (o.hit) { main.append(cleanTitle(o.hit.title)); main.append(el('small', '', String(o.hit.text || '').replace(/\s+/g, ' ').slice(0, 90))); side = shortTime(o.hit.createdAt) }
+        else if (o.expand) main.append('再看这个会话里的 ' + (o.expand.hits - 1) + ' 处');
+        else if (o.hit) { main.append(cleanTitle(o.hit.title)); main.append(el('small', '', String(o.hit.snippet || o.hit.text || '').replace(/\s+/g, ' ').slice(0, 90))); side = shortTime(o.hit.createdAt) }
         else if (o.command) { main.append(o.command.title); side = o.command.key || '' }
         else { row.classList.add('pal-send', 'p-' + target); main.append((target in NAME ? '派给 ' : '开') + targetName(target), el('small', '', o.send ? '放进新会话，看一眼再发' : '说说要干什么')) }
         row.append(lead(o), main, 'send' in o ? swap() : el('span', 'pal-side', side));
@@ -91,6 +97,12 @@ export function commandPalette({ $, el, api, NAME, enabled, threads, waiting, co
         rows.push({ o, row }); sec.append(row);
       }
       list.append(sec);
+    }
+    const rest = !wide && scope() && !'>@'.includes(input.value.trim()[0]) ? hits.filter(h => !seen(h)).length : 0;
+    if (rest) {
+      const b = el('button', 'pal-rest', `其他家也有 ${rest} 个会话聊到过，一起看`); b.type = 'button';
+      b.onclick = () => { wide = true; draw(); input.focus() };
+      list.append(b);
     }
     if (!rows.length) list.append(el('p', 'pal-none', '没有这样的命令。'));
     mark(Math.min(at, Math.max(0, rows.length - 1)));
@@ -106,6 +118,18 @@ export function commandPalette({ $, el, api, NAME, enabled, threads, waiting, co
     const o = rows[n]?.o;
     if (!o) return;
     if ('send' in o && !o.send) return;
+    if (o.expand) {
+      const query = input.value.trim(), version = asked, id = o.expand.threadId;
+      api('/api/search?mine=1&thread=' + encodeURIComponent(id) + '&q=' + encodeURIComponent(query)).then(r => {
+        if (version !== asked || !box.open) return;
+        if (!r.results.length) throw new Error('没查到');
+        hits = hits.map(h => h === o.expand ? { ...h, details: r.results } : h);
+        draw();
+      }).catch(() => {
+        if (version === asked && rows[n]?.o === o) rows[n].row.querySelector('.pal-main').textContent = '没查到，再试一次';
+      });
+      return;
+    }
     box.close();
     if (o.thread) open(o.thread); else if (o.hit) open({ id: o.hit.threadId }, o.hit.ord);
     else if (o.command) o.command.run(); else startWith(target, o.send, now);
@@ -115,7 +139,14 @@ export function commandPalette({ $, el, api, NAME, enabled, threads, waiting, co
     const q = input.value.trim(), n = ++asked;
     if (q.length < 2 || '>@'.includes(q[0])) return;
     timer = setTimeout(async () => {
-      try { const r = await api('/api/search?mine=1&q=' + encodeURIComponent(q)); if (n === asked && box.open) { const keep = rows[at]?.o; hits = r.results; draw(); const i = rows.findIndex(x => keep && (keep.send != null ? x.o.send != null : (x.o.thread || x.o.command) === (keep.thread || keep.command))); if (i >= 0) mark(i) } } catch { }
+      try {
+        const r = await api('/api/search?mine=1&q=' + encodeURIComponent(q));
+        if (n !== asked || !box.open) return;
+        const keep = rows[at]?.o;
+        hits = r.results; draw();
+        const i = rows.findIndex(x => keep && (keep.send != null ? x.o.send != null : (x.o.thread || x.o.command) === (keep.thread || keep.command)));
+        if (i >= 0) mark(i);
+      } catch { }
     }, 180);
   };
   box.addEventListener('keydown', e => {
@@ -134,7 +165,10 @@ export function commandPalette({ $, el, api, NAME, enabled, threads, waiting, co
   return {
     show(text = '') {
       if (box.open || document.querySelector('dialog[open]')) return;
-      if (!usable().includes(target)) target = usable()[0] || 'claude';
+      input.placeholder = scope() ? '在 ' + NAME[scope()] + ' 里找' : placeholder;
+      input.setAttribute('aria-label', input.placeholder);
+      wide = false;
+      if (usable().includes(scope())) target = scope(); else if (!usable().includes(target)) target = usable()[0] || 'claude';
       input.value = text; at = 0; hits = []; asked++;
       box.showModal(); draw(); input.focus();
     }

@@ -15,10 +15,20 @@ export function cleanTitle(raw) {
 const pad = n => String(n).padStart(2, '0');
 export function shortTime(ms, now = Date.now()) {
   if (!ms) return '';
-  const d = new Date(ms), n = new Date(now), day = x => Math.round(new Date(x.getFullYear(), x.getMonth(), x.getDate()) / 86400000);
+  const d = new Date(ms), n = new Date(now);
   const ago = day(n) - day(d);
   if (ago <= 0) return pad(d.getHours()) + ':' + pad(d.getMinutes());
   if (ago === 1) return '昨天';
   if (ago < 7) return ago + ' 天前';
   return (d.getFullYear() === n.getFullYear() ? '' : d.getFullYear() + '/') + (d.getMonth() + 1) + '/' + d.getDate();
+}
+
+const day = d => Date.UTC(d.getFullYear(), d.getMonth(), d.getDate()) / 86400000;
+export function timeGroup(ms, now) {
+  const ago = day(new Date(now)) - day(new Date(ms));
+  return ago <= 0 ? '今天' : ago < 7 ? '近 7 天' : ago < 30 ? '近 30 天' : '更早';
+}
+export function groupMode(provider, saved) {
+  if (saved === 'time' || saved === 'project') return saved;
+  return provider === 'codex' ? 'project' : 'time';
 }

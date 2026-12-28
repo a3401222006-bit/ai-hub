@@ -36,13 +36,12 @@ export function meterCard(m) {
   return box;
 }
 const left = q => Math.max(0, 100 - q.used);
-export function drawQuota(root, quotas, lowQuota = 70, members = PROVIDERS, meters = {}) {
+export function drawQuota(root, quotas, lowQuota = 70, members = PROVIDERS, meters = {}, scoped = false) {
   const level = q => q.used >= 90 ? ' full' : q.used >= lowQuota ? ' warn' : '';
   function bar(q) {
     const b = el('span', 'q-bar' + level(q)), i = el('i');
     i.style.width = Math.max(left(q), 3) + '%'; b.append(i); return b;
   }
-  const num = q => el('span', 'q-num' + level(q), `剩 ${left(q)}%`);
   const open = root.querySelector('.q-pop')?.hidden === false, focused = root.contains(document.activeElement), onUsage = document.activeElement?.classList.contains('q-usage');
   const btn = el('button', 'q-btn'), pop = el('div', 'q-pop'); btn.type = 'button';
   // 过了重置时间的旧读数不能当真，按没用过显示
@@ -53,11 +52,15 @@ export function drawQuota(root, quotas, lowQuota = 70, members = PROVIDERS, mete
     // 平时看 5 小时的；每周的更紧就看每周的
     const top = h && w ? (w.used >= 90 && w.used > h.used ? w : h) : h ?? w;
     const meter = !top && meterOf(meters, quotas, id);
-    if (!top && !meter && !BUILTINS.includes(id)) continue;
+    if (!scoped && !top && !meter && !BUILTINS.includes(id)) continue;
     if (top && (!least || top.used > least.used)) least = top;
-    pill.append(el('span', 'dot drop p-' + id)); pill.title = NAME[id];
-    if (top) pill.append(el('span', 'q-who', NAME[id]), bar(top), num(top)); else if (meter) pill.append(el('span', 'q-num', spent(meter, meter.days.at(-1)))); else pill.append(el('span', 'q-num', '…'));
-    btn.append(pill); if (top && top === least) best = pill; said.push(`${NAME[id]} ${top ? '剩 ' + left(top) + '%' : meter ? '今天约花 ' + spent(meter, meter.days.at(-1)) : '还没查到'}`);
+    pill.append(el('span', 'dot drop p-' + id));
+    if (top) pill.append(el('span', 'q-num' + level(top), (scoped ? '剩 ' : '') + left(top) + '%'));
+    else if (meter) pill.append(el('span', 'q-num', spent(meter, meter.days.at(-1))));
+    else pill.append(el('span', 'q-num', '…'));
+    btn.append(pill); if (top && top === least) best = pill;
+    said.push(`${NAME[id]} ${top ? '剩 ' + left(top) + '%' : meter ? '今天约花 ' + spent(meter, meter.days.at(-1)) : '还没查到'}`);
+    pill.title = said.at(-1);
     const card = el('section', 'q-card p-' + id), worst = Math.max(h?.used ?? 0, w?.used ?? 0);
     card.append(face(id, meter ? 'idle' : !h && !w ? 'sleepy' : worst >= 100 ? 'out' : worst >= lowQuota ? 'low' : 'idle', { size: 32 }), el('h3', '', NAME[id]));
     for (const [n, q] of [['5 小时', h], ['每周', w]]) {
@@ -68,15 +71,21 @@ export function drawQuota(root, quotas, lowQuota = 70, members = PROVIDERS, mete
     if (meter) card.append(meterCard(meter));
     pop.append(card);
   }
-  best?.classList.add('q-least'); // 地方小时只留最紧的那家，免得看错是谁的
-  if (least) { const s = num(least); s.classList.add('q-sum'); btn.append(s) }
+  (best || btn.firstElementChild)?.classList.add('q-least'); // 地方小时只留最紧的那家，免得看错是谁的
   const foot = el('div', 'q-foot'), at = Math.max(0, ...quotas.map(q => q.takenAt));
   foot.append(el('small', '', at ? new Date(at).toLocaleTimeString('zh-CN', { hour: '2-digit', minute: '2-digit' }) + ' 查的' : ''));
   const set = on => { pop.hidden = !on; btn.setAttribute('aria-expanded', String(on)) };
   const usage = el('button', 'q-usage', '用量统计');
   usage.type = 'button'; usage.onclick = () => set(false); foot.append(usage); pop.append(foot);
-  btn.setAttribute('aria-label', '还剩多少额度：' + said.join('，')); btn.onclick = () => set(pop.hidden); set(open);
+  btn.setAttribute('aria-label', '额度和花费：' + said.join('，')); btn.onclick = () => set(pop.hidden); set(open);
   root.onkeydown = e => { if (e.key === 'Escape' && !pop.hidden && !e.repeat && !e.isComposing && !e.defaultPrevented) { e.preventDefault(); set(false); btn.focus() } };
   root.replaceChildren(btn, pop); if (focused) (open && onUsage ? usage : btn).focus();
+  root._size?.disconnect();
+  const size = new ResizeObserver(() => {
+    root.classList.remove('tight');
+    const few = btn.scrollWidth > root.clientWidth;
+    root.classList.toggle('tight', few);
+  });
+  root._size = size; size.observe(root);
 }
 document.addEventListener('pointerdown', e => { const r = document.getElementById('quota'); if (r && !r.contains(e.target)) { const p = r.querySelector('.q-pop'); if (p) { p.hidden = true; r.querySelector('.q-btn').setAttribute('aria-expanded', 'false') } } });

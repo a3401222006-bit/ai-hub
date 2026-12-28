@@ -171,12 +171,12 @@ export function afterSend(draft, sent, isNew, unchanged) {
   return next;
 }
 
-export function rowIndex(rows, hit, id) {
-  return hit ? rows.indexOf(hit) : rows.findIndex(row => row.dataset.id === id);
+export function rowIndex(rows, id) {
+  return rows.findIndex(row => row.dataset.id === id);
 }
 
-export function canResume(token, query, focused, dialog) {
-  return !token && !query && !focused && !dialog;
+export function canResume(token, dialog) {
+  return !token && !dialog;
 }
 
 export function relativeTime(at, now = Date.now()) {

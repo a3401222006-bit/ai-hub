@@ -84,8 +84,6 @@
 #settings section h2{margin-bottom:6px}
 #settings section :is(.explain,p),#settings section{--mu:color-mix(in srgb,var(--tx) 72%,var(--card))}
 #mentions button{display:flex;align-items:center;gap:8px}
-#pal-btn{flex:none;font-size:11.5px;padding:3px 7px;color:var(--mu);background:transparent;border-color:var(--line);white-space:nowrap}
-#pal-btn:hover{color:var(--tx);background:var(--hover)}
 .pal-swap{display:flex;gap:3px;align-items:center;flex:none}
 .pal-swap button{padding:2px;border:1px solid transparent;background:transparent;border-radius:var(--pill);font-size:12px;color:var(--mu);display:flex;align-items:center;min-height:30px}
 .pal-swap button:not(:has(.face)){padding:2px 8px}
@@ -121,10 +119,9 @@
 #providers:has(.seat:nth-child(4)) .seat-pick{gap:8px;padding:10px}
 #providers:has(.seat:nth-child(4)) .seat-pick .face{width:36px;height:36px}
 #providers .seat{min-width:0}
-.q-btn:has(.q-pill:nth-child(4)):has(.q-least) .q-pill:not(.q-least){display:none}
-.q-who{max-width:7em}
-@media(max-width:1000px){.q-btn .q-who{max-width:5em}}
 .seat-name b{max-width:100%;min-width:0}
 .b-prov-name{flex-wrap:nowrap}
 #group-edit :is(label,select),#mentions button{min-width:0;overflow-wrap:anywhere}
 .agent-card .face{flex:none}
+.pal-rest{display:block;width:calc(100% - 16px);margin:6px 8px;padding:8px;border:0;background:transparent;color:var(--mu);font-size:13px;text-align:left}
+.pal-rest:hover{background:var(--hover);color:var(--tx)}

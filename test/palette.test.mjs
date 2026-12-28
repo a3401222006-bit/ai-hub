@@ -31,3 +31,11 @@ test('最快只看真写完的', () => {
   assert.equal(fastest(l), l[1]);
   assert.equal(fastest([m('running', 0, null), m('running', 0, null)]), null);
 });
+
+test('同一会话能展开多处结果，每处都保留原来的位置', () => {
+  const hit = { threadId: 'c', hits: 2, ord: 3 };
+  const items = h => arrange('周报', { hits: [h] })[0].items;
+  assert.equal(items(hit)[1].expand, hit);
+  const details = [hit, { ...hit, ord: 9 }];
+  assert.deepEqual(items({ ...hit, details }).map(o => o.hit.ord), [3, 9]);
+});

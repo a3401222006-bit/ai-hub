@@ -30,16 +30,17 @@ test('运行和停止都以请求发出后的事件为准', () => {
   assert.equal(mergeRunning(['a'], new Map([['a', false]])).size, 0);
 });
 
-test('搜索框空着但已聚焦或已经切走时放弃恢复', () => {
-  assert.equal(canResume(0, '', false, null), true);
-  assert.equal(canResume(0, '', true, null), false);
-  assert.equal(canResume(1, '', false, null), false);
+test('命令面板开着或已经切走时放弃恢复', () => {
+  assert.equal(canResume(0, null), true);
+  assert.equal(canResume(0, {}), false);
+  assert.equal(canResume(1, null), false);
 });
 
-test('同一会话多次命中时从实际打开的那一行走', () => {
-  const rows = ['a', 'b', 'a', 'a'].map(id => ({ dataset: { id } }));
-  assert.equal(rowIndex(rows, rows[2], 'a'), 2);
-  assert.equal(rowIndex(rows, null, 'a'), 0);
+test('方向键从当前会话走，折起或筛掉时找不到行', () => {
+  const rows = ['a', 'b', 'c'].map(id => ({ dataset: { id } }));
+  assert.equal(rowIndex(rows, 'c'), 2);
+  assert.equal(rowIndex(rows, 'a'), 0);
+  assert.equal(rowIndex(rows, 'd'), -1);
 });
 
 test('围栏必须同符号、足够长，末尾只能有空白', () => {
