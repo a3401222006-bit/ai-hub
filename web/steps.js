@@ -1,3 +1,4 @@
+import { t, ts, sep } from './i18n.js';
 import { tool, toolId } from './ui.js';
 
 // 把一串工具记录说成人话。界面上：一段过程一条胶囊，点开是时间轴。
@@ -43,13 +44,13 @@ export function filesOf(i) {
 // 这一步对着什么：文件名、命令开头、搜的词
 export function noteOf(i) {
   const kind = kindOf(i.toolName), o = input(i.toolInput);
-  if (kind === 'edit' || kind === 'read') { const f = filesOf(i); if (f.length) return f.slice(0, 3).map(base).join('、') + (f.length > 3 ? ` 等 ${f.length} 个` : '') }
+  if (kind === 'edit' || kind === 'read') { const f = filesOf(i); if (f.length) return f.slice(0, 3).map(base).join(sep.list) + (f.length > 3 ? t(' 等 {0} 个', f.length) : '') }
   if (Array.isArray(o)) return clip(kind === 'run' ? cmd(o.at(-1) ?? '') : '', 160);
   const v = ['description', 'command', 'CommandLine', 'cmd', 'pattern', 'query', 'url', 'intention', 'action', 'task', 'prompt', 'path', 'DirectoryPath'].map(k => o[k]).find(v => typeof v === 'string' && v.trim());
   return v ? clip(kind === 'run' ? cmd(v) : v, 160) : '';
 }
-const VERB = { read: '读', edit: '改', run: '跑', look: '搜', web: '查网页', browser: '浏览器', plan: '理计划' };
-export const stepLabel = i => i.kind === 'thinking' ? '想' : VERB[kindOf(i.toolName)] || tool(i.toolName);
+const VERB = { read: t('读#step'), edit: t('改#step'), run: t('跑#step'), look: t('搜#step'), web: t('查网页'), browser: t('浏览器'), plan: t('理计划') };
+export const stepLabel = i => i.kind === 'thinking' ? t('想#step') : VERB[kindOf(i.toolName)] || tool(i.toolName);
 
 export function summary(items) {
   const files = { read: new Set(), edit: new Set() }, n = {}, others = [];
@@ -62,19 +63,19 @@ export function summary(items) {
     if (k === 'ask' || k === 'other') others.push(toolId(i.toolName));
   }
   for (const f of files.edit) files.read.delete(f); // 改之前总要先读，不必说两遍
-  const file = (k, verb) => {
+  const file = (k, one, many) => {
     if (!files[k].size) return '';
     const only = files[k].size === 1 && items.filter(i => kindOf(i.toolName) === k).flatMap(filesOf)[0];
-    return only ? `${verb}了 ${base(only)}` : `${verb}了 ${files[k].size} 个文件`;
+    return only ? one(base(only)) : many(files[k].size);
   };
   const parts = [
-    file('edit', '改'), file('read', '读'),
-    n.run && `跑了 ${n.run} 条命令`, n.look && `搜了 ${n.look} 次`, n.web && `查了 ${n.web} 次网页`, n.browser && '用了浏览器',
+    file('edit', f => t('改了 {0}', f), n => t('改了 {0} 个文件', n)), file('read', f => t('读了 {0}', f), n => t('读了 {0} 个文件', n)),
+    n.run && t('跑了 {0} 条命令', n.run), n.look && t('搜了 {0} 次', n.look), n.web && t('查了 {0} 次网页', n.web), n.browser && t('用了浏览器'),
     ...[...new Set(others)].map(tool)
   ].filter(Boolean);
-  if (!parts.length) parts.push(n.plan ? '理了理计划' : think ? '想了一会儿' : '做了点事');
+  if (!parts.length) parts.push(n.plan ? t('理了理计划') : think ? t('想了一会儿') : t('做了点事'));
   const bad = items.filter(failed).length;
-  return { text: parts.slice(0, 4).join('，') + (parts.length > 4 ? '等' : ''), bad };
+  return { text: parts.slice(0, 4).join(sep.comma) + (parts.length > 4 ? t('等#etc') : ''), bad };
 }
 // 最后一步就没成，才把原因露出来；中间错了又绕过去的，只记个数
 export function lastError(items) {
@@ -87,20 +88,23 @@ export function lastError(items) {
 // 系统报的英文错换成人话；认不出的原样给
 export function plainError(text) {
   const s = String(text || '');
-  if (/spawn .*ENOENT/i.test(s)) return '找不到它的命令行程序，可能没装，或者换了位置。';
-  if (/ENOTFOUND|EAI_AGAIN|ECONNREFUSED|ECONNRESET|ETIMEDOUT|fetch failed/i.test(s)) return '网络没连上，检查一下网络或代理再试。';
-  if (/ENOSPC/.test(s)) return '硬盘满了，写不进去。';
-  if (/\b(EACCES|EPERM)\b/.test(s)) return '没有权限读写，可能被别的程序占着。';
-  return s;
+  if (/spawn .*ENOENT/i.test(s)) return t('找不到它的命令行程序，可能没装，或者换了位置。');
+  if (/ENOTFOUND|EAI_AGAIN|ECONNREFUSED|ECONNRESET|ETIMEDOUT|fetch failed/i.test(s)) return t('网络没连上，检查一下网络或代理再试。');
+  if (/ENOSPC/.test(s)) return t('硬盘满了，写不进去。');
+  if (/\b(EACCES|EPERM)\b/.test(s)) return t('没有权限读写，可能被别的程序占着。');
+  return ts(s);
 }
 
 // 直播里的一步：「工具名：说明」→ 正在做什么
 export function doing(text) {
   const m = /^([^：]+)(?:：([\s\S]*))?$/.exec(text || '') || [], name = m[1] || '', note = (m[2] || '').trim(), kind = kindOf(name);
-  if (kind === 'run') return /\b(vitest|jest|pytest|node --test|(npm|pnpm|yarn)( run)? test|cargo test|go test)\b/.test(note) ? '在跑测试' : /\bgit (commit|push)\b/.test(note) ? '在提交代码' : note ? '在跑 ' + clip(cmd(note), 44) : '在跑命令';
-  if (kind === 'edit' || kind === 'read') return (kind === 'edit' ? '在改 ' : '在读 ') + (note ? note.split('、').map(base).join('、') : '文件');
-  if (kind === 'look') return '在找' + (note ? ' ' + clip(note, 36) : '东西');
-  return { web: '在查网页', browser: '在用浏览器', plan: '在理计划', ask: '在等 ' + (/gpt/i.test(name) ? 'GPT' : /gemini/i.test(name) ? 'Gemini' : '帮手') + ' 回话' }[kind] || '在做：' + tool(name);
+  if (kind === 'run') return /\b(vitest|jest|pytest|node --test|(npm|pnpm|yarn)( run)? test|cargo test|go test)\b/.test(note) ? t('在跑测试') : /\bgit (commit|push)\b/.test(note) ? t('在提交代码') : note ? t('在跑 {0}', clip(cmd(note), 44)) : t('在跑命令');
+  if (kind === 'edit' || kind === 'read') {
+    const what = note ? note.split('、').map(base).join(sep.list) : t('文件');
+    return kind === 'edit' ? t('在改 {0}', what) : t('在读 {0}', what);
+  }
+  if (kind === 'look') return t('在找{0}', note ? ' ' + clip(note, 36) : t('东西'));
+  return { web: t('在查网页'), browser: t('在用浏览器'), plan: t('在理计划'), ask: t('在等 {0} 回话', /gpt/i.test(name) ? 'GPT' : /gemini/i.test(name) ? 'Gemini' : t('帮手')) }[kind] || t('在做：{0}', tool(name));
 }
 // 直播的步骤也换成记录的样子，写完以后两边说法一致
 export function fromLive(b) {

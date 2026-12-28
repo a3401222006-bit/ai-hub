@@ -41,7 +41,7 @@ export function make(lang, dict) {
   }
   function ts(text) {
     if (lang === 'zh-CN' || typeof text !== 'string' || !/\p{Script=Han}/u.test(text)) return text;
-    if (Object.hasOwn(dict,text)) return t(text);
+    if (Object.hasOwn(dict,text)) return t(text); // 动态
     if (cache.has(text)) return cache.get(text);
     let result;
     for (const {key,ids,re} of patterns) {
@@ -49,7 +49,7 @@ export function make(lang, dict) {
       if (!match) continue;
       const args = [];
       ids.forEach((id,i) => { args[id] = ts(match[i+1]) });
-      result = t(key,...args);
+      result = t(key,...args); // 动态
       break;
     }
     result ??= text.includes('\n') ? text.split('\n').map(ts).join('\n') : text;
@@ -57,7 +57,11 @@ export function make(lang, dict) {
     cache.set(text,result);
     return result;
   }
-  return {lang,t,ts};
+  // 句子里要嵌界面元素（如加粗的数字）时用，返回文字和元素交替的数组
+  function tn(key, ...args) {
+    return t(key, ...args.map((_,i) => '\x01' + i + '\x01')).split('\x01').map((s,i) => i % 2 ? args[s] : s).filter(x => x !== ''); // 动态
+  }
+  return {lang,t,ts,tn};
 }
 
 const attrs = ['title','placeholder','aria-label','alt','data-tip'];
@@ -78,6 +82,9 @@ async function browser() {
     if (pseudo) for (const key of Object.keys(dict)) dict[key] = '⟦' + plain(key) + '⟧';
     const api = make(code,dict);
     root.lang = code;
+    // 样式表里的字
+    const { t } = api;
+    for (const [name,text] of [['drop',t('松手，把图片加进来')],['copy',t('复制')],['copied',t('已复制')]]) root.style.setProperty('--t-' + name,JSON.stringify(text));
     const translate = s => s.replace(/^(\s*)([\s\S]*?)(\s*)$/, (_,a,b,c) => a + api.t(b) + c);
     function visit(node) {
       if (node.nodeType === 3) node.data = translate(node.data);
@@ -91,5 +98,9 @@ async function browser() {
 }
 
 const node = typeof process !== 'undefined' && process.versions?.node;
-const {lang,t,ts} = node || typeof window === 'undefined' ? make('zh-CN',{}) : await browser();
-export { lang, t, ts };
+const {lang,t,ts,tn} = node || typeof window === 'undefined' ? make('zh-CN',{}) : await browser();
+const wide = /^(zh|ja)/.test(lang);
+// 拼名单、短句时用的标点
+export const sep = wide ? { list: '、', comma: lang === 'ja' ? '、' : '，', colon: '：', stop: '。', open: '（', close: '）' } :
+  { list: ', ', comma: ', ', colon: ': ', stop: '.', open: ' (', close: ')' };
+export { lang, t, ts, tn };

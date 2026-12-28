@@ -1,4 +1,5 @@
 import fs from 'node:fs'
+import {words} from './lang.mjs'
 import os from 'node:os'
 import path from 'node:path'
 import http from 'node:http'
@@ -46,18 +47,18 @@ async function body(req){
   }
   return JSON.parse(data)
 }
-function page(res,open){
+function page(res,open,{lang,t}){
   const nonce=key()
   res.writeHead(200,{'Content-Type':'text/html; charset=utf-8',
     'Content-Security-Policy':"default-src 'none'; connect-src 'self'; frame-ancestors 'none'; style-src 'nonce-"+nonce+"'; script-src 'nonce-"+nonce+"'"})
-  res.end(`<!doctype html><html lang="zh"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>连接 AI 总管</title><style nonce="${nonce}">
+  res.end(`<!doctype html><html lang="${lang}"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>${t('连接 AI 总管')}</title><style nonce="${nonce}">
 body{background:#16181c;color:#eee;font:17px/1.6 system-ui;margin:12vh auto;padding:24px;max-width:360px}
 h1{font-size:26px}input,button{box-sizing:border-box;width:100%;font:inherit;padding:12px;border:0;border-radius:10px;margin:8px 0}
 button{background:#95dccc;color:#10221e}strong{font:36px monospace;letter-spacing:.2em}</style>
-<h1>连接 AI 总管</h1><p id="msg">${open?'请输入这台设备的名字。':'先在电脑上点「添加设备」，再刷新本页。'}</p>
-<form ${open?'':'hidden'}><input required maxlength="40" aria-label="设备名" placeholder="例如：我的手机"><button>申请连接</button></form>
-<strong></strong><p>手机浏览器暂不支持文件预览。</p>
+<h1>${t('连接 AI 总管')}</h1><p id="msg">${t(open?'请输入这台设备的名字。':'先在电脑上点「添加设备」，再刷新本页。')}</p>
+<form ${open?'':'hidden'}><input required maxlength="40" aria-label="${t('设备名')}" placeholder="${t('例如：我的手机')}"><button>${t('申请连接')}</button></form>
+<strong></strong><p>${t('手机浏览器暂不支持文件预览。')}</p>
 <script nonce="${nonce}">
 const form=document.querySelector('form'),msg=document.querySelector('#msg')
 async function post(url,data){
@@ -70,14 +71,14 @@ form.onsubmit=async e=>{
   form.hidden=true
   try{
     const {id,secret,code}=await post('/gate/pair',{name:form.querySelector('input').value,kind:'browser'})
-    msg.textContent='请核对电脑上的数字，确认一致后点「同意」。'
+    msg.textContent=${JSON.stringify(t('请核对电脑上的数字，确认一致后点「同意」。'))}
     document.querySelector('strong').textContent=code
     for(;;){
       await new Promise(resolve=>setTimeout(resolve,2000))
       const result=await post('/gate/pair/'+id,{secret})
       if(result.ok)return location.reload()
     }
-  }catch{msg.textContent='配对未完成。请在电脑上点「添加设备」，再刷新重试。'}
+  }catch{msg.textContent=${JSON.stringify(t('配对未完成。请在电脑上点「添加设备」，再刷新重试。'))}}
 }
 </script></html>`)
 }
@@ -258,7 +259,7 @@ export class Gate{
     const [id,token,extra]=value?.split('.')??[]
     const d=this.devices.find(x=>x.id===id)
     if(!d||extra!==undefined||d.kind!==(bearer?'hub':'browser')||!matches(token,d.hash)){
-      if(!bearer&&get&&pathname==='/')return page(res,!!this.pairingUntil)
+      if(!bearer&&get&&pathname==='/')return page(res,!!this.pairingUntil,words('auto',String(req.headers['accept-language']??'').split(',').map(s=>s.split(';')[0].trim())))
       return json(res,401,{error:'unpaired'})
     }
     if(!bearer){

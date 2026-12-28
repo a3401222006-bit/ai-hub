@@ -1,13 +1,13 @@
-import { lang } from './i18n.js';
+import { t, lang } from './i18n.js';
 export function compact(n) {
   if (lang !== 'zh-CN') return new Intl.NumberFormat(lang, { notation: 'compact', maximumFractionDigits: 1 }).format(n);
   if (n < 10000) return n.toLocaleString(lang);
   const large = n >= 1e8;
-  return Number((n / (large ? 1e8 : 1e4)).toFixed(1)) + (large ? ' 亿' : ' 万');
+  return Number((n / (large ? 1e8 : 1e4)).toFixed(1)) + (large ? t(' 亿') : t(' 万'));
 }
 export function modelName(name) {
-  if (!name) return '没记模型';
-  if (name === 'codex-auto-review') return '自动审批';
+  if (!name) return t('没记模型');
+  if (name === 'codex-auto-review') return t('自动审批');
   return name.replace(/^gpt-/i, 'GPT-').replace(/^(claude|gemini|codex)\b/i, s => s[0].toUpperCase() + s.slice(1))
     .replace(/-(\d)-(\d)(?!\d)/, '-$1.$2').replace(/-([a-z0-9])/gi, (part, c, i, text) => i === 3 && text.startsWith('GPT-') ? part : ' ' + c.toUpperCase());
 }
@@ -34,5 +34,5 @@ export function dayName(day, now = new Date()) {
   const [y, m, d] = day.split('-').map(Number), date = new Date(y, m - 1, d);
   const gap = Math.round((new Date(now.getFullYear(), now.getMonth(), now.getDate()) - date) / 86400000);
   if (lang !== 'zh-CN') return date.toLocaleDateString(lang, { year: y === now.getFullYear() ? undefined : 'numeric', month: 'numeric', day: 'numeric', weekday: 'short' });
-  return (y === now.getFullYear() ? '' : y + '年') + m + '月' + d + '日 ' + (['今天', '昨天'][gap] || '周' + '日一二三四五六'[date.getDay()]);
+  return t('{0}月{1}日 {2}', (y === now.getFullYear() ? '' : t('{0}年', y)) + m, d, [t('今天'), t('昨天')][gap] || t('周{0}', t('日一二三四五六')[date.getDay()]));
 }

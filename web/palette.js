@@ -1,3 +1,4 @@
+import { t as tr } from './i18n.js';
 import { TARGETS, canRead } from './roster.js';
 import { cleanTitle, shortTime } from './titles.js';
 import { face } from './faces.js';
@@ -21,36 +22,36 @@ export function score(text, q) {
 export function arrange(q, { threads = [], hits = [], commands = [] }) {
   const text = q.trim(), only = text[0] === '>' ? 'cmd' : text[0] === '@' ? 'send' : '', k = only ? text.slice(1).trim() : text;
   const rank = (list, get, n) => list.map(x => [score(get(x), k), x]).filter(x => x[0] > 0).sort((a, b) => b[0] - a[0]).slice(0, n).map(x => x[1]);
-  if (only === 'cmd') return [{ name: '命令', items: (k ? rank(commands, c => c.title + ' ' + (c.also || ''), 12) : commands).map(command => ({ command })) }];
-  if (only === 'send') return [{ name: '直接派活', items: [{ send: k }] }];
+  if (only === 'cmd') return [{ name: tr('命令'), items: (k ? rank(commands, c => c.title + ' ' + (c.also || ''), 12) : commands).map(command => ({ command })) }];
+  if (only === 'send') return [{ name: tr('直接派活'), items: [{ send: k }] }];
   if (!k) return [];
   const found = rank(threads, t => t.title, 5), ids = new Set(found.map(t => t.id));
   const more = hits.filter(h => !ids.has(h.threadId)).slice(0, 4), cmds = rank(commands, c => c.title + ' ' + (c.also || ''), 4);
   const groups = [
-    { name: '会话', items: found.map(thread => ({ thread })) },
-    { name: '命令', items: cmds.map(command => ({ command })) },
-    { name: '聊到过', items: more.flatMap(hit => {
+    { name: tr('会话'), items: found.map(thread => ({ thread })) },
+    { name: tr('命令'), items: cmds.map(command => ({ command })) },
+    { name: tr('聊到过'), items: more.flatMap(hit => {
       if (hit.details) return hit.details.map(item => ({ hit: item }));
       return hit.hits > 1 ? [{ hit }, { expand: hit }] : [{ hit }];
     }) }
   ];
-  const send = { name: '直接派活', items: [{ send: k }] };
+  const send = { name: tr('直接派活'), items: [{ send: k }] };
   if (Array.from(k).length > 8 && !found.length && !cmds.length) groups.unshift(send); else groups.push(send);
   return groups.filter(g => g.items.length);
 }
 
 export function commandPalette({ $, el, api, NAME, enabled, scope, inLens, projectName, threads, waiting, commands, open, startWith }) {
-  const box = el('dialog'); box.id = 'palette'; box.setAttribute('aria-label', '找会话、调命令、派活');
+  const box = el('dialog'); box.id = 'palette'; box.setAttribute('aria-label', tr('找会话、调命令、派活'));
   const input = el('input'), list = el('div'), tip = el('footer');
-  input.type = 'text'; input.placeholder = '找会话、调命令，或直接说要干什么'; input.autocomplete = 'off'; input.spellcheck = false;
-  input.setAttribute('role', 'combobox'); input.setAttribute('aria-expanded', 'true'); input.setAttribute('aria-controls', 'pal-list'); input.setAttribute('aria-label', '找会话、调命令，或直接说要干什么');
+  input.type = 'text'; input.placeholder = tr('找会话、调命令，或直接说要干什么'); input.autocomplete = 'off'; input.spellcheck = false;
+  input.setAttribute('role', 'combobox'); input.setAttribute('aria-expanded', 'true'); input.setAttribute('aria-controls', 'pal-list'); input.setAttribute('aria-label', tr('找会话、调命令，或直接说要干什么'));
   list.id = 'pal-list'; list.setAttribute('role', 'listbox');
   box.append(input, list, tip); document.body.append(box);
   let rows = [], at = 0, target = enabled()[0] || 'claude', hits = [], wide = false, timer, asked = 0;
   const placeholder = input.placeholder;
   const seen = t => wide || inLens(t.threadId && threads().find(x => x.id === t.threadId) || t); // 搜到的只写了主答那家，群聊要看成员
   const usable = () => usableTargets(enabled());
-  const targetName = t => NAME[t] || (t === 'group' ? '群聊' : '同题对比');
+  const targetName = t => NAME[t] || (t === 'group' ? tr('群聊') : tr('同题对比'));
 
   function lead(o) {
     if (o.command) { const i = el('span', 'pal-icon'); i.dataset.icon = o.command.icon || 'play'; return i }
@@ -64,7 +65,7 @@ export function commandPalette({ $, el, api, NAME, enabled, scope, inLens, proje
   function swap() {
     const box = el('span', 'pal-swap');
     for (const t of usable()) {
-      const b = el('button', '', t in NAME ? '' : t === 'group' ? '群聊' : '对比'); b.type = 'button'; b.tabIndex = -1; b.title = t in NAME ? '派给 ' + NAME[t] : targetName(t);
+      const b = el('button', '', t in NAME ? '' : t === 'group' ? tr('群聊') : tr('对比')); b.type = 'button'; b.tabIndex = -1; b.title = t in NAME ? tr('派给 {0}', NAME[t]) : targetName(t);
       b.setAttribute('aria-label', b.title); b.setAttribute('aria-pressed', String(t === target));
       if (t in NAME) b.append(face(t, t === target ? 'listen' : 'idle', { size: 24, key: t }));
       b.onclick = e => { e.stopPropagation(); target = t; draw(); const i = rows.findIndex(r => 'send' in r.o); if (i >= 0) mark(i); input.focus() };
@@ -74,9 +75,9 @@ export function commandPalette({ $, el, api, NAME, enabled, scope, inLens, proje
   }
   function draw() {
     const q = input.value, groups = q.trim() ? arrange(q, { threads: threads().filter(seen), hits: hits.filter(seen), commands: commands() }) : [
-      { name: '等你', items: waiting().filter(inLens).slice(0, 3).map(thread => ({ thread })) },
-      { name: '最近', items: threads().filter(inLens).slice(0, 5).map(thread => ({ thread })) },
-      { name: '常用', items: commands().slice(0, 4).map(command => ({ command })) }
+      { name: tr('等你'), items: waiting().filter(inLens).slice(0, 3).map(thread => ({ thread })) },
+      { name: tr('最近'), items: threads().filter(inLens).slice(0, 5).map(thread => ({ thread })) },
+      { name: tr('常用'), items: commands().slice(0, 4).map(command => ({ command })) }
     ].filter(g => g.items.length);
     rows = []; list.replaceChildren();
     for (const g of groups) {
@@ -87,14 +88,14 @@ export function commandPalette({ $, el, api, NAME, enabled, scope, inLens, proje
         row.id = 'pal-' + n; row.setAttribute('role', 'option');
         let side = '';
         if (o.thread) { main.append(cleanTitle(o.thread.title), el('small', '', projectName(o.thread.project))); side = shortTime(o.thread.updatedAt) }
-        else if (o.expand) main.append('再看这个会话里的 ' + (o.expand.hits - 1) + ' 处');
+        else if (o.expand) main.append(tr('再看这个会话里的 {0} 处', o.expand.hits - 1));
         else if (o.hit) {
           main.append(cleanTitle(o.hit.title));
           const source = threads().find(t => t.id === o.hit.threadId) || o.hit;
           if (source.project != null) main.append(el('small', '', projectName(source.project)));
           main.append(el('small', '', String(o.hit.snippet || o.hit.text || '').replace(/\s+/g, ' ').slice(0, 90))); side = shortTime(o.hit.createdAt) }
         else if (o.command) { main.append(o.command.title); side = o.command.key || '' }
-        else { row.classList.add('pal-send', 'p-' + target); main.append((target in NAME ? '派给 ' : '开') + targetName(target), el('small', '', o.send ? '放进新会话，看一眼再发' : '说说要干什么')) }
+        else { row.classList.add('pal-send', 'p-' + target); main.append(target in NAME ? tr('派给 {0}', targetName(target)) : tr('开{0}', targetName(target)), el('small', '', o.send ? tr('放进新会话，看一眼再发') : tr('说说要干什么'))) }
         row.append(lead(o), main, 'send' in o ? swap() : el('span', 'pal-side', side));
         row.onpointermove = () => { if (at !== n) mark(n, false) };
         row.onclick = e => run(n, e.ctrlKey || e.metaKey);
@@ -104,11 +105,11 @@ export function commandPalette({ $, el, api, NAME, enabled, scope, inLens, proje
     }
     const rest = !wide && scope() && !'>@'.includes(input.value.trim()[0]) ? hits.filter(h => !seen(h)).length : 0;
     if (rest) {
-      const b = el('button', 'pal-rest', `其他家也有 ${rest} 个会话聊到过，一起看`); b.type = 'button';
+      const b = el('button', 'pal-rest', tr('其他家也有 {0} 个会话聊到过，一起看', rest)); b.type = 'button';
       b.onclick = () => { wide = true; draw(); input.focus() };
       list.append(b);
     }
-    if (!rows.length) list.append(el('p', 'pal-none', '没有这样的命令。'));
+    if (!rows.length) list.append(el('p', 'pal-none', tr('没有这样的命令。')));
     mark(Math.min(at, Math.max(0, rows.length - 1)));
   }
   function mark(n, scroll = true) {
@@ -116,7 +117,7 @@ export function commandPalette({ $, el, api, NAME, enabled, scope, inLens, proje
     rows.forEach((r, i) => r.row.setAttribute('aria-selected', String(i === n)));
     const r = rows[n];
     if (r) { input.setAttribute('aria-activedescendant', r.row.id); if (scroll) r.row.scrollIntoView({ block: 'nearest' }) } else input.removeAttribute('aria-activedescendant');
-    tip.replaceChildren(...(r && 'send' in r.o ? [['Enter', '放进新会话'], ['Ctrl+Enter', '马上发'], ['Tab', '换人']] : [['↑↓', '选'], ['Enter', '打开'], ['>', '只看命令'], ['@', '派活']]).map(([k, t]) => { const s = el('span'); s.append(el('kbd', '', k), ' ' + t); return s }));
+    tip.replaceChildren(...(r && 'send' in r.o ? [['Enter', tr('放进新会话')], ['Ctrl+Enter', tr('马上发')], ['Tab', tr('换人')]] : [['↑↓', tr('选#key')], ['Enter', tr('打开')], ['>', tr('只看命令')], ['@', tr('派活')]]).map(([k, t]) => { const s = el('span'); s.append(el('kbd', '', k), ' ' + t); return s }));
   }
   function run(n, now) {
     const o = rows[n]?.o;
@@ -126,11 +127,11 @@ export function commandPalette({ $, el, api, NAME, enabled, scope, inLens, proje
       const query = input.value.trim(), version = asked, id = o.expand.threadId;
       api('/api/search?mine=1&thread=' + encodeURIComponent(id) + '&q=' + encodeURIComponent(query)).then(r => {
         if (version !== asked || !box.open) return;
-        if (!r.results.length) throw new Error('没查到');
+        if (!r.results.length) throw new Error(tr('没查到'));
         hits = hits.map(h => h === o.expand ? { ...h, details: r.results } : h);
         draw();
       }).catch(() => {
-        if (version === asked && rows[n]?.o === o) rows[n].row.querySelector('.pal-main').textContent = '没查到，再试一次';
+        if (version === asked && rows[n]?.o === o) rows[n].row.querySelector('.pal-main').textContent = tr('没查到，再试一次');
       });
       return;
     }
@@ -169,7 +170,7 @@ export function commandPalette({ $, el, api, NAME, enabled, scope, inLens, proje
   return {
     show(text = '') {
       if (box.open || document.querySelector('dialog[open]')) return;
-      input.placeholder = scope() ? '在 ' + NAME[scope()] + ' 里找' : placeholder;
+      input.placeholder = scope() ? tr('在 {0} 里找', NAME[scope()]) : placeholder;
       input.setAttribute('aria-label', input.placeholder);
       wide = false;
       if (usable().includes(scope())) target = scope(); else if (!usable().includes(target)) target = usable()[0] || 'claude';

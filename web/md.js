@@ -1,3 +1,4 @@
+import { t as tr } from './i18n.js';
 // 极简 Markdown → DOM。只用 textContent 建节点，会话内容里的 HTML 永远当文字显示。
 const el = (tag, text) => { const n = document.createElement(tag); if (text != null) n.textContent = text; return n };
 
@@ -64,14 +65,14 @@ export function copyButton(text) {
   const b = el('button');
   b.type = 'button'; b.className = 'copy-btn';
   const label = value => { b.dataset.label = b.title = value; b.setAttribute('aria-label', value) };
-  label('复制');
+  label(tr('复制'));
   let timer;
   b.onclick = async e => {
     e.stopPropagation();
-    try { await navigator.clipboard.writeText(typeof text === 'function' ? text() : text); label('已复制') }
-    catch { label('没复制成') }
+    try { await navigator.clipboard.writeText(typeof text === 'function' ? text() : text); label(tr('已复制')) }
+    catch { label(tr('没复制成')) }
     clearTimeout(timer);
-    timer = setTimeout(() => label('复制'), 1500);
+    timer = setTimeout(() => label(tr('复制')), 1500);
   };
   return b;
 }

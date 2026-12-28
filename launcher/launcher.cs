@@ -48,6 +48,39 @@ static class Native {
   public static void Round(IntPtr h) { Set(h, 33, 2); }
 }
 
+// 界面语言：和网页用同一份设置、同一份词表，没有译文就显示中文
+static class L {
+  static Dictionary<string, object> dict = new Dictionary<string, object>();
+  static string root, home;
+  public static void Load(string r, string h) { root = r; home = h; Load(); }
+  public static void Load() {
+    dict = new Dictionary<string, object>();
+    try {
+      string code = "auto", file = Path.Combine(home, "settings.json"); object v;
+      if (File.Exists(file) && Read(file).TryGetValue("language", out v)) code = v as string ?? code;
+      if (code == "auto") code = Pick(System.Globalization.CultureInfo.CurrentUICulture.Name);
+      if (code != "zh-CN") dict = Read(Path.Combine(root, "web", "lang", Path.GetFileName(code) + ".json"));
+    } catch { }
+  }
+  static Dictionary<string, object> Read(string f) { return new JavaScriptSerializer { MaxJsonLength = int.MaxValue }.Deserialize<Dictionary<string, object>>(File.ReadAllText(f, Encoding.UTF8)); }
+  // 和 web/i18n.js 的 pick 一致
+  static string Pick(string c) {
+    if (System.Text.RegularExpressions.Regex.IsMatch(c, "^zh-(tw|hk|mo|hant)", System.Text.RegularExpressions.RegexOptions.IgnoreCase)) return "zh-TW";
+    string two = c.Split('-')[0].ToLowerInvariant();
+    return two == "zh" ? "zh-CN" : two == "pt" ? "pt-BR" : Array.IndexOf(new[] { "ja", "ko", "es", "fr", "de", "ru" }, two) >= 0 ? two : "en";
+  }
+  public static string T(string key, params object[] args) {
+    object v; string s = null;
+    if (dict.TryGetValue(key, out v)) {
+      var forms = v as Dictionary<string, object>; object one;
+      if (forms != null) s = (args.Length > 0 && args[0] is int && (int)args[0] == 1 && forms.TryGetValue("one", out one) ? one : forms["other"]) as string;
+      else s = v as string;
+    }
+    s = s ?? key;
+    return System.Text.RegularExpressions.Regex.Replace(s, "\\{(\\d)\\}", m => { int i = m.Groups[1].Value[0] - '0'; return i < args.Length ? Convert.ToString(args[i]) : ""; });
+  }
+}
+
 class Backend {
   readonly string url, root, log, key;
   public Backend(string url, string root, string home) { this.url = url; key = Path.Combine(home, "shell.key"); this.root = root; log = Path.Combine(home, "server.log"); }
@@ -68,7 +101,7 @@ class Backend {
   public bool Taken() { try { using (var c = new System.Net.Sockets.TcpClient()) { var u = new Uri(url); c.Connect(u.Host, u.Port); return true; } } catch { return false; } }
   public void Start() {
     string main = Path.Combine(root, "server", "main.mjs"), own = Path.Combine(root, "runtime", "node.exe");
-    if (!File.Exists(main)) throw new Exception("找不到 server\\main.mjs。这个程序要留在它自己的文件夹里，桌面上放快捷方式。");
+    if (!File.Exists(main)) throw new Exception(L.T("找不到 server\\main.mjs。这个程序要留在它自己的文件夹里，桌面上放快捷方式。"));
     Directory.CreateDirectory(Path.GetDirectoryName(log));
     string node = File.Exists(own) ? "\"" + own + "\"" : "node";
     var p = new ProcessStartInfo("cmd.exe", "/d /s /c \"" + node + " --no-warnings \"" + main + "\" > \"" + log + "\" 2>&1\"");
@@ -81,7 +114,7 @@ class Backend {
     if (Up()) return;
     Start();
     for (int i = 0; i < 100; i++) { Thread.Sleep(200); if (Up()) return; }
-    throw new Exception(Taken() ? "后台没有启动成功：" + new Uri(url).Port + " 端口被占着，可能是别的程序，也可能是旧版还没退干净。" : "后台没有启动成功。");
+    throw new Exception(Taken() ? L.T("后台没有启动成功：{0} 端口被占着，可能是别的程序，也可能是旧版还没退干净。", new Uri(url).Port) : L.T("后台没有启动成功。"));
   }
   // 正在干的活有几件；问不到算 -1
   public int Busy() {
@@ -136,7 +169,7 @@ class Shell : Form {
   public Shell(string url, string home, string root, bool hidden) {
     this.url = url; this.home = home; this.root = root; startHidden = hidden;
     prefs = Prefs.Load(home); back = new Backend(url, root, home);
-    Text = "AI 总管"; AutoScaleMode = AutoScaleMode.Dpi; MinimumSize = new Size(420, 420);
+    Text = L.T("AI 总管"); AutoScaleMode = AutoScaleMode.Dpi; MinimumSize = new Size(420, 420);
     using (var s = Assembly.GetExecutingAssembly().GetManifestResourceStream("app.ico")) if (s != null) Icon = new Icon(s);
     BackColor = Back(); Place(); BuildTray();
     note = new Label { Dock = DockStyle.Fill, TextAlign = ContentAlignment.MiddleCenter, Font = new Font("Microsoft YaHei UI", 11f), ForeColor = Native.Dark(BackColor) ? Color.Gainsboro : Color.DimGray };
@@ -174,12 +207,12 @@ class Shell : Form {
       note.Text = "";
       var server = Task.Run((Action)back.Ensure);
       if (web == null) await MakeWeb();
-      if (await Task.WhenAny(server, Task.Delay(1500)) != server) note.Text = "正在准备…";
+      if (await Task.WhenAny(server, Task.Delay(1500)) != server) note.Text = L.T("正在准备…");
       await server;
       web.CoreWebView2.Navigate(url);
       misses = 0; watch.Start();
     } catch (Exception e) {
-      note.Text = e.Message + "\n\n日志在 " + back.Log + "\n点这里再试一次";
+      note.Text = L.T("{0}\n\n日志在 {1}\n点这里再试一次", e.Message, back.Log);
       note.Cursor = Cursors.Hand; note.Click -= Again; note.Click += Again;
     }
   }
@@ -226,7 +259,7 @@ class Shell : Form {
         foreach (var f in Directory.GetFiles(from)) if (Path.GetFileName(f) != "LOCK") File.Copy(f, Path.Combine(half, Path.GetFileName(f)));
         Directory.Move(half, to); prefs.Moved = true; prefs.Save(home); return;
       } catch (IOException) {
-        if (MessageBox.Show("旧的「AI 总管」窗口还开着。先把它关掉再点「重试」，草稿和钉住的会话就能一起搬过来。\n\n点「取消」就先不打开。", "AI 总管", MessageBoxButtons.RetryCancel, MessageBoxIcon.Information) != DialogResult.Retry) Environment.Exit(0);
+        if (MessageBox.Show(L.T("旧的「AI 总管」窗口还开着。先把它关掉再点「重试」，草稿和钉住的会话就能一起搬过来。\n\n点「取消」就先不打开。"), L.T("AI 总管"), MessageBoxButtons.RetryCancel, MessageBoxIcon.Information) != DialogResult.Retry) Environment.Exit(0);
       } catch (UnauthorizedAccessException) { return; }
     }
   }
@@ -251,7 +284,7 @@ class Shell : Form {
       if (k == CoreWebView2ProcessFailedKind.BrowserProcessExited || give) {
         if (web != null) { Controls.Remove(web); web.Dispose(); web = null; } note.Visible = true;
         if (!give) { Boot(); return; }
-        note.Text = "界面连着崩了几次，先停一下。正在干的活不受影响。\n\n点这里再试一次"; note.Cursor = Cursors.Hand; note.Click -= Again; note.Click += Again;
+        note.Text = L.T("界面连着崩了几次，先停一下。正在干的活不受影响。\n\n点这里再试一次"); note.Cursor = Cursors.Hand; note.Click -= Again; note.Click += Again;
       } else web.CoreWebView2.Reload();
     });
   }
@@ -317,14 +350,14 @@ class Shell : Form {
     Item("重新载入界面", delegate { if (web != null && web.CoreWebView2 != null) web.CoreWebView2.Reload(); });
     menu.Items.Add(new ToolStripSeparator());
     Item("全部退出", delegate { Quit(); });
-    menu.Opening += (o, e) => { auto.Checked = AutoStarts(); closeExits.Checked = prefs.CloseExits; Native.Round(menu.Handle); Count(); };
+    menu.Opening += (o, e) => { L.Load(); foreach (ToolStripItem i in menu.Items) if (i.Tag != null) i.Text = L.T((string)i.Tag); auto.Checked = AutoStarts(); closeExits.Checked = prefs.CloseExits; Native.Round(menu.Handle); Count(); };
     tray.ContextMenuStrip = menu; tray.MouseClick += (o, e) => { if (e.Button == MouseButtons.Left) Up(); };
     tray.BalloonTipClicked += delegate { Up(); if (afterTip != null) afterTip(); afterTip = null; };
     tray.Visible = true;
   }
-  ToolStripMenuItem Item(string text, EventHandler click) { var i = new ToolStripMenuItem(text, null, click); i.Padding = new Padding(4, 5, 4, 5); menu.Items.Add(i); return i; }
-  async void Count() { int n = await Task.Run((Func<int>)back.Busy); if (!IsDisposed) state.Text = n > 0 ? "在忙 " + n + " 件" : n == 0 ? "都闲着" : "后台没开"; }
-  void Tip(string title, string body, Action click) { afterTip = click; tray.ShowBalloonTip(8000, string.IsNullOrEmpty(title) ? "AI 总管" : title, string.IsNullOrEmpty(body) ? " " : body, ToolTipIcon.None); }
+  ToolStripMenuItem Item(string text, EventHandler click) { var i = new ToolStripMenuItem(L.T(text), null, click); i.Tag = text; i.Padding = new Padding(4, 5, 4, 5); menu.Items.Add(i); return i; }
+  async void Count() { int n = await Task.Run((Func<int>)back.Busy); if (!IsDisposed) state.Text = n > 0 ? L.T("在忙 {0} 件", n) : n == 0 ? L.T("都闲着") : L.T("后台没开"); }
+  void Tip(string title, string body, Action click) { afterTip = click; tray.ShowBalloonTip(8000, string.IsNullOrEmpty(title) ? L.T("AI 总管") : title, string.IsNullOrEmpty(body) ? " " : body, ToolTipIcon.None); }
   static string Exe { get { return Application.ExecutablePath; } }
   static bool AutoStarts() { using (var k = Registry.CurrentUser.OpenSubKey(RunKey)) { var v = k == null ? null : k.GetValue(RunName) as string; return v != null && v.IndexOf(Exe, StringComparison.OrdinalIgnoreCase) >= 0; } }
   static void AutoStart(bool on) { try { using (var k = Registry.CurrentUser.CreateSubKey(RunKey)) if (on) k.SetValue(RunName, "\"" + Exe + "\" --tray"); else k.DeleteValue(RunName, false); } catch { } }
@@ -344,7 +377,7 @@ class Shell : Form {
     Remember(); prefs.Save(home);
     if (!quitting && e.CloseReason == CloseReason.UserClosing && !prefs.CloseExits) {
       e.Cancel = true; Hide(); Memory(true);
-      if (!prefs.Hinted) { prefs.Hinted = true; prefs.Save(home); Tip("AI 总管收到托盘里了", "活和定时照常跑。右键这个图标可以改，或者全部退出。", null); }
+      if (!prefs.Hinted) { prefs.Hinted = true; prefs.Save(home); Tip(L.T("AI 总管收到托盘里了"), L.T("活和定时照常跑。右键这个图标可以改，或者全部退出。"), null); }
       return;
     }
     tray.Visible = false; SystemEvents.PowerModeChanged -= Power; base.OnFormClosing(e);
@@ -354,7 +387,7 @@ class Shell : Form {
     if (quitting) return;
     int n = await Task.Run((Func<int>)back.Busy);
     if (n < 0 && !await Task.Run((Func<bool>)back.Taken)) n = 0; // 后台本来就没开
-    if (n != 0) { Up(); if (MessageBox.Show(this, (n > 0 ? "还有 " + n + " 件活在干，退出会让它们停下。" : "问不到后台在忙什么，可能有活在干，退出会让它停下。") + "\n定时任务也要等下次打开才会跑。", "全部退出？", MessageBoxButtons.OKCancel, MessageBoxIcon.Warning, MessageBoxDefaultButton.Button2) != DialogResult.OK) return; }
+    if (n != 0) { Up(); if (MessageBox.Show(this, (n > 0 ? L.T("还有 {0} 件活在干，退出会让它们停下。", n) : L.T("问不到后台在忙什么，可能有活在干，退出会让它停下。")) + "\n" + L.T("定时任务也要等下次打开才会跑。"), L.T("全部退出？"), MessageBoxButtons.OKCancel, MessageBoxIcon.Warning, MessageBoxDefaultButton.Button2) != DialogResult.OK) return; }
     if (quitting) return; watch.Stop(); quitting = true; Hide();
     while (checking) await Task.Delay(100); // 看护正拉到一半的话等它完，免得刚关又起来
     bool still = await Task.Run((Func<bool>)delegate {
@@ -367,7 +400,7 @@ class Shell : Form {
     });
     if (still) {
       Up();
-      if (MessageBox.Show(this, "后台没停下来，正在干的活和定时任务可能还在跑。\n\n点「重试」回到窗口，过一会儿再退；点「取消」只关掉窗口。", "AI 总管", MessageBoxButtons.RetryCancel, MessageBoxIcon.Warning) == DialogResult.Retry) { quitting = false; watch.Start(); return; }
+      if (MessageBox.Show(this, L.T("后台没停下来，正在干的活和定时任务可能还在跑。\n\n点「重试」回到窗口，过一会儿再退；点「取消」只关掉窗口。"), L.T("AI 总管"), MessageBoxButtons.RetryCancel, MessageBoxIcon.Warning) == DialogResult.Retry) { quitting = false; watch.Start(); return; }
     }
     Close();
   }
@@ -399,7 +432,7 @@ static class FolderPicker {
   public static string Ask(IntPtr owner, string at) {
     var d = (IFileDialog)new Dialog();
     try {
-      uint o; d.GetOptions(out o); d.SetOptions(o | 0x20 | 0x40); d.SetTitle("在哪个文件夹里干活"); d.SetOkButtonLabel("就用这个");
+      uint o; d.GetOptions(out o); d.SetOptions(o | 0x20 | 0x40); d.SetTitle(L.T("在哪个文件夹里干活")); d.SetOkButtonLabel(L.T("就用这个"));
       if (at != "") try { var id = typeof(IShellItem).GUID; IShellItem i; SHCreateItemFromParsingName(at.Replace('/', '\\'), IntPtr.Zero, ref id, out i); d.SetFolder(i); } catch { }
       if (d.Show(owner) != 0) return null;
       IShellItem r; string p; d.GetResult(out r); r.GetDisplayName(0x80058000, out p); return p;
@@ -409,7 +442,7 @@ static class FolderPicker {
 
 static class Launcher {
   static string root = AppDomain.CurrentDomain.BaseDirectory;
-  static void Fail(string m) { MessageBox.Show(m, "AI 总管", MessageBoxButtons.OK, MessageBoxIcon.Error); }
+  static void Fail(string m) { MessageBox.Show(m, L.T("AI 总管"), MessageBoxButtons.OK, MessageBoxIcon.Error); }
   static string Arg(string[] a, string name, string other) { int i = Array.IndexOf(a, name); return i >= 0 && i + 1 < a.Length ? a[i + 1] : other; }
 
   [STAThread]
@@ -420,6 +453,7 @@ static class Launcher {
     };
     string url = Arg(args, "--url", "http://127.0.0.1:4777/");
     string home = Arg(args, "--home", Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), ".ai-hub"));
+    L.Load(root, home);
     if (Array.IndexOf(args, "--no-window") >= 0) {
       try { new Backend(url, root, home).Ensure(); return 0; } catch (Exception e) { Fail(e.Message); return 1; }
     }

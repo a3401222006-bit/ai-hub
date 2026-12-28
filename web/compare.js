@@ -1,3 +1,4 @@
+import { t as tr, sep } from './i18n.js';
 import { canRead } from './roster.js';
 import { face, setMood } from './faces.js';
 import { modelName, plainError } from './steps.js';
@@ -6,8 +7,8 @@ export const answerOf = m => m.answer || (m.live?.live || []).filter(b => b.kind
 export function otherAnswers(members, provider, names) {
   const others = members.filter(m => m.provider !== provider && m.status === 'done' && m.answer.trim());
   if (!others.length) return '';
-  return (others.length === 2 ? '另外两家' : '另一家') + '是这样答的：\n\n' +
-    others.map(m => names[m.provider] + '：\n' + m.answer.trim()).join('\n\n') + '\n\n请取长补短，给我一版更好的。';
+  const who = others.length === 2 ? '另外两家' : '另一家'; // 不翻：这段发给 AI
+  return who + '是这样答的：\n\n' + others.map(m => names[m.provider] + '：\n' + m.answer.trim()).join('\n\n') + '\n\n请取长补短，给我一版更好的。'; // 不翻
 }
 // 写完的里面用时最短的那家
 export function fastest(members) {
@@ -16,7 +17,7 @@ export function fastest(members) {
 }
 export function elapsed(m, now) {
   const seconds = Math.max(0, Math.floor(((m.endedAt ?? now) - m.startedAt) / 1000));
-  return seconds < 60 ? seconds + ' 秒' : Math.floor(seconds / 60) + ' 分 ' + seconds % 60 + ' 秒';
+  return seconds < 60 ? tr('{0} 秒', seconds) : tr('{0} 分 {1} 秒', Math.floor(seconds / 60), seconds % 60);
 }
 export function comparePage({ $, el, api, NAME, markdown, copyButton, enter, open, putBack, readLocal, storeLocal, reload, renderList, row, time, onPicked, pageHead, PROVIDERS, enabled }) {
   const box = $('compare'), columns = new Map();
@@ -45,7 +46,7 @@ export function comparePage({ $, el, api, NAME, markdown, copyButton, enter, ope
     storeLocal('compare-providers', chosen.join(','));
   }
   function entry(t, hide) {
-    const node = row(t, ['同题对比'], () => show(t.id), hide);
+    const node = row(t, [tr('同题对比')], () => show(t.id), hide);
     node.classList.remove('p-undefined');
     node.dataset.compare = '1';
     return { node };
@@ -62,7 +63,7 @@ export function comparePage({ $, el, api, NAME, markdown, copyButton, enter, ope
     renderList();
     storeLocal('thread', 'compare.' + id);
     box.hidden = false;
-    box.textContent = '正在读对比…';
+    box.textContent = tr('正在读对比…');
     timer = setInterval(tick, 1000);
     refresh();
   }
@@ -109,7 +110,7 @@ export function comparePage({ $, el, api, NAME, markdown, copyButton, enter, ope
       seen();
     } catch (e) {
       if (current !== page) return;
-      if (!data) box.replaceChildren(button('没读到，点这里重试', refresh));
+      if (!data) box.replaceChildren(button(tr('没读到，点这里重试'), refresh));
       else {
         $('compare-error').textContent = e.message;
         setTimeout(schedule, 3000); // 最后一次更新也可能没读到，别停在旧样子
@@ -144,23 +145,23 @@ export function comparePage({ $, el, api, NAME, markdown, copyButton, enter, ope
     } finally { b.disabled = false }
   }
   function build() {
-    const top = el('div', 'page-top'), stop = button('全部停止', () => act('stop', null, stop), 'stop');
-    stop.id = 'compare-stop'; stop.title = '停掉这次对比里还在答的';
-    const back = button('会话', () => document.body.classList.remove('reading'), 'back');
+    const top = el('div', 'page-top'), stop = button(tr('全部停止'), () => act('stop', null, stop), 'stop');
+    stop.id = 'compare-stop'; stop.title = tr('停掉这次对比里还在答的');
+    const back = button(tr('会话'), () => document.body.classList.remove('reading'), 'back');
     back.className = 'ico';
     top.append(back, el('h1', '', data.title), stop); pageHead(top);
     const question = el('div', 'compare-question'), text = el('div', 'body');
     text.append(markdown(data.question));
     question.append(text);
     for (const id of data.images) {
-      const img = el('img'); img.src = '/api/attachments/' + id; img.alt = '问题里的图片'; question.append(img);
+      const img = el('img'); img.src = '/api/attachments/' + id; img.alt = tr('问题里的图片'); question.append(img);
     }
-    const toggle = button('展开问题', () => {
-      toggle.textContent = question.classList.toggle('expanded') ? '收起问题' : '展开问题';
+    const toggle = button(tr('展开问题'), () => {
+      toggle.textContent = question.classList.toggle('expanded') ? tr('收起问题') : tr('展开问题');
     });
     question.append(toggle);
     question.hidden = data.question === data.title && !data.images.length; // 标题已经写全了
-    document.title = '对比：' + data.title + ' · AI 总管';
+    document.title = tr('对比：{0} · AI 总管', data.title);
     const tabs = el('nav'), grid = el('div', 'compare-grid'), err = el('div', 'bad');
     err.id = 'compare-error'; err.setAttribute('role', 'alert');
     box.replaceChildren(question, err, tabs, grid);
@@ -168,9 +169,9 @@ export function comparePage({ $, el, api, NAME, markdown, copyButton, enter, ope
     data.members.forEach(({ provider: p }, i) => {
       const tab = button(NAME[p], () => select(i)), col = el('section', 'p-' + p);
       tab.className = 'p-' + p; tabs.append(tab);
-      col.setAttribute('aria-label', NAME[p] + ' 的回答');
+      col.setAttribute('aria-label', tr('{0} 的回答', NAME[p]));
       const meta = el('div'), clock = el('span'), body = el('div', 'body'), tools = el('div', 'live-tool'), foot = el('footer');
-      body.tabIndex = 0; body.setAttribute('aria-label', NAME[p] + ' 的回答');
+      body.tabIndex = 0; body.setAttribute('aria-label', tr('{0} 的回答', NAME[p]));
       const line = el('div', 'compare-who'); const f = face(p, 'think', { size: 32, key: p });
       line.append(f, meta, clock);
       col.append(line, tools, body, foot); grid.append(col);
@@ -190,7 +191,7 @@ export function comparePage({ $, el, api, NAME, markdown, copyButton, enter, ope
     const first = fastest(data?.members || []);
     for (const m of data?.members || []) {
       const c = columns.get(m.provider), win = m === first;
-      c.clock.textContent = (win ? '最快 · ' : '') + elapsed(m, Date.now());
+      c.clock.textContent = win ? tr('最快 · {0}', elapsed(m, Date.now())) : elapsed(m, Date.now());
       c.clock.classList.toggle('first', win);
     }
   }
@@ -201,37 +202,37 @@ export function comparePage({ $, el, api, NAME, markdown, copyButton, enter, ope
       foot.append(b);
     };
     foot.replaceChildren();
-    if (busy(m)) action('停止', 'stop', 'stop');
-    else if (m.picked) foot.append(button('打开会话', () => open(m.threadId)));
+    if (busy(m)) action(tr('停止'), 'stop', 'stop');
+    else if (m.picked) foot.append(button(tr('打开会话'), () => open(m.threadId)));
     else if (['done', 'interrupted'].includes(m.status) && m.answer.trim()) {
-      action('用这个接着聊', 'pick');
+      action(tr('用这个接着聊'), 'pick');
       const label = el('label', 'check'), check = el('input');
       check.type = 'checkbox'; check.checked = readLocal('compare-carry') === '1';
       check.onchange = () => {
         storeLocal('compare-carry', check.checked ? '1' : '0');
         box.querySelectorAll('footer input').forEach(n => { n.checked = check.checked });
       };
-      label.append(check, data.members.length === 3 ? '接着聊时带上另外两家的' : '接着聊时带上另一家的');
+      label.append(check, data.members.length === 3 ? tr('接着聊时带上另外两家的') : tr('接着聊时带上另一家的'));
       foot.append(label);
     }
-    if (!m.picked && ['error', 'interrupted'].includes(m.status)) action('重试', 'retry');
+    if (!m.picked && ['error', 'interrupted'].includes(m.status)) action(tr('重试'), 'retry');
     if (answerOf(m)) foot.append(copyButton(() => answerOf(data.members.find(x => x.provider === m.provider))));
-    if (!m.picked && m.status !== 'starting' && (m.live?.status !== 'starting') && (m.status !== 'error' || m.endedAt > m.startedAt)) foot.append(button('看完整过程', () => open(m.threadId)));
+    if (!m.picked && m.status !== 'starting' && (m.live?.status !== 'starting') && (m.status !== 'error' || m.endedAt > m.startedAt)) foot.append(button(tr('看完整过程'), () => open(m.threadId)));
   }
   function draw() {
     $('compare-stop').hidden = !data.running;
     for (const m of data.members) {
       const c = columns.get(m.provider), name = NAME[m.provider];
-      const state = { starting: '正在启动', running: '正在回答', done: '答完了', error: '出了错', interrupted: '已停止' }[m.status];
+      const state = { starting: tr('正在启动'), running: tr('正在回答'), done: tr('答完了'), error: tr('出了错'), interrupted: tr('已停止') }[m.status];
       c.tab.dataset.state = m.status;
       const writing = m.live?.live?.at(-1)?.kind === 'text';
       c.f.classList.toggle('live', busy(m));
       setMood(c.f, m.provider, busy(m) ? writing ? 'write' : 'think' : m.status === 'done' ? 'done' : m.status === 'error' ? 'error' : 'idle', page.id);
-      c.tab.setAttribute('aria-label', name + '，' + state);
-      c.meta.replaceChildren(el('b', '', name), [m.model ? modelName(m.model) : '默认模型', m.picked ? '已选' : state, m.status === 'done' && m.answer ? Array.from(m.answer).length + ' 字' : ''].filter(Boolean).join(' · '));
+      c.tab.setAttribute('aria-label', name + sep.comma + state);
+      c.meta.replaceChildren(el('b', '', name), [m.model ? modelName(m.model) : tr('默认模型'), m.picked ? tr('已选') : state, m.status === 'done' && m.answer ? tr('{0} 字', Array.from(m.answer).length) : ''].filter(Boolean).join(' · '));
       const blocks = m.live?.live || [], answer = answerOf(m);
-      c.tools.textContent = blocks.at(-1)?.kind === 'tool' ? '正在看文件…' : '';
-      const text = [answer, plainError(m.error) || (!busy(m) && !answer ? '没有收到回答。' : '')];
+      c.tools.textContent = blocks.at(-1)?.kind === 'tool' ? tr('正在看文件…') : '';
+      const text = [answer, plainError(m.error) || (!busy(m) && !answer ? tr('没有收到回答。') : '')];
       // 不跟着往下滚：对比要从头看起，停在哪就留在哪
       if (c.text !== JSON.stringify(text)) {
         c.body.replaceChildren(markdown(answer));

@@ -8,7 +8,15 @@ const literal = n => n?.type === 'Literal' && typeof n.value === 'string'
 const plus = n => n.type === 'BinaryExpression' && n.operator === '+'
 const string = n => literal(n) || n.type === 'TemplateLiteral'
 const quote = s => "'" + JSON.stringify(s).slice(1,-1).replace(/'/g,"\\'") + "'"
-const report = {web:[],html:[],server:[],bare:[],suspects:[]}
+// 只在简中才走到的日期写法
+const ZH_ONLY = /^(\{\d\}[年月日万]| [亿万]$|周\{0\}|日一二三四五六)|^\{0\}\{1\}月/
+// 后台里不给界面看的：发给 AI 的、写进导出文件和日志的、画稿检查（只回给画图的 AI）
+const NOT_UI = /^server\/(art|card|db|export|main|lang)\.mjs$/
+const NOT_UI_TEXT = new RegExp(['^请从 1 到 5000','^第一句话让你','^请按接入指南','^只读复核','^这是改过之后','^(用户原话|执行者回答|改动清单|改动 diff|提问方回答|问题)\\n','^请以\\{0\\}的身份',
+  '^用户看过了，要你','^(\\n)?这次只是问答','^\\n(这里不能|本次为|这是最后)','^之前互相请教','^你负责','^你是军师','^set -e','^<!doctype','^(CREATE|ALTER|INSERT|UPDATE|SELECT)\\b','^\\s+(CREATE|ALTER)','已遮住','已截断）$','^用 `','^群规$'].join('|'))
+// 藏在 SQL 里、存进库后界面会显示的
+const IN_SQL = ['总管中途退出了，这一轮没跑完','总管中途退出了，没帮完忙','总管中途退出了，复核没做完','没开着，错过了','上一次还没跑完','从《{0}》分出']
+const report = {web:[],html:[],server:[],shell:[],bare:[],suspects:[]}
 function add(group, text, at) {
   const field = ['bare','suspects'].includes(group) ? 'text' : 'key'
   let row = report[group].find(r => r[field] === text)
@@ -85,7 +93,7 @@ function scan(file, wrap) {
         if (/^Import|^Export.*Specifier/.test(n.type) || p?.source === n || n.type === 'ImportExpression') return
         if (n.type === 'CallExpression') {
           const name = n.callee.name
-          if (name && ['t','tr','ts',spec?.local.name].includes(name)) {
+          if (name && ['t','tr','ts','tn',spec?.local.name].includes(name)) {
             if (name !== 'ts') {
               if (wrap && spec && alias !== name && name === spec.local.name && !shadows.some(s => s.start <= n.start && s.end >= n.end)) local.push({node:n.callee,value:alias})
               if (literal(n.arguments[0])) add('web',n.arguments[0].value,at(n))
@@ -184,5 +192,11 @@ else if (cmd === 'list') {
       for (const a of m[0].matchAll(/\s(?:title|placeholder|aria-label|alt|data-tip)=["']([^"']+)["']/g)) if (han.test(a[1])) add('html',a[1].trim(),at)
     } else if (han.test(m[0])) add('html',m[0].trim(),'web/index.html:' + html.slice(0,m.index + m[0].search(/\S/)).split('\n').length)
   }
+  for (const key of IN_SQL) add('server',key,'server')
+  fs.readFileSync('launcher/launcher.cs','utf8').split('\n').forEach((l,i) => {
+    for (const m of l.matchAll(/\b(?:L\.T|Item)\("((?:[^"\\]|\\.)*)"/g)) if (han.test(m[1])) add('shell',JSON.parse('"' + m[1] + '"'),'launcher/launcher.cs:' + (i+1))
+  })
+  report.server = report.server.filter(r => !r.at.every(a => NOT_UI.test(a.split(':')[0])) && !NOT_UI_TEXT.test(r.key))
+  report.web = report.web.filter(r => !ZH_ONLY.test(r.key))
   console.log(JSON.stringify(report))
 } else throw Error('wrap <文件…> | list')

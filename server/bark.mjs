@@ -2,6 +2,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 import {randomUUID} from 'node:crypto'
 import {mask} from './mask.mjs'
+import {words} from './lang.mjs'
 
 export function address(value){
   if(typeof value!=='string')return null
@@ -40,13 +41,13 @@ function quiet(now,{quietFrom:start,quietTo:end}){
   const time=[date.getHours(),date.getMinutes()].map(n=>String(n).padStart(2,'0')).join(':')
   return start<end?time>=start&&time<end:time>=start||time<end
 }
-function notice(items,summary){
+function notice(items,summary,{t}){
   const wait=items.some(x=>x.kind==='needs_you')
   const first=items[0]
   const who={claude:'Claude',codex:'GPT',antigravity:'Gemini'}[first.provider]||'AI'
   const action={done:'做完了',error:'没做成',needs_you:'等你处理'}[first.kind]
   // 自动起的标题是从你的原话里截的，不带到手机上：只写哪个项目。自己起的名字才写。
-  const title=summary?'有 '+items.length+' 件事等你看':first.compareId?'同题对比出结果了':who+' '+action
+  const title=summary?t('有 {0} 件事等你看',items.length):first.compareId?t('同题对比出结果了'):who+' '+t(action)
   return {title,body:summary||first.compareId?'':mask((first.named===false?first.project:first.title)||''),...wait&&{level:'timeSensitive'}}
 }
 
@@ -100,6 +101,7 @@ export class Bark{
     // 启动、开启或换手机时，先把已有的记下来。
     this.known=new Set(this.enabled?this.current().keys():[])
   }
+  get words(){return words(this.settings.values.language)}
   current(){
     return new Map(this.inbox().map(item=>[JSON.stringify([item.threadId,item.runId,item.kind,item.at]),item]))
   }
@@ -107,14 +109,14 @@ export class Bark{
     const target=this.target
     if(!target)return
     const signal=AbortSignal.any([this.controller.signal,AbortSignal.timeout(5000)])
-    const payload={device_key:target.key,group:'AI 总管',...message}
+    const payload={device_key:target.key,group:this.words.t('AI 总管'),...message}
     let ok=false
     try{ok=!!await this.send(target.server+'/push',payload,signal)}catch{}
     if(target!==this.target||this.controller.signal.aborted)return
     this.last={at:this.now(),ok,message:ok?'已发出':retry?'没发出去，30 秒后再试一次。':'还是没发出去，请检查地址和网络。'}
     if(!ok&&retry)this.retries.push({at:this.now()+30000,message,test,ids})
   }
-  test(){return this.deliver({title:'AI 总管',body:'收到这条通知就可以了。'},true,true)}
+  test(){return this.deliver({title:this.words.t('AI 总管'),body:this.words.t('收到这条通知就可以了。')},true,true)}
   tick(){
     const now=this.now(),s=this.settings.values
     const silent=quiet(now,s)
@@ -130,7 +132,7 @@ export class Bark{
       // 这半分钟里可能已经处理掉了，只补还没看的；赶上安静时段，等你处理的留到结束再说
       const left=r.ids.filter(id=>current.has(id))
       if(silent){for(const id of left)if(current.get(id).kind==='needs_you')this.pending.set(id,{since:r.at-30000,held:true})}
-      else if(left.length)jobs.push(this.deliver(notice(left.map(id=>current.get(id)),left.length>1),false))
+      else if(left.length)jobs.push(this.deliver(notice(left.map(id=>current.get(id)),left.length>1,this.words),false))
       return false
     })
     if(!this.enabled)return Promise.all(jobs)
@@ -160,7 +162,7 @@ export class Bark{
     const dispatch=(ids,summary)=>{
       const items=ids.map(id=>current.get(id))
       for(const id of ids)this.pending.delete(id)
-      jobs.push(this.deliver(notice(items,summary),true,false,ids))
+      jobs.push(this.deliver(notice(items,summary,this.words),true,false,ids))
     }
     if(held.length)dispatch(held,true)
     // 同一分钟里已经发出去的收不回来，超过三条后把剩下的攒到这一分钟结束。

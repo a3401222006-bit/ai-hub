@@ -1,7 +1,7 @@
-import { lang } from './i18n.js';
+import { t, lang, ts } from './i18n.js';
 export function devicesUi({ api, el }) {
   const box = el('div', 'preference agent-list'), dialog = el('dialog', 'device-dialog');
-  dialog.setAttribute('aria-label', '有设备申请连接');
+  dialog.setAttribute('aria-label', t('有设备申请连接'));
   document.body.append(dialog);
   let state, visibility, timer, dismissed;
   const refresh = () => api('/api/devices').then(update).catch(e => {
@@ -16,18 +16,18 @@ export function devicesUi({ api, el }) {
       try { update(await api('/api/devices' + path, body, 'POST')) }
       catch (e) {
         if (e.status === 404) return refresh();
-        b.after(el('p', 'host-note', e.data?.message || '没办成，请再试一次。'));
+        b.after(el('p', 'host-note', ts(e.data?.message) || t('没办成，请再试一次。')));
       } finally { b.disabled = false }
     };
     return b;
   }
   function request(p) {
     const card = el('div', 'agent-card host-card'), row = el('div', 'host-acts');
-    const deny = button('拒绝', {}, '/' + p.id + '/deny');
+    const deny = button(t('拒绝'), {}, '/' + p.id + '/deny');
     deny.autofocus = true;
-    row.append(deny, button('同意', {}, '/' + p.id + '/approve'));
+    row.append(deny, button(t('同意'), {}, '/' + p.id + '/approve'));
     card.append(el('h3', '', p.name), el('small', '', p.address), el('strong', 'pair-code', p.code),
-      el('p', '', '核对那台设备上的数字，一样再同意'), row);
+      el('p', '', t('核对那台设备上的数字，一样再同意')), row);
     return card;
   }
   function draw() {
@@ -40,7 +40,7 @@ export function devicesUi({ api, el }) {
       delete dialog.dataset.id;
       if (first) {
         dialog.dataset.id = first.id;
-        dialog.append(el('h2', '', '有设备申请连接'), request(first));
+        dialog.append(el('h2', '', t('有设备申请连接')), request(first));
         dialog.showModal();
       }
     }
@@ -49,39 +49,39 @@ export function devicesUi({ api, el }) {
     const { on, devices, listening, error, pairingUntil } = state;
     const row = el('div', 'device-on'), toggle = el('input');
     toggle.type = 'checkbox'; toggle.checked = on;
-    toggle.setAttribute('role', 'switch'); toggle.setAttribute('aria-label', '允许别的设备连进来');
+    toggle.setAttribute('role', 'switch'); toggle.setAttribute('aria-label', t('允许别的设备连进来'));
     toggle.onchange = async () => {
-      if (on && devices.length && !confirm('关闭后会马上断开并移除全部设备，确定关闭吗？')) return toggle.checked = on;
+      if (on && devices.length && !confirm(t('关闭后会马上断开并移除全部设备，确定关闭吗？'))) return toggle.checked = on;
       toggle.disabled = true;
       try { update(await api('/api/devices', { on: !on }, 'POST')) }
-      catch (e) { toggle.checked = on; toggle.disabled = false; row.after(el('p', 'host-note', e.data?.message || '没办成，请再试一次。')) }
+      catch (e) { toggle.checked = on; toggle.disabled = false; row.after(el('p', 'host-note', ts(e.data?.message) || t('没办成，请再试一次。'))) }
     };
-    row.append(el('p', '', '打开后，你点过同意的设备可以经 Tailscale 打开这台电脑的总管，能看会话、让 AI 改文件和跑命令。'), toggle);
+    row.append(el('p', '', t('打开后，你点过同意的设备可以经 Tailscale 打开这台电脑的总管，能看会话、让 AI 改文件和跑命令。')), toggle);
     box.append(row);
     if (error) box.append(el('p', 'host-note', error));
     if (!on) return;
-    for (const address of listening) box.append(el('p', 'device-address', '手机用浏览器打开 http://' + address));
+    for (const address of listening) box.append(el('p', 'device-address', t('手机用浏览器打开 http://{0}', address)));
     const expires = Math.min(...pending.map(p => p.expiresAt));
     if (pairingUntil > now) {
       const left = el('p');
-      box.append(left, button('提前结束', { pairing: false }));
+      box.append(left, button(t('提前结束'), { pairing: false }));
       const tick = () => {
         const remaining = pairingUntil - Date.now();
         if (remaining <= 0 || expires <= Date.now()) return draw();
         const seconds = Math.ceil(remaining / 1000);
-        left.textContent = '10 分钟内可以申请，还剩 ' + Math.floor(seconds / 60) + ' 分 ' + seconds % 60 + ' 秒';
+        left.textContent = t('10 分钟内可以申请，还剩 {0} 分 {1} 秒', Math.floor(seconds / 60), seconds % 60);
         timer = setTimeout(tick, Math.min(1000, remaining, expires - Date.now()));
       };
       tick();
     } else {
-      box.append(button('添加设备', { pairing: true }));
+      box.append(button(t('添加设备'), { pairing: true }));
       if (pending.length) timer = setTimeout(draw, expires - now);
     }
     for (const p of pending) box.append(request(p));
     for (const d of devices) {
       const card = el('div', 'agent-card host-card');
-      card.append(el('h3', '', d.name), el('p', '', (d.kind === 'hub' ? '电脑' : '手机浏览器') + ' · 上次连接 ' + new Date(d.lastAt).toLocaleString(lang === 'zh-CN' ? undefined : lang)),
-        button('移除', {}, '/' + d.id + '/remove', '移除「' + d.name + '」？它会马上断开。'));
+      card.append(el('h3', '', d.name), el('p', '', t('{0} · 上次连接 {1}', d.kind === 'hub' ? t('电脑') : t('手机浏览器'), new Date(d.lastAt).toLocaleString(lang === 'zh-CN' ? undefined : lang))),
+        button(t('移除'), {}, '/' + d.id + '/remove', t('移除「{0}」？它会马上断开。', d.name)));
       box.append(card);
     }
   }

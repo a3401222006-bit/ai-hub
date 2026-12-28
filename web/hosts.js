@@ -1,8 +1,9 @@
+import { t, ts, sep } from './i18n.js';
 import { inApp, ask } from './desktop.js';
 
 const said = {
-  pairing: '等那边同意', off: '没连', checking: '正在看这台机器的情况…', confirm: '要先装点东西', installing: '正在装，头一次要几分钟…',
-  starting: '正在把那边的后台叫起来…', connected: '连上了', retrying: '断了，正在重连…', error: '没连上'
+  pairing: t('等那边同意'), off: t('没连'), checking: t('正在看这台机器的情况…'), confirm: t('要先装点东西'), installing: t('正在装，头一次要几分钟…'),
+  starting: t('正在把那边的后台叫起来…'), connected: t('连上了'), retrying: t('断了，正在重连…'), error: t('没连上')
 };
 const busy = ['pairing', 'checking', 'installing', 'starting', 'retrying'];
 
@@ -11,22 +12,22 @@ export function hostsUi({ api, el, $ }) {
   let hosts = [], current = null;
   const panels = new Set(), frames = new Map();
   const view = el('dialog'), bar = el('div', 'host-bar'), stage = el('div', 'host-stage'), wait = el('div', 'host-wait');
-  view.id = 'machine'; view.setAttribute('aria-label', '别的机器');
-  bar.setAttribute('role', 'group'); bar.setAttribute('aria-label', '切换机器');
+  view.id = 'machine'; view.setAttribute('aria-label', t('别的机器'));
+  bar.setAttribute('role', 'group'); bar.setAttribute('aria-label', t('切换机器'));
   stage.append(wait); view.append(bar, stage); document.body.append(view);
   view.oncancel = e => e.preventDefault(); // Esc 留给里面的界面用
   view.onclose = () => { if (current) { current = null; draw() } };
   const here = el('button', 'host-here'); here.type = 'button'; here.hidden = true;
   $('newchat').before(here);
-  here.title = '切换到别的机器';
+  here.title = t('切换到别的机器');
   here.onclick = () => show(here.dataset.to);
 
   function button(label, run, name, note) {
     const b = el('button', '', label);
-    b.type = 'button'; b.setAttribute('aria-label', label + '，' + name);
+    b.type = 'button'; b.setAttribute('aria-label', label + sep.comma + name);
     b.onclick = async () => {
       b.disabled = true; note.textContent = '';
-      try { await run() } catch (e) { note.textContent = e.data?.message || '没办成，请再试一次。' } finally { b.disabled = false }
+      try { await run() } catch (e) { note.textContent = e.data?.message || t('没办成，请再试一次。') } finally { b.disabled = false }
     };
     return b;
   }
@@ -36,26 +37,25 @@ export function hostsUi({ api, el, $ }) {
     note.setAttribute('role', 'status');
     const act = (label, action, body) => button(label, () => post(h.id, action, body), h.name, note);
     const row = el('div', 'host-acts');
-    if (h.message) box.append(el('p', '', h.message));
+    if (h.message) box.append(el('p', '', ts(h.message)));
     if (h.fix) {
-      const code = el('code', '', h.fix), copy = button('复制命令', async () => { await navigator.clipboard.writeText(h.fix); copy.textContent = '已复制' }, h.name, note);
-      box.append(el('p', 'host-tip', '在这台电脑的终端里运行下面这行，照提示做完，再点「再试一次」。'), code);
+      const code = el('code', '', h.fix), copy = button(t('复制命令'), async () => { await navigator.clipboard.writeText(h.fix); copy.textContent = t('已复制') }, h.name, note);
+      box.append(el('p', 'host-tip', t('在这台电脑的终端里运行下面这行，照提示做完，再点「再试一次」。')), code);
       row.append(copy);
-      if (inApp) row.append(button('打开终端', async () => ask('terminal', {}), h.name, note));
+      if (inApp) row.append(button(t('打开终端'), async () => ask('terminal', {}), h.name, note));
     }
     if (h.state === 'pairing') {
-      box.append(el('strong', 'pair-code', h.code), el('p', '', '到那台电脑上核对，点同意'));
-      row.append(act('算了', 'disconnect'));
+      box.append(el('strong', 'pair-code', h.code), el('p', '', t('到那台电脑上核对，点同意')));
+      row.append(act(t('算了'), 'disconnect'));
     } else if (h.state === 'confirm') {
-      box.append(el('p', '', '要在「' + h.name + '」的 ~/.ai-hub-remote 文件夹里放一份总管的后台（约 2 MB）' +
-        (h.need?.node ? '，再从 nodejs.org 下载官方的 Node 24（约 50 MB，会核对校验值）' : '') + '。别的地方不动，不用管理员权限；不想要了删掉这个文件夹就行。'));
-      row.append(act('装上并连接', 'connect', { install: true }), act('先不装', 'disconnect'));
+      box.append(el('p', '', t('要在「{0}」的 ~/.ai-hub-remote 文件夹里放一份总管的后台（约 2 MB）{1}。别的地方不动，不用管理员权限；不想要了删掉这个文件夹就行。', h.name, h.need?.node ? t('，再从 nodejs.org 下载官方的 Node 24（约 50 MB，会核对校验值）') : '')));
+      row.append(act(t('装上并连接'), 'connect', { install: true }), act(t('先不装'), 'disconnect'));
     } else if (h.state === 'connected') {
-      if (h.outdated) box.append(el('p', 'host-tip', '那边还有活在干，先用着旧版；等它闲下来，断开再连一次就会更新。'));
-      if (current !== h.id) row.append(button('打开', async () => show(h.id), h.name, note));
-      row.append(act('断开', 'disconnect'));
-    } else if (busy.includes(h.state)) row.append(act('算了', 'disconnect'));
-    else row.append(act(h.state === 'error' ? '再试一次' : '连接', 'connect'));
+      if (h.outdated) box.append(el('p', 'host-tip', t('那边还有活在干，先用着旧版；等它闲下来，断开再连一次就会更新。')));
+      if (current !== h.id) row.append(button(t('打开'), async () => show(h.id), h.name, note));
+      row.append(act(t('断开'), 'disconnect'));
+    } else if (busy.includes(h.state)) row.append(act(t('算了'), 'disconnect'));
+    else row.append(act(h.state === 'error' ? t('再试一次') : t('连接'), 'connect'));
     box.append(row, note);
     return { box, row, note };
   }
@@ -64,14 +64,14 @@ export function hostsUi({ api, el, $ }) {
     node.dataset.state = h.state; head.append(state);
     const d = detail(h);
     if (!busy.includes(h.state) && h.state !== 'confirm') {
-      if (h.kind !== 'hub' && h.state === 'connected') d.row.append(button('停掉那边的后台', async () => {
-        if (confirm('停掉「' + h.name + '」上的总管后台？那边正在干的活会一起停下。')) await post(h.id, 'stop');
+      if (h.kind !== 'hub' && h.state === 'connected') d.row.append(button(t('停掉那边的后台'), async () => {
+        if (confirm(t('停掉「{0}」上的总管后台？那边正在干的活会一起停下。', h.name))) await post(h.id, 'stop');
       }, h.name, d.note));
-      d.row.append(button('移除', async () => {
-        if (confirm(h.kind === 'hub' ? '从名单里移除「' + h.name + '」？下次要重新添加。' : '从名单里移除「' + h.name + '」？那边的后台和文件都不动。')) await post(h.id, 'remove');
+      d.row.append(button(t('移除'), async () => {
+        if (confirm(h.kind === 'hub' ? t('从名单里移除「{0}」？下次要重新添加。', h.name) : t('从名单里移除「{0}」？那边的后台和文件都不动。', h.name))) await post(h.id, 'remove');
       }, h.name, d.note));
     }
-    node.append(head, el('small', '', h.target + (h.port ? '，端口 ' + h.port : '')), d.box);
+    node.append(head, el('small', '', h.target + (h.port ? t('，端口 {0}', h.port) : '')), d.box);
     return node;
   }
   let available = false, visibility;
@@ -81,21 +81,21 @@ export function hostsUi({ api, el, $ }) {
     const box = el('div', 'preference agent-list'), cards = el('div'), form = el('form', 'host-form'), note = el('p', 'host-note');
     note.setAttribute('role', 'status'); cards.setAttribute('aria-live', 'polite');
     const kind = el('select'), tip = el('p', 'host-tip');
-    kind.setAttribute('aria-label', '连接方式');
-    for (const [value, title] of [['hub', '另一台装了 AI 总管的电脑（Tailscale）'], ['ssh', 'Mac 或 Linux（SSH）']]) {
+    kind.setAttribute('aria-label', t('连接方式'));
+    for (const [value, title] of [['hub', t('另一台装了 AI 总管的电脑（Tailscale）')], ['ssh', t('Mac 或 Linux（SSH）')]]) {
       const option = el('option', '', title);
       option.value = value; kind.append(option);
     }
     const input = (label, hint, required) => {
       const wrap = el('label', '', label), i = el('input'); i.placeholder = hint; i.required = !!required; i.autocomplete = 'off'; i.spellcheck = false; wrap.append(i); form.append(wrap); return i;
     };
-    const target = input('地址', '用户名@地址', true), name = input('名字', '比如 Mac'), port = input('端口', '22'), add = el('button', '', '加上并连接');
+    const target = input(t('地址'), t('用户名@地址'), true), name = input(t('名字'), t('比如 Mac')), port = input(t('端口'), '22'), add = el('button', '', t('加上并连接'));
     port.inputMode = 'numeric'; name.maxLength = 20; form.append(add);
     kind.onchange = () => {
       const hub = kind.value === 'hub';
       port.parentNode.hidden = hub;
-      target.placeholder = hub ? '100.开头的地址' : '用户名@地址';
-      tip.textContent = hub ? '在那台电脑的设置里点「添加设备」，填入那里显示的 100 开头的地址。' : '那台机器要先能用 SSH 密钥登录。Mac 在「系统设置 → 通用 → 共享」里打开「远程登录」。';
+      target.placeholder = hub ? t('100.开头的地址') : t('用户名@地址');
+      tip.textContent = hub ? t('在那台电脑的设置里点「添加设备」，填入那里显示的 100 开头的地址。') : t('那台机器要先能用 SSH 密钥登录。Mac 在「系统设置 → 通用 → 共享」里打开「远程登录」。');
     };
     kind.onchange();
     form.onsubmit = async e => {
@@ -112,7 +112,7 @@ export function hostsUi({ api, el, $ }) {
         form.reset();
         const h = hosts.find(h => !old.has(h.id));
         if (h) await post(h.id, 'connect');
-      } catch (e) { note.textContent = e.data?.message || '没加上，请再试一次。' } finally { add.disabled = false }
+      } catch (e) { note.textContent = e.data?.message || t('没加上，请再试一次。') } finally { add.disabled = false }
     };
     box.append(cards, kind, tip, form, note);
     section.append(box); panels.add(cards); draw();
@@ -138,7 +138,7 @@ export function hostsUi({ api, el, $ }) {
     here.hidden = !hosts.length;
     if (hosts.length) {
       const h = hosts.find(h => h.id === here.dataset.to) || hosts.find(h => h.state === 'connected') || hosts[0];
-      here.dataset.to = h.id; here.textContent = h.name; here.dataset.state = h.state; here.title = '切到「' + h.name + '」，' + said[h.state];
+      here.dataset.to = h.id; here.textContent = h.name; here.dataset.state = h.state; here.title = t('切到「{0}」，{1}', h.name, said[h.state]);
     }
     // 断开了就连页面一起丢掉，免得旧页面还留着这个地址的权限
     for (const [id, frame] of frames) if (!hosts.some(h => h.id === id && (h.state === 'connected' || busy.includes(h.state)))) { frame.remove(); frames.delete(id) }
@@ -147,7 +147,7 @@ export function hostsUi({ api, el, $ }) {
     if (!h) { current = null; view.close(); return }
     here.dataset.to = h.id;
     const at = [...bar.children].indexOf(document.activeElement);
-    bar.replaceChildren(tab('本机', null), ...hosts.map(h => tab(h.name, h.id, h.state)));
+    bar.replaceChildren(tab(t('本机'), null), ...hosts.map(h => tab(h.name, h.id, h.state)));
     if (busy.includes(h.state) && frames.has(h.id)) bar.append(el('span', 'host-tip', said.retrying));
     if (at >= 0) bar.children[at]?.focus();
     let frame = frames.get(h.id);
@@ -156,7 +156,7 @@ export function hostsUi({ api, el, $ }) {
       // 那台机器要是被人动过手脚，也不能带走整个窗口、读剪贴板
       frame.setAttribute('sandbox', 'allow-scripts allow-same-origin allow-forms allow-modals allow-downloads allow-popups allow-popups-to-escape-sandbox');
       frame.allow = 'clipboard-write'; frame.referrerPolicy = 'no-referrer';
-      frame.title = h.name + ' 上的 AI 总管'; frame.dataset.url = frame.src = h.url;
+      frame.title = t('{0} 上的 AI 总管', h.name); frame.dataset.url = frame.src = h.url;
       frame.onload = () => { if (current === h.id && !frame.hidden) frame.focus() };
       if (!frame.isConnected) stage.append(frame);
       frames.set(h.id, frame);

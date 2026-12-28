@@ -31,8 +31,8 @@
 .arr-card.ok .arr-state{color:var(--who);font-weight:600}
 .arr-card small{text-wrap:balance;color:var(--mu);font-size:12.5px}
 .arr-cmd{width:100%;border-radius:min(var(--radius),10px);font-size:12px;padding:7px 9px;margin-top:auto;background:var(--card);text-align:left;overflow-wrap:anywhere;user-select:text}
-.arr-cmd::after{content:"复制";float:right;margin-left:8px;font-family:var(--f-ui);color:var(--mu)}
-.arr-cmd[data-done]::after{content:"已复制";color:var(--tx)}
+.arr-cmd::after{content:var(--t-copy,"复制");float:right;margin-left:8px;font-family:var(--f-ui);color:var(--mu)}
+.arr-cmd[data-done]::after{content:var(--t-copied,"已复制");color:var(--tx)}
 .arr-extra{color:var(--mu);font-size:13px;margin:16px 0 0;overflow-wrap:anywhere}
 .arr-extra:empty{display:none}
 .arr-extra{display:flex;flex-wrap:wrap;align-items:center;justify-content:center;gap:8px}

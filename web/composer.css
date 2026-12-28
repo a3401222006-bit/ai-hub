@@ -3,7 +3,7 @@
 #compose{--tone:var(--who,var(--accent));background:var(--card);border:1px solid var(--bd);border-radius:max(var(--radius),min(var(--radius)*1.75,18px));padding:12px 12px 10px 16px;display:flex;flex-direction:column;gap:10px;transition:border-color .15s,box-shadow .15s}
 #compose:focus-within{border-color:color-mix(in srgb,var(--tone) 55%,var(--bd));box-shadow:0 0 0 3px color-mix(in srgb,var(--tone) 12%,transparent)}
 #compose.dropping{border:1px dashed var(--tone)}
-#compose.dropping::before{content:"松手，把图片加进来";font-size:13px;color:var(--tone)}
+#compose.dropping::before{content:var(--t-drop,"松手，把图片加进来");font-size:13px;color:var(--tone)}
 #input::placeholder{color:var(--mu);opacity:1}
 #compose>.bar:last-child{flex-wrap:nowrap;gap:4px;margin-left:-8px;min-height:34px}
 #compose .acts{flex-wrap:nowrap;gap:4px}

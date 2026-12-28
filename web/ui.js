@@ -1,89 +1,89 @@
-import { lang } from './i18n.js';
+import { t, lang, ts } from './i18n.js';
 import { PROVIDERS } from './roster.js';
 const TOOL = {
-  Bash: '运行命令',
-  PowerShell: '运行命令',
-  CommandExecution: '运行命令',
-  run_command: '运行命令',
-  Read: '读文件',
-  view_file: '读文件',
-  Edit: '改文件',
-  Write: '写文件',
-  FileChange: '改文件',
-  write_to_file: '写文件',
-  write_file: '写文件',
-  read_file: '读文件',
-  edit_file: '改文件',
-  run_shell_command: '运行命令',
-  replace_file_content: '改文件',
-  Grep: '搜索',
-  Glob: '找文件',
-  grep_search: '搜索',
-  list_dir: '看目录',
-  WebSearch: '搜网页',
-  WebFetch: '读网页',
-  ImageView: '看图片',
-  Agent: '派子 agent',
-  ToolSearch: '找工具',
-  McpToolCall: '调用外部工具',
-  DynamicToolCall: '调用工具',
-  CollabAgentToolCall: '请其他 AI 帮忙',
-  LocalShellCall: '运行命令',
-  Shell: '运行命令',
-  TaskCreate: '新建任务',
-  TaskUpdate: '更新任务',
-  TaskList: '看任务列表',
-  TaskOutput: '看任务结果',
-  Skill: '使用技能',
-  EnterPlanMode: '开始规划',
-  apply_patch: '改文件',
-  list_files: '列文件',
-  view_file_outline: '看文件结构',
-  view_code_item: '看代码',
-  read_url_content: '读网页',
-  search_web: '搜网页',
-  browser_subagent: '操作浏览器',
-  generate_image: '生成图片',
-  send_message: '发消息',
-  spawn_agent: '请其他 AI 帮忙',
-  wait_agent: '等其他 AI 回答',
-  MultiEdit: '批量改文件',
-  TodoWrite: '更新待办',
-  Task: '分派任务',
-  NotebookEdit: '改笔记本',
-  AskUserQuestion: '问你问题',
-  ExitPlanMode: '结束规划',
-  exec_command: '运行命令',
-  write_stdin: '输入命令',
-  search_files: '搜索文件',
-  list_directory: '看目录',
-  read_many_files: '读多个文件',
-  view_image: '看图片',
-  update_plan: '更新计划',
-  web_search: '搜网页',
-  find_by_name: '找文件',
-  multi_replace_file_content: '批量改文件',
-  command_status: '看命令进度',
-  SendUserFile: '发文件',
-  mcp__ccd_session_mgmt__get_usage: '看额度',
-  Extension: '用插件',
-  SubagentHandback: '子 agent 交回',
-  SubAgentActivity: '子 agent',
-  SendMessage: '发消息',
-  webview_browser: '用浏览器',
-  Artifact: '做网页',
-  update_focus: '更新进度',
-  update_steps: '更新进度',
-  TaskStop: '停止任务',
-  Workflow: '跑流程',
-  Monitor: '盯进度'
+  Bash: t('运行命令'),
+  PowerShell: t('运行命令'),
+  CommandExecution: t('运行命令'),
+  run_command: t('运行命令'),
+  Read: t('读文件'),
+  view_file: t('读文件'),
+  Edit: t('改文件'),
+  Write: t('写文件'),
+  FileChange: t('改文件'),
+  write_to_file: t('写文件'),
+  write_file: t('写文件'),
+  read_file: t('读文件'),
+  edit_file: t('改文件'),
+  run_shell_command: t('运行命令'),
+  replace_file_content: t('改文件'),
+  Grep: t('搜索'),
+  Glob: t('找文件'),
+  grep_search: t('搜索'),
+  list_dir: t('看目录'),
+  WebSearch: t('搜网页'),
+  WebFetch: t('读网页'),
+  ImageView: t('看图片'),
+  Agent: t('派子 agent'),
+  ToolSearch: t('找工具'),
+  McpToolCall: t('调用外部工具'),
+  DynamicToolCall: t('调用工具'),
+  CollabAgentToolCall: t('请其他 AI 帮忙'),
+  LocalShellCall: t('运行命令'),
+  Shell: t('运行命令'),
+  TaskCreate: t('新建任务'),
+  TaskUpdate: t('更新任务'),
+  TaskList: t('看任务列表'),
+  TaskOutput: t('看任务结果'),
+  Skill: t('使用技能'),
+  EnterPlanMode: t('开始规划'),
+  apply_patch: t('改文件'),
+  list_files: t('列文件'),
+  view_file_outline: t('看文件结构'),
+  view_code_item: t('看代码'),
+  read_url_content: t('读网页'),
+  search_web: t('搜网页'),
+  browser_subagent: t('操作浏览器'),
+  generate_image: t('生成图片'),
+  send_message: t('发消息'),
+  spawn_agent: t('请其他 AI 帮忙'),
+  wait_agent: t('等其他 AI 回答'),
+  MultiEdit: t('批量改文件'),
+  TodoWrite: t('更新待办'),
+  Task: t('分派任务'),
+  NotebookEdit: t('改笔记本'),
+  AskUserQuestion: t('问你问题'),
+  ExitPlanMode: t('结束规划'),
+  exec_command: t('运行命令'),
+  write_stdin: t('输入命令'),
+  search_files: t('搜索文件'),
+  list_directory: t('看目录'),
+  read_many_files: t('读多个文件'),
+  view_image: t('看图片'),
+  update_plan: t('更新计划'),
+  web_search: t('搜网页'),
+  find_by_name: t('找文件'),
+  multi_replace_file_content: t('批量改文件'),
+  command_status: t('看命令进度'),
+  SendUserFile: t('发文件'),
+  mcp__ccd_session_mgmt__get_usage: t('看额度'),
+  Extension: t('用插件'),
+  SubagentHandback: t('子 agent 交回'),
+  SubAgentActivity: t('子 agent'),
+  SendMessage: t('发消息'),
+  webview_browser: t('用浏览器'),
+  Artifact: t('做网页'),
+  update_focus: t('更新进度'),
+  update_steps: t('更新进度'),
+  TaskStop: t('停止任务'),
+  Workflow: t('跑流程'),
+  Monitor: t('盯进度')
 };
 // 外接工具按来源归类，同一来源的动作不必分太细
 const SOURCE = {
-  Claude_Browser: '用浏览器', 'claude-in-chrome': '用浏览器', 'computer-use': '操作电脑', terminal: '用终端',
-  gpt: '请 GPT 帮忙', gemini: '请 Gemini 帮忙', jev: '问 Jev', 'claude-artifacts': '做网页', visualize: '画图',
-  '1a59c906-04da-521d-bda7-7f71b9f9e01c': '写文档', claude_ai_Claude_Docs: '写文档', 'scheduled-tasks': '定时任务',
-  ccd_turn: '更新进度', ccd_view: '切换面板', ccd_session: '管理会话', ccd_session_mgmt: '管理会话', ccd_pr: '看合并请求'
+  Claude_Browser: t('用浏览器'), 'claude-in-chrome': t('用浏览器'), 'computer-use': t('操作电脑'), terminal: t('用终端'),
+  gpt: t('请 GPT 帮忙'), gemini: t('请 Gemini 帮忙'), jev: t('问 Jev'), 'claude-artifacts': t('做网页'), visualize: t('画图'),
+  '1a59c906-04da-521d-bda7-7f71b9f9e01c': t('写文档'), claude_ai_Claude_Docs: t('写文档'), 'scheduled-tasks': t('定时任务'),
+  ccd_turn: t('更新进度'), ccd_view: t('切换面板'), ccd_session: t('管理会话'), ccd_session_mgmt: t('管理会话'), ccd_pr: t('看合并请求')
 };
 function knownTool(name) {
   if (Object.hasOwn(TOOL, name)) return TOOL[name];
@@ -109,8 +109,8 @@ export function toolId(name) {
 }
 export const otherTool = name => !!name && !knownTool(name) && /^[\x20-\x7e]+$/.test(name);
 export function tool(name) {
-  if (!name) return '工具';
-  return knownTool(name) || (/^[\x20-\x7e]+$/.test(name) ? '其他工具' : name);
+  if (!name) return t('工具');
+  return knownTool(name) || (/^[\x20-\x7e]+$/.test(name) ? t('其他工具') : ts(name));
 }
 
 export function states(items, running) {
@@ -202,13 +202,13 @@ export function canResume(token, dialog) {
 
 export function relativeTime(at, now = Date.now()) {
   const mins = Math.floor((now - at) / 60000);
-  if (mins < 1) return '刚刚';
-  if (mins < 60) return mins + '分钟前';
+  if (mins < 1) return t('刚刚');
+  if (mins < 60) return t('{0}分钟前', mins);
   const d = new Date(at), today = new Date(now);
   if (lang !== 'zh-CN') return d.toDateString() === today.toDateString() ? d.toLocaleTimeString(lang, { hour: '2-digit', minute: '2-digit' }) : d.toLocaleString(lang, { year: d.getFullYear() === today.getFullYear() ? undefined : 'numeric', month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' });
   const clock = d.toTimeString().slice(0, 5);
   if (d.toDateString() === today.toDateString()) return clock;
-  return (d.getFullYear() === today.getFullYear() ? '' : d.getFullYear() + '年') + (d.getMonth() + 1) + '月' + d.getDate() + '日 ' + clock;
+  return t('{0}月{1}日 {2}', (d.getFullYear() === today.getFullYear() ? '' : t('{0}年', d.getFullYear())) + (d.getMonth() + 1), d.getDate(), clock);
 }
 export function speechText(text) {
   return text.replace(/^ *(\x60{3,}|~{3,})[^\n]*\n[\s\S]*?(?:^ *\1[ \t]*$|(?![\s\S]))/gm, '')
@@ -247,7 +247,7 @@ export function flowGroups(flows, now = Date.now()) {
   for (const f of [...flows].sort((a, b) => b.updatedAt - a.updatedAt)) {
     const d = new Date(f.updatedAt);
     const month = d < week;
-    const label = !f.updatedAt ? '时间不明' : d >= today ? '今天' : d >= yesterday ? '昨天' : !month ? '最近 7 天' : lang !== 'zh-CN' ? d.toLocaleDateString(lang, { year: 'numeric', month: 'long' }) : d.getFullYear() + '年' + (d.getMonth() + 1) + '月';
+    const label = !f.updatedAt ? t('时间不明') : d >= today ? t('今天') : d >= yesterday ? t('昨天') : !month ? t('最近 7 天') : lang !== 'zh-CN' ? d.toLocaleDateString(lang, { year: 'numeric', month: 'long' }) : t('{0}年{1}月', d.getFullYear(), d.getMonth() + 1);
     const key = !f.updatedAt ? 'unknown' : d >= today ? 'today' : d >= yesterday ? 'yesterday' : !month ? 'week' : d.getFullYear() + '-' + d.getMonth();
     if (!groups.has(key)) groups.set(key, { key, label, month, rows: [] });
     groups.get(key).rows.push(f);
@@ -274,7 +274,7 @@ function projectTitle(p, empty, unnamed) {
   if (!/^g-p-[0-9a-f]+$/.test(p)) return p;
   return Object.hasOwn(chatgptProjects, p) ? chatgptProjects[p] : unnamed;
 }
-export const projectName = p => projectTitle(p, '没有项目', 'ChatGPT 项目');
+export const projectName = p => projectTitle(p, t('没有项目'), t('ChatGPT 项目'));
 export const legacyProjectName = p => projectTitle(p, '没有项目', 'ChatGPT 项目'); // 不翻
 
 export function flowProjects(rows) {
@@ -293,7 +293,7 @@ export function flowSections(rows, query, project, chats) {
   const term = query.trim().toLowerCase();
   const projects = project === null ? flowProjects(rows).filter(p => p.name.toLowerCase().includes(term)) : [];
   const titles = rows.filter(f => (project === null || (f.project || '') === project) && f.title.toLowerCase().includes(term));
-  return [['项目', projects, 'project'], ['标题', titles, 'title'], ['聊天内容', chats, 'chat']].filter(([, items]) => items.length);
+  return [[t('项目'), projects, 'project'], [t('标题'), titles, 'title'], [t('聊天内容'), chats, 'chat']].filter(([, items]) => items.length);
 }
 
 export function flowHighlights(text, term) {

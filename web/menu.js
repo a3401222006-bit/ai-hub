@@ -1,3 +1,4 @@
+import { t } from './i18n.js';
 let active;
 export function closeMenu() { active?.() }
 export function popup(trigger, rows, x, y) {
@@ -21,14 +22,14 @@ export function popup(trigger, rows, x, y) {
     trim(depth);
     const menu = document.createElement('div');
     menu.className = 'project-menu'; menu.popover = depth ? 'manual' : 'auto';
-    menu.setAttribute('role', 'menu'); menu.setAttribute('aria-label', parent?.textContent || trigger.getAttribute('aria-label') || '列表操作');
+    menu.setAttribute('role', 'menu'); menu.setAttribute('aria-label', parent?.textContent || trigger.getAttribute('aria-label') || t('列表操作'));
     document.body.append(menu); stack.push(menu);
     const buttons = () => [...menu.querySelectorAll('button:enabled')];
     const back = () => {
       if (!depth) return close();
       trim(depth); parent.closest('.project-menu').style.visibility = ''; parent.focus();
     };
-    const entries = small && depth ? [['返回', back], ...items] : items;
+    const entries = small && depth ? [[t('返回'), back], ...items] : items;
     for (const entry of entries) {
       if (!entry) { menu.append(document.createElement('hr')); continue }
       const [label, run, hint, disabled, key, icon, danger] = entry;
