@@ -287,6 +287,7 @@ export function panel(db,chat,home,sockets){
   const protectedDirs=[home,...['.claude/projects','.codex/sessions','.claude/codex-gpt/sessions','.gemini/antigravity/brain','.gemini/antigravity-cli/brain'].map(d=>path.join(chat.sourceHome,d))].filter(Boolean)
   return {
     stop:()=>previews.stop(),
+    port:slot=>previews.port(slot),
     async handle(id,action,q,body,send,hub){
       const preview={url:(box,file,load)=>previews.url(box,file,load,hub)}
       try{

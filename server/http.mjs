@@ -93,7 +93,7 @@ function dirs(text){
       .map(d=>path.join(top,d.name)).sort().slice(0,60)
   }catch{return []}
 }
-export function api(db,chat,home,{remotes,socket,parents:parentFile=socket&&path.join(path.dirname(socket),'parents'),version}={}){
+export function api(db,chat,home,{remotes,gate,socket,parents:parentFile=socket&&path.join(path.dirname(socket),'parents'),version}={}){
   const usage=usageApi(db)
   const files=chat&&panel(db,chat,home,socket&&(process.platform==='win32'?socket+'-p':path.dirname(socket)))
   const claims=new Map() // 哪个窗口领走了哪批没发出的话
@@ -102,7 +102,10 @@ export function api(db,chat,home,{remotes,socket,parents:parentFile=socket&&path
   let pendingOpen=null // 没有打开着网页窗口时记住 20 秒，下一个窗口连上就打开
   const emit=(type,data)=>{
     const msg='event: '+type+'\ndata: '+JSON.stringify(data,(_,v)=>mask(v))+'\n\n'
-    for(const res of clients.keys())res.write(msg)
+    for(const res of clients.keys()){
+      if(res.remoteHub&&(type==='devices'||type==='hosts'))continue
+      res.write(msg)
+    }
   }
   const decisions=decisionsApi(db,emit,chat?.agents)
   const dataHome=home??(chat&&path.dirname(chat.settings.file))
@@ -143,6 +146,10 @@ export function api(db,chat,home,{remotes,socket,parents:parentFile=socket&&path
   }
   chat?.listen(emit,()=>clients.size>0)
   if(remotes)remotes.emit=view=>emit('hosts',view)
+  if(gate){
+    gate.emit=view=>emit('devices',view)
+    gate.preview=slot=>files?.port(slot)
+  }
   const timer=setInterval(()=>{for(const res of clients.keys())res.write(': keepalive\n\n')},20000)
   async function handle(req,res){
     const send=(status,obj={})=>{
@@ -152,7 +159,9 @@ export function api(db,chat,home,{remotes,socket,parents:parentFile=socket&&path
     const host=req.headers.host,port=req.socket.localPort
     // 经 SSH 接过来时没有端口号可对，只认本机地址，照样挡得住别的网站冒名
     if(socket?!/^(?:127\.0\.0\.1|localhost):\d{1,5}$/.test(host):!['127.0.0.1:'+port,'localhost:'+port].includes(host))return send(403)
-    const get=req.method==='GET',hub=Number(host.split(':')[1])
+    const get=req.method==='GET'
+    res.remoteHub=!!gate&&req.headers['x-ai-hub-gate']===gate.token
+    const hub=socket?Number(host.split(':')[1]):res.remoteHub?Number(req.headers['x-ai-hub-base']):undefined
     if(!get&&(req.headers['x-ai-hub']!=='1'||('origin' in req.headers&&req.headers.origin!=='http://'+host)))return send(403)
     const {pathname,searchParams:q}=new URL(req.url,'http://'+host)
     const [,prefix,route,id,action,extra]=pathname.split('/')
@@ -211,8 +220,9 @@ export function api(db,chat,home,{remotes,socket,parents:parentFile=socket&&path
       const agentWrite=chat&&req.method==='POST'&&route==='agents'&&(!id&&!action||id&&['allow','key','check','remove','draw','undraw','balance'].includes(action))
       const cardWrite=chat&&req.method==='POST'&&route==='quotas'&&id==='reset'&&!action
       const hostWrite=remotes&&req.method==='POST'&&route==='hosts'&&(!id&&!action||id&&['connect','disconnect','stop','remove'].includes(action))
+      const deviceWrite=gate&&req.method==='POST'&&route==='devices'&&(!id&&!action||id&&['approve','deny','remove'].includes(action))
       const settings=route==='settings'&&!id&&chat
-      if(!agentWrite&&!cardWrite&&!hostWrite&&!openPost&&!decisionWrite&&!scheduleWrite&&!memoryWrite&&!phone&&!post&&(req.method!=='PATCH'||!settings&&(route!=='threads'||!id||action)))return send(405)
+      if(!agentWrite&&!cardWrite&&!hostWrite&&!deviceWrite&&!openPost&&!decisionWrite&&!scheduleWrite&&!memoryWrite&&!phone&&!post&&(req.method!=='PATCH'||!settings&&(route!=='threads'||!id||action)))return send(405)
       const chunks=[]
       let size=0
       for await(const chunk of req){
@@ -221,7 +231,7 @@ export function api(db,chat,home,{remotes,socket,parents:parentFile=socket&&path
         chunks.push(chunk)
       }
       let body
-      try{body=!size&&(phone||comparePost||reviewPost||post==='warm'||decisionWrite&&action==='delete'||scheduleWrite&&['run','pause','resume','delete'].includes(action))?{}:JSON.parse(Buffer.concat(chunks).toString())}catch(e){
+      try{body=!size&&(deviceWrite||phone||comparePost||reviewPost||post==='warm'||decisionWrite&&action==='delete'||scheduleWrite&&['run','pause','resume','delete'].includes(action))?{}:JSON.parse(Buffer.concat(chunks).toString())}catch(e){
         if(agentWrite||cardWrite||hostWrite)return send(400,{message:'请提交 JSON 对象。'})
         if(settings)return send(400,{error:'bad_request',message:'设置内容的格式不对。'})
         throw e
@@ -235,6 +245,7 @@ export function api(db,chat,home,{remotes,socket,parents:parentFile=socket&&path
         try{return send(200,{outcome:await chat.useReset(body.creditId)})}
         catch(e){return send(e.status??500,{error:e.status?e.code:'reset_error',message:e.status?e.message:'没办成，请再试一次。'})}
       }
+      if(deviceWrite)return send(...gate.request(id,action,body))
       if(hostWrite){
         try{return send(...await remotes.request(id,action,body))}
         catch(e){return send(e.status??500,{error:e.status?e.code:'host_error',message:e.status?e.message:'没办成，请再试一次。'})}
@@ -404,7 +415,7 @@ export function api(db,chat,home,{remotes,socket,parents:parentFile=socket&&path
     if(route==='events'){
       res.writeHead(200,{'Content-Type':'text/event-stream','Cache-Control':'no-cache'})
       res.flushHeaders()
-      const ui=q.get('ui')==='1'
+      const ui=!res.remoteHub&&q.get('ui')==='1'
       clients.set(res,Number(req.headers['last-event-id']??seq())||0)
       if(ui)windows.add(res)
       res.on('close',()=>{clients.delete(res);windows.delete(res)})
@@ -502,6 +513,7 @@ export function api(db,chat,home,{remotes,socket,parents:parentFile=socket&&path
       if(fresh)chat.members(true)
       return send(200,result)
     }
+    if(route==='devices'&&!id&&gate)return send(200,gate.view())
     if(route==='hosts'&&!id&&remotes)return send(200,remotes.view())
     if(route==='dirs'&&!id&&socket)return send(200,{dirs:dirs(String(q.get('path')??'').slice(0,4000))})
     if(route==='agents'&&!id&&chat)return send(200,chat.agents.view())

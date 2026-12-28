@@ -77,6 +77,9 @@ export class Preview{
   // sockets：在远程机器上时放套接字的目录。八个固定位置，SSH 把它们接到本机总管端口后面的八个端口
   constructor(relative,hidden,sockets){Object.assign(this,{relative,hidden,sockets})}
   folders=new Map()
+  port(slot){
+    for(const entry of this.folders.values())if(entry.slot===slot)return entry.server.address()?.port
+  }
   async url(box,file,load,hub){
     if(this.closed||this.hidden(file))return
     let entry=this.folders.get(box.root)
@@ -87,29 +90,20 @@ export class Preview{
         if(res.headersSent)return res.destroy()
         res.writeHead(e.status===403?403:404).end()
       }))
-      if(this.sockets)entry.ready=this.place(entry)
-      else{
-        entry.server.listen(0,'127.0.0.1')
-        entry.ready=once(entry.server,'listening')
-      }
+      entry.ready=this.place(entry)
       this.folders.set(box.root,entry)
     }
     // 每个文件夹占一个端口，只留最近用的 8 个；看过的旧图也只留最近 60 张
     this.folders.delete(box.root)
     this.folders.set(box.root,entry)
-    if(this.folders.size>8&&!this.sockets){
-      const [root,old]=this.folders.entries().next().value
-      this.folders.delete(root)
-      void this.end(old)
-    }
     await entry.ready
-    if(this.closed)return
+    if(this.closed||this.folders.get(box.root)!==entry)return
     if(load){
       entry.blobs.delete(file)
       entry.blobs.set(file,load)
       if(entry.blobs.size>60)entry.blobs.delete(entry.blobs.keys().next().value)
     }
-    return 'http://127.0.0.1:'+(entry.slot?hub+entry.slot:entry.server.address().port)+'/'+entry.token+'/'+file.split('/').map(encodeURIComponent).join('/')
+    return 'http://127.0.0.1:'+(hub?hub+entry.slot:entry.server.address().port)+'/'+entry.token+'/'+file.split('/').map(encodeURIComponent).join('/')
   }
   async place(entry){
     const used=new Set([...this.folders.values()].map(x=>x.slot))
@@ -120,9 +114,14 @@ export class Preview{
       this.folders.delete(root)
       slot=old.slot
       entry.slot=slot // 先占住，再等旧的让位
-      await this.end(old)
+      if(this.sockets)await this.end(old)
+      else void this.end(old)
     }
     entry.slot=slot
+    if(!this.sockets){
+      entry.server.listen(0,'127.0.0.1')
+      return once(entry.server,'listening')
+    }
     entry.fresh=true
     const file=process.platform==='win32'?this.sockets+slot:path.join(this.sockets,'p'+slot+'.sock')
     if(process.platform!=='win32')fs.rmSync(file,{force:true})
@@ -134,7 +133,7 @@ export class Preview{
     res.setHeader('X-Content-Type-Options','nosniff')
     res.setHeader('Referrer-Policy','no-referrer')
     const port=/^127\.0\.0\.1:(\d{1,5})$/.exec(req.headers.host)?.[1]
-    if(!port||(entry.slot?Number(port)%10!==entry.slot:port!==String(req.socket.localPort)))return res.writeHead(403).end()
+    if(!port||(this.sockets?Number(port)%10!==entry.slot:port!==String(req.socket.localPort)))return res.writeHead(403).end()
     if(!['GET','HEAD'].includes(req.method))return res.writeHead(405).end()
     const [,token,...parts]=req.url.split('?')[0].split('/')
     if(token!==entry.token||!req.url.startsWith('/'))return res.writeHead(404).end()
