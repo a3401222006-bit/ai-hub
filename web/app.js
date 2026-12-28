@@ -275,7 +275,7 @@ async function newInProject(key) {
   if (!S.options) await loadOptions();
   const folders = S.options?.folders?.filter(f => f.name === key) || [];
   const token = S.token;
-  await newFromSide();
+  await newFromSide(S.filter || (/^g-p-[0-9a-f]+$/i.test(key) ? 'codex' : '')); // ChatGPT 的项目说明只有 GPT 会读
   if (!S.newChat || S.token !== token + 1) return;
   if (document.body.classList.contains('side-over')) showSide(false);
   $('cwd').value = folders.length === 1 ? folders[0].cwd : '';
@@ -339,7 +339,7 @@ function projectButtons(node, key, title, section) {
     if (e.key === 'ArrowDown') { e.stopPropagation(); e.preventDefault(); trigger.click() }
   };
   trigger.setAttribute('aria-haspopup', 'menu');
-  if (!section && key && !/^g-p-[0-9a-f]+$/i.test(key)) add('plus', '在这个项目里开新会话', () => newInProject(key));
+  if (!section && key) add('plus', '在这个项目里开新会话', () => newInProject(key));
   node.oncontextmenu = e => { e.preventDefault(); trigger.click() };
 }
 function renameProject(trigger, key) {
@@ -662,8 +662,8 @@ function lensMarks() {
 function refreshQuota() {
   if (S.quotas) drawQuota($('quota'), S.quotas, settings.lowQuota, S.filter ? [S.filter] : shown(), S.meters, !!S.filter);
 }
-function newFromSide() {
-  if (S.filter && (!S.options || availableMembers().includes(S.filter))) return startWith(S.filter, '', false, true);
+function newFromSide(who = S.filter) {
+  if (who && (!S.options || availableMembers().includes(who))) return startWith(who, '', false, true);
   openNewChat();
 }
 let listVersion = 0;
@@ -848,7 +848,7 @@ const leftOf = id => {
 };
 function renderFolder() {
   const path = $('cwd').value.trim(), name = path.split(/[\\/]/).filter(Boolean).at(-1);
-  $('folder-btn').textContent = name || '选文件夹';
+  $('folder-btn').textContent = name ? projectName(name) : '选文件夹';
   $('folder-btn').title = path || '在哪个文件夹里干活';
 }
 const STARTERS = {
@@ -3185,7 +3185,7 @@ $('side').addEventListener('click', e => {
 $('busy-go').onclick = () => board.show();
 $('pal-btn').onclick = () => palette.show();
 
-$('newchat').onclick = newFromSide;
+$('newchat').onclick = () => newFromSide();
 
 const hint = el('div', 'side-hint');
 hint.hidden = true; hint.setAttribute('aria-hidden', 'true'); document.body.append(hint);
