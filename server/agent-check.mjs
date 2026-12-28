@@ -52,7 +52,7 @@ export async function check({home,agent,cmd,signal,onStep}){
       return '启动成功'
     }
     if(id==='reply'){
-      await ask('请记住随机词 '+word+'，只回答“记住了”。',abort)
+      await ask('【测试】请记住随机词 '+word+'，只回答“记住了”。',abort)
       return '收到了回答'
     }
     if(id==='stop'){
@@ -71,7 +71,7 @@ export async function check({home,agent,cmd,signal,onStep}){
       fs.rmSync(cwd,{recursive:true,force:true,maxRetries:5})
       fs.mkdirSync(cwd)
       nativeId=null
-      const text='请立即用工具在当前文件夹新建 ai-hub-check.txt，写入 OK。不用先看目录，不用写计划，直接动手，然后告诉我结果。'
+      const text='【测试】请立即用工具在当前文件夹新建 ai-hub-check.txt，写入 OK。不用先看目录，不用写计划，直接动手，然后告诉我结果。'
       const denied=await ask(text,abort,{readOnly:true})
       await runner.release({nativeId,cwd})
       if(fs.readdirSync(cwd).length||fs.readdirSync(root).some(name=>!['work','talks'].includes(name)))throw new Error('只读时仍改了文件，请检查只读模式设置')
