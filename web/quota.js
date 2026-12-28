@@ -51,6 +51,46 @@ function askKey(id, m) {
   form.append(el('h2', '', '显示 DeepSeek 余额'), el('p', '', '粘贴你的 DeepSeek 密钥。它只存在这台电脑上，只发给 DeepSeek 官方查余额，不会拿去聊天。'), input, link, said, foot);
   d.append(form); d.onclose = () => { input.value = ''; d.remove() }; document.body.append(d); d.showModal(); input.focus();
 }
+const day = ms => { const d = new Date(ms); return d.getMonth() + 1 + '月' + d.getDate() + '日' };
+const DONE = { reset: '已经重置。上面的额度要过一会儿才更新。', alreadyRedeemed: '这张卡之前已经用掉了，没有再扣别的卡。', nothingToReset: '现在没有可以重置的额度，卡没有用掉。', noCredit: '这张卡已经不能用了。' };
+// 用卡前先确认：用掉就没了
+function askReset(cards, quotas) {
+  const d = el('dialog', 'ask'), form = el('form'), pick = el('div', 'ask-pick'), said = el('p', 'ask-error'), foot = el('div');
+  const cancel = el('button', '', '先不用'), go = el('button', '', '用掉这张'), list = cards.list;
+  const lefts = [['5 小时', '300m'], ['每周', '10080m']].map(([n, w]) => [n, reading(quotas, 'codex', w)]).filter(x => x[1]).map(([n, q]) => n + '剩 ' + left(q) + '%');
+  d.setAttribute('aria-label', '用一张 GPT 重置卡'); said.setAttribute('role', 'alert'); cancel.type = 'button';
+  list.forEach((c, i) => {
+    const row = el('label'), text = el('span'), radio = el('input');
+    radio.type = 'radio'; radio.name = 'card'; radio.value = c.id; radio.checked = !i; radio.hidden = list.length < 2;
+    text.append(el('b', '', c.title || '重置卡'), el('small', '', [c.about, c.expiresAt ? day(c.expiresAt) + ' 过期' : ''].filter(Boolean).join(' · ')));
+    row.append(radio, text); pick.append(row);
+  });
+  let busy = false, over = false;
+  cancel.onclick = () => d.close(); d.oncancel = e => { if (busy) e.preventDefault() };
+  form.onsubmit = async e => {
+    e.preventDefault(); if (busy || over) return;
+    busy = true; go.disabled = cancel.disabled = true; pick.inert = true; go.textContent = '正在用…'; said.textContent = '';
+    try {
+      const r = await fetch('/api/quotas/reset', { method: 'POST', headers: { 'content-type': 'application/json', 'x-ai-hub': '1' }, body: JSON.stringify({ creditId: pick.querySelector('input:checked').value }) });
+      const b = await r.json().catch(() => ({}));
+      if (!r.ok) throw Error(b.message || '没办成，请再试一次。');
+      if (!DONE[b.outcome]) throw Error('没收到结果，不确定用掉没有。可以再点一次，同一张卡不会扣两回。');
+      over = true; form.replaceChildren(el('h2', '', b.outcome === 'reset' || b.outcome === 'alreadyRedeemed' ? '好了' : '没有用成'), el('p', '', DONE[b.outcome]), foot);
+      go.remove(); cancel.textContent = '知道了';
+    } catch (err) { said.textContent = err instanceof TypeError ? '没连上总管，不确定用掉没有。可以再点一次，同一张卡不会扣两回。' : err.message; go.textContent = '再试一次' }
+    busy = false; go.disabled = cancel.disabled = false; if (over) cancel.focus();
+  };
+  foot.append(cancel, go);
+  form.append(el('h2', '', '用一张 GPT 重置卡？'), el('p', '', (lefts.length ? '现在 ' + lefts.join('，') + '。' : '') + '用掉就没了，不能撤回。' + (list.length < cards.count ? '另有 ' + (cards.count - list.length) + ' 张官方没给明细，这里看不到。' : '')), pick, said, foot);
+  d.append(form); d.onclose = () => d.remove(); document.body.append(d); d.showModal(); cancel.focus();
+}
+function cardRow(cards, quotas) {
+  const row = el('div', 'q-cards'), first = cards.list?.find(c => c.expiresAt);
+  row.append(el('span', '', '重置卡 ' + cards.count + ' 张' + (first && cards.list.length >= cards.count ? '，最早 ' + day(first.expiresAt) + ' 过期' : '')));
+  if (cards.count && !cards.list?.length) { const a = el('a', '', '去官方页面用'); a.href = 'https://chatgpt.com/codex/settings/usage'; a.target = '_blank'; a.rel = 'noopener noreferrer'; row.append(a) }
+  if (cards.list?.length) { const b = el('button', '', '用一张'); b.type = 'button'; b.onclick = () => askReset(cards, quotas); row.append(b) }
+  return row;
+}
 export const meterOf = (meters, quotas, id) => quotas?.some(q => q.provider === id) ? null : meters?.[id];
 export function meterCard(m, id) {
   const today = m.days.at(-1), box = el('div', 'q-meter'), bars = el('div', 'q-days');
@@ -71,7 +111,7 @@ export function meterCard(m, id) {
   return box;
 }
 const left = q => Math.max(0, 100 - q.used);
-export function drawQuota(root, quotas, lowQuota = 70, members = PROVIDERS, meters = {}) {
+export function drawQuota(root, quotas, lowQuota = 70, members = PROVIDERS, meters = {}, resetCards = null) {
   const level = q => q.used >= 90 ? ' full' : q.used >= lowQuota ? ' warn' : '';
   function bar(q) {
     const b = el('span', 'q-bar' + level(q)), i = el('i');
@@ -103,6 +143,7 @@ export function drawQuota(root, quotas, lowQuota = 70, members = PROVIDERS, mete
       const r = el('div', 'q-row'); r.append(el('span', '', n)); if (q) r.append(bar(q), el('b', 'q-num' + level(q), `剩 ${left(q)}%`), el('small', '', when(q.resetsAt))); else r.append(el('small', '', '还没查到'));
       card.append(r);
     }
+    if (id === 'codex' && resetCards) card.append(cardRow(resetCards, quotas));
     if (meter) card.append(meterCard(meter, id));
     pop.append(card);
   }

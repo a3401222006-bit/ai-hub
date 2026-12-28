@@ -1,5 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
+import {resetCards,readers} from '../server/quota.mjs'
 import {read as readBalance} from '../server/balance.mjs'
 import fs from 'node:fs'
 import path from 'node:path'
@@ -202,6 +203,52 @@ test('查余额：先查成再存，密钥不外泄，只发给官方地址，�
   for(const bad of ['x',{},{balance_infos:[]},{balance_infos:[info('CNY','')]},{balance_infos:[info('XXX','1')]},{balance_infos:[null]}])await assert.rejects(readBalance('dsh','k',reply(200,bad)),/看不懂/)
   await assert.rejects(readBalance('dsh','k',reply(401,'')),/密钥不对/)
   await assert.rejects(readBalance('dsh','k',async()=>{throw new Error('k')}),/连不上/)
+})
+
+test('GPT 重置卡：没卡不发请求，断网重试用同一个编号，用完换新编号',async t=>{
+  const {chat,req}=await rig(t),calls=[]
+  const query=chat.quotas,read=readers.codex
+  chat.cmd=()=>['codex'];chat.quotas=async()=>{}
+  t.after(()=>{readers.codex=read})
+  let answer=async()=>'reset'
+  const use=(cmd,key,id)=>{calls.push([key,id]);return answer()}
+  await assert.rejects(chat.useReset('a',use),/用不了/)
+  await req('quotas/reset',{creditId:'a'},403,{})
+  for(const creditId of [1,'',null])await req('quotas/reset',{creditId},400)
+  assert.equal((await req('quotas/reset',{creditId:'a'},409)).error,'no_card')
+  chat.resetCards=resetCards({availableCount:3,credits:[{id:'b',status:'available',expiresAt:20},{id:'a',status:'available',expiresAt:10,title:' 卡 '},{id:'x',status:'redeemed',expiresAt:1}]})
+  assert.deepEqual(chat.resetCards.list.map(c=>[c.id,c.title,c.expiresAt]),[['a','卡',10000],['b',null,20000]])
+  assert.equal((await req('quotas')).resetCards.count,3)
+  await assert.rejects(chat.useReset('x',use),/用不了/)
+  await assert.rejects(chat.useReset(undefined,use),/用不了/)
+  assert.equal(calls.length,0)
+  answer=async()=>{throw new Error('没有返回')}
+  await assert.rejects(chat.useReset('a',use),/不确定/)
+  await assert.rejects(chat.useReset('b',use),/上一张/) // 结果不明时不许换一张
+  let done
+  answer=()=>new Promise(ok=>{done=ok})
+  const slow=chat.useReset('a',use)
+  await assert.rejects(chat.useReset('b',use),/正在用卡/)
+  done('reset')
+  assert.equal(await slow,'reset')
+  assert.equal(calls[0][0],calls[1][0])
+  assert.deepEqual([chat.resetCards.count,chat.resetCards.list.map(c=>c.id)],[2,['b']]) // 没刷新也先划掉
+  const stale=resetCards({availableCount:3,credits:['a','b'].map(id=>({id,status:'available'}))})
+  let back
+  readers.codex=()=>new Promise(ok=>{back=()=>ok(Object.assign([],{cards:stale}))})
+  const late=query.call(chat,['codex'])
+  await new Promise(r=>setTimeout(r,5));chat.resetDone=Date.now();back();await late
+  assert.equal(chat.resetCards.count,2) // 晚到的旧查询不能把用掉的卡写回来
+  await assert.rejects(chat.useReset('a',use),/用不了/)
+  assert.equal(calls.length,2)
+  answer=async()=>'nothingToReset'
+  assert.equal(await chat.useReset('b',use),'nothingToReset')
+  assert.equal(chat.resetCards.count,2)
+  assert.notEqual(calls[1][0],calls[2][0])
+  answer=async()=>{throw new Error('Method not found')}
+  await assert.rejects(chat.useReset('b',use),/版本太旧/)
+  assert.equal(resetCards(null),null)
+  assert.deepEqual(resetCards({availableCount:0}),{count:0,list:null})
 })
 
 test('单聊、群里按显示名点名、同题对比，换命令与移除后拒绝发送',async t=>{

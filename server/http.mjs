@@ -209,9 +209,10 @@ export function api(db,chat,home,{remotes,socket,parents:parentFile=socket&&path
       const post=req.method==='POST'&&chat&&(comparePost||reviewPost||(
         route==='threads'&&id==='batch'&&!action?'batch':route==='chats'&&!id?'create':route==='threads'&&['send','stop','branch','warm','group'].includes(action)?action:route==='runs'&&['undo','queue'].includes(action)?action:null))
       const agentWrite=chat&&req.method==='POST'&&route==='agents'&&(!id&&!action||id&&['allow','key','check','remove','draw','undraw','balance'].includes(action))
+      const cardWrite=chat&&req.method==='POST'&&route==='quotas'&&id==='reset'&&!action
       const hostWrite=remotes&&req.method==='POST'&&route==='hosts'&&(!id&&!action||id&&['connect','disconnect','stop','remove'].includes(action))
       const settings=route==='settings'&&!id&&chat
-      if(!agentWrite&&!hostWrite&&!openPost&&!decisionWrite&&!scheduleWrite&&!memoryWrite&&!phone&&!post&&(req.method!=='PATCH'||!settings&&(route!=='threads'||!id||action)))return send(405)
+      if(!agentWrite&&!cardWrite&&!hostWrite&&!openPost&&!decisionWrite&&!scheduleWrite&&!memoryWrite&&!phone&&!post&&(req.method!=='PATCH'||!settings&&(route!=='threads'||!id||action)))return send(405)
       const chunks=[]
       let size=0
       for await(const chunk of req){
@@ -221,13 +222,18 @@ export function api(db,chat,home,{remotes,socket,parents:parentFile=socket&&path
       }
       let body
       try{body=!size&&(phone||comparePost||reviewPost||post==='warm'||decisionWrite&&action==='delete'||scheduleWrite&&['run','pause','resume','delete'].includes(action))?{}:JSON.parse(Buffer.concat(chunks).toString())}catch(e){
-        if(agentWrite||hostWrite)return send(400,{message:'请提交 JSON 对象。'})
+        if(agentWrite||cardWrite||hostWrite)return send(400,{message:'请提交 JSON 对象。'})
         if(settings)return send(400,{error:'bad_request',message:'设置内容的格式不对。'})
         throw e
       }
       if(agentWrite){
         try{return send(...await chat.agents.request(id,action,body))}
         catch(e){return send(e.status??500,{error:e.status?e.code:'agent_error',message:e.status?e.message:'保存失败，请检查文件权限。'})}
+      }
+      if(cardWrite){
+        if(!body||typeof body!=='object'||Array.isArray(body)||typeof body.creditId!=='string'||!body.creditId||body.creditId.length>300)return send(400,{message:'请求格式不对。'})
+        try{return send(200,{outcome:await chat.useReset(body.creditId)})}
+        catch(e){return send(e.status??500,{error:e.status?e.code:'reset_error',message:e.status?e.message:'没办成，请再试一次。'})}
       }
       if(hostWrite){
         try{return send(...await remotes.request(id,action,body))}
@@ -514,7 +520,7 @@ export function api(db,chat,home,{remotes,socket,parents:parentFile=socket&&path
       return r?send(200,r):send(404)
     }
     if(route==='art'&&!id&&chat)return send(200,{art:chat.agents.arts()})
-    if(route==='quotas')return send(200,{meters:chat?meters(db,chat.agents.meters()):{},members:chat?.members(),agents:chat?.agents.summary(),quotas:P('SELECT provider,pool,used_pct usedPct,resets_at resetsAt,max(taken_at) takenAt FROM quotas GROUP BY provider,pool').all()})
+    if(route==='quotas'&&!id)return send(200,{resetCards:chat?.resetCards??null,meters:chat?meters(db,chat.agents.meters()):{},members:chat?.members(),agents:chat?.agents.summary(),quotas:P('SELECT provider,pool,used_pct usedPct,resets_at resetsAt,max(taken_at) takenAt FROM quotas GROUP BY provider,pool').all()})
     send(404)
   }
   return {

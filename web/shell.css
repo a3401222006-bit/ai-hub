@@ -258,6 +258,13 @@ h1:focus{outline:none}
 .ask p{margin:0 0 16px;font-size:14px;line-height:1.6;color:var(--mu)}
 .ask input{display:block;width:100%;padding:8px 10px;background:var(--card);color:var(--tx);border:1px solid var(--bd);border-radius:var(--radius);font-size:14px}
 .ask a{display:inline-block;margin:8px 0;font-size:13px;color:var(--focus)}
+.ask form>.ask-pick{display:grid;justify-content:stretch;gap:6px;margin-bottom:14px}
+.ask-pick label{display:flex;align-items:center;gap:10px;padding:8px 10px;border:1px solid var(--bd);border-radius:var(--radius);font-size:14px}
+.ask .ask-pick input{width:auto;margin:0}
+.ask .ask-pick input[hidden]{display:none}
+.ask-pick span{display:grid}
+.ask-pick small{color:var(--mu)}
+.ask .ask-pick:empty{display:none}
 .ask .ask-error{color:var(--err);margin:0 0 10px}
 .ask .ask-error:empty{display:none}
 .ask div{display:flex;justify-content:flex-end;gap:8px}

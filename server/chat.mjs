@@ -15,7 +15,7 @@ import {execFile} from 'node:child_process'
 import {promisify} from 'node:util'
 import {uid,tx,event} from './db.mjs'
 import {find,childEnv} from './cli.mjs'
-import {readers} from './quota.mjs'
+import {readers,redeem} from './quota.mjs'
 import {Snapshots,HubError,folderKey,repoName} from './snapshot.mjs'
 import {Agents,BUILTIN,builtin,external} from './agents.mjs'
 
@@ -91,14 +91,44 @@ export class Chat{
     this.cleaning=Promise.all([images,snapshots]).finally(()=>{this.cleaning=null})
     return this.cleaning
   }
+  // 用一张 GPT 重置卡。必须指明哪一张：一张只能用一次，重试、两个窗口、两台电脑一起点都不会扣到别的卡
+  async useReset(creditId,use=redeem){
+    if(this.closing)throw new HubError(409,'conflict','总管正在关闭。')
+    if(this.resetting)throw new HubError(409,'conflict','正在用卡，请等它有结果。')
+    const last=this.resetTry // 上次没得到准信的那张；之后又查到过新的卡列表，就以列表为准
+    if(last&&last.id!==creditId&&!(this.cardsAt>last.at))throw new HubError(409,'conflict','上一张还没确定用掉没有，请先再试那一张，或等额度刷新后再来。')
+    if(!last||last.id!==creditId){
+      if(!this.resetCards?.list?.some(c=>c.id===creditId))throw new HubError(409,'no_card','这张卡现在用不了，请关掉窗口重新看一下。')
+      this.resetTry={id:creditId,key:uid()}
+    }
+    this.resetting=true
+    let outcome
+    try{
+      try{outcome=await use(this.cmd('codex'),this.resetTry.key,creditId)}
+      catch(e){
+        this.resetTry.at=Date.now()
+        if(/method not found|unknown variant/i.test(e.message)){this.resetTry=null;throw new HubError(409,'too_old','这台电脑上的 Codex 版本太旧，不支持用重置卡，请先更新 Codex。')}
+        throw new HubError(502,'unsure','没收到结果，不确定用掉没有。可以再点一次，同一张卡不会扣两回。')
+      }
+      if(!['reset','alreadyRedeemed','nothingToReset','noCredit'].includes(outcome)){this.resetTry.at=Date.now();throw new HubError(502,'unsure','Codex 的回答看不懂，请到官方页面看看卡还在不在。')}
+      this.resetTry=null;this.resetDone=Date.now()
+      const c=this.resetCards // 先从手里的列表划掉，刷新失败也不会还显示着
+      if(outcome!=='nothingToReset'&&c?.list?.some(x=>x.id===creditId))this.resetCards={count:Math.max(0,c.count-1),list:c.list.filter(x=>x.id!==creditId)}
+    }finally{this.resetting=false}
+    this.emit('quota',{provider:'codex'})
+    this.quotas(['codex'])
+    return outcome
+  }
   async quotas(ids=Object.keys(readers)){
     const all=ids.length>1
     if(all)this.quotaAt=Date.now()
     this.members()
     await Promise.all([this.agents.refreshBalances(all?null:ids).catch(e=>console.error('余额没查到',e.message)),...ids.filter(id=>this.installed.includes(id)).map(async id=>{
       try{
-        const rows=await readers[id](this.cmd(id)),now=Date.now()
+        const started=Date.now(),rows=await readers[id](this.cmd(id)),now=Date.now()
         if(this.closing)return
+        if(id==='codex'&&!this.resetting&&!(started<=this.resetDone)){ // 用卡之前就发出的查询，回来晚了也不能把用掉的卡写回来
+          this.resetCards=rows.cards;this.cardsAt=started}
         for(const [pool,used,resets] of rows)this.db.prepare('INSERT INTO quotas VALUES(?,?,?,?,?,?,?)').run(uid(),id,pool,used,resets,now,'live:'+pool+':'+now)
         this.emit('quota',{provider:id})
       }catch(e){console.error('额度没查到',id,e.message)}

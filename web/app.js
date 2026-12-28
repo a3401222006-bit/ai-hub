@@ -672,7 +672,7 @@ function lensMarks() {
   }
 }
 function refreshQuota() {
-  if (S.quotas) drawQuota($('quota'), S.quotas, settings.lowQuota, shown(), S.meters);
+  if (S.quotas) drawQuota($('quota'), S.quotas, settings.lowQuota, shown(), S.meters, S.resetCards);
 }
 function newFromSide(who = S.filter) {
   if (who && (!S.options || availableMembers().includes(who))) return startWith(who, '', false, true);
@@ -2875,7 +2875,7 @@ async function renderStatus() {
     if (s.scanning) line('正在读取会话', `${s.filesDone} / ${s.filesTotal}`);
     const errors = s.sources.reduce((n, x) => n + (x.errors || 0), 0), unknown = s.sources.reduce((n, x) => n + (x.unknown || 0), 0);
     if (errors) line('读取出错', errors + ' 处', true); if (unknown) line('不认识的记录', unknown + ' 条', true);
-    setMembers(q.members, q.agents); S.quotas = q.quotas; S.meters = q.meters; refreshQuota(); board.setQuotas(S.quotas);
+    setMembers(q.members, q.agents); S.quotas = q.quotas; S.meters = q.meters; S.resetCards = q.resetCards; refreshQuota(); board.setQuotas(S.quotas);
     f.hidden = !f.children.length; // 平时不占地方
   } catch { $('status').hidden = false; $('status').textContent = '后台没有响应，确认它还开着。' }
 }
