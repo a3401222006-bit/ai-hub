@@ -52,12 +52,10 @@ body.rail:not(.side-over) #side-grip{display:none}
 #side :is(#newchat,#pal-btn,#settings-btn)::before{width:18px;height:18px}
 .list-head{display:flex;align-items:center;justify-content:space-between;margin:6px 9px 0;height:28px;flex:none}
 .list-head button{background:transparent;color:var(--mu);font-size:12.5px;border:0;height:28px;padding:0 7px}
-#nav{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:2px;padding:6px 4px;flex:none}
-#nav button{position:relative;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:3px;height:46px;font-size:11.5px;line-height:1.2;padding:0}
+#nav{display:grid;padding:0 8px;flex:none}
+#nav button{position:relative;display:flex;align-items:center;justify-content:flex-start;gap:9px;height:34px;min-height:0;margin:0!important;border:0;font-size:14px;padding:0 8px}
+#nav button::before{width:18px;height:18px}
 #nav button[aria-current=true]{background:var(--on)}
-#nav .b-btn-tx{margin:0}
-#nav .b-dot,#nav .b-badge{position:absolute;top:1px;right:1px}
-#nav .b-badge{font-size:10px;padding:1px 3px}
 #side .list-head #group-by{flex:1;display:flex;align-items:center;gap:5px;text-align:left}
 #nav button{overflow:hidden}
 .side-hint{position:fixed;z-index:1000;pointer-events:none;max-width:calc(100vw - 12px);background:var(--float);border:1px solid var(--bd);border-radius:var(--radius);box-shadow:var(--lift);padding:6px 9px;font-size:13px}
@@ -67,7 +65,6 @@ body.rail:not(.side-over) #side-grip{display:none}
 .row.menu-on:not([aria-current=true]){background:var(--on)}
 #side-shade{display:none}
 #nav button{background:transparent;border-color:transparent;border-radius:var(--radius);text-align:left;white-space:nowrap;min-width:0}
-#nav button::before{color:var(--mu);background:currentColor}
 #nav button:hover{background:var(--hover)}
 #filter-btn{position:relative}
 #filter-btn.on::after{content:"";position:absolute;top:5px;right:5px;width:7px;height:7px;border-radius:50%;background:var(--accent)}
@@ -135,7 +132,7 @@ button.fold:hover{background:transparent;color:var(--tx)}
   & #side :is(#newchat,#pal-btn,#settings-btn){width:36px;height:36px;padding:0;font-size:0;gap:0;justify-content:center;align-self:center}
   & #nav{grid-template-columns:36px;justify-content:center;padding:4px 0 10px}
   & #nav button{position:relative;width:36px;height:36px;padding:0;font-size:0;gap:0;justify-content:center}
-  & #nav button::before{width:19px;height:19px}
+  & #nav button::before{width:18px;height:18px}
   & .b-btn-tx{display:none}
   & .b-dot{position:absolute;right:4px;bottom:4px}
   & .b-badge{position:absolute;top:0;right:-2px;font-size:11px;padding:1px 5px}
@@ -229,3 +226,10 @@ h1:focus{outline:none}
   .project-menu button{min-height:40px}
   .project-head .ico{width:32px;height:34px}
 }
+#list .section-head .fold{color:var(--tx)}
+#list .drop-on{background:var(--hover);outline:2px solid var(--tx);border-radius:var(--radius)}
+.project-menu button{overflow-wrap:anywhere}
+#new-section{width:100%;margin-bottom:8px}
+#list .section-empty{margin:2px 12px 6px 37px;padding:0;font-size:12.5px}
+#side{-webkit-user-select:none;user-select:none}
+#side input{-webkit-user-select:text;user-select:text}

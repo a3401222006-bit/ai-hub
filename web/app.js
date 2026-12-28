@@ -1,4 +1,4 @@
-import { projectRows, visibleThread, changeProject } from '/sidebar.js';
+import { groupSections, moveThread, deleteSection, restoreSection, shiftSection, projectRows, visibleThread, changeProject } from '/sidebar.js';
 import { projectName as originalName, setProjectNames, flowProjects, flowSections, flowHighlights, foldedGroups, flowGroups, hiddenSteps, noticeDelay } from '/ui.js';
 import { tool, states, canStop, clean, decodeDrafts, mergeDraft, mergeRunning, afterSend, recent, canResume, rowIndex } from '/ui.js';
 import { relativeTime, speechText, quoteText, undoMatch } from '/ui.js';
@@ -285,19 +285,61 @@ async function newInProject(key) {
     $('folder-pop').showPopover({ source: $('folder-btn') }); $('cwd').focus();
   }
 }
-function projectButtons(node, key, title) {
+const sections = () => settings.sidebar?.sections || [];
+const sectionFolds = foldedGroups(readLocal('foldedSections'));
+function editSections(sidebarChange) {
+  saveSetting({ sidebarChange, failed: () => notify('没保存成功，已恢复原值。') });
+}
+function moveTo(id, target) {
+  if (sections().find(s => s.id === target)?.threads.length >= 1000) return notify('这个分区已满，最多放 1000 条。');
+  editSections(sidebar => moveThread(sidebar, id, target));
+}
+let sectionInput;
+function nameSection(section, thread) {
+  if (!section && sections().length >= 30) return notify('最多建 30 个分区。');
+  document.body.classList.remove('reading'); showSide(true);
+  const head = section ? listCache.get(section.id)?.node : el('h2', 'project-head');
+  if (!head) return;
+  if (!section) { sectionInput = head; renderList() }
+  const field = el('input');
+  field.maxLength = 40; field.placeholder = '分区名'; field.value = section?.name || '';
+  field.setAttribute('aria-label', '分区名');
+  head.classList.add('editing'); head.append(field);
+  const done = field.onblur = () => {
+    field.onblur = null; field.remove(); head.classList.remove('editing');
+    if (!section) { sectionInput = null; head.remove(); listCache.delete('new-section') }
+  };
+  field.onkeydown = e => {
+    e.stopPropagation();
+    if (e.isComposing || !['Escape', 'Enter'].includes(e.key)) return;
+    e.preventDefault();
+    const name = field.value.trim();
+    done();
+    if (e.key === 'Escape' || !name) return;
+    const id = section?.id || 's_' + [...crypto.getRandomValues(new Uint8Array(4))].map(n => n.toString(16).padStart(2, '0')).join('');
+    editSections(sidebar => {
+      if (section) return { ...sidebar, sections: sidebar.sections.map(s => s.id === id ? { ...s, name } : s) };
+      const next = restoreSection(sidebar, { id, name, threads: [] }, sidebar.sections.length);
+      return thread && next !== sidebar ? moveThread(next, thread, id) : next;
+    });
+    listCache.get(id)?.node.scrollIntoView({ block: 'nearest' });
+  };
+  field.focus(); field.select(); field.scrollIntoView({ block: 'nearest' });
+}
+$('new-section').onclick = () => { $('filter-pop').hidePopover(); nameSection() };
+function projectButtons(node, key, title, section) {
   node.className = 'project-head';
   const add = (icon, label, run) => {
     const b = el('button', 'ico');
     b.type = 'button'; b.dataset.icon = icon; b.title = label; b.setAttribute('aria-label', label);
     b.onclick = run; node.append(b); return b;
   };
-  const trigger = add('filter', title + ' 的显示方式', () => projectMenu(trigger, key));
+  const trigger = add('filter', title + (section ? ' 的分区菜单' : ' 的显示方式'), () => projectMenu(trigger, key, section));
   trigger.onkeydown = e => {
     if (e.key === 'ArrowDown') { e.stopPropagation(); e.preventDefault(); trigger.click() }
   };
   trigger.setAttribute('aria-haspopup', 'menu');
-  if (key && !/^g-p-[0-9a-f]+$/i.test(key)) add('plus', '在这个项目里开新会话', () => newInProject(key));
+  if (!section && key && !/^g-p-[0-9a-f]+$/i.test(key)) add('plus', '在这个项目里开新会话', () => newInProject(key));
   node.oncontextmenu = e => { e.preventDefault(); trigger.click() };
 }
 function renameProject(trigger, key) {
@@ -318,7 +360,7 @@ function renameProject(trigger, key) {
   field.onblur = () => { field.remove(); hint.remove(); head.classList.remove('editing') };
   field.focus(); field.select();
 }
-function projectMenu(trigger, key) {
+function projectMenu(trigger, key, section, thread) {
   const menu = el('div', 'project-menu'), head = trigger.parentNode;
   menu.popover = 'auto'; menu.setAttribute('role', 'menu'); document.body.append(menu);
   const prefs = prefsFor(key), rect = trigger.getBoundingClientRect();
@@ -352,6 +394,31 @@ function projectMenu(trigger, key) {
   }
   function main(i) {
     menu.replaceChildren(); back = null;
+    if (thread) {
+      const current = sections().find(s => s.threads.includes(thread));
+      for (const s of sections()) item(s.name, () => { close(); moveTo(thread, s.id) }, current === s ? '✓' : '');
+      item('新建分区…', () => { close(); nameSection(null, thread) });
+      if (current) item('移出分区', () => { close(); moveTo(thread, null) });
+      return place(i);
+    }
+    if (section) {
+      const index = sections().findIndex(s => s.id === section.id);
+      const shift = step => { close(); editSections(sidebar => shiftSection(sidebar, section.id, step)) };
+      item('改名', () => { close(); nameSection(section) });
+      item('上移', () => shift(-1), '', index <= 0);
+      item('下移', () => shift(1), '', index === sections().length - 1);
+      menu.append(el('hr'));
+      item('删除分区', () => {
+        close();
+        const saved = sections()[index];
+        editSections(sidebar => deleteSection(sidebar, section.id));
+        notify('已删除分区', { label: '撤销', action: () => {
+          if (sections().length >= 30) return notify('最多建 30 个分区。');
+          editSections(sidebar => restoreSection(sidebar, saved, index));
+        } });
+      });
+      return place(i);
+    }
     choices('分组依据', mode(), [['project', '项目'], ['time', '时间']], v => {
       close(); storeLocal('groupBy:' + S.filter, v); renderList(); $('group-by').focus();
     });
@@ -372,6 +439,7 @@ function projectMenu(trigger, key) {
     item(prefs.top ? '取消排到最前' : '排到最前', () => save(p => { p.top = !p.top }));
     menu.append(el('hr'));
     item('恢复默认', () => save(null), '', !Object.keys(prefs).length);
+    item('新建分区', () => { close(); nameSection() });
     item(onlyProject === key ? '看全部项目' : '只看这个项目', () => {
       close(); onlyProject = onlyProject === key ? null : key; filterNow(); renderList();
     });
@@ -381,6 +449,7 @@ function projectMenu(trigger, key) {
     const buttons = items(), at = buttons.indexOf(e.target);
     e.stopPropagation();
     if (e.key === 'Escape') close();
+    else if (e.key === 'ArrowLeft' && thread) { close(); rowMenuAt(trigger); rowMenu.querySelector('[data-key=m]').focus() }
     else if (e.key === 'ArrowLeft') back ? back() : close();
     else if (e.key === 'ArrowRight') { if (e.target.hasAttribute('aria-haspopup')) e.target.click() }
     else if (['ArrowDown', 'ArrowUp', 'Tab'].includes(e.key)) buttons.at((at + (e.key === 'ArrowUp' || e.shiftKey ? -1 : 1)) % buttons.length).focus();
@@ -419,21 +488,27 @@ function renderList() {
     }
     if (S.loaded && !S.scanning && allRows.length) storeLocal('foldedRaw', JSON.stringify([...rawFolds]));
   }
-  for (const t of shown) {
+  const { groups: custom, rest } = groupSections(shown, sections());
+  const owners = new Map(sections().map(s => [custom.get(s.id), s]));
+  for (const rows of custom.values()) {
+    if (rows.length || !(S.tag || S.filter || onlyProject !== null)) groups.set(rows, rows);
+  }
+  for (const t of rest) {
     const k = t.pinned ? null : byTime ? timeGroup(t.updatedAt, now) : t.project || '';
     if (!groups.has(k)) groups.set(k, []);
     groups.get(k).push(t);
   }
-  const rank = k => k === null ? 2 : Number(!byTime && !!prefsFor(k).top);
+  const rank = k => k === null ? 3 : Array.isArray(k) ? 2 : Number(!byTime && !!prefsFor(k).top);
   for (const k of [...groups.keys()].sort((a, b) => rank(b) - rank(a))) {
-    const dated = byTime && k !== null, project = !byTime && k !== null;
-    const title = project ? projectName(k) : k ?? '置顶', prefs = project ? prefsFor(k) : {};
+    const section = owners.get(k);
+    const dated = !section && byTime && k !== null, project = !section && !byTime && k !== null;
+    const title = section ? section.name : project ? projectName(k) : k ?? '置顶', prefs = project ? prefsFor(k) : {};
     const rows = groups.get(k), ids = rows.map(t => t.id), expanded = expandedProjects.has(k);
     const { visible, count, more } = project ? projectRows(rows, prefs, now, expanded, important) : { visible: rows, count: ids.length };
     const label = count === ids.length ? count : count + '/' + ids.length;
-    const key = project ? 'p:' + k : 'h:' + title;
-    const foldKey = project ? k : title;
-    const bucket = project ? rawFolds : dated ? dates : folded, closed = bucket.has(foldKey);
+    const key = section ? section.id : project ? 'p:' + k : 'h:' + title;
+    const foldKey = section ? section.id : project ? k : title;
+    const bucket = section ? sectionFolds : project ? rawFolds : dated ? dates : folded, closed = bucket.has(foldKey);
     const update = c => {
       c.ids = ids;
       c.button.setAttribute('aria-expanded', String(!closed));
@@ -443,13 +518,16 @@ function renderList() {
     entries.push({ key, struct: title, sig: JSON.stringify([title, closed, ids, label]), update, make: () => {
       const button = foldButton(title, label, closed, () => {
         if (bucket.has(foldKey)) bucket.delete(foldKey); else bucket.add(foldKey);
-        storeLocal(project ? 'foldedRaw' : dated ? 'foldedDates' : 'folded', JSON.stringify([...bucket])); renderList();
+        storeLocal(section ? 'foldedSections' : project ? 'foldedRaw' : dated ? 'foldedDates' : 'folded', JSON.stringify([...bucket])); renderList();
       });
       const node = el('h2'); node.append(button);
-      if (project) projectButtons(node, k, title);
+      if (section || project) projectButtons(node, section ? section.id : k, title, section);
+      if (section) node.classList.add('section-head');
       const record = { node, button, ids }; update(record); return record;
     } });
+    entries.at(-1).target = section?.id ?? (k === null ? undefined : "");
     if (closed) continue;
+    if (section && !count) entries.push({ key: 'empty:' + key, sig: key, make: () => ({ node: el('p', 'note section-empty', '把会话拖进来，或在会话菜单里选「移到分区」') }) });
     const hide = prefs.hide || [];
     for (const t of visible) {
       if (t.members) {
@@ -464,9 +542,17 @@ function renderList() {
       return { node };
     } });
   }
-  if (!shown.length) { const msg = S.scanning ? '正在读取会话…' : '没有会话。'; entries.push({ key: 'note', sig: msg, make: () => ({ node: el('p', 'note', msg) }) }) }
+  if (!entries.length) { const msg = S.scanning ? '正在读取会话…' : '没有会话。'; entries.push({ key: 'note', sig: msg, make: () => ({ node: el('p', 'note', msg) }) }) }
+  if (sectionInput) entries.unshift({ key: 'new-section', sig: '', make: () => ({ node: sectionInput }) });
   const focus = list.contains(document.activeElement) && document.activeElement;
   reconcile(list, entries, listCache);
+  let target;
+  for (const entry of entries) {
+    const { node } = listCache.get(entry.key);
+    if (node.tagName === 'H2') target = entry.target;
+    if (target === undefined) delete node.dataset.drop;
+    else node.dataset.drop = target;
+  }
   if (focus?.isConnected && focus !== document.activeElement) focus.focus({ preventScroll: true });
   groupDots();
   // 当前项和运行中的标记不进 sig（它们变得勤），这里单独对一遍：只碰有变化的行
@@ -3192,6 +3278,45 @@ async function archive(t) {
     notify('已归档', { label: '撤销', action: () => patch({ archived: false }, id), ms: 8000 });
   }
 }
+let dragging, hoverHead, hoverTimer;
+function clearDrop() {
+  clearTimeout(hoverTimer);
+  hoverHead?.classList.remove('drop-on'); hoverHead = null;
+}
+const dragList = $('list');
+dragList.onpointerdown = e => {
+  const row = e.target.closest('.row');
+  if (row) row.draggable = e.pointerType === 'mouse' && e.button === 0 && !e.target.closest('.row-more');
+};
+dragList.ondragstart = e => {
+  const row = e.target.closest('.row');
+  if (!row || !row.draggable) return;
+  dragging = row.dataset.id;
+  e.dataTransfer.setData('text/plain', dragging); e.dataTransfer.effectAllowed = 'move';
+};
+dragList.ondragover = e => {
+  if (!dragging) return;
+  const target = e.target.closest('[data-drop]')?.dataset.drop;
+  const current = sections().find(s => s.threads.includes(dragging));
+  const head = target ? listCache.get(target)?.node : target === '' && current && e.target.closest('h2,.row');
+  if (head !== hoverHead) {
+    clearDrop();
+    if (head) {
+      hoverHead = head; head.classList.add('drop-on');
+      if (target && sectionFolds.has(target)) hoverTimer = setTimeout(() => head.querySelector('.fold').click(), 600);
+    }
+  }
+  if (head) { e.preventDefault(); e.dataTransfer.dropEffect = 'move' }
+};
+dragList.ondragleave = e => { if (!dragList.contains(e.relatedTarget)) clearDrop() };
+dragList.ondragend = () => { clearDrop(); dragging = null };
+dragList.ondrop = e => {
+  if (!dragging || !hoverHead) return;
+  e.preventDefault();
+  const target = hoverHead.dataset.drop, id = dragging;
+  dragList.ondragend();
+  moveTo(id, target || null);
+};
 const rowMenu = $('row-menu');
 const viaHead = button => async id => { await open(id); if (S.cur === id && S.thread) $(button).click() };
 $('list').oncontextmenu = e => {
@@ -3212,11 +3337,16 @@ function rowMenuAt(node, cx, cy) {
     t && null,
     t && [t.archived ? '取消归档' : '归档', 'A', 'archive', () => archive(t)]
   ];
+  entries.splice(node.dataset.compare ? 1 : 4, 0, ['移到分区 ▸', 'M', 'tag', () => projectMenu(node, '', null, id)]);
   rowMenu.replaceChildren(...entries.filter(x => x !== undefined && x !== false).map(x => {
     if (!x) return el('hr');
     const b = el('button', '', x[0]);
     b.type = 'button'; b.setAttribute('role', 'menuitem'); b.dataset.key = x[1].toLowerCase(); b.dataset.icon = x[2];
     b.append(el('kbd', '', x[1]));
+    if (x[1] === 'M') {
+      b.setAttribute('aria-haspopup', 'menu');
+      b.onkeydown = e => { if (e.key === 'ArrowRight') { e.preventDefault(); b.click() } };
+    }
     b.onclick = () => { rowMenu.hidePopover(); x[3](id) };
     return b;
   }));
@@ -3375,6 +3505,7 @@ const palette = commandPalette({ $, el, api, NAME, enabled: availableMembers, st
   open: (t, ord) => t.members ? compare.show(t.id) : open(t.id, ord),
   commands: () => [
     { title: '新会话', icon: 'plus', key: 'Ctrl+Shift+O', run: openNewChat },
+    { title: '新建分区', icon: 'tag', run: () => nameSection() },
     { title: '状态台', icon: 'board', also: '在忙 进度', run: () => board.show() },
     ...shown().length > 1 ? [{ title: '开群聊', icon: 'flow', also: '大家一起', run: () => startWith('group', '') }] : [],
     ...availableMembers().filter(canRead).length > 1 ? [{ title: '同题对比', icon: 'compare', also: '比一比', run: () => startWith('compare', '') }] : [],

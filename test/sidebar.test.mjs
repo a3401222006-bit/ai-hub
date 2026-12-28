@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { preview } from '../web/settings.js';
 import { validSidebar } from '../server/settings.mjs';
-import { projectRows, visibleThread, changeProject } from '../web/sidebar.js';
+import { groupSections, moveThread, deleteSection, restoreSection, shiftSection, projectRows, visibleThread, changeProject } from '../web/sidebar.js';
 
 const base = { projects: {}, sections: [] };
 const section = { id: 's_1234abcd', name: '工作', threads: ['一'] };
@@ -49,3 +49,31 @@ test('连续操作用最新值，前一笔失败只撤回那一笔', () => {
   assert.deepEqual(preview(saved, [second], {}).sidebar.projects.a, { name: '甲', within: 7 });
   assert.deepEqual(saved.sidebar.projects.a, { name: '甲' });
 });
+
+test('分区只收一次，置顶优先，没读到的会话仍保留', () => {
+  const a = { ...section, threads: ['a', 'b', 'missing'] };
+  const b = { ...section, id: 's_87654321', threads: [] };
+  const saved = { ...base, sections: [a, b] };
+  const moved = moveThread(saved, 'a', b.id);
+  assert.deepEqual(moved.sections.map(s => s.threads), [['b', 'missing'], ['a']]);
+  assert.deepEqual(moveThread(moved, 'a', null).sections[1].threads, []);
+  const rows = [{ id: 'a', members: [] }, { id: 'b', pinned: true }, { id: 'c' }];
+  const { groups, rest } = groupSections(rows, saved.sections);
+  assert.deepEqual(groups.get(a.id), [rows[0]]);
+  assert.deepEqual(rest, rows.slice(1));
+  assert.deepEqual(a.threads, ['a', 'b', 'missing']);
+  assert.deepEqual(shiftSection(saved, b.id, -1).sections, [b, a]);
+  assert.deepEqual(shiftSection(saved, a.id, 1).sections, [b, a]);
+  const changed = changeProject(moveThread(deleteSection(saved, a.id), 'a', b.id), 'x', p => { p.top = true });
+  const restored = restoreSection(changed, a, 0);
+  assert.deepEqual(restored.sections.map(s => s.threads), [['b', 'missing'], ['a']]);
+  assert.equal(restored.projects.x.top, true);
+  assert.ok(validSidebar(restored));
+});
+test('满了就保留原来的分区和会话', () => {
+  const full = { ...section, id: 's_87654321', threads: Array.from({ length: 1000 }, (_, i) => String(i)) };
+  const saved = { ...base, sections: [section, full] };
+  assert.equal(moveThread(saved, section.threads[0], full.id), saved);
+  const limit = { ...base, sections: Array.from({ length: 30 }, (_, i) => ({ ...section, id: 's_' + String(i).padStart(8, '0'), threads: [] })) };
+  assert.equal(restoreSection(limit, section, 0), limit);
+})
