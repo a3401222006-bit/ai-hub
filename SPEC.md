@@ -588,3 +588,30 @@ nextAt 四种规则（跨月、跨年、周几、夏令时两头；用注入的�
 ## AI 之间的搜索（2026-12-28）
 
 列表按发起会话的项目筛选，可一起搜项目名、流程标题和 AI 之间的聊天。聊天只查子会话发言和没对上子会话的派活问答（含 Jev），按最近命中时间列前 50 条，同一子会话合并。点结果可回到原话或派活步骤。
+
+## 里程碑 19：在外面连回这台电脑（经 Tailscale）
+
+目标：Mac 上打开 AI 总管，能看到并接着聊家里 Windows 上的会话；手机浏览器也能打开。活都在 Windows 上干，两边不同步数据。用户 2026-12-29 定：用 Tailscale，不自建转发服务器；真机测试等用户回英国。
+
+### 被连的那台（`server/gate.mjs`，class Gate）
+- 默认关。打开后只在 Tailscale 网卡的 IPv4 上听 4790：地址在 100.64.0.0/10，且网卡名对得上（Windows `Tailscale`，Mac `utun*`，Linux `tailscale*`）。每 5 秒看一次地址，变了就重新听。绝不听 0.0.0.0、局域网地址。测试可注入地址、端口、时钟。
+- 总管自己的后台照旧只听 127.0.0.1；门只做转发，把通过的请求交给它。
+- 来的连接：对方地址要在 100.64.0.0/10（测试可注入），Host 要正好是「地址:端口」。
+- 配对只在用户点了「添加设备」之后的 10 分钟里开放（`POST /api/devices {pairing:true}`），平时一律 403，不回任何细节。`POST /gate/pair {name,kind:'hub'|'browser'}` → `{id,secret,code}`，code 是 6 位数字，两边都显示，用户核对后在被连的电脑上点同意。最多同时 3 个等待，同一地址 1 个，5 分钟过期，同一地址每小时最多 10 次。`POST /gate/pair/<id> {secret}` 查结果，同意后只给一次凭证；browser 用 `HttpOnly; SameSite=Strict` 的 Cookie，不放进正文。
+- 凭证 32 字节随机，本机只存 SHA-256（`devices.json`，0600，原子写），比对用 timingSafeEqual。名单：id、名字、kind、加入时间、最后一次来的时间。最多 10 台。
+- 移除一台或关掉开关：它的连接（含 SSE）当场断开，凭证作废。
+- hub 用 `Authorization: Bearer <id>.<凭证>`，带 Origin 的一律拒绝。browser 用 Cookie：非 GET 必须有 `x-ai-hub: 1` 且 Origin 等于自己的地址；`sec-fetch-site` 是 cross-site / same-site 的 API 请求拒绝。
+- 不许远程做的（403，「这个只能在那台电脑上改」）：`/api/quit`、`/api/hello`、`/api/devices*`、`/api/hosts*`、`/api/open`（会动那台电脑的窗口）、`/api/agents` 的所有写操作（加 AI = 指定要运行的程序，还有密钥）。用规整过的路径判断，并且只转发规整过的路径。
+- 只转发白名单里的请求头：accept、content-type、content-length、range、last-event-id、x-ai-hub、if-none-match；去掉回来的 set-cookie。请求体、回复、SSE 都用流，不攒在内存里；任一边断开，另一边跟着断。
+- 文件预览：每个预览文件夹是本机的一个随机端口。给它们编 1–8 的位置，hub 设备请求 `/preview/<位置>/…` 时转到那个端口。hub 带 `x-ai-hub-base`（合法的端口段）时，后台给的预览地址写成 `http://127.0.0.1:<base+位置>/…`。预览里是项目自己的网页，可能有恶意脚本：用 Cookie 来的请求一律不给 `/preview/`（同一个来源会借 Cookie 操作电脑），只有带 Bearer 的 hub 能用，在对面落到单独的端口。browser 第一版不支持预览，给一句说明。
+- 界面接口（只在本机）：`GET /api/devices`、`POST /api/devices {on}`、`POST /api/devices/<id>/approve|deny|remove`，变化时推 `devices` 事件。
+
+### 去连的那台（`server/link.mjs`，挂在 Remotes 里，hosts.json 的一行加 `kind:'hub'`）
+- 填 Tailscale 地址（IP 或名字）。复用现有的端口段（base～base+8）、左上角切换和 iframe。
+- 本机 base 端口开一个代理，和总管后台同样严格地查 Host、Origin、sec-fetch-site，再带凭证转给对面；base+1～8 转 `/preview/<位置>/`。回来的 CSP 里 frame-ancestors 换成本机总管的地址。
+- 状态：checking → pairing（显示 6 位数，等对面同意）→ connected；断了 retrying 自动重连（沿用现有间隔）。隧道每 15 秒敲一下 `/gate/hello`，连着 3 次没回应就把手里所有连接断掉重连（睡眠、换网络会留下半开的死连接）；窗口重新可见时马上敲一次。凭证被移除：回到没配对，请用户重新配对，不自动重试。凭证存在本机钥匙文件里（keys.mjs），不进日志和界面。
+- 连不上要说清：这台没有 Tailscale 地址 →「这台电脑的 Tailscale 没连上」；拒绝连接 →「那台电脑开着，但总管没开，或没打开允许连接」；超时 →「那台电脑没响应：可能睡了、关机，或它的 Tailscale 没连上」。
+
+### 验收
+- `test/gate.test.mjs`、`test/link.test.mjs`：同一台机器上开两个独立后台（注入 127.0.0.1），配对、同意、看会话列表、发消息（假命令行）、SSE、预览、断线重连、移除当场断开、每一条拒绝规则。全量测试 0 败。
+- 真机（回英国后，按顺序）：Mac 版自己能装、能开、能找到 Claude/GPT 命令行并聊天 → Mac 连 Windows → 手机浏览器 → 用手机流量在外面试 → 睡眠、断网、重启后重连。
