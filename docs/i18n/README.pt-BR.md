@@ -98,7 +98,7 @@ Windows:
 
 No Linux, `ai-hub stop` para o serviço em segundo plano. Para atualizar, pare o serviço, apague a pasta antiga `~/ai-hub` e extraia a nova versão. Para desinstalar, execute primeiro `ai-hub uninstall` e depois apague essa pasta.
 
-Seus dados (índices, configurações, rascunhos e cópias do estado anterior às alterações) ficam em `C:\Users\SEU_USUARIO\.ai-hub` no Windows e em `~/.ai-hub` no Linux. Se não quiser guardá-los, apague-os também. Os arquivos de conversa de cada provedor ficam em outro local.
+Seus dados (índices, configurações, rascunhos e cópias do estado anterior às alterações) ficam em `%USERPROFILE%\.ai-hub` no Windows e em `~/.ai-hub` no Linux. Se não quiser guardá-los, apague-os também. Os arquivos de conversa de cada provedor ficam em outro local.
 
 ## O que você precisa saber
 

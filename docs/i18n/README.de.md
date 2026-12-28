@@ -98,7 +98,7 @@ Windows:
 
 Unter Linux stoppt `ai-hub stop` den Hintergrunddienst. Zum Aktualisieren stoppst du ihn, löschst den alten Ordner `~/ai-hub` und entpackst die neue Version. Zum Deinstallieren führst du zuerst `ai-hub uninstall` aus und löschst anschließend den Ordner.
 
-Deine Daten (Indizes, Einstellungen, Entwürfe und Momentaufnahmen vor Änderungen) liegen unter Windows in `C:\Users\DEIN_NAME\.ai-hub` und unter Linux in `~/.ai-hub`. Lösche sie ebenfalls, wenn du sie nicht behalten möchtest. Die Chatdateien der Anbieter liegen woanders.
+Deine Daten (Indizes, Einstellungen, Entwürfe und Momentaufnahmen vor Änderungen) liegen unter Windows in `%USERPROFILE%\.ai-hub` und unter Linux in `~/.ai-hub`. Lösche sie ebenfalls, wenn du sie nicht behalten möchtest. Die Chatdateien der Anbieter liegen woanders.
 
 ## Was du wissen solltest
 

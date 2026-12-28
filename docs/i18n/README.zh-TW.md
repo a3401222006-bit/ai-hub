@@ -98,7 +98,7 @@ Windows：
 
 Linux：用 `ai-hub stop` 停止背景程式。更新時先停止，刪除舊的 `~/ai-hub`，再解壓縮新版。解除安裝時先執行 `ai-hub uninstall`，再刪除這個資料夾。
 
-你的資料位於 Windows 的 `C:\Users\你的使用者名稱\.ai-hub`、Linux 的 `~/.ai-hub`（索引、設定、草稿、變更前的快照）。不想保留就一起刪除；三家自己的對話檔案不在裡面。
+你的資料位於 Windows 的 `%USERPROFILE%\.ai-hub`、Linux 的 `~/.ai-hub`（索引、設定、草稿、變更前的快照）。不想保留就一起刪除；三家自己的對話檔案不在裡面。
 
 ## 你該知道的事
 

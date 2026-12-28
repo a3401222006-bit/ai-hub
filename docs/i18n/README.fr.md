@@ -98,7 +98,7 @@ Windows :
 
 Sous Linux, `ai-hub stop` arrête le service d’arrière-plan. Pour mettre à jour, arrêtez-le, supprimez l’ancien dossier `~/ai-hub` et extrayez la nouvelle version. Pour désinstaller, lancez d’abord `ai-hub uninstall`, puis supprimez ce dossier.
 
-Vos données (index, paramètres, brouillons et instantanés avant modification) se trouvent dans `C:\Users\VOTRE_NOM\.ai-hub` sous Windows et dans `~/.ai-hub` sous Linux. Supprimez-les aussi si vous ne souhaitez pas les garder. Les fichiers de conversation des fournisseurs sont stockés ailleurs.
+Vos données (index, paramètres, brouillons et instantanés avant modification) se trouvent dans `%USERPROFILE%\.ai-hub` sous Windows et dans `~/.ai-hub` sous Linux. Supprimez-les aussi si vous ne souhaitez pas les garder. Les fichiers de conversation des fournisseurs sont stockés ailleurs.
 
 ## À savoir
 

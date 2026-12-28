@@ -98,7 +98,7 @@ Windows：
 
 Linux：`ai-hub stop` 停后台。更新时先停掉，删掉旧的 `~/ai-hub`，再解压新版。卸载先跑 `ai-hub uninstall`，再删这个文件夹。
 
-你的数据在 Windows 的 `C:\Users\你的用户名\.ai-hub`、Linux 的 `~/.ai-hub`（索引、设置、草稿、改动前的快照）。不想留就一起删，三家自己的会话文件不在里面。
+你的数据在 Windows 的 `%USERPROFILE%\.ai-hub`、Linux 的 `~/.ai-hub`（索引、设置、草稿、改动前的快照）。不想留就一起删，三家自己的会话文件不在里面。
 
 ## 你该知道的
 

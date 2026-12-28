@@ -98,7 +98,7 @@ Windows:
 
 En Linux, `ai-hub stop` detiene el servicio en segundo plano. Para actualizar, detenlo, borra la carpeta antigua `~/ai-hub` y extrae la nueva versión. Para desinstalar, ejecuta primero `ai-hub uninstall` y borra esa carpeta.
 
-Tus datos (índices, ajustes, borradores e instantáneas previas a los cambios) están en `C:\Users\TU_USUARIO\.ai-hub` en Windows y en `~/.ai-hub` en Linux. Si no quieres conservarlos, bórralos también. Los archivos de conversación de los proveedores se guardan aparte.
+Tus datos (índices, ajustes, borradores e instantáneas previas a los cambios) están en `%USERPROFILE%\.ai-hub` en Windows y en `~/.ai-hub` en Linux. Si no quieres conservarlos, bórralos también. Los archivos de conversación de los proveedores se guardan aparte.
 
 ## Lo que debes saber
 

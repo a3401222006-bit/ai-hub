@@ -98,7 +98,7 @@ Windows:
 
 Linux: `ai-hub stop` stops the background service. To update, stop it, delete the old `~/ai-hub`, and extract the new version. To uninstall, run `ai-hub uninstall` first, then delete that folder.
 
-Your data is in `C:\Users\YOUR_USERNAME\.ai-hub` on Windows and `~/.ai-hub` on Linux (indexes, settings, drafts, and snapshots from before changes). Delete it too if you don't want to keep it. The providers' own session files are stored elsewhere.
+Your data is in `%USERPROFILE%\.ai-hub` on Windows and `~/.ai-hub` on Linux (indexes, settings, drafts, and snapshots from before changes). Delete it too if you don't want to keep it. The providers' own session files are stored elsewhere.
 
 ## What you should know
 
