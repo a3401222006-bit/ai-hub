@@ -1,16 +1,17 @@
 # AI 总管
 
-把 Claude Code、Codex（GPT）、Antigravity（Gemini）三家的命令行放进一个窗口：单聊、拉群商量、同一道题比三份答案，也能让它们互相派活和复核。
+把 Claude Code、Codex（GPT）、Antigravity（Gemini）三家的命令行放进一个窗口：单聊、拉群商量、同一道题比三份答案，也能让它们互相派活和复核。想多接一家（比如 DeepSeek）也行。支持 Windows 和 Linux。
 
 用的是你电脑上已经装好的命令行和你自己的账号。软件只在本机跑，没有自己的服务器：你说的话和 AI 要看的文件，由各家命令行直接发给各家官方。
 
 ![同题对比](docs/compare.jpg)
 
-只装一家也能用；群聊、同题对比、互相请教、复核要两家以上。
+界面目前只有中文。只装一家也能用；群聊、同题对比、互相请教、复核要两家以上。
 
 ## 能做什么
 
-- **一处看全**：三家的会话都在左栏，能搜、能置顶、能归档，也能接着聊。翻看和搜索不会动原来的会话文件；你接着发消息时，由那家自己的命令行往里记。
+- **一处看全**：三家的会话都在左栏，按时间或按项目分，能搜、能置顶、能拖进自己建的分区，也能接着聊。翻看和搜索不会动原来的会话文件；你接着发消息时，由那家自己的命令行往里记。
+- **和桌面版一起用**：ChatGPT 应用正开着的会话，在这里照样能接着发，由那边来答；Claude 两边轮流聊，这里会补上两边对不上的几轮。想让 Claude 桌面版也知道这里聊了什么，要自己加一条钩子，见 `SPEC.md` 里的 `server/recall.mjs`。
 - **角色（可选）**：在「设置 → 角色」写下你希望 AI 怎么做，也可以从审稿人、考官等例子开始。开新会话时选角色，聊到一半也能在输入框左边换。留空 AI 就由当前这家答，平时直接聊也行。
 - **换人接着干**：一家额度用完，带上摘要交给另一家继续。
 - **群聊**：几家在同一个会话里，一家先答，用 @ 点别人；答完可以请另一家复核。
@@ -19,13 +20,18 @@
 - **看得见它在干什么**：改了哪个文件、跑了什么测试，用一句人话说；改坏的文件能撤回（要装 Git）。它跑命令造成的别的后果撤不回，比如删了文件夹外面的东西、已经推送的代码。
 - **侧边面板**：看文件、代码、图片、网页预览和改动对比，也能直接改。
 - **状态台**：谁在忙、谁在等你、哪件没做成。
-- **定时任务、决定墙、用量统计、记忆和规则**。
+- **AI 之间**：谁派了活给谁、结果怎样，单独放一处，画成流程图，不和你自己的会话混在一起。
+- **接别的 AI**：支持 ACP 的命令行，或者 OpenAI 兼容的接口。把 [ADDING-AI.md](ADDING-AI.md) 交给手头的 AI，让它帮你接。
+- **额度和用量**：各家还剩多少、什么时候重置、每天用了多少。
+- **定时任务、决定墙、记忆和规则**。
 - **Ctrl + K**：找会话、调命令，或者直接说要干什么。
-- 10 种配色，三张会变表情的脸。
+- 10 种配色，每家一张会变表情的脸；Windows 上还有一颗桌面水滴。
 
 ![状态台](docs/board.jpg)
 
 ## 装
+
+### Windows
 
 要 64 位的 Windows 11（Windows 10 没测过）。压缩包里已经带了运行环境，不用另外装 Node.js。
 
@@ -37,13 +43,33 @@
 
 不要用「以管理员身份运行」打开：AI 的权限和这个软件一样大。
 
-| 哪家 | 命令行 | 要什么账号 |
-| --- | --- | --- |
-| Claude | `winget install Anthropic.ClaudeCode` | Claude 付费订阅 |
-| GPT | `winget install OpenAI.Codex` | ChatGPT 账号 |
-| Gemini | `winget install Google.AntigravityCLI` | Google 账号 |
+### Linux
 
-用 npm 装过的也认得。装在 WSL 里的不认。
+压缩包里也带了 Node.js，不用 root，也不要用 root 运行。64 位 x86 和 ARM 都有。
+
+```bash
+tar -xzf ai-hub-*-linux-x64.tar.gz -C ~     # 解压到 ~/ai-hub，以后别挪地方
+~/ai-hub/ai-hub install                     # 加进应用菜单，并在 ~/.local/bin 放一个 ai-hub 命令
+~/ai-hub/ai-hub                             # 打开
+```
+
+装了 Chrome、Chromium、Edge 或 Brave 会开成单独的窗口，没有就用默认浏览器。关掉窗口后台还在，要停用 `ai-hub stop`。
+
+- 其他命令：`ai-hub status` 看状态，`ai-hub autostart on` 开机自启，`ai-hub uninstall` 卸载（不删数据）。
+- 每次改动都会在 Ubuntu 上自动跑测试、装一遍、卸一遍；别的发行版没试过。登录后真正聊天的部分还没在 Linux 上长时间用过，碰到问题请提 issue。
+- 没有桌面水滴、托盘和系统通知，这些只有 Windows 有。
+
+Mac 还没有安装包，也没测完。
+
+### 三家的命令行
+
+| 哪家 | Windows | Linux | 要什么账号 |
+| --- | --- | --- | --- |
+| Claude | `winget install Anthropic.ClaudeCode` | `curl -fsSL https://claude.ai/install.sh \| bash` | Claude 付费订阅 |
+| GPT | `winget install OpenAI.Codex` | `npm install -g @openai/codex` | ChatGPT 账号 |
+| Gemini | `winget install Google.AntigravityCLI` | 见 Antigravity 官网 | Google 账号 |
+
+用 npm 装过的也认得。Windows 版不认装在 WSL 里的。
 
 - 前提是这家的命令行在你的终端里已经能正常用。各家对地区和网络有自己的要求。
 - 写在环境变量里的密钥和中转地址（`ANTHROPIC_…`、`CODEX_…`）不会传给命令行，请用账号登录。
@@ -62,11 +88,16 @@
 
 ## 关掉和卸载
 
+Windows：
+
 - 点 × 会收到右下角托盘（可能藏在 `^` 里），正在干的活和定时任务照常跑。右键托盘图标 →「全部退出」才是真的停。
 - 默认不会开机自启，要的话在设置或托盘菜单里打开。电脑睡着或没开软件时，定时任务不会跑。
 - **更新**：全部退出 → 删掉旧的 `AI 总管` 文件夹 → 把新版解压到同一个位置。别直接覆盖，会留下旧文件。会话和设置不在这个文件夹里，不会丢。
 - **卸载**：先在设置里关掉开机自启，全部退出，然后删掉解压出来的文件夹。
-- 你的数据在 `C:\Users\你的用户名\.ai-hub`（索引、设置、草稿、改动前的快照）。不想留就一起删，三家自己的会话文件不在里面。
+
+Linux：`ai-hub stop` 停后台。更新时先停掉，删掉旧的 `~/ai-hub`，再解压新版。卸载先跑 `ai-hub uninstall`，再删这个文件夹。
+
+你的数据在 Windows 的 `C:\Users\你的用户名\.ai-hub`、Linux 的 `~/.ai-hub`（索引、设置、草稿、改动前的快照）。不想留就一起删，三家自己的会话文件不在里面。
 
 ## 你该知道的
 
@@ -81,13 +112,14 @@
 
 要 Node.js 24 或更新，没有别的依赖。
 
-```powershell
+```
 node --no-warnings server/main.mjs        # 只开后台，然后用浏览器打开 http://127.0.0.1:4777
 powershell -ExecutionPolicy Bypass -File launcher/build.ps1   # 编译窗口程序，用系统自带的编译器
 powershell -ExecutionPolicy Bypass -File launcher/pack.ps1    # 打包，结果在 dist
+bash launcher/linux/pack.sh "$(command -v node)"              # 在 Linux 上打包
 npm test
 ```
 
-后台在 `server/`，网页在 `web/`（原生 JS，没有构建步骤），窗口程序是 `launcher/launcher.cs`。设计说明看 `SPEC.md` 和 `UI-PLAN.md`。
+后台在 `server/`，网页在 `web/`（原生 JS，没有构建步骤），Windows 的窗口程序是 `launcher/launcher.cs`，Linux 的启动脚本是 `launcher/linux/ai-hub`。设计说明看 `SPEC.md` 和 `UI-PLAN.md`。
 
 `launcher/webview2` 里是微软的 [WebView2](https://www.nuget.org/packages/Microsoft.Web.WebView2) 组件，按它自己的许可证分发。`web/katex` 是排公式用的 [KaTeX](https://katex.org)（MIT）。其余部分用 MIT 许可证。
