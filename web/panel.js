@@ -457,7 +457,7 @@ export function sidePanel({ $, el, api, NAME, markdown, undoRun, readLocal, stor
         address.select()
       })
       actions.splice(open ? 1 : 0,0,copy)
-      actions.push(reveal)
+      if (inApp || /Windows/.test(navigator.userAgent)) actions.push(reveal) // 别的系统用「复制路径」就够
       for (const action of actions) action.setAttribute('role','menuitem')
       menu.replaceChildren(...actions)
       menu.back = b
