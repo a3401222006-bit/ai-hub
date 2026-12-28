@@ -215,6 +215,7 @@ test('增量直播：首个字立即整份发出，之后只发 delta，拼回�
   const calls=[],runner=makeRunner(calls,{chunks:words})
   const ctx=await rig(t,{runner})
   const {req,cwd,events}=ctx
+  ctx.fake.gap=15 // Linux 上 1 毫秒真的是 1 毫秒，太快就全攒进一次了
   const r=await req('chats',{provider:'claude',cwd,text:'说话',model:'sonnet',effort:'medium'})
   const id=r.body.threadId
   await waitUntil(()=>ctx.events.some(e=>e.type==='live'&&e.data.active===null)) // 直播期间不去 GET /run：它会让后台以为客户端已拿到整份

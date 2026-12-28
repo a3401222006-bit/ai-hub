@@ -35,3 +35,16 @@ test('重新检查时，从系统设置里拿到新的 PATH',{skip:!win},async t
   assert.ok(process.env.PATH.startsWith(before))
   assert.match(process.env.PATH.toLowerCase(),/system32/)
 })
+
+test('Linux 和 Mac：从登录 shell 补上 nvm、npm 的目录，它启动时打印的话不混进来，坏了也不影响',{skip:win},async t=>{
+  sandbox(t)
+  const shell=process.env.SHELL,dir=process.env.HOME,sh=path.join(dir,'sh'),before=process.env.PATH
+  t.after(()=>{if(shell===undefined)delete process.env.SHELL;else process.env.SHELL=shell})
+  const fake=body=>{fs.writeFileSync(sh,'#!/bin/sh\n'+body,{mode:0o755});process.env.SHELL=sh}
+  fake('echo 欢迎; PATH="$PATH:/Opt/x:/opt/x:rel:/usr/bin:/bin"; export PATH; shift; eval "$1"')
+  await refreshPath()
+  assert.equal(process.env.PATH,before+':/Opt/x:/opt/x:/usr/bin:/bin')
+  fake('exit 3')
+  await refreshPath()
+  assert.equal(process.env.PATH,before+':/Opt/x:/opt/x:/usr/bin:/bin')
+})

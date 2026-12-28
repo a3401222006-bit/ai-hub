@@ -12,6 +12,7 @@ import {mask} from './mask.mjs'
 import {Remotes} from './remote.mjs'
 import {Gate} from './gate.mjs'
 import {halt} from './halt.mjs'
+import {refreshPath} from './cli.mjs'
 
 export async function start({
   port=Number(process.env.AI_HUB_PORT??4777),
@@ -76,6 +77,7 @@ if(import.meta.main){
     process.exit(1)
   })
   log('启动')
+  if(process.platform!=='win32'&&!process.env.AI_HUB_SOCKET)await refreshPath()
   const app=await start({home})
   console.log(app.url)
   let closing=false

@@ -21,14 +21,51 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 24
-      - name: 真的开起来
-        run: |
-          export AI_HUB_HOME="$RUNNER_TEMP/hub" AI_HUB_PORT=4790
-          node --no-warnings server/main.mjs > "$RUNNER_TEMP/hub.log" 2>&1 &
-          for i in $(seq 30); do curl -sf -o /dev/null http://127.0.0.1:4790/ && break; sleep 0.5; done
-          cat "$RUNNER_TEMP/hub.log"
-          curl -sf http://127.0.0.1:4790/ | head -c 200
-          for p in inbox threads; do echo; curl -sf "http://127.0.0.1:4790/api/$p" | head -c 200; done
-          kill %1; wait %1 || true
       - name: 测试
         run: node --no-warnings --test --test-reporter=spec test/*.test.mjs
+  linux:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - name: 打包，装，开，关，卸
+        run: |
+          sudo apt-get install -y -q desktop-file-utils >/dev/null
+          bash launcher/linux/pack.sh "$(command -v node)"
+          bash launcher/linux/smoke.sh dist/*.tar.gz
+      - name: 开机自启走真的 systemd，命令行装在 PATH 外面也认得
+        run: |
+          export XDG_RUNTIME_DIR=/run/user/$(id -u) AI_HUB_PORT=4791
+          sudo loginctl enable-linger "$USER"
+          for i in $(seq 20); do systemctl --user show-environment >/dev/null 2>&1 && break; sleep 0.5; done
+          mkdir -p "$HOME/装 好" && tar -xzf dist/*.tar.gz -C "$HOME/装 好"
+          npm install -g --prefix "$HOME/npm-far" @openai/codex @anthropic-ai/claude-code >/dev/null
+          echo 'export PATH="$HOME/npm-far/bin:$PATH"' >> "$HOME/.profile"
+          sudo chsh -s /bin/bash "$USER"
+          hub="$HOME/装 好/ai-hub/ai-hub"
+          "$hub" autostart on
+          test -f ~/.config/systemd/user/ai-hub.service
+          "$hub" start
+          systemctl --user --no-pager status ai-hub | head -12
+          systemctl --user is-active ai-hub
+          curl -sf -H 'x-ai-hub: 1' "http://127.0.0.1:4791/api/health?fresh=1" | tee health.json | node -e "
+            let s='';process.stdin.on('data',d=>s+=d).on('end',()=>{const {items}=JSON.parse(s)
+            for(const i of items)console.log(i.id,i.state,i.version,i.message)
+            for(const id of ['claude','codex']){const i=items.find(x=>x.id===id);if(!i.version||!/没登录/.test(i.message))throw Error(id+' 没认出来')}})"
+          google-chrome --headless=new --no-sandbox --window-size=1280,800 --virtual-time-budget=6000 --screenshot=linux.png http://127.0.0.1:4791/ 2>/dev/null
+          "$hub" stop
+          ! systemctl --user is-active ai-hub
+          "$hub" autostart off
+          test ! -e ~/.config/systemd/user/ai-hub.service
+      - if: always()
+        run: tail -20 ~/.ai-hub/server.log ~/.ai-hub/hub.log || true
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: linux
+          path: |
+            linux.png
+            dist/*

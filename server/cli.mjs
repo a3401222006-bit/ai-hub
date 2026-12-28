@@ -8,7 +8,7 @@ import {spawn,execFile} from 'node:child_process'
 import {promisify} from 'node:util'
 
 const win=process.platform==='win32'
-const same=d=>d.replace(/[\\/]+$/,'').toLowerCase()
+const same=d=>win?d.replace(/[\\/]+$/,'').toLowerCase():d.replace(/\/+$/,'')
 export const addDirs=(now,more)=>{ // 只往后补没有的，原来的先后不动
   const have=new Set(now.split(path.delimiter).map(same)),extra=[]
   for(const d of more)if(path.isAbsolute(d)&&!have.has(same(d))){have.add(same(d));extra.push(d)}
@@ -16,7 +16,17 @@ export const addDirs=(now,more)=>{ // 只往后补没有的，原来的先后不
 }
 // 总管开着的时候新装了命令行：自己手里的 PATH 还是旧的，从系统设置里重新拿一遍
 export async function refreshPath(){
-  if(!win)return
+  if(!win){
+    // 从应用菜单或开机自启打开时没有终端里的 PATH（nvm、npm 的目录都在里面），问一下登录 shell。前后加记号，免得混进它启动时打印的话
+    const sh=process.env.SHELL
+    if(!sh||!path.isAbsolute(sh))return
+    const out=await new Promise(done=>{
+      const p=execFile(sh,['-lic','printf "<hub>%s</hub>" "$(printenv PATH)"'],{timeout:5000,detached:true},(e,so)=>done(so??''))
+      p.stdin.end()
+    })
+    process.env.PATH=addDirs(process.env.PATH??'',(/<hub>([^]*?)<\/hub>/.exec(out)?.[1]??'').split(':').map(x=>x.trim()))
+    return
+  }
   // 用 PowerShell 读：reg.exe 的输出按系统老编码走，中文路径会读坏
   const ps=path.join(process.env.SystemRoot??'C:\\Windows','System32','WindowsPowerShell','v1.0','powershell.exe')
   const code="[Console]::OutputEncoding=[Text.Encoding]::UTF8;'Machine','User'|%{[Environment]::GetEnvironmentVariable('Path',$_)}"

@@ -1,0 +1,199 @@
+#!/usr/bin/env bash
+set -euo pipefail
+die() { echo "$*" >&2; exit 1; }
+if [[ $(id -u) == 0 && ${AI_HUB_ALLOW_ROOT:-} != 1 ]]; then
+  die '请用普通用户运行 AI 总管，别用 root 或 sudo。'
+fi
+self=$(readlink -f -- "$0")
+root=$(dirname "$self")
+[[ -f $root/package.json ]] || root=$(readlink -f "$root/../..")
+node=$root/runtime/node
+[[ -x $node ]] || node=$(command -v node || true)
+if [[ -z $node ]] || ! "$node" -e 'process.exit(Number(process.versions.node.split(".")[0]) >= 24 ? 0 : 1)'; then
+  die '请安装 Node.js 24 或更新版，把 node 加进 PATH，或者用自带 Node 的 Linux 包。'
+fi
+port=${AI_HUB_PORT:-4777}
+url=http://127.0.0.1:$port/
+data=$(realpath -m -- "${AI_HUB_HOME:-$HOME/.ai-hub}")
+log=$data/server.log
+pidfile=$data/server.pid
+main=$root/server/main.mjs
+config=${XDG_CONFIG_HOME:-$HOME/.config}
+share=${XDG_DATA_HOME:-$HOME/.local/share}
+unit=$config/systemd/user/ai-hub.service
+auto=$config/autostart/ai-hub.desktop
+menu=$share/applications/ai-hub.desktop
+icon=$share/icons/hicolor/scalable/apps/ai-hub.svg
+link=$HOME/.local/bin/ai-hub
+mark='# AI 总管 ai-hub'
+owned() { [[ -f $1 && ! -L $1 ]] && grep -Fxq "$mark" "$1"; }
+writable() { [[ ! -e $1 && ! -L $1 ]] || owned "$1" || die "已有别的文件，没覆盖：$1"; }
+manager() { systemctl --user show-environment &>/dev/null; }
+
+probe() {
+  local page
+  if command -v curl >/dev/null; then
+    page=$(curl --noproxy '*' -s --max-time 1 "$url") || return 1
+  else
+    page=$("$node" -e 'fetch(process.argv[1],{signal:AbortSignal.timeout(1000),redirect:"manual"}).then(r=>r.text()).then(t=>process.stdout.write(t)).catch(()=>process.exit(1))' "$url") || return 1
+  fi
+  [[ $page == *'AI 总管'* ]]
+}
+ours() {
+  local -a args=()
+  [[ $1 =~ ^[1-9][0-9]*$ && -r /proc/$1/cmdline ]] || return 1
+  mapfile -d '' -t args <"/proc/$1/cmdline" || return 1
+  [[ ${args[1]:-} == --no-warnings && ${args[2]:-} == "$main" ]]
+}
+start() {
+  local deadline=$((SECONDS+15)) pid
+  if probe; then return; fi
+  # 有的程序占着端口却不回 HTTP。
+  if (exec 3<>"/dev/tcp/127.0.0.1/$port") 2>/dev/null; then
+    probe && return
+    die "端口 $port 已被别的程序占用，请换个 AI_HUB_PORT。"
+  fi
+  mkdir -p "$data"
+  export AI_HUB_HOME="$data" AI_HUB_PORT="$port"
+  AI_HUB_VERSION=$("$node" -p 'require(process.argv[1]).version' "$root/package.json")
+  export AI_HUB_VERSION
+  pid=$(cat "$pidfile" 2>/dev/null || true)
+  if ours "$pid"; then
+    :
+  elif owned "$unit" && manager; then
+    systemctl --user start ai-hub
+  else
+    if [[ -f $log && $(stat -c %s "$log") -gt 1048576 ]]; then mv -f "$log" "$log.1"; fi
+    setsid nohup "$node" --no-warnings "$main" </dev/null >>"$log" 2>&1 &
+    echo "$!" >"$pidfile"
+  fi
+  while ((SECONDS < deadline)); do
+    probe && return
+    sleep .2
+  done
+  die "后台没能及时启动，请看日志：$log"
+}
+stop() {
+  local pid deadline
+  if owned "$unit" && systemctl --user is-active --quiet ai-hub 2>/dev/null; then
+    systemctl --user stop ai-hub
+    return
+  fi
+  pid=$(cat "$pidfile" 2>/dev/null || true)
+  if ours "$pid"; then
+    kill -TERM "$pid" || ! ours "$pid"
+    deadline=$((SECONDS+10))
+    while ours "$pid"; do
+      ((SECONDS < deadline)) || die "后台还没停下来，请看日志：$log"
+      sleep .2
+    done
+  else
+    echo '没在运行'
+  fi
+  rm -f "$pidfile"
+}
+desktop() {
+  local file=$1 action=$2 path
+  writable "$file"
+  mkdir -p "$(dirname "$file")"
+  # 桌面先读字符串，再拆命令行，所以反斜杠要转义两遍。
+  path=$(printf '%s' "$self" | sed 's/["\x60$\\]/\\&/g; s/\\/\\\\/g; s/%/%%/g')
+  cat >"$file" <<EOF
+$mark
+[Desktop Entry]
+Type=Application
+Name=AI 总管
+Exec="$path" $action
+Icon=ai-hub
+Categories=Development;
+Terminal=false
+EOF
+}
+quote_unit() {
+  printf '%s' "$1" | sed 's/["\\]/\\&/g; s/%/%%/g'
+}
+off() {
+  if owned "$unit"; then
+    systemctl --user disable ai-hub 2>/dev/null || true
+    local wants=$config/systemd/user/default.target.wants/ai-hub.service
+    if [[ -L $wants && $wants -ef $unit ]]; then rm "$wants"; fi
+    rm -f "$unit"
+    systemctl --user daemon-reload 2>/dev/null || true
+  fi
+  if owned "$auto"; then rm -f "$auto"; fi
+}
+on() {
+  if ! manager; then
+    desktop "$auto" start
+    return
+  fi
+  writable "$unit"
+  mkdir -p "$(dirname "$unit")" "$data"
+  cat >"$unit" <<EOF
+$mark
+[Unit]
+Description=AI 总管
+[Service]
+Environment="AI_HUB_HOME=$(quote_unit "$data")" "AI_HUB_PORT=$port" "AI_HUB_VERSION=$("$node" -p 'require(process.argv[1]).version' "$root/package.json")"
+ExecStart="$(quote_unit "$node")" --no-warnings "$(quote_unit "$main" | sed 's/\$/$$/g')"
+Restart=on-failure
+TimeoutStopSec=10
+SendSIGKILL=no
+StandardOutput=append:$(printf '%s' "$log" | sed 's/%/%%/g')
+StandardError=inherit
+[Install]
+WantedBy=default.target
+EOF
+  systemctl --user daemon-reload
+  systemctl --user enable ai-hub
+  if owned "$auto"; then rm -f "$auto"; fi
+}
+usage() { echo '用法：ai-hub [open（打开）|start（启动）|stop（停止）|status（查看状态）|autostart on/off（开关自启）|install（安装）|uninstall（卸载）|help（帮助）]'; }
+[[ $# -le 1 || ( $# == 2 && $1 == autostart ) ]] || { usage >&2; exit 1; }
+case ${1-open} in
+  open)
+    start
+    if [[ -z ${DISPLAY:-}${WAYLAND_DISPLAY:-} ]]; then echo "$url"; exit 0; fi
+    for browser in google-chrome-stable google-chrome chromium chromium-browser microsoft-edge-stable microsoft-edge brave-browser; do
+      if command -v "$browser" >/dev/null; then
+        setsid nohup "$browser" "--app=$url" </dev/null &>/dev/null &
+        exit 0
+      fi
+    done
+    command -v xdg-open >/dev/null || die "请用浏览器打开 $url"
+    setsid nohup xdg-open "$url" </dev/null &>/dev/null &
+    ;;
+  start) start ;;
+  stop) stop ;;
+  status)
+    echo "网址：$url"
+    echo "数据位置：$data"
+    if probe; then echo '在跑'; else echo '没在跑'; exit 3; fi ;;
+  autostart)
+    case ${2:-} in
+      on) on ;;
+      off) off ;;
+      *) die '用法：ai-hub autostart on 或 ai-hub autostart off' ;;
+    esac ;;
+  install)
+    desktop "$menu" open
+    mkdir -p "$(dirname "$icon")" "$(dirname "$link")"
+    if [[ ! -e $icon && ! -L $icon ]]; then cp "$root/web/icon.svg" "$icon"; fi
+    # 换过安装位置，旧的那条已经指空了
+    if [[ -L $link && ! -e $link && $(readlink "$link") == */ai-hub ]]; then rm "$link"; fi
+    if ! ln -s "$self" "$link" 2>/dev/null && [[ ! -L $link || ! $link -ef $self ]]; then
+      echo "已有同名文件，没覆盖：$link"
+    fi
+    update-desktop-database "$share/applications" 2>/dev/null || true
+    [[ :$PATH: == *":$HOME/.local/bin:"* ]] || echo "请把 $HOME/.local/bin 加进 PATH。"
+    ;;
+  uninstall)
+    stop
+    off
+    if owned "$menu"; then rm -f "$menu"; fi
+    if [[ -L $link && $link -ef $self ]]; then rm "$link"; fi
+    if [[ ! -L $icon ]] && cmp -s "$icon" "$root/web/icon.svg"; then rm "$icon"; fi
+    echo "数据还在：$data" ;;
+  help|-h|--help) usage ;;
+  *) usage >&2; exit 1 ;;
+esac

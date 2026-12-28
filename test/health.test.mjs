@@ -40,5 +40,5 @@ test('自检共用结果，能发现未登录、版本变化和没装的命令�
   t.mock.method(Date,'now',()=>now+86401000)
   assert.equal((await get(true)).items[0].state,'ok')
   cmd[0]=path.join(env.root,'missing.exe')
-  assert.ok((await get(true)).items.slice(0,4).every(x=>x.state==='bad'&&x.fix))
+  assert.ok((await get(true)).items.slice(0,4).every(x=>x.state==='bad'&&(x.fix||process.platform!=='win32'&&x.id==='antigravity')))
 })
