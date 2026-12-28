@@ -42,8 +42,9 @@ jobs:
           sudo loginctl enable-linger "$USER"
           for i in $(seq 20); do systemctl --user show-environment >/dev/null 2>&1 && break; sleep 0.5; done
           mkdir -p "$HOME/装 好" && tar -xzf dist/*.tar.gz -C "$HOME/装 好"
-          npm install -g --prefix "$HOME/npm-far" @openai/codex @anthropic-ai/claude-code >/dev/null
-          echo 'export PATH="$HOME/npm-far/bin:$PATH"' >> "$HOME/.profile"
+          npm install -g --allow-scripts=@anthropic-ai/claude-code --prefix "$HOME/npm-far" @openai/codex @anthropic-ai/claude-code >/dev/null
+          echo 'export PATH="$HOME/npm-far/bin:$PATH"' >> "$HOME/.bashrc"
+          "$HOME/npm-far/bin/claude" --version; ls -a ~ | grep -E "bash|profile"
           sudo chsh -s /bin/bash "$USER"
           hub="$HOME/装 好/ai-hub/ai-hub"
           "$hub" autostart on
@@ -61,7 +62,7 @@ jobs:
           "$hub" autostart off
           test ! -e ~/.config/systemd/user/ai-hub.service
       - if: always()
-        run: tail -20 ~/.ai-hub/server.log ~/.ai-hub/hub.log || true
+        run: for f in ~/.ai-hub/server.log ~/.ai-hub/hub.log; do tail -n 20 "$f" || true; done
       - if: always()
         uses: actions/upload-artifact@v4
         with:

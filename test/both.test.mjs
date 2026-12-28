@@ -25,7 +25,7 @@ function rig(t){
   const logs=()=>fs.readFileSync(log,'utf8').trim().split('\n').map(JSON.parse)
   const create=async(provider,text)=>{
     const [, {threadId:id}]=await chat.create({provider,text,cwd})
-    await chat.active.get(id).finished
+    await chat.active.get(id)?.finished // 机器快的话已经答完了
     db.prepare('UPDATE natives SET path=? WHERE thread_id=?').run(file,id)
     db.prepare('UPDATE threads SET updated_at=? WHERE id=?').run(Date.now()+6000,id)
     return id

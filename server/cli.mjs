@@ -18,7 +18,7 @@ export const addDirs=(now,more)=>{ // 只往后补没有的，原来的先后不
 export async function refreshPath(){
   if(!win){
     // 从应用菜单或开机自启打开时没有终端里的 PATH（nvm、npm 的目录都在里面），问一下登录 shell。前后加记号，免得混进它启动时打印的话
-    const sh=process.env.SHELL
+    const sh=process.env.SHELL||os.userInfo().shell // 系统服务里常常没有 SHELL
     if(!sh||!path.isAbsolute(sh))return
     const out=await new Promise(done=>{
       const p=execFile(sh,['-lic','printf "<hub>%s</hub>" "$(printenv PATH)"'],{timeout:5000,detached:true},(e,so)=>done(so??''))
