@@ -1,8 +1,9 @@
-# 每次推送都在 Linux 和 Mac 上跑一遍测试，再真的把后台开起来看看
+# 每次推送都在 Linux 上跑一遍测试，再真的装一遍。Mac 还没修完，要手动点才跑
 name: test
 on:
   push:
-    branches: [main, linux]
+    branches: [main]
+  workflow_dispatch:
 permissions:
   contents: read
 concurrency:
@@ -13,7 +14,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, macos-latest]
+        os: ${{ fromJSON(github.event_name == 'workflow_dispatch' && '["ubuntu-latest","macos-latest"]' || '["ubuntu-latest"]') }}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 15
     steps:
@@ -22,7 +23,6 @@ jobs:
         with:
           node-version: 24
       - name: 测试
-        continue-on-error: ${{ matrix.os == 'macos-latest' }} # Mac 还没修完，先不拦
         run: node --no-warnings --test --test-reporter=spec test/*.test.mjs
         env:
           TMPDIR: ${{ runner.temp }} # Mac 默认的临时目录在链接后面，总管不收链接

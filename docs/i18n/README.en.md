@@ -1,0 +1,126 @@
+# AI 总管 (AI Hub)
+
+[简体中文](../../README.md) · **English** · [繁體中文](README.zh-TW.md) · [日本語](README.ja.md) · [한국어](README.ko.md) · [Español](README.es.md) · [Français](README.fr.md) · [Deutsch](README.de.md) · [Português](README.pt-BR.md) · [Русский](README.ru.md)
+
+AI Hub brings the Claude Code, Codex (GPT), and Antigravity (Gemini) command-line tools into one window. Chat with one, bring them together in a group, or compare their answers to the same question. They can also delegate work to and review each other. You can add more providers, such as DeepSeek. Windows and Linux are supported.
+
+It uses the command-line tools already installed on your computer and your own accounts. The software runs locally and has no server of its own. Each provider's command-line tool sends your messages and the files the AI needs to see directly to that provider.
+
+![Same-question comparison](../compare.jpg)
+
+The interface is currently available only in Chinese. You can use AI Hub with just one provider. Group chat, comparisons, asking another AI for help, and reviews require at least two.
+
+## What you can do
+
+- **See everything in one place**: Sessions from all three providers appear in the left sidebar, grouped by time or project. Search, pin, or drag them into sections you create, and pick up where you left off. Browsing and searching do not change the original session files. When you send another message, the provider's own command-line tool records it there.
+- **Use it alongside desktop apps**: Continue an open ChatGPT app session here and receive replies from the app. When you alternate between Claude here and in its desktop app, AI Hub fills in the turns missing on either side. To let the Claude desktop app know what you discussed here, add a hook yourself; see `server/recall.mjs` in `SPEC.md`.
+- **Roles (optional)**: Write instructions for the AI under Settings → Roles (设置 → 角色), or start with an example such as a reviewer or examiner. Choose a role when starting a session, or change it to the left of the input box mid-chat. Leave it blank to have the current provider answer. You can also just chat normally.
+- **Hand work off**: When one provider's quota runs out, pass a summary to another to continue.
+- **Group chat**: Put several providers in one session. One answers first and uses @ to call on another. You can ask another to review the answer.
+- **More than three providers**: Add Grok, Qwen, Kimi, DeepSeek, and others under Settings → Add an AI (设置 → 加一家 AI). They work the same way. For one not on the list, give [ADDING-AI.md](../../ADDING-AI.md) to your AI. It will follow the instructions to add it; review the result and click Allow (允许).
+- **Compare answers**: Send the same question to two or three providers, view their answers side by side, and choose one to continue with.
+- **See what it's doing**: Get a plain-language sentence explaining which file changed or which test ran. You can undo changes to files (Git must be installed). Other consequences of commands cannot be undone, such as deleting things outside the folder or pushing code.
+- **Side panel**: View files, code, images, web previews, and diffs, and edit directly.
+- **Status board**: See who is busy, who is waiting for you, and what failed.
+- **Between AIs**: See who delegated work to whom and the results in a separate flowchart, apart from your own sessions.
+- **Quotas and usage**: See each provider's remaining quota, reset time, and daily usage.
+- **Scheduled tasks, decision wall, memory, and rules**.
+- **Ctrl + K**: Find sessions, run commands, or just say what you want done.
+- 10 color schemes, and an expressive face for each provider.
+
+![Status board](../board.jpg)
+
+## Install
+
+### Windows
+
+You need 64-bit Windows 11 (Windows 10 has not been tested). The archive includes the runtime, so you don't need to install Node.js separately.
+
+1. Download `ai-hub-VERSION-win-x64.zip` from **Releases** on the right of this page (not Source code). **Extract the entire archive** to a permanent folder; don't double-click the executable inside the archive.
+2. Double-click `AI 总管.exe`.
+3. On first launch, AI Hub checks whether the three providers are installed. For any missing provider, follow the command on its card to install it. You can use AI Hub once one is ready.
+
+Your browser may flag the download as uncommon. Windows may show a blue “Windows protected your PC” screen when you open it, and antivirus software may also block it. The software does not have a purchased code-signing certificate, so the system does not recognize it. Once you have confirmed you downloaded it from here, click “More info” → “Run anyway”. If you are not comfortable with that, don't run the packaged version; build it yourself as described in the last section. The `.sha256` file can only check whether the download was corrupted; it cannot prove the software is safe.
+
+Do not use “Run as administrator”: the AI has the same permissions as this software.
+
+### Linux
+
+The archive includes Node.js. You don't need root, and you should not run it as root. Both 64-bit x86 and ARM are supported.
+
+```bash
+tar -xzf ai-hub-*-linux-x64.tar.gz -C ~     # Extract to ~/ai-hub; don't move it later
+~/ai-hub/ai-hub install                     # Add to the application menu and put an ai-hub command in ~/.local/bin
+~/ai-hub/ai-hub                             # Open
+```
+
+If Chrome, Chromium, Edge, or Brave is installed, AI Hub opens in a separate window. Otherwise it uses the default browser. If Chinese characters in the interface appear as boxes, your system lacks a Chinese font. On Ubuntu / Debian, run `sudo apt install fonts-noto-cjk`. Closing the window leaves the background service running; use `ai-hub stop` to stop it.
+
+- Other commands: `ai-hub status` checks status, `ai-hub autostart on` enables startup at login, and `ai-hub uninstall` uninstalls without deleting data.
+- Every change is automatically tested on Ubuntu, including an install and uninstall. Other distributions have not been tried. Logging in and chatting on a real Linux computer has not been tested yet either; please open an issue if you encounter problems.
+- There is no tray icon or system notification support; those are Windows-only.
+
+There is no Mac installer yet, and testing is not complete.
+
+### The three command-line tools
+
+| Provider | Windows | Linux | Account required |
+| --- | --- | --- | --- |
+| Claude | `winget install Anthropic.ClaudeCode` | `curl -fsSL https://claude.ai/install.sh \| bash` | Paid Claude subscription |
+| GPT | `winget install OpenAI.Codex` | `npm install -g @openai/codex` | ChatGPT account |
+| Gemini | `winget install Google.AntigravityCLI` | See the official Antigravity website | Google account |
+
+Installations made with npm are recognized too. The Windows version does not recognize installations inside WSL.
+
+- The provider's command-line tool must already work in your terminal. Each provider has its own regional and network requirements.
+- Keys and relay addresses set in environment variables (`ANTHROPIC_…`, `CODEX_…`) are not passed to the command-line tools. Please sign in with an account.
+- If no proxy environment variable is set and a program is listening on local port 7897 (the default port for Clash Verge), AI Hub uses it as a proxy. Set `HTTPS_PROXY` yourself if you don't want that.
+- If an installed tool still shows Not installed yet (还没装), click Recheck (重新检查). If that doesn't help, quit everything and reopen it.
+
+## Connect to another machine
+
+Under Settings → Other machines (设置 → 别的机器), enter `username@address` to have an AI work on another Mac or Linux machine while you watch and chat here. It uses the AI tools installed and accounts signed in on that machine, and keeps working if you close AI Hub here. (This feature was just built and has not been tested on many machines.)
+
+- You must be able to sign in to that machine with an SSH key. On a Mac, first enable Remote Login (远程登录) under System Settings → General → Sharing (系统设置 → 通用 → 共享). The software neither asks for nor stores passwords. On the first connection, you must check the fingerprint yourself in a terminal.
+- AI Hub asks first, then places a background service in `~/.ai-hub-remote` on that machine. If Node 24 is missing, it downloads the official version from nodejs.org and verifies the checksum. No administrator privileges are needed. The remote service opens no network port and is accessible only through SSH.
+- Install the command-line tools on the remote machine: use `curl -fsSL https://claude.ai/install.sh | bash` for Claude and `npm install -g @openai/codex` for GPT.
+- To uninstall, select Stop remote service (停掉那边的后台) in settings, then delete `~/.ai-hub-remote` on the remote machine.
+- Current limitations: file dragging, dictation, and system notifications are available only in the local interface; remote Windows is not supported.
+
+## Close and uninstall
+
+Windows:
+
+- Clicking × minimizes the app to the tray at the bottom right (possibly hidden under `^`). Work in progress and scheduled tasks continue. Right-click the tray icon → Quit all (全部退出) to stop it completely.
+- Startup at login is off by default. Enable it in settings or the tray menu if you want it. Scheduled tasks do not run while the computer is asleep or the software is closed.
+- **Update**: Quit all → delete the old `AI 总管` folder → extract the new version to the same location. Don't overwrite the old folder directly; that leaves old files behind. Sessions and settings are stored elsewhere and won't be lost.
+- **Uninstall**: Turn off startup at login in settings, quit everything, then delete the extracted folder.
+
+Linux: `ai-hub stop` stops the background service. To update, stop it, delete the old `~/ai-hub`, and extract the new version. To uninstall, run `ai-hub uninstall` first, then delete that folder.
+
+Your data is in `C:\Users\YOUR_USERNAME\.ai-hub` on Windows and `~/.ai-hub` on Linux (indexes, settings, drafts, and snapshots from before changes). Delete it too if you don't want to keep it. The providers' own session files are stored elsewhere.
+
+## What you should know
+
+- **In one-on-one chats, the AI directly edits files and runs commands without asking at every step.** It has the same permissions as your account and is not limited to the selected folder. Try it first in a folder with Git. Comparisons, reviews, and scheduled tasks are read-only by default; group chats can make changes just like one-on-one chats.
+- Each additional provider in a group chat, comparison, or review uses that provider's quota. Scheduled tasks use quota even when nobody is watching.
+- Group chats, comparisons, and handoffs send the same content to the providers involved. Think carefully before using company or sensitive data.
+- The interface accepts only local connections (`127.0.0.1:4777`); other web pages cannot call it, but other programs on your computer are not blocked. Keys with common patterns are masked when displayed, but not every key is guaranteed to be recognized. The local index is not encrypted.
+- The three command-line tools update quickly. If chat stops working properly, first check Self-check (自检) in the bottom left.
+- This is a personal project and is not affiliated with Anthropic, OpenAI, or Google.
+
+## Run from source
+
+Node.js 24 or newer is required. There are no other dependencies.
+
+```
+node --no-warnings server/main.mjs        # Start only the background service, then open http://127.0.0.1:4777 in a browser
+powershell -ExecutionPolicy Bypass -File launcher/build.ps1   # Build the window application using the system compiler
+powershell -ExecutionPolicy Bypass -File launcher/pack.ps1    # Package; output goes to dist
+bash launcher/linux/pack.sh "$(command -v node)"              # Package on Linux
+npm test
+```
+
+The backend is in `server/`, the web interface is in `web/` (plain JS, no build step), the Windows window application is `launcher/launcher.cs`, and the Linux launch script is `launcher/linux/ai-hub`. See `SPEC.md` and `UI-PLAN.md` for design notes.
+
+`launcher/webview2` contains Microsoft's [WebView2](https://www.nuget.org/packages/Microsoft.Web.WebView2) component, distributed under its own license. `web/katex` is [KaTeX](https://katex.org) (MIT), used to render formulas. The rest is licensed under MIT.
