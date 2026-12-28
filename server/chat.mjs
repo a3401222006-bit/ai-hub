@@ -529,7 +529,7 @@ export class Chat{
       if(native?.path){
         o.nativePath=native.path
         if(o.provider==='claude'&&!o.card&&!o.reviewId)o.repair=async()=>{
-          const runs=P(`SELECT text,answer,started_at FROM runs WHERE thread_id=? AND provider='claude'
+          const runs=P(`SELECT text,answer,started_at,ended_at FROM runs WHERE thread_id=? AND provider='claude'
             AND sent=1 AND review_id IS NULL AND started_at>=? AND coalesce(json_extract(relay,'$.hidden'),0)=0
             ORDER BY started_at DESC,rowid DESC LIMIT 20`)
             .all(o.threadId,Date.now()-7*86400000)

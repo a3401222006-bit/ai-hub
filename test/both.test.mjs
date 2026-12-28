@@ -2,6 +2,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import fs from 'node:fs'
 import path from 'node:path'
+import {spawnSync} from 'node:child_process'
 import {fileURLToPath} from 'node:url'
 import {setTimeout as sleep} from 'node:timers/promises'
 import {makeEnv,writeFile,writeLines,waitUntil} from './helper.mjs'
@@ -129,4 +130,49 @@ test('Claude 用户刚问时拦，答完就放行，补话只发给命令行',as
   assert.match(text,/用户：总管说过/)
   assert.match(text,/你：claude-ok:总管说过/)
   assert.equal(strip(text),'新问题')
+})
+
+test('桌面版发话前补上总管里新聊的，补过不重复，别人的不补',async t=>{
+  const {create,db,file}=rig(t),id=await create('claude','记住 22'),config=path.join(path.dirname(file),'cfg')
+  const native=db.prepare('SELECT native_id FROM natives WHERE thread_id=?').get(id).native_id
+  const {ended_at:end}=db.prepare('SELECT ended_at FROM runs WHERE thread_id=?').get(id),home=path.dirname(db.location())
+  const register=(startedAt,sessionId=native)=>writeFile(path.join(config,'sessions','7.json'),JSON.stringify({sessionId,startedAt}))
+  const ask=(entry='claude-desktop',hub=home)=>{
+    const r=spawnSync(process.execPath,['--no-warnings',fileURLToPath(new URL('../server/recall.mjs',import.meta.url))],{encoding:'utf8',
+      input:JSON.stringify({session_id:native,transcript_path:file}),env:{...process.env,AI_HUB_HOME:hub,CLAUDE_CONFIG_DIR:config,CLAUDE_PID:'7',CLAUDE_CODE_ENTRYPOINT:entry}})
+    assert.equal(r.status,0)
+    assert.equal(r.stderr,'')
+    return r.stdout&&JSON.parse(r.stdout).hookSpecificOutput.additionalContext
+  }
+  writeLines(file,[msg('a',null,end-9000,'早')])
+  register(end-5000)
+  const card=ask()
+  assert.match(card,/^【交接卡 · 补回对话】[^]*用户：记住 22\n你：/)
+  assert.equal(ask('sdk-cli'),'')
+  assert.equal(ask('claude-desktop',path.join(home,'没有')),'')
+  register(end-5000,'别的会话')
+  assert.equal(ask(),'')
+  register(end-5000)
+  const hook={uuid:'h',parentUuid:'a',type:'attachment',timestamp:new Date(end+5).toISOString(),attachment:{type:'hook_additional_context',content:[card]}}
+  writeLines(file,[msg('a',null,end-9000,'早'),hook,{...msg('b','h',end+6,'下一句'),entrypoint:'claude-desktop'}])
+  assert.equal(ask(),'')
+  // 总管这边也认得桌面版补过的
+  assert.deepEqual(await missing(file,db.prepare('SELECT text,answer,started_at,ended_at FROM runs WHERE thread_id=?').all(id)),[])
+})
+
+test('分叉后不管 Claude 接哪条线都补齐，桌面版说过的也算，用户改掉的不捡',async t=>{
+  const {file}=rig(t),now=Date.now(),row=(id,parent,at,text,entrypoint)=>({...msg(id,parent,at,text),entrypoint})
+  const hub=(id,parent,at,text)=>row(id,parent,at,text,'sdk-cli'),desk=(id,parent,at,text)=>row(id,parent,at,text,'claude-desktop')
+  const runs=[{started_at:now+20,ended_at:now+21,text:'三三',answer:'好'},{started_at:now,ended_at:now+1,text:'一一',answer:'好'}]
+  const base=[hub('u1',null,now,'一一'),hub('a1','u1',now+1),desk('u2','a1',now+10,'二二'),desk('a2','u2',now+11)]
+  const forked=[...base,hub('u3','a2',now+20,'三三'),{type:'last-prompt',leafUuid:'u3'},hub('a3','u3',now+21),desk('u4','a2',now+30,'四四'),desk('a4','u4',now+31)]
+  const texts=async(rows,since)=>{writeLines(file,rows);return (await missing(file,runs,since)).map(r=>r.text)}
+  assert.deepEqual(await texts(base.concat(hub('u3','a2',now+20,'三三'),{type:'last-prompt',leafUuid:'u3'},hub('a3','u3',now+21))),[])
+  assert.deepEqual(await texts(forked),['四四','三三']) // 接 u3 会缺四四，接 a4 会缺三三
+  assert.equal((await missing(file,runs))[0].answer,'好了')
+  assert.deepEqual(await texts(forked,now+5),['三三'])   // 桌面版进程一直开着：只缺总管那句
+  assert.deepEqual(await texts(forked,now+40),['四四','三三']) // 桌面版刚重开，还没说话
+  assert.deepEqual(await texts([...forked,desk('u5','u3',now+50,'五五')],now+40),['四四'])
+  // 桌面版里改掉重说：旧的那句不再捡回来
+  assert.deepEqual(await texts([...forked,desk('u5','a4',now+50,'五五'),desk('a5','u5',now+51),desk('u6','a1',now+60,'改了'),desk('a6','u6',now+61),desk('u7','a6',now+70,'七七')],now+40),['三三'])
 })

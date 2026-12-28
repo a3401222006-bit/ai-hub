@@ -47,7 +47,7 @@ export function repair(runs){
     left-=part.length
     skipped--
   }
-  return '【交接卡 · 补回对话】\n下面几轮是同一个用户在 AI 总管里和你聊的，你这边没有记录，当成已经发生过的对话。\n'+
+  return '【交接卡 · 补回对话】\n下面几轮是同一个用户在这个会话的另一个窗口里和你聊的，你这边没有记录，当成已经发生过的对话。\n'+
     (skipped>0?'前面省略了 '+skipped+' 轮。\n':'')+body+'【交接卡到此】\n\n'
 }
 function clip(s,n){

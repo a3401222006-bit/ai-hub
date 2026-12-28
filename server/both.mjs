@@ -33,36 +33,60 @@ function content(r){
   const c=r.message?.content
   return typeof c==='string'?c:c?.filter(b=>b.type==='text').map(b=>b.text).join('')??''
 }
-export async function missing(file,runs){
+// 补过前情的记录：总管发话时写在用户那句里，桌面版由钩子（recall.mjs）写成附件
+const hooked=r=>r.type==='attachment'&&r.attachment?.type==='hook_additional_context'&&[r.attachment.content].flat().some(s=>String(s).startsWith('【交接卡 · 补回对话】'))
+const when=r=>typeof r.timestamp==='number'?r.timestamp:Date.parse(r.timestamp)
+const human=r=>r.type==='user'&&!r.isMeta&&!r.isSidechain&&(!r.origin||r.origin.kind==='human')
+// 找出 Claude 接着聊时会不知道的几轮，新的在前。两边同时聊，文件里会分叉成几条线，而它重开时接哪条不一定：
+// 有时接最后一句，有时接 last-prompt 记的那句（来回切时会过时）。所以两条都查，任何一条上缺的都算。
+// since：桌面版那个进程几点开的。给了就只看它自己那条线；它还没说过话，就看它启动那一刻的文件。
+export async function missing(file,runs,since=Infinity){
   if(!file||!runs.length)return []
   try{
     const rows=new Map(),until=Math.min(...runs.map(r=>r.started_at))-60000
-    let tail,first=Infinity
+    let tail,mark,me,first=Infinity
     for await(const r of backwards(file)){
-      const at=typeof r.timestamp==='number'?r.timestamp:Date.parse(r.timestamp)
+      const at=when(r)
       if(Number.isFinite(at))first=Math.min(first,at)
+      if(r.type==='last-prompt'&&(tail||since===Infinity))mark??=r.leafUuid
       if(r.uuid){
-        if(!tail&&!r.isSidechain&&['user','assistant'].includes(r.type))tail=r.uuid
+        const said=!r.isSidechain&&['user','assistant'].includes(r.type)
+        if(said&&at<since)tail??=r.uuid
+        if(said&&at>=since&&r.entrypoint==='claude-desktop')me??=r.uuid
+        const raw=r.isSidechain?'':content(r)
         rows.set(r.uuid,{parent:r.parentUuid||r.logicalParentUuid,at,compact:r.subtype==='compact_boundary'||r.type==='compact_boundary'||r.isCompactSummary,
-          text:r.type==='user'&&!r.isMeta&&!r.isSidechain?words(strip(content(r))):'',
-          card:r.type==='user'&&/^【交接卡 · 补回对话】/.test(content(r).trimStart())?words(content(r)):''})
+          text:human(r)?strip(raw):'',said:r.type==='assistant'?raw:'',hub:r.entrypoint==='sdk-cli',
+          card:hooked(r)||r.type==='user'&&/^【交接卡 · 补回对话】/.test(raw.trimStart())})
       }
-      if(at<until)break
+      if(at<until&&(tail||me))break
     }
-    if(!tail)return []
-    const users=[];let told='' // 以前补过的那几轮写在交接卡里，不用再补
-    while(rows.has(tail)){
-      const r=rows.get(tail)
-      rows.delete(tail)
-      if(r.compact){first=Math.max(first,r.at);break}
-      if(r.text)users.push(r)
-      told+=r.card
-      tail=r.parent
+    const walk=id=>{
+      const w={ids:new Set(),users:[],told:0,first} // told：最近一次补前情的时间，那之前答完的都补过了
+      let answer='',end
+      while(rows.has(id)&&!w.ids.has(id)){
+        const r=rows.get(id)
+        w.ids.add(id)
+        if(r.compact){w.first=Math.max(first,r.at);break}
+        if(r.card)w.told=Math.max(w.told,r.at)
+        if(r.said){answer=r.said+(answer&&'\n'+answer);end??=r.at}
+        if(r.text){
+          w.users.push({id,hub:r.hub,text:r.text,words:words(r.text),answer,started_at:r.at,ended_at:end??r.at})
+          answer='';end=undefined
+        }
+        id=r.parent
+      }
+      return w
     }
-    return runs.filter(r=>{
+    const lines=[tail,mark].filter(id=>rows.has(id)).map(walk),mine=me&&walk(me)
+    const known=mine?[mine]:lines
+    // 桌面版自己又说过几句以后，不在它线上的旧话多半是用户改掉的，不再往回捡
+    const spoken=!mine||mine.users.filter(u=>u.started_at>=since).length<2?lines.flatMap(w=>w.users):[]
+    const lost=(r,has)=>known.some(w=>r.started_at>=w.first&&(r.ended_at??r.started_at)>w.told&&!has(w))
+    const seen=new Set(),turns=spoken.filter(u=>!u.hub&&!u.text.startsWith('<')&&!seen.has(u.id)&&seen.add(u.id)&&lost(u,w=>w.ids.has(u.id)))
+    return [...runs.filter(r=>{
       const s=words(r.text)
-      return s&&r.started_at>=first&&!told.includes('用户：'+s+'你：')&&!users.some(u=>Math.abs(u.at-r.started_at)<=300000&&u.text.includes(s))
-    })
+      return s&&lost(r,w=>w.users.some(u=>Math.abs(u.started_at-r.started_at)<=300000&&u.words.includes(s)))
+    }),...turns.map(({text,answer,started_at,ended_at})=>({text,answer,started_at,ended_at}))].sort((a,b)=>b.started_at-a.started_at)
   }catch{return []}
 }
 
