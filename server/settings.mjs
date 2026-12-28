@@ -59,14 +59,18 @@ function validCustom(list){
 export function validSidebar(v){
   const record=x=>x&&Object.getPrototypeOf(x)===Object.prototype
   const label=x=>typeof x==='string'&&!!x.trim()&&[...x.trim()].length<=40&&!/[\r\n\u2028\u2029]/.test(x)
-  if(!record(v)||!exact(v,{projects:{},sections:[]})||!record(v.projects)||Object.keys(v.projects).length>300)return false
+  if(!record(v)||!exact({view:null,order:null,...v},{projects:{},sections:[],view:null,order:null})||!record(v.projects)||Object.keys(v.projects).length>300)return false
   const fields={
     name:label,sort:x=>['updated','created','name'].includes(x),within:x=>[0,1,7,30].includes(x),
     top:x=>typeof x==='boolean',archived:x=>typeof x==='boolean',
     hide:x=>Array.isArray(x)&&new Set(x).size===x.length&&x.every(k=>k==='time'||k==='tags')
   }
+  const keyOk=k=>typeof k==='string'&&!['__proto__','constructor','prototype'].includes(k)&&[...k].length<=200
+  if('order' in v&&(!Array.isArray(v.order)||v.order.length>300||new Set(v.order).size!==v.order.length||!v.order.every(keyOk)))return false
+  const view={sort:fields.sort,within:fields.within,hide:fields.hide,scheduled:x=>typeof x==='boolean'}
+  if('view' in v&&(!record(v.view)||Object.entries(v.view).some(([k,x])=>!Object.hasOwn(view,k)||!view[k](x))))return false
   for(const [key,p] of Object.entries(v.projects)){
-    if(['__proto__','constructor','prototype'].includes(key)||[...key].length>200||!record(p))return false
+    if(!keyOk(key)||!record(p))return false
     if(Object.entries(p).some(([k,x])=>!Object.hasOwn(fields,k)||!fields[k](x)))return false
   }
   if(!Array.isArray(v.sections)||v.sections.length>30)return false

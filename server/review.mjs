@@ -1,3 +1,4 @@
+import {kept} from './db.mjs'
 import {uid,event} from './db.mjs'
 import {used} from './auto.mjs'
 import {HubError} from './snapshot.mjs'
@@ -370,7 +371,7 @@ export class Reviews{
       JOIN runs u ON u.rowid=(SELECT rowid FROM runs WHERE thread_id=t.id ORDER BY started_at DESC,rowid DESC LIMIT 1)
       LEFT JOIN seen s ON s.thread_id=t.id
       LEFT JOIN reviews v ON v.rowid=(SELECT rowid FROM reviews WHERE thread_id=t.id ORDER BY rowid DESC LIMIT 1)
-      WHERE t.kind!='compare' AND n.origin!='review' AND EXISTS(SELECT 1 FROM runs WHERE thread_id=t.id)`).all()){
+      WHERE ${kept} AND t.kind!='compare' AND n.origin!='review' AND EXISTS(SELECT 1 FROM runs WHERE thread_id=t.id)`).all()){
       const {threadId,title,provider}=r
       if(this.chat.active.has(threadId)||busy({status:r.review}))continue
       const current=r.updated_at>=r.ended_at

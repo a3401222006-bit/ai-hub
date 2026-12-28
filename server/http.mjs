@@ -1,3 +1,4 @@
+import {kept} from './db.mjs'
 import {projects} from './names.mjs'
 import fs from 'node:fs'
 import {builtin} from './agents.mjs'
@@ -206,7 +207,7 @@ export function api(db,chat,home,{remotes,socket,parents:parentFile=socket&&path
         route==='reviews'&&action==='resolve'?'resolve':route==='threads'&&action==='seen'?'seen':
         route==='stop-all'&&!id?'stopAll':null
       const post=req.method==='POST'&&chat&&(comparePost||reviewPost||(
-        route==='chats'&&!id?'create':route==='threads'&&['send','stop','branch','warm','group'].includes(action)?action:route==='runs'&&['undo','queue'].includes(action)?action:null))
+        route==='threads'&&id==='batch'&&!action?'batch':route==='chats'&&!id?'create':route==='threads'&&['send','stop','branch','warm','group'].includes(action)?action:route==='runs'&&['undo','queue'].includes(action)?action:null))
       const agentWrite=chat&&req.method==='POST'&&route==='agents'&&(!id&&!action||id&&['allow','key','check','remove','draw','undraw'].includes(action))
       const hostWrite=remotes&&req.method==='POST'&&route==='hosts'&&(!id&&!action||id&&['connect','disconnect','stop','remove'].includes(action))
       const settings=route==='settings'&&!id&&chat
@@ -300,6 +301,30 @@ export function api(db,chat,home,{remotes,socket,parents:parentFile=socket&&path
       if(post){
         if(!body||typeof body!=='object')return send(400)
         try{
+          if(post==='batch'){
+            const {ids,action:op}=body
+            if(!Array.isArray(ids)||!ids.length||ids.length>1000||ids.some(x=>typeof x!=='string'||!x.trim())||
+              !['archive','unarchive','pin','unpin','delete','restore'].includes(op))return send(400)
+            const done=[],skipped=[]
+            tx(db,()=>{
+              const find=P("SELECT kind FROM threads WHERE id=?"),busy=P("SELECT 1 FROM runs WHERE thread_id=? AND status='running'")
+              const sql={archive:'UPDATE threads SET archived=1 WHERE id=?',unarchive:'UPDATE threads SET archived=0 WHERE id=?',
+                pin:'UPDATE threads SET pinned=1 WHERE id=?',unpin:'UPDATE threads SET pinned=0 WHERE id=?',
+                delete:'INSERT OR IGNORE INTO trash(thread_id,at) VALUES(?,?)',restore:'DELETE FROM trash WHERE thread_id=?'}
+              const write=P(sql[op])
+              for(const key of new Set(ids)){
+                const t=find.get(key)
+                if(!t||t.kind==='compare'){skipped.push({id:key,reason:t?'compare':'not_found'});continue}
+                if(['archive','delete'].includes(op)&&(chat.active?.has(key)||chat.sending?.has(key)||chat.reviews?.jobs?.has(key)||chat.reviews?.waiting?.has(key)||busy.get(key))){
+                  skipped.push({id:key,reason:'running'});continue
+                }
+                if(write.run(...op==='delete'?[key,Date.now()]:[key]).changes){event(db,key);done.push(key)}
+                else skipped.push({id:key,reason:'unchanged'})
+              }
+            })
+            flush()
+            return send(200,{done,skipped})
+          }
           if(comparePost)return send(...chat.compares.request(id,action,body))
           if(clear){ // 话已经拿回去了，「没有发出」那行也一起收掉
             const had=claims.get(id)
@@ -399,9 +424,10 @@ export function api(db,chat,home,{remotes,socket,parents:parentFile=socket&&path
     }
     if(route==='threads'&&!id){
       const mine=q.get('mine')==='1',all=q.get('all')==='1'
-      const filter=all?(mine?" AND origin IN ('app','scheduled')":''):" AND origin='app' AND archived=0"
+      const trash=q.get('trash')==='1'
+      const filter=trash?'':all?(mine?" AND origin IN ('app','scheduled')":''):" AND origin='app' AND archived=0"
       const hide=mine?flow.dispatched():new Set()
-      return send(200,{threads:P(threadSQL+" WHERE t.kind!='compare' AND messageCount>0"+filter+' ORDER BY updatedAt DESC').all().filter(t=>!hide.has(t.id)).map(boolThread)})
+      return send(200,{threads:P(threadSQL+" WHERE "+(trash?"NOT ("+kept+")":kept)+" AND t.kind!='compare' AND messageCount>0"+filter+' ORDER BY updatedAt DESC').all().filter(t=>!hide.has(t.id)).map(boolThread)})
     }
     if(route==='threads'&&['items','export'].includes(action)){
       const format=q.get('format')
@@ -445,7 +471,7 @@ export function api(db,chat,home,{remotes,socket,parents:parentFile=socket&&path
       const param=long?'"'+term.replaceAll('"','""')+'"':'%'+term.replace(/[%_\\]/g,'\\$&')+'%'
       const results=P(`SELECT i.id itemId,i.thread_id threadId,i.ord,t.title,v.provider,v.origin,i.author,i.text,${one?'i.created_at':'max(i.created_at)'} createdAt,${one?'1':'count(*)'} hits
         FROM items i JOIN threads t ON t.id=i.thread_id JOIN natives v ON v.id=t.current_ref
-        WHERE t.kind!='compare' AND i.kind='message' AND ${where} ${q.get("mine")==="1"?"AND v.origin IN ('app','scheduled')":""}
+        WHERE ${kept} AND t.kind!='compare' AND i.kind='message' AND ${where} ${q.get("mine")==="1"?"AND v.origin IN ('app','scheduled')":""}
         ${one?'AND i.thread_id=?':'GROUP BY i.thread_id'} ORDER BY createdAt DESC LIMIT 50`).all(...one?[param,one]:[param])
       const hidden=q.get('mine')==='1'?flow.dispatched():new Set()
       for(const r of results){

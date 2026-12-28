@@ -268,6 +268,7 @@ test('interrupt 后状态是 interrupted 且新话接着跑；stop 清空排队'
 
     const beforeStop = (await app.req({ path: `/api/threads/${t2}/run` })).json()
     assert.deepStrictEqual(beforeStop.active.queued.map(q=>q.text), ['NEVER_RUN_1', 'NEVER_RUN_2'])
+    for (const action of ['delete', 'archive']) assert.deepStrictEqual((await post(app, '/api/threads/batch', { ids: [t2], action })).json(), { done: [], skipped: [{ id: t2, reason: 'running' }] })
 
     const stopRes = await post(app, `/api/threads/${t2}/stop`, {})
     assert.equal(stopRes.status, 200)

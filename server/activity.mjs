@@ -1,3 +1,4 @@
+import {kept} from './db.mjs'
 // 工作状态台：统计三家现在在忙什么、谁在等谁、谁在等你，以及刚做完和没做成的事。
 import path from 'node:path'
 import {mask} from './mask.mjs'
@@ -165,7 +166,7 @@ function groupChain(db,run){
 export function activity(db,chat,now=Date.now()){
   const P=s=>db.prepare(s)
   const threadMeta=P(`SELECT t.id,t.title,t.project,v.provider,v.origin,v.native_id nativeId,v.parent_native_id parentNativeId
-    FROM threads t LEFT JOIN natives v ON v.id=t.current_ref WHERE t.id=?`)
+    FROM threads t LEFT JOIN natives v ON v.id=t.current_ref WHERE ${kept} AND t.id=?`)
   const latestItem=P('SELECT kind,author,tool_name toolName,tool_status toolStatus,tool_input toolInput,created_at at FROM items WHERE thread_id=? ORDER BY ord DESC LIMIT 1')
   const firstUser=P("SELECT text FROM items WHERE thread_id=? AND kind='message' AND author='user' ORDER BY ord LIMIT 1")
 
@@ -258,7 +259,7 @@ export function activity(db,chat,now=Date.now()){
     t.title,t.project,n.provider,n.origin,n.native_id nativeId,n.parent_native_id parentNativeId,
     (SELECT started_at FROM turns v WHERE v.id=i.turn_id) turnStart
     FROM items i JOIN threads t ON t.id=i.thread_id JOIN natives n ON n.id=i.native_ref
-    WHERE i.kind='tool' AND i.tool_name IN (?,?) AND i.created_at>? AND i.tool_status='running'
+    WHERE ${kept} AND i.kind='tool' AND i.tool_name IN (?,?) AND i.created_at>? AND i.tool_status='running'
     AND NOT EXISTS (SELECT 1 FROM items u WHERE u.thread_id=i.thread_id AND u.ord>i.ord AND u.kind='message' AND u.author='user')
     AND NOT EXISTS (SELECT 1 FROM runs r WHERE r.rowid=(SELECT rowid FROM runs WHERE thread_id=i.thread_id ORDER BY started_at DESC,rowid DESC LIMIT 1)
       AND r.status!='running' AND r.ended_at>=i.created_at)
@@ -274,7 +275,7 @@ export function activity(db,chat,now=Date.now()){
     FROM threads t
     JOIN natives n ON n.id=t.current_ref AND n.origin!='review'
     JOIN items i ON i.rowid=(SELECT rowid FROM items WHERE thread_id=t.id ORDER BY ord DESC LIMIT 1)
-    WHERE t.kind!='compare' AND t.updated_at>?
+    WHERE ${kept} AND t.kind!='compare' AND t.updated_at>?
     AND NOT EXISTS (SELECT 1 FROM runs r WHERE r.rowid=(SELECT rowid FROM runs WHERE thread_id=t.id ORDER BY started_at DESC,rowid DESC LIMIT 1)
       AND r.status!='running' AND r.ended_at>=i.created_at)`).all(now-10*MIN)){
     if(mineIds.has(r.id))continue

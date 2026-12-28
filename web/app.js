@@ -1,4 +1,5 @@
-import { groupSections, moveThread, deleteSection, restoreSection, shiftSection, projectRows, visibleThread, changeProject } from '/sidebar.js';
+import { popup, closeMenu } from '/menu.js';
+import { mergedPrefs, projectOrder, reorder, rangeIds, groupSections, moveThread, deleteSection, restoreSection, shiftSection, projectRows, visibleThread, changeProject } from '/sidebar.js';
 import { projectName as originalName, setProjectNames, flowProjects, flowSections, flowHighlights, foldedGroups, flowGroups, hiddenSteps, noticeDelay } from '/ui.js';
 import { tool, states, canStop, clean, decodeDrafts, mergeDraft, mergeRunning, afterSend, recent, canResume, rowIndex } from '/ui.js';
 import { relativeTime, speechText, quoteText, undoMatch } from '/ui.js';
@@ -175,7 +176,14 @@ function row(t, sub, onclick, hide = []) {
   if (!hide.includes('tags') && t.tags?.length) b.append(el('span', 'tags', t.tags.map(tag => '#' + tag).join(' ')));
   const text = sub.filter(Boolean);
   if (text.length) { const s = el('small'); s.append(...text); b.append(s) }
-  b.onclick = e => e.target.closest('.row-more') ? rowMenuAt(b, e.clientX, e.clientY) : onclick();
+  b.setAttribute('aria-haspopup', 'menu');
+  b.onclick = e => {
+    if (e.target.closest('.row-more')) return rowMenuAt(b, e.clientX, e.clientY);
+    if (b.closest('#list') && (picked.size || e.ctrlKey || e.metaKey || e.shiftKey)) {
+      e.stopPropagation(); return toggleRow(t.id, e.shiftKey);
+    }
+    onclick();
+  };
   updateRow(b); return b;
 }
 const stateLabels = { running: '正在运行', needs_you: '要你定', error: '出了错', done: '还没看' };
@@ -320,13 +328,12 @@ function nameSection(section, thread) {
     editSections(sidebar => {
       if (section) return { ...sidebar, sections: sidebar.sections.map(s => s.id === id ? { ...s, name } : s) };
       const next = restoreSection(sidebar, { id, name, threads: [] }, sidebar.sections.length);
-      return thread && next !== sidebar ? moveThread(next, thread, id) : next;
+      return thread && next !== sidebar ? [thread].flat().reduce((s, tid) => moveThread(s, tid, id), next) : next;
     });
     listCache.get(id)?.node.scrollIntoView({ block: 'nearest' });
   };
   field.focus(); field.select(); field.scrollIntoView({ block: 'nearest' });
 }
-$('new-section').onclick = () => { $('filter-pop').hidePopover(); nameSection() };
 function projectButtons(node, key, title, section) {
   node.className = 'project-head';
   const add = (icon, label, run) => {
@@ -334,13 +341,13 @@ function projectButtons(node, key, title, section) {
     b.type = 'button'; b.dataset.icon = icon; b.title = label; b.setAttribute('aria-label', label);
     b.onclick = run; node.append(b); return b;
   };
-  const trigger = add('filter', title + (section ? ' 的分区菜单' : ' 的显示方式'), () => projectMenu(trigger, key, section));
+  const trigger = add('dots', title + ' 的菜单', () => groupMenu(trigger, key, section, headers.get(node.dataset.group)));
   trigger.onkeydown = e => {
     if (e.key === 'ArrowDown') { e.stopPropagation(); e.preventDefault(); trigger.click() }
   };
   trigger.setAttribute('aria-haspopup', 'menu');
-  if (!section && key) add('plus', '在这个项目里开新会话', () => newInProject(key));
-  node.oncontextmenu = e => { e.preventDefault(); trigger.click() };
+  if (!section && key !== null && key) add('plus', '在这个项目里开新会话', () => newInProject(key));
+  node.oncontextmenu = e => { e.preventDefault(); groupMenu(trigger, key, section, headers.get(node.dataset.group), e) };
 }
 function renameProject(trigger, key) {
   const head = trigger.parentNode, field = el('input'), hint = el('span', '', '只改这里的显示，不动文件夹');
@@ -360,106 +367,104 @@ function renameProject(trigger, key) {
   field.onblur = () => { field.remove(); hint.remove(); head.classList.remove('editing') };
   field.focus(); field.select();
 }
-function projectMenu(trigger, key, section, thread) {
-  const menu = el('div', 'project-menu'), head = trigger.parentNode;
-  menu.popover = 'auto'; menu.setAttribute('role', 'menu'); document.body.append(menu);
-  const prefs = prefsFor(key), rect = trigger.getBoundingClientRect();
-  let back;
-  const close = () => { menu.hidePopover(); trigger.focus({ preventScroll: true }) };
-  const save = change => { close(); editProject(key, change) };
-  const items = () => [...menu.querySelectorAll('button:enabled')];
-  function item(label, run, value = '', disabled = false) {
-    const b = el('button', '', label);
-    b.type = 'button'; b.disabled = disabled; b.setAttribute('role', 'menuitem');
-    if (value) b.append(el('small', '', value));
-    b.onclick = run; menu.append(b); return b;
+const viewPrefs = () => settings.sidebar?.view || {};
+let special = '', tagsAvailable = [], projectKeys = [], showEvery = false;
+const picked = new Set(), headers = new Map();
+let anchor;
+function setView(values) {
+  editSections(sidebar => {
+    const next = { ...sidebar }, view = { ...sidebar.view, ...values };
+    for (const k of Object.keys(view)) if (!view[k] || view[k] === 'updated' || Array.isArray(view[k]) && !view[k].length) delete view[k];
+    if (Object.keys(view).length) next.view = view; else delete next.view;
+    return next;
+  });
+}
+function resetList(reset) {
+  if (reset) {
+    removeLocal('groupBy:' + S.filter);
+    editSections(({ view, ...rest }) => rest);
+  } else {
+    S.filter = ''; onlyProject = null;
+    for (const bucket of [rawFolds, dates, folded, sectionFolds]) bucket.clear();
+    setView({ within: 0 });
   }
-  function place(i) {
-    menu.style.left = Math.max(0, Math.min(rect.left, innerWidth - menu.offsetWidth)) + 'px';
-    menu.style.top = Math.max(0, Math.min(rect.bottom, innerHeight - menu.offsetHeight)) + 'px';
-    items()[i]?.focus();
-  }
-  function branch(label, value, fill) {
-    const b = item(label, () => {
-      const index = items().indexOf(b); menu.replaceChildren();
-      back = () => main(index);
-      item('‹ ' + label, back); fill(); place(1);
-    }, value + '  ›');
-    b.setAttribute('aria-haspopup', 'menu');
-  }
-  function choices(label, current, pairs, run) {
-    branch(label, pairs.find(([v]) => v === current)[1], () => {
-      for (const [v, text] of pairs) item(text, () => run(v), v === current ? '✓' : '');
-    });
-  }
-  function main(i) {
-    menu.replaceChildren(); back = null;
-    if (thread) {
-      const current = sections().find(s => s.threads.includes(thread));
-      for (const s of sections()) item(s.name, () => { close(); moveTo(thread, s.id) }, current === s ? '✓' : '');
-      item('新建分区…', () => { close(); nameSection(null, thread) });
-      if (current) item('移出分区', () => { close(); moveTo(thread, null) });
-      return place(i);
-    }
-    if (section) {
-      const index = sections().findIndex(s => s.id === section.id);
-      const shift = step => { close(); editSections(sidebar => shiftSection(sidebar, section.id, step)) };
-      item('改名', () => { close(); nameSection(section) });
-      item('上移', () => shift(-1), '', index <= 0);
-      item('下移', () => shift(1), '', index === sections().length - 1);
-      menu.append(el('hr'));
-      item('删除分区', () => {
-        close();
-        const saved = sections()[index];
-        editSections(sidebar => deleteSection(sidebar, section.id));
-        notify('已删除分区', { label: '撤销', action: () => {
-          if (sections().length >= 30) return notify('最多建 30 个分区。');
-          editSections(sidebar => restoreSection(sidebar, saved, index));
-        } });
-      });
-      return place(i);
-    }
-    choices('分组依据', mode(), [['project', '项目'], ['time', '时间']], v => {
-      close(); storeLocal('groupBy:' + S.filter, v); renderList(); $('group-by').focus();
-    });
-    choices('排序方式', prefs.sort || 'updated', [['updated', '最近更新'], ['created', '创建时间'], ['name', '名称']], v => save(p => { p.sort = v }));
-    choices('最近活动', prefs.within || 0, [[0, '全部时间'], [1, '今天'], [7, '近 7 天'], [30, '近 30 天']], v => save(p => { p.within = v }));
-    branch('显示', '', () => {
-      for (const [part, text] of [['time', '时间'], ['tags', '标签'], ['archived', '已归档']]) {
-        const checked = part === 'archived' ? !!prefs.archived : !prefs.hide?.includes(part);
-        const b = item(text, () => save(p => {
-          if (part === 'archived') p.archived = !p.archived;
-          else p.hide = p.hide?.includes(part) ? p.hide.filter(x => x !== part) : [...(p.hide || []), part];
-        }), checked ? '✓' : '');
-        b.setAttribute('role', 'menuitemcheckbox'); b.setAttribute('aria-checked', String(checked));
-      }
-    });
-    menu.append(el('hr'));
-    item('改名', () => { close(); renameProject(trigger, key) });
-    item(prefs.top ? '取消排到最前' : '排到最前', () => save(p => { p.top = !p.top }));
-    menu.append(el('hr'));
-    item('恢复默认', () => save(null), '', !Object.keys(prefs).length);
-    item('新建分区', () => { close(); nameSection() });
-    item(onlyProject === key ? '看全部项目' : '只看这个项目', () => {
-      close(); onlyProject = onlyProject === key ? null : key; filterNow(); renderList();
-    });
-    place(i);
-  }
-  menu.onkeydown = e => {
-    const buttons = items(), at = buttons.indexOf(e.target);
-    e.stopPropagation();
-    if (e.key === 'Escape') close();
-    else if (e.key === 'ArrowLeft' && thread) { close(); rowMenuAt(trigger); rowMenu.querySelector('[data-key=m]').focus() }
-    else if (e.key === 'ArrowLeft') back ? back() : close();
-    else if (e.key === 'ArrowRight') { if (e.target.hasAttribute('aria-haspopup')) e.target.click() }
-    else if (['ArrowDown', 'ArrowUp', 'Tab'].includes(e.key)) buttons.at((at + (e.key === 'ArrowUp' || e.shiftKey ? -1 : 1)) % buttons.length).focus();
-    else return;
-    e.preventDefault();
+  S.tag = ''; special = ''; showEvery = !reset; renderFilters(); loadThreads();
+}
+function switchList(value) {
+  special = value; S.filter = S.tag = ''; onlyProject = null;
+  selectRows([]); renderFilters(); loadThreads();
+}
+function displayOptions(key) {
+  const local = key !== undefined, p = local ? prefsFor(key) : viewPrefs();
+  const save = values => local ? editProject(key, x => Object.assign(x, values)) : setView(values);
+  const choices = (label, field, pairs) => {
+    const current = p[field] || pairs[0][0];
+    return [label, pairs.map(([v, text]) => [text, () => save({ [field]: v }), v === current ? '✓' : '']), pairs.find(([v]) => v === current)[1]];
   };
-  menu.ontoggle = () => {
-    if (!menu.matches(':popover-open')) { head.classList.remove('menu-open'); menu.remove() }
+  const hide = p.hide || [];
+  const parts = [['time', '时间'], ['tags', '标签']].map(([k, label]) => [
+    (local ? '显示' : '') + label, () => save({ hide: hide.includes(k) ? hide.filter(x => x !== k) : [...hide, k] }), hide.includes(k) ? '' : '✓'
+  ]);
+  if (!local) parts.push(['定时会话', () => save({ scheduled: !p.scheduled }), p.scheduled ? '✓' : '']);
+  return [
+    choices('排序方式', 'sort', [['updated','最近更新'],['created','创建时间'],['name','名称']]),
+    choices('最近活动', 'within', [[0,'全部时间'],[1,'今天'],[7,'近 7 天'],[30,'近 30 天']]),
+    ...local ? [...parts, ['和列表一样', () => editProject(key, x => {
+      delete x.sort; delete x.within; delete x.hide; delete x.archived;
+    })]] : [['显示', parts]]
+  ];
+}
+$('filter-btn').onclick = () => {
+  const modes = [['project','项目'],['time','时间']];
+  popup($('filter-btn'), [
+    ['分组依据', modes.map(([k, text]) => [text, () => { storeLocal('groupBy:' + S.filter, k); renderList() }, mode() === k ? '✓' : '']), modes.find(([k]) => k === mode())[1]],
+    ...displayOptions(),
+    ...tagsAvailable.length ? [['标签', ['', ...tagsAvailable].map(tag => [tag || '全部', () => { S.tag = tag; filterNow(); renderList() }, S.tag === tag ? '✓' : '']), S.tag || '全部']] : [],
+    null, ['新建分区', () => nameSection()], null,
+    ['恢复默认', () => resetList(true), '', !S.tag && !Object.keys(viewPrefs()).length && mode() === groupMode(S.filter, '')],
+    ['查看全部', () => resetList(false)], ['查看已归档', () => switchList('archive')], ['最近删除', () => switchList('trash')],
+    ...special === 'trash' ? [['全部恢复', () => batch(S.threads.map(t => t.id), 'restore'), '', !S.threads.length]] : []
+  ]);
+};
+function groupMenu(trigger, key, section, record, e) {
+  const { ids, rows } = record;
+  const entries = [], project = !section && key !== null;
+  const targets = rows.filter(t => !t.members && !t.archived && inLens(t)).map(t => t.id);
+  const shift = step => editSections(sidebar => reorder(sidebar, projectKeys, key, step));
+  if (section) {
+    const i = sections().findIndex(s => s.id === section.id), saved = sections()[i];
+    const move = step => editSections(sidebar => shiftSection(sidebar, section.id, step));
+    entries.push(['改名', () => nameSection(saved)], ['上移', () => move(-1), '', i <= 0], ['下移', () => move(1), '', i === sections().length - 1]);
+  } else if (project) {
+    const i = projectKeys.indexOf(key);
+    if (key) entries.push(['新会话', () => newInProject(key), originalName(key)]);
+    entries.push(['改名', () => renameProject(trigger, key)], null, ['上移', () => shift(-1), '', i <= 0],
+      ['下移', () => shift(1), '', i === projectKeys.length - 1], ['排到最前', () => shift(-i), '', i <= 0]);
+    if (settings.sidebar?.order?.length) entries.push(['恢复自动排序', () => shift(null)]);
+    entries.push(null);
+  }
+  entries.push(['全选', () => { record.expand(); selectRows(ids) }, '', !ids.length]);
+  if (project) entries.push([onlyProject === key ? '看全部项目' : '只看这个项目', () => {
+    onlyProject = onlyProject === key ? null : key; filterNow(); renderList();
+  }], ['这个项目的显示', displayOptions(key)]);
+  const fold = on => {
+    for (const r of headers.values()) {
+      if (on) r.bucket.add(r.foldKey); else r.bucket.delete(r.foldKey);
+      storeLocal(r.storage, JSON.stringify([...r.bucket]));
+    }
+    renderList();
   };
-  head.classList.add('menu-open'); menu.showPopover({ source: trigger }); main(0);
+  entries.push(['全部折叠', () => fold(true)], ['全部展开', () => fold(false)]);
+  if ((project || section) && !special) {
+    entries.push(null, ['全部归档（' + targets.length + '）', () => batch(targets, 'archive'), '', !targets.length]);
+    if (project) entries.push(['全部删除（' + targets.length + '）', () => batch(targets, 'delete'), '', !targets.length, '', '', true]);
+  }
+  if (section) entries.push(['删除分区', () => {
+    const index = sections().findIndex(s => s.id === section.id), saved = sections()[index];
+    editSections(sidebar => deleteSection(sidebar, section.id));
+    notify('已删除分区', { label: '撤销', action: () => editSections(sidebar => restoreSection(sidebar, saved, index)) });
+  }, '', false, '', '', true]);
+  popup(trigger, entries, e?.clientX, e?.clientY);
 }
 function foldButton(title, count, closed, toggle) {
   const b = el('button', 'fold');
@@ -488,8 +493,8 @@ function renderList() {
     }
     if (S.loaded && !S.scanning && allRows.length) storeLocal('foldedRaw', JSON.stringify([...rawFolds]));
   }
-  const { groups: custom, rest } = groupSections(shown, sections());
-  const owners = new Map(sections().map(s => [custom.get(s.id), s]));
+  const { groups: custom, rest } = groupSections(shown, special ? [] : sections());
+  const owners = new Map((special ? [] : sections()).map(s => [custom.get(s.id), s]));
   for (const rows of custom.values()) {
     if (rows.length || !(S.tag || S.filter || onlyProject !== null)) groups.set(rows, rows);
   }
@@ -498,17 +503,23 @@ function renderList() {
     if (!groups.has(k)) groups.set(k, []);
     groups.get(k).push(t);
   }
-  const rank = k => k === null ? 3 : Array.isArray(k) ? 2 : Number(!byTime && !!prefsFor(k).top);
+  headers.clear();
+  projectKeys = projectOrder(settings.sidebar || { projects: {} }, [...groups.keys()].filter(k => !byTime && typeof k === 'string'));
+  const rank = k => k === null ? 302 : Array.isArray(k) ? 301 : byTime ? 0 : projectKeys.length - projectKeys.indexOf(k);
   for (const k of [...groups.keys()].sort((a, b) => rank(b) - rank(a))) {
     const section = owners.get(k);
     const dated = !section && byTime && k !== null, project = !section && !byTime && k !== null;
-    const title = section ? section.name : project ? projectName(k) : k ?? '置顶', prefs = project ? prefsFor(k) : {};
-    const rows = groups.get(k), ids = rows.map(t => t.id), expanded = expandedProjects.has(k);
-    const { visible, count, more } = project ? projectRows(rows, prefs, now, expanded, important) : { visible: rows, count: ids.length };
+    const title = section ? section.name : project ? projectName(k) : k ?? '置顶', prefs = special ? {} : project ? mergedPrefs(settings.sidebar || { projects: {} }, k) : viewPrefs();
+    const rows = groups.get(k), ids = rows.map(t => t.id), expanded = expandedProjects.has(k) || showEvery || !!special;
+    const { visible, count, more } = projectRows(rows, prefs, now, !project || expanded, important);
+    if (!section && !count) continue;
     const label = count === ids.length ? count : count + '/' + ids.length;
     const key = section ? section.id : project ? 'p:' + k : 'h:' + title;
     const foldKey = section ? section.id : project ? k : title;
     const bucket = section ? sectionFolds : project ? rawFolds : dated ? dates : folded, closed = bucket.has(foldKey);
+    headers.set(key, { rows, bucket, foldKey, ids: projectRows(rows, prefs, now, true).visible.map(t => t.id),
+      storage: section ? 'foldedSections' : project ? 'foldedRaw' : dated ? 'foldedDates' : 'folded',
+      expand: () => { bucket.delete(foldKey); if (project) expandedProjects.add(k); renderList() } });
     const update = c => {
       c.ids = ids;
       c.button.setAttribute('aria-expanded', String(!closed));
@@ -521,7 +532,7 @@ function renderList() {
         storeLocal(section ? 'foldedSections' : project ? 'foldedRaw' : dated ? 'foldedDates' : 'folded', JSON.stringify([...bucket])); renderList();
       });
       const node = el('h2'); node.append(button);
-      if (section || project) projectButtons(node, section ? section.id : k, title, section);
+      node.dataset.group = key; projectButtons(node, section ? section.id : project ? k : null, title, section);
       if (section) node.classList.add('section-head');
       const record = { node, button, ids }; update(record); return record;
     } });
@@ -536,7 +547,7 @@ function renderList() {
       }
       entries.push({ key: 'r:' + t.id, sig: [projectName(t.project), hide, t.title, t.provider, NAME[t.provider], t.grp?.members?.map(id => [id, NAME[id]]), t.tags, t.origin, t.archived, t.updatedAt, shortTime(t.updatedAt)].join('\0'), make: () => ({ node: row(t, [[t.grp && t.grp.members.map(id => NAME[id] || id).join(' / '), t.origin === 'scheduled' && '定时', t.archived && '已归档'].filter(Boolean).join(' · ')], () => open(t.id), hide) }) });
     }
-    if (more) entries.push({ key: 'more:' + k, sig: [expanded, count].join(), make: () => {
+    if (project && more && !special) entries.push({ key: 'more:' + k, sig: [expanded, count].join(), make: () => {
       const node = el('button', 'project-more', expanded ? '收起' : '查看全部（' + count + '）');
       node.onclick = () => { if (expanded) expandedProjects.delete(k); else expandedProjects.add(k); renderList() };
       return { node };
@@ -546,6 +557,7 @@ function renderList() {
   if (sectionInput) entries.unshift({ key: 'new-section', sig: '', make: () => ({ node: sectionInput }) });
   const focus = list.contains(document.activeElement) && document.activeElement;
   reconcile(list, entries, listCache);
+  refreshSelection();
   let target;
   for (const entry of entries) {
     const { node } = listCache.get(entry.key);
@@ -621,17 +633,15 @@ function renderFilters() {
 }
 // 筛着的时候要一直看得见，免得以为会话丢了
 function filterNow() {
-  const said = [onlyProject !== null && '只看 ' + projectName(onlyProject), S.tag && '#' + S.tag, $('all').checked && '含定时和已归档'].filter(Boolean);
+  $('filter-now').querySelector('button').textContent = special ? '返回' : '清除';
+  const said = [special === 'trash' ? '最近删除' : special ? '已归档' : '', onlyProject !== null && '只看 ' + projectName(onlyProject), S.tag && '#' + S.tag, viewPrefs().within && '近 ' + viewPrefs().within + ' 天'].filter(Boolean);
   $('filter-now').hidden = !said.length;
   $('filter-now').firstElementChild.textContent = said.join(' · ');
   $('filter-btn').classList.toggle('on', !!said.length);
 }
-$('filter-now').lastElementChild.onclick = () => {
-  const all = $('all').checked;
-  onlyProject = null; S.tag = ''; $('all').checked = false;
-  renderFilters();
-  for (const b of $('tag-filter').children) b.setAttribute('aria-pressed', 'false');
-  if (all) loadThreads(); else renderList();
+$('filter-now').querySelector('button').onclick = () => {
+  if (special) return switchList('');
+  onlyProject = null; S.tag = ''; setView({ within: 0 }); filterNow(); renderList();
 };
 function matches(t) {
   return (onlyProject === null || (t.project || '') === onlyProject) && inLens(t) && (!S.tag || t.tags?.includes(S.tag));
@@ -669,34 +679,20 @@ function newFromSide(who = S.filter) {
 let listVersion = 0;
 async function loadThreads() {
   const version = ++listVersion;
-  const all = $('all').checked, include = all || Object.values(settings.sidebar?.projects || {}).some(p => p.archived);
   const [{ threads: fetched }, { compares }] = await Promise.all([
-    api('/api/threads?mine=1&all=' + (include ? 1 : 0)), api('/api/compares')
+    api('/api/threads?mine=1&all=1' + (special === 'trash' ? '&trash=1' : '')), api('/api/compares')
   ]);
   if (version !== listVersion) return;
-  const threads = fetched.filter(t => visibleThread(t, all, prefsFor(t.project || '')));
-  comparisons = compares; S.threads = threads; updateMarks();
+  if (!special && S.cur && S.threads.some(t => t.id === S.cur) && !fetched.some(t => t.id === S.cur)) welcomeAfterDelete();
+  const threads = fetched.filter(t => special === 'trash' || (special === 'archive' ? t.archived : visibleThread(t, false, { scheduled: !!viewPrefs().scheduled })));
+  comparisons = special ? [] : compares; S.threads = threads; updateMarks();
   renderFilters(); S.loaded = true; renderWelcome();
-  if (!threads.length && !readLocal('arrived') && !document.querySelector('dialog[open]')) arrive.show(); // 头一回打开
+  if (!special && !threads.length && !readLocal('arrived') && !document.querySelector('dialog[open]')) arrive.show(); // 头一回打开
   const counts = new Map();
   for (const t of threads) for (const tag of t.tags) counts.set(tag, (counts.get(tag) || 0) + 1);
-  const top = [...counts.keys()].sort((a, b) => counts.get(b) - counts.get(a)).slice(0, 12);
+  const top = [...counts.keys()].sort((a, b) => counts.get(b) - counts.get(a));
   if (!top.includes(S.tag)) { S.tag = ''; filterNow() }
-  const group = $('tag-filter');
-  $('tag-box').hidden = !top.length;
-  const focused = group.contains(document.activeElement) && document.activeElement.textContent;
-  group.replaceChildren();
-  for (const tag of top) {
-    const b = el('button', '', tag);
-    b.setAttribute('aria-pressed', String(tag === S.tag));
-    b.onclick = () => {
-      S.tag = S.tag === tag ? '' : tag;
-      for (const button of group.children) button.setAttribute('aria-pressed', String(button.textContent === S.tag));
-      filterNow(); renderList();
-    };
-    group.append(b);
-    if (focused === tag) b.focus();
-  }
+  tagsAvailable = top;
   renderList();
 }
 
@@ -3076,13 +3072,10 @@ $('export').onclick = () => {
 
 document.addEventListener('keydown', e => {
   if (e.isComposing || e.keyCode === 229 || e.defaultPrevented || document.querySelector('dialog[open]')) return;
-  const menu = [actions, rowMenu].find(m => m.matches(':popover-open'));
+  if (e.key === 'Escape' && picked.size) { e.preventDefault(); return selectRows([]) }
+  const menu = actions.matches(':popover-open') && actions;
   if (menu) {
-    if (e.key === 'Escape') { e.preventDefault(); menu.hidePopover(); (menu === actions ? moreBtn : rowMenu.back).focus() }
-    if (menu === rowMenu && !e.ctrlKey && !e.metaKey && !e.altKey && !e.repeat) {
-      const hit = menu.querySelector(`[data-key="${CSS.escape(e.key.toLowerCase())}"]`);
-      if (hit) { e.preventDefault(); return hit.click() }
-    }
+    if (e.key === 'Escape') { e.preventDefault(); menu.hidePopover(); moreBtn.focus() }
     if (!e.altKey && ['ArrowUp', 'ArrowDown'].includes(e.key)) {
       e.preventDefault();
       const items = [...menu.querySelectorAll('button:not([hidden])')];
@@ -3177,10 +3170,10 @@ const sideNow = () => Number(readLocal('side-width')) || SIDE.plain;
 }
 midWin.onchange = sideMode; sideMode();
 document.addEventListener('pointerdown', e => {
-  if (document.body.classList.contains('side-over') && !e.target.closest('#side,#row-menu,dialog,[popover]')) showSide(false);
+  if (document.body.classList.contains('side-over') && !e.target.closest('#side,dialog,[popover]')) showSide(false);
 });
 $('side').addEventListener('click', e => {
-  if (document.body.classList.contains('side-over') && e.target.closest('.row,#nav button,#newchat,#pal-btn,#settings-btn,#health-link,#busy-go') && !e.target.closest('.row-more')) showSide(false);
+  if (document.body.classList.contains('side-over') && e.target.closest('.row,#nav button,#newchat,#pal-btn,#settings-btn,#health-link,#busy-go') && !picked.size && !e.ctrlKey && !e.metaKey && !e.shiftKey && !e.target.closest('.row-more')) showSide(false);
 });
 $('busy-go').onclick = () => board.show();
 $('pal-btn').onclick = () => palette.show();
@@ -3315,52 +3308,156 @@ dragList.ondrop = e => {
   e.preventDefault();
   const target = hoverHead.dataset.drop, id = dragging;
   dragList.ondragend();
-  moveTo(id, target || null);
+  moveMany(picked.has(id) ? [...picked] : [id], target || null);
 };
-const rowMenu = $('row-menu');
 const viaHead = button => async id => { await open(id); if (S.cur === id && S.thread) $(button).click() };
+const visibleIds = () => [...$('list').querySelectorAll('.row[data-id]')].map(b => b.dataset.id);
+function refreshSelection() {
+  const seen = new Set();
+  for (const b of $('list').querySelectorAll('.row[data-id]')) {
+    const id = b.dataset.id;
+    seen.add(id); b.classList.toggle('chosen', picked.has(id)); b.setAttribute('aria-pressed', String(picked.has(id)));
+  }
+  for (const id of picked) if (!seen.has(id)) picked.delete(id);
+  const bar = $('selection');
+  bar.hidden = !picked.size; bar.firstElementChild.textContent = '已选 ' + picked.size;
+  const [archive, move, del] = bar.querySelectorAll('button');
+  archive.hidden = del.hidden = special === 'trash';
+  archive.onclick = () => batch([...picked], special ? 'unarchive' : 'archive');
+  archive.setAttribute('aria-label', special ? '取消归档' : '归档');
+  move.onclick = () => popup(move, destinations([...picked]));
+  del.onclick = () => batch([...picked], 'delete');
+  bar.lastElementChild.onclick = () => selectRows([]);
+}
+function selectRows(ids) {
+  picked.clear(); for (const id of ids) picked.add(id);
+  anchor = ids.at(-1); refreshSelection();
+}
+function toggleRow(id, range) {
+  if (range) for (const k of rangeIds(visibleIds(), anchor, id)) picked.add(k);
+  else {
+    if (picked.has(id)) picked.delete(id); else picked.add(id);
+    anchor = id;
+  }
+  refreshSelection();
+}
+function moveMany(ids, target) {
+  const dest = sections().find(s => s.id === target);
+  if (dest && new Set([...dest.threads, ...ids]).size > 1000) return notify('这个分区最多放 1000 条。');
+  editSections(sidebar => ids.reduce((s, id) => moveThread(s, id, target), sidebar));
+  selectRows([]);
+}
+function destinations(ids) {
+  const rows = sections().map(s => [s.name, () => moveMany(ids, s.id), ids.every(id => s.threads.includes(id)) ? '✓' : '']);
+  rows.push(['新建分区', () => nameSection(null, ids), '', ids.length > 1000]);
+  if (sections().some(s => s.threads.some(id => ids.includes(id)))) rows.push(['移出分区', () => moveMany(ids, null)]);
+  return rows;
+}
+function confirmDelete(n) {
+  return new Promise(resolve => {
+    const d = el('dialog', 'ask'), foot = el('div'), title = el('h2', '', '删除 ' + n + ' 个会话？'), cancel = el('button', '', '取消'), del = el('button', '', '删除');
+    d.setAttribute('aria-label', title.textContent); del.className = 'danger'; foot.append(cancel, del);
+    d.append(title, el('p', '', '只从 AI 总管里删，Claude、ChatGPT、Gemini 应用里的原会话还在。之后能在「最近删除」里恢复。'), foot);
+    cancel.onclick = () => d.close(); del.onclick = () => d.close('delete');
+    d.onclose = () => { d.remove(); resolve(d.returnValue === 'delete') };
+    document.body.append(d); d.showModal();
+  });
+}
+async function batch(ids, action) {
+  if (!ids.length || action === 'delete' && !await confirmDelete(ids.length)) return;
+  const done = [], skipped = [];
+  try {
+    for (let i = 0; i < ids.length; i += 1000) {
+      const r = await api('/api/threads/batch', { ids: ids.slice(i, i + 1000), action }, 'POST');
+      done.push(...r.done); skipped.push(...r.skipped);
+    }
+  } catch (e) { notify(e.message); if (!done.length) return }
+  selectRows([]);
+  if (action === 'delete' && done.includes(S.cur)) welcomeAfterDelete();
+  const labels = { archive:'已归档', unarchive:'已取消归档', delete:'已删除', restore:'已恢复', pin:'已置顶', unpin:'已取消置顶' };
+  const undo = { archive:'unarchive', delete:'restore' }[action];
+  const why = [...new Set(skipped.map(s => ({ running:'运行或排队中', compare:'同题对比', not_found:'找不到会话' }[s.reason] || '已处理')))];
+  notify(labels[action] + ' ' + done.length + ' 个' + (why.length ? '，跳过 ' + skipped.length + ' 个（' + why.join('、') + '）' : ''),
+    done.length && undo ? { label: '撤销', action: () => batch(done, undo), ms: 8000 } : {});
+  loadThreads(); lazyInbox();
+}
+function welcomeAfterDelete() {
+  if (!enterFlows('compare')) return;
+  leaveFlows(); document.body.classList.remove('reading'); renderHead(); renderList(); renderWelcome();
+}
+function renameRow(node, t) {
+  const title = node.querySelector('.t-name'), input = el('input');
+  input.value = t.title || ''; input.setAttribute('aria-label', '会话名');
+  title.hidden = true; title.after(input);
+  input.onclick = e => e.stopPropagation();
+  input.onkeyup = e => { if (e.key === ' ') e.preventDefault() }; // 输入框在按钮里，不拦的话打空格等于点开会话
+  const done = input.onblur = () => { input.onblur = null; input.remove(); title.hidden = false };
+  input.onkeydown = e => {
+    e.stopPropagation();
+    if (e.isComposing || !['Escape','Enter'].includes(e.key)) return;
+    e.preventDefault(); const value = input.value.trim();
+    done(); node.focus();
+    if (e.key === 'Enter' && value) patch({ title: value }, t.id);
+  };
+  input.select();
+}
+async function copyPart(t, part) {
+  try {
+    const path = '/api/threads/' + t.id;
+    let text = t[part];
+    if (part === 'md') {
+      const res = await fetch(path + '/export?format=md', { headers: { 'x-ai-hub': '1' } });
+      if (!res.ok) throw Error();
+      text = await res.text();
+    }
+    if (part === 'answer') {
+      let before = '';
+      do {
+        const r = await api(path + '/items?limit=300' + before);
+        text = r.items.findLast(i => i.kind === 'message' && i.author !== 'user' && i.text)?.text;
+        before = r.hasOlder && r.items.length ? '&before=' + r.items[0].ord : '';
+      } while (!text && before);
+    }
+    if (!text) return notify('没有可复制的内容。');
+    await navigator.clipboard.writeText(text); notify('已复制');
+  } catch { notify('复制失败，请再试一次。') }
+}
 $('list').oncontextmenu = e => {
   const node = e.target.closest('.row'); if (!node) return;
-  e.preventDefault();
-  rowMenuAt(node, e.clientX, e.clientY);
+  e.preventDefault(); rowMenuAt(node, e.clientX, e.clientY);
 };
-function rowMenuAt(node, cx, cy) {
-  const id = node.dataset.id, t = S.threads.find(x => x.id === id);
-  const entries = node.dataset.compare ? [['打开对比', 'O', 'compare', () => compare.show(id)]] : [
-    t && [t.pinned ? '取消置顶' : '置顶', 'P', t.pinned ? 'pinned' : 'pin', () => patch({ pinned: !t.pinned }, id)],
-    marks.get(id) !== 'running' && (unread.has(id) ? ['标记为已读', 'U', 'check', () => setUnread(id, false)] : ['标记为未读', 'U', 'unread', () => setUnread(id, true)]),
-    ['改名', 'R', 'edit', viaHead('rename')],
-    ['标签', 'T', 'tag', viaHead('tags')],
-    null,
-    ['另开会话', 'F', 'fork', viaHead('another')],
-    ['导出', 'E', 'export', viaHead('export')],
-    t && null,
-    t && [t.archived ? '取消归档' : '归档', 'A', 'archive', () => archive(t)]
-  ];
-  entries.splice(node.dataset.compare ? 1 : 4, 0, ['移到分区 ▸', 'M', 'tag', () => projectMenu(node, '', null, id)]);
-  rowMenu.replaceChildren(...entries.filter(x => x !== undefined && x !== false).map(x => {
-    if (!x) return el('hr');
-    const b = el('button', '', x[0]);
-    b.type = 'button'; b.setAttribute('role', 'menuitem'); b.dataset.key = x[1].toLowerCase(); b.dataset.icon = x[2];
-    b.append(el('kbd', '', x[1]));
-    if (x[1] === 'M') {
-      b.setAttribute('aria-haspopup', 'menu');
-      b.onkeydown = e => { if (e.key === 'ArrowRight') { e.preventDefault(); b.click() } };
-    }
-    b.onclick = () => { rowMenu.hidePopover(); x[3](id) };
-    return b;
-  }));
-  rowMenu.back = node;
-  rowMenu.showPopover();
-  // 键盘唤出时没有鼠标位置，贴着这一行
-  const at = node.getBoundingClientRect(), x = cx || at.left + 20, y = cy || at.bottom;
-  rowMenu.style.left = Math.max(4, Math.min(x, innerWidth - rowMenu.offsetWidth - 4)) + 'px';
-  rowMenu.style.top = Math.max(4, Math.min(y, innerHeight - rowMenu.offsetHeight - 4)) + 'px';
-  rowMenu.querySelector('button').focus();
-  document.querySelector('.row.menu-on')?.classList.remove('menu-on'); node.classList.add('menu-on');
+$('list').addEventListener('keydown', e => {
+  const node = e.target.closest('.row');
+  if (!node || e.target.matches('input')) return;
+  if (e.key === 'Delete' && special !== 'trash') {
+    e.preventDefault(); if (!e.repeat) batch(picked.has(node.dataset.id) ? [...picked] : [node.dataset.id], 'delete');
+  } else if (e.key === 'ContextMenu' || e.shiftKey && e.key === 'F10') { e.preventDefault(); rowMenuAt(node) }
+});
+$('side-scroll').addEventListener('scroll', closeMenu);
+function rowMenuAt(node, x, y) {
+  const id = node.dataset.id, t = S.threads.find(a => a.id === id), multi = picked.has(id), ids = multi ? [...picked] : [id];
+  const move = ['移到分区', destinations(ids), '', false, 'M', 'folder'];
+  const openRow = ['打开', () => node.click(), '', false, 'O', 'compare'];
+  if (special === 'trash') return popup(node, [['恢复', () => batch(ids, 'restore')], ['全部恢复', () => batch(S.threads.map(a => a.id), 'restore')]], x, y);
+  if (!multi && node.dataset.compare) return popup(node, [openRow, move], x, y);
+  if (!multi && !t) return;
+  const rows = [], pinned = multi ? ids.every(k => S.threads.find(a => a.id === k)?.pinned) : t.pinned;
+  rows.push([pinned ? '取消置顶' : '置顶', () => batch(ids, pinned ? 'unpin' : 'pin'), '', false, 'P', pinned ? 'pinned' : 'pin']);
+  if (!multi) rows.push(['改名', () => renameRow(node, t), '', false, 'R', 'edit'], ['标签', () => viaHead('tags')(id), '', false, 'T', 'tag'],
+    ['复制', [['会话名','title'],['最后一条回答','answer'],['全文','md'],['会话编号','id']].map(([label, part]) => [label, () => copyPart(t, part)]), '', false, '', 'copy'], null);
+  const read = ids.every(k => unread.has(k)), mixed = !read && ids.some(k => unread.has(k));
+  const mark = on => ids.forEach(k => { if (marks.get(k) !== 'running') setUnread(k, on) });
+  if (multi || marks.get(id) !== 'running') rows.push([read ? '标记为已读' : '标记为未读', () => mark(!read), '', false, 'U', read ? 'check' : 'unread']);
+  if (mixed) rows.push(['标记为已读', () => mark(false), '', false, '', 'check']);
+  rows.push(move, null);
+  if (!multi) rows.push(['另开会话', () => viaHead('another')(id), '', false, 'F', 'fork'],
+    [desktop.inApp ? '在浏览器里打开' : '在新标签打开', () => window.open('/?thread=' + encodeURIComponent(id), '_blank', 'noopener'), '', false, 'W', 'outside'],
+    ['导出', () => viaHead('export')(id), '', false, 'E', 'export'], null);
+  const archived = multi ? special === 'archive' : t.archived;
+  rows.push([archived ? '取消归档' : '归档', () => batch(ids, archived ? 'unarchive' : 'archive'), '', false, 'A', 'archive'],
+    ['删除', () => batch(ids, 'delete'), '', false, 'Delete', 'trash', true]);
+  popup(node, rows, x, y);
 }
-rowMenu.addEventListener('toggle', e => { if (e.newState === 'closed') document.querySelector('.row.menu-on')?.classList.remove('menu-on') });
-$('list').addEventListener('scroll', () => rowMenu.matches(':popover-open') && rowMenu.hidePopover());
 function finishName(save) {
   const title = nameInput.value.trim(), valid = editing === S.cur;
   editing = null;
@@ -3403,7 +3500,7 @@ $('latest').onclick = () => {
   const m = $('msgs');
   m.scrollTo({ top: m.scrollHeight, behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'instant' : 'smooth' });
 };
-$('all').onchange = () => { filterNow(); loadThreads() };
+
 let count = ''; // 只去掉自己加的那段，会话名本来就带「(12) 」的不动
 function updateTitle() {
   const title = document.title.startsWith(count) ? document.title.slice(count.length) : document.title;
@@ -3504,6 +3601,8 @@ const palette = commandPalette({ $, el, api, NAME, enabled: availableMembers, st
   waiting: () => itemsToRead.filter(i => i.kind !== 'done' && i.threadId).map(i => S.threads.find(t => t.id === i.threadId)).filter(Boolean),
   open: (t, ord) => t.members ? compare.show(t.id) : open(t.id, ord),
   commands: () => [
+    { title: '查看已归档', icon: 'archive', run: () => switchList('archive') },
+    { title: '最近删除', icon: 'trash', run: () => switchList('trash') },
     { title: '新会话', icon: 'plus', key: 'Ctrl+Shift+O', run: openNewChat },
     { title: '新建分区', icon: 'tag', run: () => nameSection() },
     { title: '状态台', icon: 'board', also: '在忙 进度', run: () => board.show() },
@@ -3568,7 +3667,9 @@ if (desktop.inApp) {
   desktop.on('new', () => { machines?.home(); openNewChat() });
 }
 async function resume() {
-  const id = readLocal('thread');
+  const url = new URL(location.href), requested = url.searchParams.get('thread');
+  if (requested !== null) { url.searchParams.delete('thread'); history.replaceState(history.state, '', url) }
+  const id = requested ?? readLocal('thread');
   if (!canResume(S.token, document.querySelector('dialog[open]'))) return;
   if (id?.startsWith('compare.')) return compare.show(id.slice(8));
   if (id === '__usage__') return usage.show();

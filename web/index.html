@@ -32,6 +32,7 @@
     <strong>AI 总管</strong><div id="lens" role="group" aria-label="只看哪家"></div>
   </header>
   <button id="newchat" data-icon="plus" type="button">新会话</button>
+  <div id="side-scroll">
   <button id="pal-btn" data-icon="search" type="button">搜索</button>
   <nav id="nav" aria-label="页面">
     <button id="board-btn" data-icon="board" title="状态台" type="button">状态台</button>
@@ -39,20 +40,16 @@
     <button id="decisions-btn" data-icon="decision" title="决定" type="button">决定</button>
     <button id="schedules-btn" data-icon="clock" title="定时" type="button">定时</button>
   </nav>
-  <div id="filter-pop" popover>
-    <button id="new-section" type="button">新建分区</button>
-    <div id="tag-box" hidden><span class="lbl">标签</span>
-    <div class="filters" id="tag-filter" role="group" aria-label="按标签筛选"></div></div>
-    <label class="check"><input id="all" type="checkbox"> 显示定时和已归档</label>
-  </div>
   <div id="busy-line" hidden><button id="busy-go" type="button" title="去状态台看"></button><button type="button" id="stop-all" hidden>全停</button></div>
   <div class="list-head"><button id="group-by" type="button" title="换成按时间或按项目分">按项目</button>
-    <button id="filter-btn" class="ico" data-icon="filter" aria-label="更多筛选" popovertarget="filter-pop" type="button"></button>
+    <button id="filter-btn" class="ico" data-icon="filter" aria-label="更多筛选" aria-haspopup="menu" type="button"></button>
   </div>
   <div id="filter-now" hidden><span></span><button type="button">清除</button></div>
   <nav id="list" aria-label="会话列表"></nav>
+  </div>
   <nav id="rail-live" aria-label="要看的会话"></nav>
   <div id="status" role="status"></div>
+  <div id="selection" hidden><span></span><button data-icon="archive" aria-label="归档"></button><button data-icon="folder" aria-label="移到分区"></button><button data-icon="trash" aria-label="删除"></button><button aria-label="取消">取消</button></div>
   <footer id="side-foot">
     <button id="settings-btn" data-icon="gear" title="设置" type="button">设置</button>
     <button id="health-link" type="button" hidden></button>
@@ -222,6 +219,5 @@
 <div id="panel-shade" hidden></div>
 <section id="panel" aria-label="会话面板" inert></section>
 <script type="module" src="/app.js"></script>
-<div id="row-menu" popover role="menu" aria-label="会话操作"></div>
 </body>
 </html>

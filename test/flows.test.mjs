@@ -72,5 +72,15 @@ test('AI 之间：按编号、原文、时间和上级编号对上，主页只�
     assert.equal((await app.req({ path: '/api/items/nope/child' })).status, 404)
     assert.equal((await app.req({ path: '/api/flows/nope' })).status, 404)
     assert.equal((await get('/api/flows/unlinked')).steps[0].answer, '好')
+    // 删掉上级：它派出去的会话不能冒进左栏，也搜不到；恢复后照旧
+    const act = action => app.req({ path: '/api/threads/batch', method: 'POST', headers: { 'x-ai-hub': '1' }, body: JSON.stringify({ ids: [flows[0].threadId], action }) })
+    const search = async () => (await get('/api/flow-search?q=' + encodeURIComponent('甲方案'))).results
+    assert.ok((await search()).length)
+    assert.equal((await act('delete')).status, 200)
+    assert.deepEqual((await get('/api/threads?mine=1&all=1')).threads.map(t => t.title), ['我自己问的'])
+    assert.deepEqual((await get('/api/flows')).flows.map(x => x.title), ['没认出是谁派的活'])
+    assert.equal((await search()).length, 0)
+    await act('restore')
+    assert.equal((await get('/api/flows')).flows.length, 2)
   } finally { await app.close(); env.cleanup() }
 })

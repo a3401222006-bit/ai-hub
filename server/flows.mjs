@@ -120,7 +120,9 @@ export function flows(db){
         review:r,fix,to:fix?r.provider:r.reviewer})
     }
     for(const l of steps.values())l.sort((a,b)=>a.call.at-b.call.at)
-    return {byThread,byRef,steps,unlinked,dispatched:new Set([...taken.keys()].map(k=>k.thread_id))}
+    // 删掉的会话照样算派活关系，不然它派出去的会话会冒进左栏；只在列表和搜索里藏
+    const deleted=new Set(P('SELECT thread_id FROM trash').all().map(r=>r.thread_id))
+    return {byThread,byRef,steps,deleted,unlinked:unlinked.filter(s=>!deleted.has(s.kid.thread_id)),dispatched:new Set([...taken.keys()].map(k=>k.thread_id))}
   }
   const get=()=>{
     const now=P('SELECT max(seq) s FROM events').get().s
@@ -198,7 +200,7 @@ export function flows(db){
     function visit(id,root,provider){
       for(const s of id==='unlinked'?g.unlinked:g.steps.get(id)??[]){
         const k=s.kid?.thread_id
-        if(k&&(children.has(k)||id!=='unlinked'&&parents.get(k)!==s))continue
+        if(k&&(g.deleted.has(k)||children.has(k)||id!=='unlinked'&&parents.get(k)!==s))continue
         const from=s.review?(s.fix?s.review.reviewer:s.review.initiator??provider):g.byRef.get(s.call.native_ref)?.provider??provider
         const entry={...root,stepId:s.call.id,childThreadId:k??null,from,to:target(s)}
         if(k){
@@ -210,7 +212,7 @@ export function flows(db){
         }
       }
     }
-    for(const id of g.steps.keys())if(!g.dispatched.has(id)){
+    for(const id of g.steps.keys())if(!g.dispatched.has(id)&&!g.deleted.has(id)){
       const t=g.byThread.get(id)
       visit(id,{flowId:id,flowTitle:t.title||'未命名',project:t.project||null},t.provider)
     }
@@ -261,7 +263,7 @@ export function flows(db){
     list(){
       const g=get(),out=[]
       const row=(threadId,title,provider,l)=>({threadId,title,provider,project:g.byThread.get(threadId)?.project||null,updatedAt:Math.max(...l.map(s=>s.kid?.updated_at??s.call.at)),count:l.length,to:[...new Set(l.map(target))]})
-      for(const [id,l] of g.steps)if(!g.dispatched.has(id)){const t=g.byThread.get(id);out.push(row(id,t.title||'未命名',t.provider,l))}
+      for(const [id,l] of g.steps)if(!g.dispatched.has(id)&&!g.deleted.has(id)){const t=g.byThread.get(id);out.push(row(id,t.title||'未命名',t.provider,l))}
       out.sort((a,b)=>b.updatedAt-a.updatedAt)
       if(g.unlinked.length)out.push(row('unlinked',LOST,'claude',g.unlinked))
       return out

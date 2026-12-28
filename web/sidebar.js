@@ -5,17 +5,18 @@ export function changeProject(sidebar, key, change) {
   const prefs = { ...(Object.hasOwn(projects, key) ? projects[key] : {}) };
   if (change) {
     change(prefs);
-    if (prefs.sort === 'updated') delete prefs.sort;
-    if (!prefs.within) delete prefs.within;
+    if (prefs.sort === 'updated' && !sidebar.view?.sort) delete prefs.sort;
+    if (!prefs.within && !sidebar.view?.within) delete prefs.within;
     if (!prefs.top) delete prefs.top;
     if (!prefs.archived) delete prefs.archived;
-    if (!prefs.hide?.length) delete prefs.hide;
+    if (!prefs.hide?.length && !sidebar.view?.hide) delete prefs.hide;
   }
   if (change && Object.keys(prefs).length) projects[key] = prefs;
   else delete projects[key];
   return { ...sidebar, projects };
 }
 export function visibleThread(t, all, prefs) {
+  if (prefs.scheduled !== undefined) return !t.archived && (t.origin === 'app' || prefs.scheduled);
   return all || t.origin === 'app' && (!t.archived || !!prefs.archived);
 }
 export function projectRows(rows, prefs, now, expanded, important) {
@@ -60,4 +61,25 @@ export function shiftSection(sidebar, id, step) {
   if (i < 0 || !sections[i + step]) return sidebar;
   sections.splice(i + step, 0, ...sections.splice(i, 1));
   return { ...sidebar, sections };
+}
+
+export function mergedPrefs(sidebar, key) {
+  return { ...sidebar.view, ...Object.hasOwn(sidebar.projects, key) && sidebar.projects[key] };
+}
+export function projectOrder(sidebar, keys) {
+  const order = new Set(sidebar.order || []);
+  return [...new Set([...keys.filter(k => Object.hasOwn(sidebar.projects, k) && sidebar.projects[k].top), ...order, ...keys])].filter(k => keys.includes(k));
+}
+export function reorder(sidebar, keys, key, step) {
+  let next = sidebar;
+  for (const [k, p] of Object.entries(sidebar.projects)) if (p.top) next = changeProject(next, k, x => delete x.top);
+  if (step === null) { next = { ...next }; delete next.order; return next }
+  const order = [...new Set([...keys, ...sidebar.order || [], ...Object.keys(sidebar.projects).filter(k => sidebar.projects[k].top)])];
+  const i = order.indexOf(key);
+  order.splice(Math.max(0, i + step), 0, ...order.splice(i, 1));
+  return { ...next, order };
+}
+export function rangeIds(ids, start, end) {
+  const a = ids.indexOf(start), b = ids.indexOf(end);
+  return a < 0 || b < 0 ? [end] : ids.slice(Math.min(a, b), Math.max(a, b) + 1);
 }

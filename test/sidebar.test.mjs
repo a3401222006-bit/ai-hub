@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { preview } from '../web/settings.js';
 import { validSidebar } from '../server/settings.mjs';
-import { groupSections, moveThread, deleteSection, restoreSection, shiftSection, projectRows, visibleThread, changeProject } from '../web/sidebar.js';
+import { mergedPrefs, projectOrder, reorder, rangeIds, groupSections, moveThread, deleteSection, restoreSection, shiftSection, projectRows, visibleThread, changeProject } from '../web/sidebar.js';
 
 const base = { projects: {}, sections: [] };
 const section = { id: 's_1234abcd', name: '工作', threads: ['一'] };
@@ -77,3 +77,22 @@ test('满了就保留原来的分区和会话', () => {
   const limit = { ...base, sections: Array.from({ length: 30 }, (_, i) => ({ ...section, id: 's_' + String(i).padStart(8, '0'), threads: [] })) };
   assert.equal(restoreSection(limit, section, 0), limit);
 })
+
+test('列表显示、项目顺序和范围选择', () => {
+  const sidebar = { ...base, projects: { a: { top: true, name: '甲', within: 1 } }, view: { within: 7, hide: ['time'], scheduled: true, sort: 'created' }, order: ['b'] };
+  assert.ok(validSidebar(sidebar));
+  for (const order of [['b','b'], ['constructor'], ['x'.repeat(201)], Array.from({length:301}, (_,i) => String(i))])
+    assert.equal(validSidebar({ ...base, order }), false);
+  for (const view of [null, { within: 6 }, { hide: ['name'] }, { scheduled: 1 }, { top: true }])
+    assert.equal(validSidebar({ ...base, view }), false);
+  assert.equal(mergedPrefs(sidebar, 'a').within, 1);
+  assert.equal(mergedPrefs(sidebar, 'a').sort, 'created');
+  const keys = projectOrder(sidebar, ['c','b','a']);
+  assert.deepEqual(keys, ['a','b','c']);
+  const next = reorder(sidebar, keys, 'b', -1);
+  assert.deepEqual(next.order, ['b','a','c']);
+  assert.deepEqual(next.projects.a, { name:'甲', within:1 });
+  assert.ok(sidebar.projects.a.top);
+  assert.deepEqual(rangeIds(keys, 'c','a'), keys);
+  assert.deepEqual(rangeIds(keys, 'missing','a'), ['a']);
+});

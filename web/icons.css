@@ -37,9 +37,8 @@ button.ico:hover:not(:disabled),button.ico[aria-expanded=true]{color:var(--tx);b
 #pins:hover{color:var(--tx)}
 #compose .acts button.ico{width:36px;height:36px;border-radius:min(50%,calc(var(--radius)*9))}
 #compose #stop.ico{color:var(--err);border-color:var(--err)}
-#actions button:not([hidden]),#row-menu button{display:flex;align-items:center;gap:9px;justify-content:flex-start}
-#row-menu kbd{margin-left:auto;padding-left:2em}
-#actions [data-icon]::before,#row-menu [data-icon]::before{color:var(--mu);background:currentColor}
+#actions button:not([hidden]),.project-menu button{display:flex;align-items:center;gap:9px;justify-content:flex-start}
+#actions [data-icon]::before,.project-menu [data-icon]::before{color:var(--mu);background:currentColor}
 /* 点一下要有反应，但不抢戏 */
 button{transition:background-color .12s,color .12s,border-color .12s,opacity .12s,transform .12s}
 button.ico:active:not(:disabled),.tools button:active{transform:scale(.88)}

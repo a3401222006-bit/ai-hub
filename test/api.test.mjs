@@ -223,6 +223,31 @@ test('HTTP 安全：非法 Host / 缺少 x-ai-hub / 跨源 Origin 均 403，正�
     assert.equal(afterThreads[0].title, '修改后的标题')
     assert.equal(afterThreads[0].pinned, true)
 
+    const batch = (action,ids=[threadId],headers={'x-ai-hub':'1'}) => app.req({
+      path:'/api/threads/batch',method:'POST',headers,body:JSON.stringify({ids,action})
+    })
+    assert.equal((await batch('delete',[threadId],{})).status,403)
+    assert.equal((await batch('delete',[threadId],{'x-ai-hub':'1',Origin:'http://evil.example'})).status,403)
+    assert.equal((await batch('delete',[])).status,400)
+    for(const op of ['unpin','pin','archive','unarchive']){
+      const result=await batch(op)
+      assert.equal(result.status,200,result.text)
+      assert.deepEqual(result.json().done,[threadId])
+      const row=(await app.req({path:'/api/threads?all=1'})).json().threads[0]
+      assert.equal(row.pinned,op!=='unpin')
+      assert.equal(row.archived,op==='archive')
+    }
+    const removed=(await batch('delete',[threadId,threadId,'missing'])).json()
+    assert.deepEqual(removed.done,[threadId])
+    assert.deepEqual(removed.skipped,[{id:'missing',reason:'not_found'}])
+    const list=async path=>(await app.req({path})).json()
+    assert.equal((await list('/api/threads?all=1')).threads.length,0)
+    assert.equal((await list('/api/threads?mine=1&trash=1')).threads[0].id,threadId)
+    assert.equal((await list('/api/search?q=hello')).results.length,0)
+    assert.equal((await list('/api/threads/'+threadId+'/items')).thread.id,threadId)
+    assert.deepEqual((await batch('restore')).json().done,[threadId])
+    assert.equal((await list('/api/threads')).threads[0].id,threadId)
+
     for (const travPath of ['/..%2fpackage.json', '/%2e%2e/package.json']) {
       const res = await app.req({ path: travPath })
       assert.equal(res.status, 404, `${travPath} should be rejected`)
