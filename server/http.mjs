@@ -1,3 +1,4 @@
+import {searchTerm} from './changed.mjs'
 import {kept} from './db.mjs'
 import {projects} from './names.mjs'
 import fs from 'node:fs'
@@ -517,13 +518,18 @@ export function api(db,chat,home,{remotes,gate,socket,parents:parentFile=socket&
     if(route==='search'){
       const term=q.get('q')
       if(!term)return send(200,{results:[]})
-      const long=Array.from(term).length>=3,one=q.get('thread') // 每个会话先给最近一处，长会话才不会占光名额；带 thread 时列它里面的
-      const where=long?'i.n IN (SELECT rowid FROM items_fts WHERE items_fts MATCH ?)':"i.text LIKE ? ESCAPE '\\'"
-      const param=long?'"'+term.replaceAll('"','""')+'"':'%'+term.replace(/[%_\\]/g,'\\$&')+'%'
-      const results=P(`SELECT i.id itemId,i.thread_id threadId,i.ord,t.title,v.provider,v.origin,i.author,i.text,${one?'i.created_at':'max(i.created_at)'} createdAt,${one?'1':'count(*)'} hits
-        FROM items i JOIN threads t ON t.id=i.thread_id JOIN natives v ON v.id=t.current_ref
-        WHERE ${kept} AND t.kind!='compare' AND i.kind='message' AND ${where} ${q.get("mine")==="1"?"AND v.origin IN ('app','scheduled')":""}
-        ${one?'AND i.thread_id=?':'GROUP BY i.thread_id'} ORDER BY createdAt DESC LIMIT 50`).all(...one?[param,one]:[param])
+      const one=q.get('thread') // 每个会话先给最近一处，长会话才不会占光名额；带 thread 时列它里面的
+      const grouped=!one&&Array.from(term).length<3
+      const [where,param]=searchTerm(db,term,one||null)
+      const filter=`${kept} AND t.kind!='compare' ${q.get("mine")==="1"?"AND v.origin IN ('app','scheduled')":""}`
+      const join='JOIN threads t ON t.id=i.thread_id JOIN natives v ON v.id=t.current_ref'
+      // 先选出前 50 个会话，再读正文。
+      const results=P(`SELECT i.id itemId,i.thread_id threadId,i.ord,t.title,v.provider,v.origin,i.author,i.text,${one||grouped?'i.created_at':'max(i.created_at)'} createdAt,${grouped?'hit.hits':one?'1':'count(*)'} hits
+        FROM ${grouped?`(SELECT value->>0 n,value->>1 hits FROM json_each(?) i
+          JOIN threads t ON t.id=(value->>2) JOIN natives v ON v.id=t.current_ref
+          WHERE ${filter} ORDER BY value->>3 DESC LIMIT 50) hit CROSS JOIN`:''} items i ${join}
+        WHERE ${filter} AND i.kind='message' AND ${where}
+        ${one?'AND i.thread_id=?':grouped?'':'GROUP BY i.thread_id'} ORDER BY createdAt DESC LIMIT 50`).all(...one?[param,one]:[param])
       const hidden=q.get('mine')==='1'?flow.dispatched():new Set()
       for(const r of results){
         const safe=mask(r.text)

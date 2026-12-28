@@ -1,3 +1,4 @@
+import {changed,searchTerm} from './changed.mjs'
 import {strip} from './card.mjs'
 import {mask} from './mask.mjs'
 // 「AI 之间」：从会话记录里现算谁派给了谁。规则见 SPEC.md。
@@ -39,47 +40,78 @@ export function flows(db){
     if(Date.now()-k.started>900000)old.set(k.native_id,c)
     return c
   }
-  function build(){
-    const natives=P(`SELECT v.id,t.current_ref,v.thread_id,v.provider,v.origin,v.native_id,v.parent_native_id,t.title,t.project,t.updated_at,
-      (SELECT min(created_at) FROM items WHERE thread_id=v.thread_id AND native_ref=v.id) started,
-      CASE WHEN v.origin='app' AND v.provider!='antigravity' THEN NULL ELSE
-        (SELECT text FROM items WHERE thread_id=v.thread_id AND native_ref=v.id AND author='user' AND kind='message' ORDER BY ord LIMIT 1) END first,
+  const changes=changed(db),info=new Map(),tools=new Map()
+  const details=P(`SELECT (SELECT min(created_at) FROM items WHERE thread_id=? AND native_ref=?) started,
+    CASE WHEN ?='app' AND ?!='antigravity' THEN NULL ELSE
+      (SELECT text FROM items WHERE thread_id=? AND native_ref=? AND author='user' AND kind='message' ORDER BY ord LIMIT 1) END first`)
+  const cols='n,id,thread_id,native_ref,native_key,tool_name name,tool_status status,tool_input input,tool_output output,created_at at'
+  const direct=P(`SELECT ${cols} FROM items INDEXED BY items_tool WHERE kind='tool' AND tool_name IN (${TOOLS.map(()=>'?')}) AND (? IS NULL OR thread_id=?)`)
+  const shell=P(`SELECT ${cols} FROM items INDEXED BY items_agy WHERE tool_name IN ('Bash','PowerShell') AND instr(tool_input,'agy')>0 AND (? IS NULL OR thread_id=?)`)
+  const sources=P(`SELECT v.id,t.current_ref,v.thread_id,v.provider,v.origin,v.native_id,v.parent_native_id,t.title,t.project,t.updated_at,
       v.origin!='review' AND EXISTS(SELECT 1 FROM runs WHERE thread_id=v.thread_id) mine
-      FROM natives v JOIN threads t ON t.id=v.thread_id`).all()
-    const byThread=new Map(natives.filter(n=>n.id===n.current_ref).map(n=>[n.thread_id,n]))
-    const byRef=new Map(natives.map(n=>[n.id,n]))
+      FROM natives v JOIN threads t ON t.id=v.thread_id`)
+  sources.setReturnArrays(true)
+  function build(){
+    const ids=changes()
+    if(!ids){info.clear();tools.clear()}
+    const natives=[],byThread=new Map(),byRef=new Map()
+    const dirty=new Set(ids)
+    for(const [id,current_ref,thread_id,provider,origin,native_id,parent_native_id,title,project,updated_at,mine] of sources.all()){
+      const n={id,current_ref,thread_id,provider,origin,native_id,parent_native_id,title,project,updated_at,mine}
+      natives.push(n)
+      if(id===current_ref)byThread.set(thread_id,n)
+      byRef.set(id,n)
+      const prev=info.get(n.id)
+      if(!prev||prev.thread_id!==n.thread_id||prev.origin!==n.origin||prev.provider!==n.provider||dirty.has(n.thread_id)){
+        const {started,first}=details.get(thread_id,id,origin,provider,thread_id,id)
+        info.set(id,{thread_id,origin,provider,started,first,text:flat(first)})
+        old.delete(n.native_id)
+      }
+      const row=info.get(n.id)
+      n.started=row.started
+      n.first=row.first
+      n.text=row.text
+    }
     for(const n of natives)if(n.id!==n.current_ref&&byThread.has(n.thread_id)){
       n.mine=true
       byThread.get(n.thread_id).mine=true
     }
     const byNative=new Map(natives.map(n=>[n.provider+'/'+(n.provider==='codex'?n.native_id.slice(-36):n.native_id),n]))
     const kids=natives.filter(n=>!n.mine&&(['ask_gpt','ask_gemini','subagent'].includes(n.origin)||n.origin==='app'&&n.provider==='antigravity'))
-    for(const k of kids)k.text=flat(k.first)
-    const cols='id,thread_id,native_ref,native_key,tool_name name,tool_status status,tool_input input,tool_output output,created_at at'
-    let calls=[...P(`SELECT ${cols} FROM items WHERE kind='tool' AND tool_name IN (${TOOLS.map(()=>'?')})`).all(...TOOLS),
-      ...P(`SELECT ${cols} FROM items INDEXED BY items_agy WHERE tool_name IN ('Bash','PowerShell') AND instr(tool_input,'agy')>0`).all().filter(c=>AGY.test(c.input))]
+    for(const id of ids??[null]){
+      if(id!=null)tools.delete(id)
+      for(const c of [...direct.all(...TOOLS,id,id),...shell.all(id,id).filter(c=>AGY.test(c.input))]){
+        if(!tools.has(c.thread_id))tools.set(c.thread_id,[])
+        const out=plain(c.output)
+        const task=flat(field(c.input,c.name===GPT||c.name===GEM?'task':'prompt')).slice(0,120)
+        const session=c.name===GPT||c.name===GEM?out.match(new RegExp('session: ('+UUID+')'))?.[1]:out.match(/agentId: (\w+)/)?.[1]
+        tools.get(c.thread_id).push({...c,out,task,session,shell:!TOOLS.includes(c.name)})
+      }
+    }
+    const rows=[]
+    for(const group of tools.values())rows.push(...group)
+    // 先工具再命令，同组按写入顺序，刷新顺序不影响去重。
+    rows.sort((a,b)=>a.shell-b.shell||a.n-b.n)
     // 从旧会话分出来的新会话会抄一份历史，同一次调用只算在最早停下的那个会话里
     const once=new Map()
-    for(const c of calls){
+    for(const c of rows){
       if(!byThread.has(c.thread_id))continue
       const key=byRef.get(c.native_ref)?.provider+'/'+c.native_key
       const old=once.get(key)
       if(!old||byThread.get(c.thread_id).updated_at<byThread.get(old.thread_id).updated_at)once.set(key,c)
     }
-    calls=[...once.values()].sort((a,b)=>a.at-b.at)
+    const calls=[...once.values()].sort((a,b)=>a.at-b.at)
     const taken=new Map(),steps=new Map() // 子会话 → 调用；会话 → 派出去的活
     const add=(thread,step)=>{if(!steps.has(thread))steps.set(thread,[]);steps.get(thread).push(step)}
     const loose=[]
     for(const c of calls){
-      const from=byRef.get(c.native_ref)??byThread.get(c.thread_id),out=plain(c.output)
+      const from=byRef.get(c.native_ref)??byThread.get(c.thread_id),out=c.out
       let kid
       if(c.name===JEV){add(c.thread_id,{call:c,out});continue}
       if(c.name===GPT||c.name===GEM){
-        const id=out.match(new RegExp('session: ('+UUID+')'))?.[1]
-        kid=id&&byNative.get((c.name===GPT?'codex/':'antigravity/')+id)
+        kid=c.session&&byNative.get((c.name===GPT?'codex/':'antigravity/')+c.session)
       }else if(c.name==='Agent'||c.name==='Task'){
-        const id=out.match(/agentId: (\w+)/)?.[1]
-        kid=id&&byNative.get('claude/'+from.native_id.split('/')[0]+'/agent-'+id)
+        kid=c.session&&byNative.get('claude/'+from.native_id.split('/')[0]+'/agent-'+c.session)
       }else{loose.push({c,agy:true});continue}
       if(kid&&!kid.mine&&kid.origin!=='review'){taken.set(kid,c);add(c.thread_id,{call:c,out,kid})}
       else loose.push({c,out})
@@ -87,7 +119,7 @@ export function flows(db){
     // 没有编号的，用派活原文对。派出去的活会排队，隔很久才开工也算
     for(const {c,out,agy} of loose)if(!agy){
       const want=c.name===GPT?'ask_gpt':c.name===GEM?'ask_gemini':'subagent'
-      const text=flat(field(c.input,want==='subagent'?'prompt':'task')).slice(0,120)
+      const text=c.task
       const kid=text.length>8&&kids.find(k=>k.origin===want&&!taken.has(k)&&k.started>c.at-60000&&k.started<c.at+3600000&&k.text.includes(text))
       if(kid)taken.set(kid,c)
       add(c.thread_id,{call:c,out,kid:kid||null})
@@ -124,8 +156,9 @@ export function flows(db){
     const deleted=new Set(P('SELECT thread_id FROM trash').all().map(r=>r.thread_id))
     return {byThread,byRef,steps,deleted,unlinked:unlinked.filter(s=>!deleted.has(s.kid.thread_id)),dispatched:new Set([...taken.keys()].map(k=>k.thread_id))}
   }
+  const head=P('SELECT max(seq) s FROM events')
   const get=()=>{
-    const now=P('SELECT max(seq) s FROM events').get().s
+    const now=head.get().s
     if(!cache||now!==key){cache=build();key=now}
     return cache
   }
@@ -241,9 +274,7 @@ export function flows(db){
       if(prev)Object.assign(prev,hit)
       else{const row={...entry,...hit,hits};seen.set(entry,row);results.push(row)}
     }
-    const long=Array.from(term).length>=3
-    const where=long?'i.n IN (SELECT rowid FROM items_fts WHERE items_fts MATCH ?)':"i.text LIKE ? ESCAPE '\\'"
-    const param=long?'"'+term.replaceAll('"','""')+'"':'%'+term.replace(/[%_\\]/g,'\\$&')+'%'
+    const [where,param]=searchTerm(db,term)
     const ids=[]
     for(const [id,entry] of children)if(matches(entry))ids.push(id)
     if(ids.length)for(const i of P(`SELECT id,thread_id,ord,author,text,created_at FROM items i

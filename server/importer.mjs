@@ -113,9 +113,9 @@ function ingest(db,{file,provider,origin,size},fd,name){
           P('UPDATE natives SET usage_offset=0,usage_state=NULL WHERE id=?').run(n.id) // 文件换过了，用量也从头读
         }
         ord=P('SELECT coalesce(max(ord),0) m FROM items WHERE thread_id=?').get(n.thread_id).m
-        event(db,n.thread_id)
         first=false
       }
+      event(db,n.thread_id)
       const before=ord
       for(const [line,next] of rows){
         try{if(line.length)(Object.hasOwn(adapters,provider)?adapters[provider]:generic)(JSON.parse(line.toString()),offset,api)}
