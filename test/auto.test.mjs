@@ -26,8 +26,8 @@ function isolate(t){
 test('三家档位、低置信度和安全保底',async t=>{
   const c=opts=>tier('claude',{...features,...opts})
   assert.deepEqual([0.9,1,2,2.8,3.5].map(difficulty=>c({difficulty})).map(x=>[x.model,x.effort]),
-    [['haiku',null],['sonnet','medium'],['opus','medium'],['opus','high'],['opus','xhigh']])
-  assert.equal(c({difficulty:4,kindConfidence:0.3}).effort,'medium')
+    [['sonnet','low'],['sonnet','medium'],['opus','low'],['opus','high'],['opus','xhigh']])
+  assert.equal(c({difficulty:4,kindConfidence:0.3}).effort,'low')
   assert.equal(c({difficulty:0,difficultyConfidence:0.1,stakes:1.6}).effort,'high')
   const env=isolate(t),db=open(env.home)
   t.after(()=>{db.close();env.cleanup()})
@@ -60,7 +60,7 @@ test('只升不降、短句不分类、额度优先但不破安全保底',async 
   assert.equal((await pick(long)).effort,'high')
   db.prepare("INSERT INTO quotas VALUES('q','claude','claude/300m',82,NULL,1,'q')").run()
   const lower=await pick(long)
-  assert.equal(lower.effort,'medium')
+  assert.equal(lower.effort,'low')
   assert.match(lower.pick.reason,/82%/)
   chat.classify=()=>({...features,stakes:1.6})
   assert.equal((await pick(long)).effort,'high')

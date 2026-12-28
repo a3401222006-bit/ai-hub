@@ -4,9 +4,12 @@ import path from 'node:path'
 import {pathToFileURL} from 'node:url'
 import {mask} from './mask.mjs'
 
+// 依据 Artificial Analysis 5.1 版（2026-12-28 抓取，分数/每题美元）：Sonnet 5.6 低 45.9/0.56、中 49.1/0.74，
+// Opus 5.6 低 58.7/1.44、高 61.2/2.20、超高 62.1/3.48。Haiku 5.5 最高 34.2/2.28，被 Sonnet 低档全面压过；
+// Opus 中档只比低档多 0.2 分
 const claude=[
-  {model:'haiku',effort:null},{model:'sonnet',effort:'medium'},
-  ...['medium','high','xhigh'].map(effort=>({model:'opus',effort}))
+  {model:'sonnet',effort:'low'},{model:'sonnet',effort:'medium'},
+  ...['low','high','xhigh'].map(effort=>({model:'opus',effort}))
 ]
 // 要发到外面去，比界面上的遮盖更严：认证头、「密码=…」这类写法、长串随机字符也遮掉
 const scrub=s=>mask(s.slice(0,20000)) // 先截短，免得超长的粘贴把后台卡住

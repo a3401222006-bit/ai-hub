@@ -37,8 +37,8 @@ test('额度高时短句也降一档，连着说几次「继续」不会一路�
   const { db, go } = chatWith(t)
   assert.equal((await go(long)).effort, 'high')
   db.prepare("INSERT INTO quotas VALUES('q','claude','claude/300m',90,NULL,1,'q')").run()
-  assert.equal((await go('继续')).effort, 'medium')
-  for (let i = 0; i < 3; i++) { const r = await go('继续'); assert.deepEqual([r.model, r.effort], ['opus', 'medium']) }
+  assert.equal((await go('继续')).effort, 'low')
+  for (let i = 0; i < 3; i++) { const r = await go('继续'); assert.deepEqual([r.model, r.effort], ['opus', 'low']) }
 })
 test('还在判断难度时点「打断」，第一句不会接着干，第二句照常跑', async t => {
   const env = makeEnv(), cwd = path.join(env.root, 'w'); fs.mkdirSync(cwd)

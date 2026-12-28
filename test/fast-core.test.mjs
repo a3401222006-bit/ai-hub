@@ -36,9 +36,9 @@ test('本地规则：高风险词、代码和报错、简单活',()=>{
   assert.equal(c('把我的密码改掉并部署到线上').effort,'high') // 高风险保底至少 opus high
   assert.ok(local('server/chat.mjs 和 auto.mjs 还有 http.mjs 一起报错 TypeError，找根因').difficulty>=2.5)
   assert.equal(c('把首页按钮颜色改成蓝色').model,'sonnet')
-  assert.equal(c('翻译：hello world, this is a plain sentence to translate').model,'haiku')
+  assert.equal(c('翻译：hello world, this is a plain sentence to translate').effort,'low')
   assert.equal(local('x'.repeat(100)).kindConfidence,0.4) // 没有任何线索的长句：拿不准，走中间档
-  assert.equal(c('x'.repeat(100)).effort,'medium')
+  assert.equal(c('x'.repeat(100)).model,'opus')
 })
 
 test('Jev 回 451：用本地规则，不碰 GPT，也不拖时间；十分钟内不再问 Jev',async t=>{
@@ -75,7 +75,7 @@ test('Jev 通了：用 Jev 的难度，但本地认出的高风险不会被压�
   const db=open(env.home);t.after(()=>{db.close();env.cleanup()})
   const chat={db,list:async()=>[{id:'sonnet'},{id:'haiku'},{id:'opus'}],settings:{values:{lowQuota:70}}}
   const easy=await auto(chat,{threadId:'x',provider:'claude',text:long})
-  assert.equal(easy.model,'haiku');assert.ok(!/本地规则/.test(easy.pick.reason))
+  assert.deepEqual([easy.model,easy.effort],['sonnet','low']);assert.ok(!/本地规则/.test(easy.pick.reason))
   const risky=await auto(chat,{threadId:'x',provider:'claude',text:'帮我删除线上的数据库并重置密码，谢谢啦'})
   assert.equal(risky.model,'opus')
 })
