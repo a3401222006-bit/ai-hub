@@ -208,7 +208,7 @@ export function api(db,chat,home,{remotes,socket,parents:parentFile=socket&&path
         route==='stop-all'&&!id?'stopAll':null
       const post=req.method==='POST'&&chat&&(comparePost||reviewPost||(
         route==='threads'&&id==='batch'&&!action?'batch':route==='chats'&&!id?'create':route==='threads'&&['send','stop','branch','warm','group'].includes(action)?action:route==='runs'&&['undo','queue'].includes(action)?action:null))
-      const agentWrite=chat&&req.method==='POST'&&route==='agents'&&(!id&&!action||id&&['allow','key','check','remove','draw','undraw'].includes(action))
+      const agentWrite=chat&&req.method==='POST'&&route==='agents'&&(!id&&!action||id&&['allow','key','check','remove','draw','undraw','balance'].includes(action))
       const hostWrite=remotes&&req.method==='POST'&&route==='hosts'&&(!id&&!action||id&&['connect','disconnect','stop','remove'].includes(action))
       const settings=route==='settings'&&!id&&chat
       if(!agentWrite&&!hostWrite&&!openPost&&!decisionWrite&&!scheduleWrite&&!memoryWrite&&!phone&&!post&&(req.method!=='PATCH'||!settings&&(route!=='threads'||!id||action)))return send(405)

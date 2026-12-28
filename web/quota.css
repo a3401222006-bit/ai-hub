@@ -26,6 +26,9 @@
 .q-meter{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:0 12px;align-items:end;margin:4px 0}
 .q-meter span,.q-meter small{color:var(--mu);font-size:12px;grid-column:1}
 .q-meter b{grid-column:1;font-size:19px;font-weight:600;line-height:1.35}
+.q-meter .q-key{grid-column:1;justify-self:start;font-size:12.5px;margin-top:6px;padding:3px 10px}
+.q-meter .q-left{margin-bottom:4px}
+.q-meter .q-left.full,.q-meter .q-bad{color:var(--err)}
 .q-meter a{grid-column:1;font-size:12.5px;color:var(--focus)}
 .q-days{grid-column:2;grid-row:1/5;align-self:center;display:flex;align-items:flex-end;gap:4px;height:56px}
 .q-days i{flex:1;background:var(--who);opacity:.4;border-radius:2px 2px 0 0}

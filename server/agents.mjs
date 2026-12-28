@@ -4,6 +4,7 @@ import {createHash,randomUUID} from 'node:crypto'
 import {onPath} from './cli.mjs'
 import {HubError} from './snapshot.mjs'
 import * as art from './art.mjs'
+import {read as readBalance,supported as hasBalance} from './balance.mjs'
 import * as claude from './runners/claude.mjs'
 import * as codex from './runners/codex.mjs'
 import * as antigravity from './runners/antigravity.mjs'
@@ -117,10 +118,10 @@ const defaultCheck=async opts=>(await import('./agent-check.mjs')).check(opts)
 const defaultKeys=await import('./keys.mjs').catch(e=>{if(e.code!=='ERR_MODULE_NOT_FOUND')throw e})
 
 export class Agents{
-  constructor(home,{keys=defaultKeys,check=defaultCheck,emit=()=>{}}={}){
+  constructor(home,{keys=defaultKeys,check=defaultCheck,emit=()=>{},balance=readBalance}={}){
     this.dir=path.resolve(home,'agents')
     this.file=path.join(home,'agents-state.json')
-    Object.assign(this,{home,keys,check,emit,files:new Map(),jobs:new Map(),drawing:new Map(),history:new Map(),writing:new Set()})
+    Object.assign(this,{home,keys,check,emit,balance,balances:new Map(),asks:new Map(),files:new Map(),jobs:new Map(),drawing:new Map(),history:new Map(),writing:new Set()})
     this.state=Object.create(null)
     try{
       const data=JSON.parse(fs.readFileSync(this.file,'utf8'))
@@ -191,7 +192,38 @@ export class Agents{
   summary(){
     return this.list().map(({id,name,kind,color,state,canReadOnly})=>({id,name,kind,color,ready:state==='ready',canReadOnly}))
   }
-  meters(){return this.list().map(({id})=>({id,price:this.files.get(id)?.agent?.price??presets.find(p=>p.id===id)?.price}))}
+  meters(){return this.list().map(a=>({id:a.id,price:this.files.get(a.id)?.agent?.price??presets.find(p=>p.id===a.id)?.price,balance:this.balanceOf(a)}))}
+  // 直接接 API 的用它自己那把密钥；DeepSeek Harness 的密钥归它自己管，查余额要另给一把，
+  // 存在单独的文件夹：别家 AI 只按编号在 keys/ 里找，叫什么名字都碰不到它
+  balanceSlot(a){
+    if(!hasBalance(a?.id))return null
+    if(a.kind!=='openai')return path.join(this.home,'balance')
+    return a.hasKey&&/^https:\/\/api\.deepseek\.com(\/|$)/i.test(a.baseUrl)?this.home:null
+  }
+  balanceOf(a){
+    const slot=this.balanceSlot(a)
+    if(!slot)return null
+    const own=slot!==this.home,hasKey=!!this.keys?.has(slot,a.id)
+    return {own,hasKey,...hasKey&&this.balances.get(a.id)}
+  }
+  async refreshBalances(ids){
+    await Promise.all(this.list().filter(a=>!ids||ids.includes(a.id)).map(async a=>{
+      const slot=this.balanceSlot(a)
+      if(!slot||!this.keys?.has(slot,a.id))return
+      const turn=(this.asks.get(a.id)??0)+1
+      this.asks.set(a.id,turn)
+      const load=async()=>{try{return await this.keys.load(slot,a.id)}catch{return null}}
+      let next
+      const key=await load()
+      try{
+        if(!key)throw Object.assign(new Error('密钥读不出来，请重新填。'),{known:true})
+        next={rows:await this.balance(a.id,key),at:Date.now(),error:null}
+      }catch(e){next={...this.balances.get(a.id),error:e.known?e.message:'没查到余额，请稍后再试。'}}
+      if(await load()!==key||this.closed||this.asks.get(a.id)!==turn)return // 查的时候换了密钥，或后面又查了一次
+      this.balances.set(a.id,next)
+      this.emit('quota',{provider:a.id})
+    }))
+  }
   arts(){return Object.fromEntries([...this.scan().keys()].map(id=>[id,art.load(this.dir,id).text]).filter(([,text])=>text))}
   artOf(id){
     const {text,wrong,back}=art.load(this.dir,id),job=this.drawing.get(id)
@@ -253,6 +285,22 @@ export class Agents{
       if(this.artOf(id).drawing)throw conflict('正在画，等它画完再换。')
       art.swap(this.dir,id)
       this.changed(id)
+    }else if(action==='balance'){
+      const slot=this.balanceSlot(a),key=body.key
+      if(!slot||slot===this.home)throw bad('这家不用另填查余额的密钥。')
+      if(typeof key!=='string'||key.length>300||/[^\x21-\x7e]/.test(key))throw bad('密钥里不能有空格、换行或中文。')
+      this.writing.add(id)
+      try{
+        let rows
+        if(key)try{rows=await this.balance(id,key)}catch(e){throw e.known?bad(e.message):new HubError(500,'balance_failed','没查到余额，请稍后再试。')} // 先查成了再存
+        if(this.closed)throw conflict('总管正在关闭。')
+        this.asks.set(id,(this.asks.get(id)??0)+1)
+        try{await(key?this.keys.save(slot,id,key):this.keys.drop(slot,id))}
+        catch{throw new HubError(500,'key_failed','密钥保存或删除失败，请重试。')}
+        if(key)this.balances.set(id,{rows,at:Date.now(),error:null});else this.balances.delete(id)
+      }finally{this.writing.delete(id)}
+      this.emit('quota',{provider:id})
+      return [200,{balance:this.balanceOf(this.get(id))}]
     }else if(action==='remove'||action==='key'){
       if(action==='key'&&(a.kind!=='openai'||typeof body.key!=='string'))throw bad('请填写字符串密钥。')
       if(action==='key'&&(!a.hash||this.state[id]?.allowed!==a.hash))throw conflict('请先核对网址并点允许，再填密钥。')
@@ -263,6 +311,8 @@ export class Agents{
         try{
           if(action==='key'&&body.key)await this.keys.save(this.home,id,body.key)
           else await this.keys?.drop(this.home,id)
+          this.balances.delete(id)
+          if(action==='remove'&&hasBalance(id))await this.keys?.drop(path.join(this.home,'balance'),id)
         }catch{throw new HubError(500,'key_failed','密钥保存或删除失败，请重试。')}
         if(action==='remove'){
           const dir=path.join(this.dir,'removed')

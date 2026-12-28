@@ -256,5 +256,9 @@ h1:focus{outline:none}
 .ask{background:var(--float);color:var(--tx);border:1px solid var(--bd);border-radius:var(--radius);box-shadow:var(--lift);width:min(400px,92vw);padding:18px}
 .ask h2{font-size:16px;margin:0 0 8px}
 .ask p{margin:0 0 16px;font-size:14px;line-height:1.6;color:var(--mu)}
+.ask input{display:block;width:100%;padding:8px 10px;background:var(--card);color:var(--tx);border:1px solid var(--bd);border-radius:var(--radius);font-size:14px}
+.ask a{display:inline-block;margin:8px 0;font-size:13px;color:var(--focus)}
+.ask .ask-error{color:var(--err);margin:0 0 10px}
+.ask .ask-error:empty{display:none}
 .ask div{display:flex;justify-content:flex-end;gap:8px}
 .ask .danger{color:var(--err)}

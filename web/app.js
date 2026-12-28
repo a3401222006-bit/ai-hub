@@ -622,7 +622,7 @@ function renderFilters() {
     if (!f.hidden) for (const id of ids) {
       const b = el('button', 'p-' + id); b.type = 'button'; b.dataset.id = id;
       b.append(face(id, 'idle', { size: 28 }));
-      b.onclick = () => { S.filter = S.filter === id ? '' : id; renderFilters(); renderList(); refreshQuota() };
+      b.onclick = () => { S.filter = S.filter === id ? '' : id; renderFilters(); renderList() };
       f.append(b);
     }
   }
@@ -672,7 +672,7 @@ function lensMarks() {
   }
 }
 function refreshQuota() {
-  if (S.quotas) drawQuota($('quota'), S.quotas, settings.lowQuota, S.filter ? [S.filter] : shown(), S.meters, !!S.filter);
+  if (S.quotas) drawQuota($('quota'), S.quotas, settings.lowQuota, shown(), S.meters);
 }
 function newFromSide(who = S.filter) {
   if (who && (!S.options || availableMembers().includes(who))) return startWith(who, '', false, true);

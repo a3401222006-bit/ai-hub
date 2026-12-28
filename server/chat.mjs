@@ -92,16 +92,17 @@ export class Chat{
     return this.cleaning
   }
   async quotas(ids=Object.keys(readers)){
-    if(ids.length>1)this.quotaAt=Date.now()
+    const all=ids.length>1
+    if(all)this.quotaAt=Date.now()
     this.members()
-    await Promise.all(ids.filter(id=>this.installed.includes(id)).map(async id=>{
+    await Promise.all([this.agents.refreshBalances(all?null:ids).catch(e=>console.error('余额没查到',e.message)),...ids.filter(id=>this.installed.includes(id)).map(async id=>{
       try{
         const rows=await readers[id](this.cmd(id)),now=Date.now()
         if(this.closing)return
         for(const [pool,used,resets] of rows)this.db.prepare('INSERT INTO quotas VALUES(?,?,?,?,?,?,?)').run(uid(),id,pool,used,resets,now,'live:'+pool+':'+now)
         this.emit('quota',{provider:id})
       }catch(e){console.error('额度没查到',id,e.message)}
-    }))
+    })])
   }
   members(fresh=false){
     if(fresh||!this.installed||Date.now()-this.checkedAt>=10000){

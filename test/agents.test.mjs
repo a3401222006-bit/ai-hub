@@ -1,5 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
+import {read as readBalance} from '../server/balance.mjs'
 import fs from 'node:fs'
 import path from 'node:path'
 import {createServer} from 'node:http'
@@ -89,10 +90,11 @@ test('允许绑定完整命令，自检去重，改命令丢弃晚到的结果�
   assert.ok(events.every(([type,data])=>type==='agents'&&data.id==='demo'))
 })
 
-async function rig(t){
+async function rig(t,balance){
   const vault=new Map(),calls=[],secret='test-value-never-returned'
-  const keys={has:(_,id)=>vault.has(id),save:(_,id,k)=>vault.set(id,k),drop:(_,id)=>vault.delete(id),load:(_,id)=>vault.get(id)}
-  const {env,agents,file,update}=setup(t,{keys,check:async({agent})=>result(agent.readOnlyMode==='safe')})
+  const at=(home,id)=>(path.basename(home)==='balance'?'balance/':'')+id
+  const keys={has:(h,id)=>vault.has(at(h,id)),save:(h,id,k)=>vault.set(at(h,id),k),drop:(h,id)=>vault.delete(at(h,id)),load:(h,id)=>vault.get(at(h,id))}
+  const {env,agents,file,update}=setup(t,{keys,...balance&&{balance},check:async({agent})=>result(agent.readOnlyMode==='safe')})
   const runner={models:async()=>[{id:'manual',name:'手选',efforts:[]}],async run(o){
     calls.push(o)
     if(!o.nativeId)o.onNative(uid())
@@ -151,6 +153,55 @@ test('加预设、允许、存删密钥和自检，接口与状态文件不泄�
   await req(route+'remove',{})
   assert.equal(vault.size,0)
   assert.ok(fs.existsSync(path.join(agents.dir,'removed','deepseek.json')))
+})
+
+test('查余额：先查成再存，密钥不外泄，只发给官方地址，移除一起删',async t=>{
+  let answer=()=>[{unit:'¥',left:12.345}]
+  const used=[]
+  const {req,add,agents,vault,secret}=await rig(t,async(id,key)=>{used.push([id,key]);return answer()})
+  await add({...spec,id:'dsh',name:'DeepSeek'})
+  const route='agents/dsh/balance',now=async()=>(await req('quotas')).meters.dsh.balance
+  assert.deepEqual(await now(),{own:true,hasKey:false})
+  await req(route,{key:secret},403,{})
+  for(const key of [1,'a b','密钥','x'.repeat(301)])await req(route,{key},400)
+  assert.equal(used.length,0)
+  answer=()=>{throw Object.assign(new Error('密钥不对或过期了。'),{known:true})}
+  assert.equal((await req(route,{key:secret},400)).message,'密钥不对或过期了。')
+  answer=()=>{throw new Error(secret)}
+  await req(route,{key:secret},500)
+  assert.equal(vault.size,0)
+  answer=()=>[{unit:'¥',left:12.345}]
+  await req(route,{key:secret})
+  assert.equal(vault.get('balance/dsh'),secret)
+  assert.equal((await now()).rows[0].left,12.345)
+  // 先查的后回来，不能盖掉新的
+  let slow
+  answer=()=>new Promise(ok=>{slow=ok})
+  const first=agents.refreshBalances()
+  await waitUntil(()=>slow)
+  answer=()=>[{unit:'¥',left:12.345}]
+  await agents.refreshBalances()
+  slow([{unit:'¥',left:99}])
+  await first
+  assert.equal((await now()).rows[0].left,12.345)
+  answer=()=>{throw new Error(secret)}
+  await agents.refreshBalances()
+  assert.deepEqual([(await now()).rows[0].left,(await now()).error],[12.345,'没查到余额，请稍后再试。'])
+  await req(route,{key:''})
+  assert.deepEqual([vault.size,await now()],[0,{own:true,hasKey:false}])
+  answer=()=>[{unit:'¥',left:1}]
+  await req(route,{key:secret})
+  await req('agents/dsh/remove',{})
+  assert.equal(vault.size,0)
+
+  const calls=[],reply=(status,body)=>async(url,init)=>{calls.push([url,init.headers.Authorization,init.redirect]);return new Response(typeof body==='string'?body:JSON.stringify(body),{status})}
+  const info=(currency,total_balance)=>({currency,total_balance})
+  assert.deepEqual(await readBalance('dsh','k',reply(200,{balance_infos:[info('CNY','8.50'),info('USD','0.00')]})),[{unit:'¥',left:8.5}])
+  assert.deepEqual(await readBalance('dsh','k',reply(200,{balance_infos:[info('CNY','0'),info('USD','0')]})),[{unit:'¥',left:0}])
+  assert.deepEqual(calls[0],['https://api.deepseek.com/user/balance','Bearer k','error'])
+  for(const bad of ['x',{},{balance_infos:[]},{balance_infos:[info('CNY','')]},{balance_infos:[info('XXX','1')]},{balance_infos:[null]}])await assert.rejects(readBalance('dsh','k',reply(200,bad)),/看不懂/)
+  await assert.rejects(readBalance('dsh','k',reply(401,'')),/密钥不对/)
+  await assert.rejects(readBalance('dsh','k',async()=>{throw new Error('k')}),/连不上/)
 })
 
 test('单聊、群里按显示名点名、同题对比，换命令与移除后拒绝发送',async t=>{

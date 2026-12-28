@@ -20,8 +20,39 @@ export function spent(m, d) {
   if (!priced(m)) return compact(d.tokens) + ' token';
   return d.cost > 0 && d.cost < .01 ? `不到 ${m.unit}0.01` : m.unit + d.cost.toFixed(d.cost < 100 ? 2 : 0);
 }
+const money = b => b.unit + (b.left < 100 ? (Math.floor(b.left * 100 + 1e-6) / 100).toFixed(2) : Math.floor(b.left));
+export const balance = m => m?.balance?.hasKey && m.balance.rows?.map(money).join(' + ') || '';
+const broke = m => m.balance.rows.every(b => b.left <= 0);
+// 密钥直接交给后台加密存好，不留在页面上
+function askKey(id, m) {
+  const d = el('dialog', 'ask'), form = el('form'), input = el('input'), said = el('p', 'ask-error'), foot = el('div');
+  const cancel = el('button', '', '取消'), save = el('button', '', '查一下并存好'), link = el('a', '', '去拿密钥');
+  d.setAttribute('aria-label', '显示 ' + NAME[id] + ' 余额');
+  input.type = 'password'; input.autocomplete = 'off'; input.spellcheck = false; input.placeholder = '粘贴密钥'; input.setAttribute('aria-label', 'DeepSeek 密钥');
+  link.href = 'https://platform.deepseek.com/api_keys'; link.target = '_blank'; link.rel = 'noopener noreferrer';
+  said.setAttribute('role', 'alert'); cancel.type = 'button'; cancel.onclick = () => d.close();
+  let busy = false; d.oncancel = e => { if (busy) e.preventDefault() }; // 已经交给后台了，关掉也拦不住，等结果
+  const post = async key => {
+    busy = input.readOnly = true; said.textContent = '';
+    for (const b of foot.children) b.disabled = true;
+    try {
+      const r = await fetch('/api/agents/' + id + '/balance', { method: 'POST', headers: { 'content-type': 'application/json', 'x-ai-hub': '1' }, body: JSON.stringify({ key }) });
+      if (!r.ok) throw Error((await r.json().catch(() => ({}))).message);
+      input.value = ''; d.close();
+    } catch (e) { said.textContent = e.message && !(e instanceof TypeError) ? e.message : '没连上总管，请再试一次。' }
+    busy = input.readOnly = false;
+    for (const b of foot.children) b.disabled = false;
+    save.disabled = !input.value.trim();
+  };
+  save.disabled = true; input.oninput = () => { save.disabled = !input.value.trim() };
+  form.onsubmit = e => { e.preventDefault(); if (!save.disabled) post(input.value.trim()) };
+  if (m.balance.hasKey) { const drop = el('button', 'danger', '不再显示余额'); drop.type = 'button'; drop.onclick = () => post(''); foot.append(drop) }
+  foot.append(cancel, save);
+  form.append(el('h2', '', '显示 DeepSeek 余额'), el('p', '', '粘贴你的 DeepSeek 密钥。它只存在这台电脑上，只发给 DeepSeek 官方查余额，不会拿去聊天。'), input, link, said, foot);
+  d.append(form); d.onclose = () => { input.value = ''; d.remove() }; document.body.append(d); d.showModal(); input.focus();
+}
 export const meterOf = (meters, quotas, id) => quotas?.some(q => q.provider === id) ? null : meters?.[id];
-export function meterCard(m) {
+export function meterCard(m, id) {
   const today = m.days.at(-1), box = el('div', 'q-meter'), bars = el('div', 'q-days');
   const size = d => priced(m) ? d.cost : d.tokens, max = Math.max(1e-9, ...m.days.map(size));
   for (const d of m.days) {
@@ -29,14 +60,18 @@ export function meterCard(m) {
     b.style.height = Math.max(4, 100 * Math.sqrt(size(d) / max)) + '%'; b.title = text; bars.append(b);
   }
   bars.setAttribute('role', 'img'); bars.setAttribute('aria-label', '近 7 天每天的用量');
+  const left = balance(m);
+  if (left) box.append(el('span', '', '余额'), el('b', 'q-left' + (broke(m) ? ' full' : ''), left));
+  if (m.balance?.error) box.append(el('small', 'q-bad', m.balance.error + (left ? '上面是之前查到的。' : '')));
   box.append(el('span', '', priced(m) ? '今天约花' : '今天用了'), el('b', '', spent(m, today)), bars,
     el('small', '', `本月 ${spent(m, m.month)} · ${m.month.count} 次`));
   if (m.page) { const a = el('a', '', '看账单和余额'); a.href = m.page; a.target = '_blank'; a.rel = 'noopener noreferrer'; box.append(a) }
+  if (m.balance?.own && id) { const b = el('button', 'q-key', m.balance.hasKey ? '换密钥' : '显示剩余余额'); b.type = 'button'; b.onclick = () => askKey(id, m); box.append(b) }
   if (priced(m)) box.title = '按公开价格和 token 数估的，只算在总管里聊的；以官网账单为准' + (m.unpriced ? `。有 ${m.unpriced} 次不知道价格，没算进来` : '');
   return box;
 }
 const left = q => Math.max(0, 100 - q.used);
-export function drawQuota(root, quotas, lowQuota = 70, members = PROVIDERS, meters = {}, scoped = false) {
+export function drawQuota(root, quotas, lowQuota = 70, members = PROVIDERS, meters = {}) {
   const level = q => q.used >= 90 ? ' full' : q.used >= lowQuota ? ' warn' : '';
   function bar(q) {
     const b = el('span', 'q-bar' + level(q)), i = el('i');
@@ -52,14 +87,14 @@ export function drawQuota(root, quotas, lowQuota = 70, members = PROVIDERS, mete
     // 平时看 5 小时的；每周的更紧就看每周的
     const top = h && w ? (w.used >= 90 && w.used > h.used ? w : h) : h ?? w;
     const meter = !top && meterOf(meters, quotas, id);
-    if (!scoped && !top && !meter && !BUILTINS.includes(id)) continue;
+    if (!top && !meter && !BUILTINS.includes(id)) continue;
     if (top && (!least || top.used > least.used)) least = top;
     pill.append(el('span', 'dot drop p-' + id));
-    if (top) pill.append(el('span', 'q-num' + level(top), (scoped ? '剩 ' : '') + left(top) + '%'));
-    else if (meter) pill.append(el('span', 'q-num', spent(meter, meter.days.at(-1))));
+    if (top) pill.append(el('span', 'q-num' + level(top), left(top) + '%'));
+    else if (meter) pill.append(el('span', 'q-num' + (balance(meter) && broke(meter) ? ' full' : meter.balance?.error ? ' warn' : ''), (balance(meter) || spent(meter, meter.days.at(-1)))));
     else pill.append(el('span', 'q-num', '…'));
     btn.append(pill); if (top && top === least) best = pill;
-    said.push(`${NAME[id]} ${top ? '剩 ' + left(top) + '%' : meter ? '今天约花 ' + spent(meter, meter.days.at(-1)) : '还没查到'}`);
+    said.push(`${NAME[id]} ${top ? '剩 ' + left(top) + '%' : meter ? (balance(meter) ? (meter.balance.error ? '上次查到余额 ' : '余额 ') + balance(meter) + '，' : '') + '今天约花 ' + spent(meter, meter.days.at(-1)) : '还没查到'}`);
     pill.title = said.at(-1);
     const card = el('section', 'q-card p-' + id), worst = Math.max(h?.used ?? 0, w?.used ?? 0);
     card.append(face(id, meter ? 'idle' : !h && !w ? 'sleepy' : worst >= 100 ? 'out' : worst >= lowQuota ? 'low' : 'idle', { size: 32 }), el('h3', '', NAME[id]));
@@ -68,7 +103,7 @@ export function drawQuota(root, quotas, lowQuota = 70, members = PROVIDERS, mete
       const r = el('div', 'q-row'); r.append(el('span', '', n)); if (q) r.append(bar(q), el('b', 'q-num' + level(q), `剩 ${left(q)}%`), el('small', '', when(q.resetsAt))); else r.append(el('small', '', '还没查到'));
       card.append(r);
     }
-    if (meter) card.append(meterCard(meter));
+    if (meter) card.append(meterCard(meter, id));
     pop.append(card);
   }
   (best || btn.firstElementChild)?.classList.add('q-least'); // 地方小时只留最紧的那家，免得看错是谁的
