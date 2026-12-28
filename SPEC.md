@@ -626,3 +626,5 @@ nextAt 四种规则（跨月、跨年、周几、夏令时两头；用注入的�
 - 不翻：发给 AI 的提示词和标记、库里的值、会话内容、AI 名字。这类句子行尾写 `// 不翻`。代码里不许拿界面文案做判断。
 - 加新句子：写完跑 `node --expose-internals test/i18n-scan.cjs list` 看 key，再给每份词表补译文；`test/i18n.test.mjs` 会查漏抽、缺译、占位符、单复数和混进译文的中文。
 - 查漏：网址加 `?lang=pseudo`，走词表的字会包上 ⟦⟧，没包住的中文就是漏网的。
+
+- **线路图**（状态台底部）：`server/lanes.mjs` 只读 git，列出 7 天内有会话的仓库的分支和工作文件夹；`GET /api/lanes`、`GET /api/lanes/<仓库>/files?branch=`。只有一条线的仓库不显示，绝不写仓库。

@@ -2031,5 +2031,45 @@
  "总管中途退出了，没帮完忙": "AI Hub wurde zwischendurch beendet, die Hilfe wurde nicht abgeschlossen",
  "总管中途退出了，复核没做完": "AI Hub wurde zwischendurch beendet, die Prüfung wurde nicht abgeschlossen",
  "没开着，错过了": "Verpasst, da geschlossen",
- "上一次还没跑完": "Vorheriger Durchlauf noch nicht fertig"
+ "上一次还没跑完": "Vorheriger Durchlauf noch nicht fertig",
+ "线路图": "Zweigplan",
+ "{0} 个会话": {
+  "one": "{0} Chat",
+  "other": "{0} Chats"
+ },
+ "改动的文件": "Geänderte Dateien",
+ "没有改动的文件": "Keine geänderten Dateien",
+ "{0}（没存档）": "{0} (nicht committet)",
+ "还有 {0} 个文件": {
+  "one": "{0} weitere Datei",
+  "other": "{0} weitere Dateien"
+ },
+ "没读到，收起再点开试试。": "Konnte nicht geladen werden. Zuklappen und erneut öffnen.",
+ "{0} 个工作文件夹": {
+  "one": "{0} Arbeitsordner",
+  "other": "{0} Arbeitsordner"
+ },
+ "{0} 条分支": {
+  "one": "{0} Zweig",
+  "other": "{0} Zweige"
+ },
+ "多 {0} 次改动": {
+  "one": "{0} Änderung voraus",
+  "other": "{0} Änderungen voraus"
+ },
+ "落后 {0} 次": {
+  "one": "{0} zurück",
+  "other": "{0} zurück"
+ },
+ "和主线一样": "Wie Hauptlinie",
+ "主线": "Hauptlinie",
+ "{0} 个文件没存档": {
+  "one": "{0} Datei nicht committet",
+  "other": "{0} Dateien nicht committet"
+ },
+ "{0} 条旧分支已经全部合进主线": {
+  "one": "{0} alter Zweig bereits in die Hauptlinie übernommen",
+  "other": "{0} alte Zweige bereits in die Hauptlinie übernommen"
+ },
+ "找不到仓库或分支": "Repository oder Zweig nicht gefunden"
 }

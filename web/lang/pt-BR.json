@@ -2076,5 +2076,53 @@
  "总管中途退出了，没帮完忙": "O AI Hub fechou no meio e a ajuda não terminou",
  "总管中途退出了，复核没做完": "O AI Hub fechou no meio e a revisão não terminou",
  "没开着，错过了": "Perdida com o app fechado",
- "上一次还没跑完": "A execução anterior ainda não terminou"
+ "上一次还没跑完": "A execução anterior ainda não terminou",
+ "线路图": "Mapa de ramos",
+ "{0} 个会话": {
+  "one": "{0} conversa",
+  "many": "{0} conversas",
+  "other": "{0} conversas"
+ },
+ "改动的文件": "Arquivos alterados",
+ "没有改动的文件": "Nenhum arquivo alterado",
+ "{0}（没存档）": "{0} (não confirmado)",
+ "还有 {0} 个文件": {
+  "one": "Mais {0} arquivo",
+  "many": "Mais {0} arquivos",
+  "other": "Mais {0} arquivos"
+ },
+ "没读到，收起再点开试试。": "Não foi possível carregar. Recolha e abra novamente para tentar de novo.",
+ "{0} 个工作文件夹": {
+  "one": "{0} pasta de trabalho",
+  "many": "{0} pastas de trabalho",
+  "other": "{0} pastas de trabalho"
+ },
+ "{0} 条分支": {
+  "one": "{0} ramo",
+  "many": "{0} ramos",
+  "other": "{0} ramos"
+ },
+ "多 {0} 次改动": {
+  "one": "{0} alteração à frente",
+  "many": "{0} alterações à frente",
+  "other": "{0} alterações à frente"
+ },
+ "落后 {0} 次": {
+  "one": "{0} atrás",
+  "many": "{0} atrás",
+  "other": "{0} atrás"
+ },
+ "和主线一样": "Igual à principal",
+ "主线": "Principal",
+ "{0} 个文件没存档": {
+  "one": "{0} arquivo não confirmado",
+  "many": "{0} arquivos não confirmados",
+  "other": "{0} arquivos não confirmados"
+ },
+ "{0} 条旧分支已经全部合进主线": {
+  "one": "{0} ramo antigo já incorporado à principal",
+  "many": "{0} ramos antigos já incorporados à principal",
+  "other": "{0} ramos antigos já incorporados à principal"
+ },
+ "找不到仓库或分支": "Repositório ou ramo não encontrado"
 }

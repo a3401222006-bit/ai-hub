@@ -16,6 +16,7 @@ import {usageApi} from './usage.mjs'
 import {Bark} from './bark.mjs'
 import {panel} from './files.mjs'
 import {decisionsApi} from './decisions.mjs'
+import {createLanes} from './lanes.mjs'
 import {board} from './activity.mjs'
 import {memoryApi} from './memory.mjs'
 import os from 'node:os'
@@ -130,6 +131,7 @@ export function api(db,chat,home,{remotes,gate,socket,parents:parentFile=socket&
     }
   }
   const decisions=decisionsApi(db,emit,chat?.agents)
+  const lanes=createLanes({db})
   const dataHome=home??(chat&&path.dirname(chat.settings.file))
   const memory=dataHome&&memoryApi(db,{home:dataHome,sourceHome:chat?.sourceHome,emit})
   // 远程界面只许嵌在本机总管的窗口里，端口由 remote-agent 记下来
@@ -424,6 +426,11 @@ export function api(db,chat,home,{remotes,gate,socket,parents:parentFile=socket&
     }
     if(route==='inbox'&&!id&&chat)return send(200,chat.reviews.inbox())
     if(route==='board'&&!id&&!action&&chat)return send(200,board(db,chat))
+    if(route==='lanes'&&(!id&&!action||id&&action==='files'&&extra===undefined)){
+      if(!id)return send(200,await lanes.list())
+      try{return send(200,await lanes.files(id,q.get('branch')))}
+      catch(e){if(!e.status)throw e;return send(e.status,{error:'not_found',message:e.message})}
+    }
     if(route==='decisions'&&!id&&!action){
       try{return send(...decisions.list(q))}
       catch(e){if(!e.status)throw e;return send(e.status,{error:e.code,message:e.message})}

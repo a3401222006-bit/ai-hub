@@ -5,20 +5,18 @@
 .lane-repo span,.lane-repo details,.lane-panel{color:var(--mu);font-size:.85rem}
 .lane-row{display:grid;grid-template-columns:36% minmax(0,1fr);margin:8px 0}
 .lane-track{position:relative;display:flex;align-items:center;justify-content:flex-end;padding-right:6px;color:var(--focus);pointer-events:none}
-.lane-track svg{position:absolute;left:0;bottom:calc(50% - 6px);fill:currentColor}
-.lane-track path{stroke:currentColor;stroke-width:2;stroke-linecap:round;fill:none}
+.lane-line{position:absolute;left:0;bottom:calc(50% - 6px);fill:currentColor}
+.lane-line path{stroke:currentColor;stroke-width:2;stroke-linecap:round;fill:none}
 .lane-row:first-of-type .lane-track{color:var(--mu)}
 .lane-button{min-width:0;text-align:left;border-radius:var(--radius);padding:8px 12px;background:var(--bg);border-color:var(--bd)}
 .lane-button strong{width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .lane-button[aria-expanded=true]{border-color:var(--focus);background:var(--on)}
 .lane-panel{grid-column:2;display:grid;gap:4px;overflow-wrap:anywhere;padding:10px}
 .lane-panel button{text-align:left;white-space:normal;overflow-wrap:anywhere;min-width:0}
+.lane-panel>div{max-height:240px;overflow:auto}
 .lane-panel strong{margin-top:5px;color:var(--tx)}
 .lane-repo details{border-top:1px solid var(--bd);margin-top:12px;padding-top:8px;overflow-wrap:anywhere}
 .lane-repo summary{cursor:pointer}
-.lane-busy{position:relative;max-width:24px;max-height:24px;animation:lane-pulse 1.8s ease-in-out infinite alternate}
-@keyframes lane-pulse{to{transform:translateY(-2px);opacity:.75}}
-@media(prefers-reduced-motion:reduce){.lane-busy{animation:none}}
 @container(max-width:480px){
   .lane-track{display:none}
   .lane-row{grid-template-columns:minmax(0,1fr)}

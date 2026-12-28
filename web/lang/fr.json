@@ -2061,5 +2061,53 @@
  "总管中途退出了，没帮完忙": "AI Hub s’est fermé en cours de route ; la demande d’aide ne s’est pas terminée",
  "总管中途退出了，复核没做完": "AI Hub s’est fermé en cours de route ; la vérification ne s’est pas terminée",
  "没开着，错过了": "Manqué (application fermée)",
- "上一次还没跑完": "L’exécution précédente n’est pas encore terminée"
+ "上一次还没跑完": "L’exécution précédente n’est pas encore terminée",
+ "线路图": "Plan des branches",
+ "{0} 个会话": {
+  "one": "{0} conversation",
+  "many": "{0} conversations",
+  "other": "{0} conversations"
+ },
+ "改动的文件": "Fichiers modifiés",
+ "没有改动的文件": "Aucun fichier modifié",
+ "{0}（没存档）": "{0} (non validé)",
+ "还有 {0} 个文件": {
+  "one": "{0} autre fichier",
+  "many": "{0} autres fichiers",
+  "other": "{0} autres fichiers"
+ },
+ "没读到，收起再点开试试。": "Impossible de charger. Repliez puis rouvrez pour réessayer.",
+ "{0} 个工作文件夹": {
+  "one": "{0} dossier de travail",
+  "many": "{0} dossiers de travail",
+  "other": "{0} dossiers de travail"
+ },
+ "{0} 条分支": {
+  "one": "{0} branche",
+  "many": "{0} branches",
+  "other": "{0} branches"
+ },
+ "多 {0} 次改动": {
+  "one": "{0} changement d'avance",
+  "many": "{0} changements d'avance",
+  "other": "{0} changements d'avance"
+ },
+ "落后 {0} 次": {
+  "one": "{0} de retard",
+  "many": "{0} de retard",
+  "other": "{0} de retard"
+ },
+ "和主线一样": "Identique à la principale",
+ "主线": "Principale",
+ "{0} 个文件没存档": {
+  "one": "{0} fichier non validé",
+  "many": "{0} fichiers non validés",
+  "other": "{0} fichiers non validés"
+ },
+ "{0} 条旧分支已经全部合进主线": {
+  "one": "{0} ancienne branche déjà fusionnée dans la principale",
+  "many": "{0} anciennes branches déjà fusionnées dans la principale",
+  "other": "{0} anciennes branches déjà fusionnées dans la principale"
+ },
+ "找不到仓库或分支": "Dépôt ou branche introuvable"
 }

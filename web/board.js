@@ -4,6 +4,7 @@ import { BUILTINS, canRead } from './roster.js';
 import { cleanTitle } from './titles.js';
 import { projectName } from './ui.js';
 import { face, setMood } from './faces.js';
+import { lanesView } from './lanes.js';
 import { plainError } from './steps.js';
 
 export function formatElapsed(since, now = Date.now()) {
@@ -169,7 +170,34 @@ export function boardPage({
 
   sideCol.append(failSec, doneSec);
   cols.append(runSec, sideCol);
-  root.append(top, statusLine, provStrip, waitSec, cols);
+  // 4. 线路图：各仓库的分支和工作文件夹；没有岔开的就整块不显示
+  const lanesSec = el('section', 'b-sec'), lanesHead = el('div', 'b-sec-head');
+  lanesSec.id = 'b-lanes';
+  lanesSec.hidden = true;
+  lanesHead.append(el('h2', '', tr('线路图')));
+  lanesSec.append(lanesHead);
+  let lanesText = '', lanesOpen = null, lanesAt = 0, lanesBusy = false;
+  async function loadLanes() {
+    if (lanesBusy || Date.now() - lanesAt < 10000) return;
+    lanesBusy = true;
+    try {
+      const next = await api('/api/lanes'), busy = new Set(data.running.map(r => r.threadId));
+      // 桌面版里正在干的也算，状态台认得出来
+      for (const r of next.repos) for (const b of [r.main, ...r.lanes]) for (const x of b.sessions) x.running ||= busy.has(x.threadId);
+      const text = JSON.stringify(next);
+      if (!isOpen || text === lanesText) return;
+      const focused = lanesSec.contains(document.activeElement);
+      if (focused && lanesText) return; // 正在里面点，先不重画
+      lanesText = text;
+      lanesSec.hidden = !next.repos.length;
+      lanesSec.querySelector('.lanes')?.remove();
+      lanesSec.append(lanesView({ data: next, open: lanesOpen, onToggle: o => { lanesOpen = o }, onOpen: open,
+        faces: id => face(id, 'think', { size: 24, live: true, label: NAME[id] || id }),
+        onFiles: (repo, branch) => api('/api/lanes/' + repo + '/files?branch=' + encodeURIComponent(branch)) }));
+    } catch {} finally { lanesBusy = false; lanesAt = Date.now() }
+  }
+
+  root.append(top, statusLine, provStrip, waitSec, cols, lanesSec);
 
   const waitCache = new Map(), runCache = new Map(), failCache = new Map(), doneCache = new Map();
 
@@ -588,6 +616,7 @@ export function boardPage({
       data = next;
       statusLine.hidden = true;
       render();
+      loadLanes();
     } catch (e) {
       if (token !== reqToken || !isOpen) return;
       statusLine.hidden = false;

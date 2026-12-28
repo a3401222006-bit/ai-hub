@@ -68,6 +68,7 @@ test('只连本机，接口、报错、设置和日志里都看不到密钥，�
 
 function rig(t,options={},send=()=>true){
   const env=makeEnv(),settings=new Settings(env.home),items=[],sent=[]
+  settings.values.language='zh-CN' // 文案按中文核对，别跟着系统语言变
   let time=new Date(2026,11,20,23,58).getTime(),online=true
   settings.patch({bark:true,...options})
   const create=()=>new Bark(env.home,settings,()=>items,()=>online,{

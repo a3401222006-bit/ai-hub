@@ -1,3 +1,5 @@
+import {t as tr} from './i18n.js'
+
 function el(tag,cls,value){
   const node=document.createElement(tag)
   if(cls)node.className=cls
@@ -5,9 +7,8 @@ function el(tag,cls,value){
   return node
 }
 
-export function lanesView({data,t=s=>s,faces,onOpen,onFiles,open,onToggle}){
+export function lanesView({data,faces,onOpen,onFiles,open,onToggle}){
   const view=el('div','lanes')
-  const tr=(s,vars)=>t(s,vars).replace(/\{(\w+)\}/g,(m,k)=>vars[k]??m)
   let current
   function expand(item){
     if(current){
@@ -19,31 +20,29 @@ export function lanesView({data,t=s=>s,faces,onOpen,onFiles,open,onToggle}){
     const {button,panel,b,repo}=item
     button.setAttribute('aria-expanded','true')
     button.after(panel)
-    panel.replaceChildren(el('strong','',tr('{n} 条会话',{n:b.sessionCount})))
+    panel.replaceChildren(el('strong','',tr('{0} 个会话',b.sessionCount)))
     for(const s of b.sessions){
-      const link=el('button','',s.title||t('未命名会话'))
+      const link=el('button','',s.title||tr('未命名'))
       link.type='button'
       link.onclick=()=>onOpen(s.threadId)
       panel.append(link)
     }
-    const list=el('div','',t('加载中…'))
+    const list=el('div','',tr('正在读…'))
     list.setAttribute('aria-live','polite')
-    panel.append(el('strong','',t('改动文件')),list)
+    panel.append(el('strong','',tr('改动的文件')),list)
     async function load(){
       try{
         const {files,more}=await onFiles(repo.id,b.branch)
-        list.textContent=files.length?'':t('没有改动文件')
-        for(const f of files)list.append(el('div','',tr('{status} {path}（{state}）',{
-          status:f.status,path:f.path,state:f.committed?t('已存档'):t('没存档')
-        })))
-        if(more)list.append(el('div','',tr('还有 {n} 个文件',{n:more})))
-      }catch{list.textContent=t('加载失败，请重新展开')}
+        list.textContent=files.length?'':tr('没有改动的文件')
+        for(const f of files)list.append(el('div','',f.committed?f.path:tr('{0}（没存档）',f.path)))
+        if(more)list.append(el('div','',tr('还有 {0} 个文件',more)))
+      }catch{list.textContent=tr('没读到，收起再点开试试。')}
     }
     load()
   }
   for(const repo of data.repos){
     const card=el('section','lane-repo'),header=el('header')
-    header.append(el('strong','',repo.name),el('span','',tr('{a} 个工作文件夹 · {b} 条分支',{a:repo.worktrees,b:repo.branches})))
+    header.append(el('strong','',repo.name),el('span','',[tr('{0} 个工作文件夹',repo.worktrees),tr('{0} 条分支',repo.branches)].join(' · ')))
     card.append(header)
     view.append(card)
     const forks=[...new Set(repo.lanes.map(b=>b.forkAt))].sort((a,b)=>a-b)
@@ -54,13 +53,9 @@ export function lanesView({data,t=s=>s,faces,onOpen,onFiles,open,onToggle}){
       button.setAttribute('aria-expanded','false')
       const name=el('strong','',b.branch)
       name.title=b.branch
-      button.append(name,el('span','',i?tr('多 {a} 次 · 落后 {b} 次',{a:b.ahead,b:b.behind}):t('主线')))
-      if(b.dirty)button.append(el('span','',tr('{n} 个文件没存档',{n:b.dirty})))
-      for(const s of b.sessions)if(s.running&&faces){
-        const face=faces(s.provider)
-        face.classList.add('lane-busy')
-        track.append(face)
-      }
+      button.append(name,el('span','',i?[b.ahead&&tr('多 {0} 次改动',b.ahead),b.behind&&tr('落后 {0} 次',b.behind)].filter(Boolean).join(' · ')||tr('和主线一样'):[tr('主线'),b.tag].filter(Boolean).join(' · ')))
+      if(b.dirty)button.append(el('span','',tr('{0} 个文件没存档',b.dirty)))
+      for(const id of new Set(b.sessions.filter(s=>s.running).map(s=>s.provider)))track.append(faces(id))
       row.append(track,button)
       card.append(row)
       button.onclick=()=>{
@@ -75,10 +70,11 @@ export function lanesView({data,t=s=>s,faces,onOpen,onFiles,open,onToggle}){
       const top=rows[0].track.getBoundingClientRect()
       if(!top.width)return
       for(const [i,{track,b}] of rows.entries()){
-        track.querySelector('svg')?.remove()
+        track.querySelector('.lane-line')?.remove() // 表情球也是 svg，别删错
         const box=track.getBoundingClientRect(),y=box.top-top.top,w=box.width-8
         const svg=document.createElementNS('http://www.w3.org/2000/svg','svg')
         svg.setAttribute('aria-hidden','true')
+        svg.setAttribute('class','lane-line')
         svg.setAttribute('height',y+12)
         svg.setAttribute('width',box.width)
         function shape(tag,attrs){
@@ -98,7 +94,7 @@ export function lanesView({data,t=s=>s,faces,onOpen,onFiles,open,onToggle}){
     for(const {track} of rows)observer.observe(track)
     if(repo.merged.length){
       const old=el('details')
-      old.append(el('summary','',tr('{n} 条旧分支已经全部合进主线',{n:repo.merged.length})))
+      old.append(el('summary','',tr('{0} 条旧分支已经全部合进主线',repo.merged.length)))
       for(const b of repo.merged)old.append(el('div','',b.branch))
       card.append(old)
     }
