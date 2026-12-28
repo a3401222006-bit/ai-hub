@@ -59,6 +59,7 @@ tar -xzf ai-hub-*-linux-x64.tar.gz -C ~     # 解压到 ~/ai-hub，以后别挪�
 - 其他命令：`ai-hub status` 看状态，`ai-hub autostart on` 开机自启，`ai-hub uninstall` 卸载（不删数据）。
 - 每次改动都会在 Ubuntu 上自动跑测试、装一遍、卸一遍；别的发行版没试过。但还没在真的 Linux 电脑上登录账号聊过，碰到问题请提 issue。
 - 没有托盘和系统通知，这些只有 Windows 有。
+- 在设置里填的 API 密钥不加密，存在 `~/.ai-hub/keys/`，只有你的账号能读（Windows 上是加密的）。
 
 Mac 还没有安装包，也没测完。
 

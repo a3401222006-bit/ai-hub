@@ -59,6 +59,7 @@ Se você tiver Chrome, Chromium, Edge ou Brave, o AI Hub abre em uma janela sepa
 - Outros comandos disponíveis são `ai-hub status` para consultar o status, `ai-hub autostart on` para ativar a inicialização automática e `ai-hub uninstall` para desinstalar sem apagar os dados.
 - A cada alteração, os testes rodam automaticamente no Ubuntu, com uma instalação e uma desinstalação. Outras distribuições não foram testadas. Também não foi testado o uso de uma conta para entrar e conversar em um computador físico com Linux. Se encontrar problemas, abra uma issue.
 - O ícone na bandeja e as notificações do sistema só estão disponíveis no Windows.
+- As chaves de API informadas nas configurações ficam sem criptografia em `~/.ai-hub/keys/`, e só a sua conta pode lê-las (no Windows, elas são criptografadas).
 
 Ainda não há instalador para Mac e os testes não terminaram.
 

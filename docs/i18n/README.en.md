@@ -59,6 +59,7 @@ If Chrome, Chromium, Edge, or Brave is installed, AI Hub opens in a separate win
 - Other commands: `ai-hub status` checks status, `ai-hub autostart on` enables startup at login, and `ai-hub uninstall` uninstalls without deleting data.
 - Every change is automatically tested on Ubuntu, including an install and uninstall. Other distributions have not been tried. Logging in and chatting on a real Linux computer has not been tested yet either; please open an issue if you encounter problems.
 - There is no tray icon or system notification support; those are Windows-only.
+- API keys entered in settings are stored unencrypted in `~/.ai-hub/keys/`, readable only by your user account (on Windows they are encrypted).
 
 There is no Mac installer yet, and testing is not complete.
 

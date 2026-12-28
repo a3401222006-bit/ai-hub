@@ -59,6 +59,7 @@ tar -xzf ai-hub-*-linux-x64.tar.gz -C ~     # 解壓縮到 ~/ai-hub，之後不�
 - 其他指令：`ai-hub status` 查看狀態，`ai-hub autostart on` 開機自動啟動，`ai-hub uninstall` 解除安裝（不刪除資料）。
 - 每次變更都會在 Ubuntu 上自動執行測試、安裝一次、解除安裝一次；其他發行版尚未試過。但還沒在真正的 Linux 電腦上登入帳號聊天，遇到問題請提出 issue。
 - 沒有系統匣和系統通知，這些功能只有 Windows 提供。
+- 在設定裡填的 API 金鑰不會加密，存在 `~/.ai-hub/keys/`，只有你的帳號能讀取（Windows 上會加密）。
 
 Mac 目前沒有安裝套件，也尚未完成測試。
 
