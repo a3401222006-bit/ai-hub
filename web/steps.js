@@ -1,18 +1,27 @@
-import { tool } from './ui.js';
+import { tool, toolId } from './ui.js';
 
 // 把一串工具记录说成人话。界面上：一段过程一条胶囊，点开是时间轴。
 export const failed = i => /error|fail/i.test(i.toolStatus || '');
 const KINDS = [
   ['ask', /ask_gpt|ask_gemini|ask_jev|^(Agent|Task|spawn_agent|wait_agent|CollabAgentToolCall|SubAgentActivity|SubagentHandback)$/i],
   ['plan', /^(TodoWrite|Task(Create|Update|List|Output|Stop)|update_(plan|focus|steps)|EnterPlanMode|ExitPlanMode|ToolSearch|Skill)$|ccd_turn/i],
-  ['browser', /browser|chrome|浏览器/i],
-  ['web', /web_?(search|fetch)|search_web|read_url|网页/i],
-  ['run', /bash|shell|command|exec|terminal|write_stdin|运行命令/i],
-  ['edit', /edit|write|patch|replace|filechange|改文件|写文件/i],
-  ['read', /^(read|view|image)|read_file|读文件|看图片|看文件|看代码/i],
-  ['look', /grep|glob|list|search|find|目录|搜索|找文件/i]
+  ['browser', /browser|chrome/i],
+  ['web', /web_?(search|fetch)|search_web|read_url/i],
+  ['run', /bash|shell|command|exec|terminal|write_stdin/i],
+  ['edit', /edit|write|patch|replace|filechange/i],
+  ['read', /^(read|view|image)|read_file/i],
+  ['look', /grep|glob|list|search|find/i]
 ];
-export const kindOf = name => KINDS.find(([, re]) => re.test(name || ''))?.[0] || 'other';
+// 直播协议和旧记录里有原始中文工具名，先归一化再分类。
+const rawNames = {
+  浏览器:'browser', 网页:'web_search', 搜网页:'web_search', 读网页:'read_url',
+  运行命令:'exec', 改文件:'edit', 写文件:'write', 读文件:'read',
+  看图片:'image', 看文件:'read', 看代码:'read', 目录:'list', 看目录:'list', 搜索:'search', 找文件:'find'
+};
+export function kindOf(name) {
+  const id = Object.hasOwn(rawNames, name) ? rawNames[name] : name;
+  return KINDS.find(([, re]) => re.test(id || ''))?.[0] || 'other';
+}
 const base = p => String(p).replace(/[\\/]+$/, '').split(/[\\/]/).at(-1) || String(p);
 const clip = (s, n = 60) => { const a = Array.from(String(s).replace(/\s+/g, ' ').trim()); return a.length > n ? a.slice(0, n - 1).join('') + '…' : a.join('') };
 
@@ -50,7 +59,7 @@ export function summary(items) {
     const k = kindOf(i.toolName);
     n[k] = (n[k] || 0) + 1;
     if (files[k]) { const f = filesOf(i); f.length ? f.forEach(x => files[k].add(x.replaceAll('\\', '/').toLowerCase())) : files[k].add('?' + n[k]) }
-    if (k === 'ask' || k === 'other') others.push(tool(i.toolName));
+    if (k === 'ask' || k === 'other') others.push(toolId(i.toolName));
   }
   for (const f of files.edit) files.read.delete(f); // 改之前总要先读，不必说两遍
   const file = (k, verb) => {
@@ -61,7 +70,7 @@ export function summary(items) {
   const parts = [
     file('edit', '改'), file('read', '读'),
     n.run && `跑了 ${n.run} 条命令`, n.look && `搜了 ${n.look} 次`, n.web && `查了 ${n.web} 次网页`, n.browser && '用了浏览器',
-    ...[...new Set(others)]
+    ...[...new Set(others)].map(tool)
   ].filter(Boolean);
   if (!parts.length) parts.push(n.plan ? '理了理计划' : think ? '想了一会儿' : '做了点事');
   const bad = items.filter(failed).length;
@@ -94,7 +103,12 @@ export function doing(text) {
   return { web: '在查网页', browser: '在用浏览器', plan: '在理计划', ask: '在等 ' + (/gpt/i.test(name) ? 'GPT' : /gemini/i.test(name) ? 'Gemini' : '帮手') + ' 回话' }[kind] || '在做：' + tool(name);
 }
 // 直播的步骤也换成记录的样子，写完以后两边说法一致
-export const fromLive = b => { const m = /^([^：]+)(?:：([\s\S]*))?$/.exec(b.text || '工具'), note = m?.[2]; const k = kindOf(m?.[1]); return { kind: 'tool', toolName: m?.[1] || '工具', toolInput: note ? JSON.stringify({ [k === 'edit' || k === 'read' ? 'path' : 'command']: note }) : '' } };
+export function fromLive(b) {
+  const m = /^([^：]+)(?:：([\s\S]*))?$/.exec(b.text || '') || [];
+  const toolName = m[1] || '工具', note = m[2]; // 不翻
+  const k = kindOf(toolName), key = k === 'edit' || k === 'read' ? 'path' : 'command';
+  return { kind: 'tool', toolName, toolInput: note ? JSON.stringify({ [key]: note }) : '' };
+}
 
 // 同一家、同一个型号、隔得不久、中间没有别人，才算接着说，不再挂头
 export function needHead(prev, i) {

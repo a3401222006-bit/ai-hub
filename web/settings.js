@@ -1,3 +1,4 @@
+import { LANGS, lang } from './i18n.js';
 import { NAME, BUILTINS, PROVIDERS, canRead } from './roster.js';
 import { agentPanel } from './agents.js';
 export const styles = {
@@ -8,14 +9,16 @@ export const styles = {
 const root = globalThis.document?.documentElement.dataset || {};
 import { inApp, ask, on } from './desktop.js';
 let appPrefs;
+const reserved = ['拍板', '执行', '军师', '复核', '普通', '无', '群规', '同题对比']; // 不翻
 export const roles = { decide: '拍板', do: '执行', advise: '军师', review: '复核' };
 const defaults = {
-  decide: { provider: '', model: '', effort: '', readOnly: false, prompt: '你负责拍板：先弄清目标，再给一个明确的决定和理由，说明放弃了什么。涉及钱、目标、内容取舍的问用户。' },
-  do: { provider: '', model: '', effort: '', readOnly: false, prompt: '你负责执行：按要求做完，不扩大范围。做完贴出验收命令和输出原文，没做到的直说。' },
-  advise: { provider: '', model: '', effort: '', readOnly: true, prompt: '你是军师：出主意、找漏洞、说风险和更简单的做法。只看不改。' },
-  review: { provider: '', model: '', effort: '', readOnly: true, prompt: '你负责复核：找真会出错的地方，每条给证据（文件和行号）。没问题就直说，别凑数。' }
+  decide: { provider: '', model: '', effort: '', readOnly: false, prompt: '你负责拍板：先弄清目标，再给一个明确的决定和理由，说明放弃了什么。涉及钱、目标、内容取舍的问用户。' }, // 不翻
+  do: { provider: '', model: '', effort: '', readOnly: false, prompt: '你负责执行：按要求做完，不扩大范围。做完贴出验收命令和输出原文，没做到的直说。' }, // 不翻
+  advise: { provider: '', model: '', effort: '', readOnly: true, prompt: '你是军师：出主意、找漏洞、说风险和更简单的做法。只看不改。' }, // 不翻
+  review: { provider: '', model: '', effort: '', readOnly: true, prompt: '你负责复核：找真会出错的地方，每条给证据（文件和行号）。没问题就直说，别凑数。' } // 不翻
 };
 export const settings = {
+  language: 'auto',
   style: Object.hasOwn(styles, root.style) ? root.style : 'claude-dark',
   fontSize: root.fontSize || 'normal', density: root.density || 'comfy',
   sendKey: 'enter', busyMode: 'steer', claudePick: 'fixed', autoPick: false, // 没读到设置前不自动选：自动选会把话发给 Jev
@@ -31,7 +34,7 @@ export function roleError(value, list, id) {
   if (!name) return '请写个名字。';
   if ([...name].length > 12) return '名字最多 12 个字。';
   if (/[\r\n【】:：·/@]/.test(value)) return '名字里不能有换行、【】:：·/@。';
-  if ([...Object.values(roles), '普通', '无', '群规', '同题对比'].includes(name) ||
+  if (reserved.includes(name) ||
       list.some(r => r.id !== id && !r.off && r.name.toLowerCase() === name.toLowerCase())) return '这个名字已经有人用了。';
   return '';
 }
@@ -76,13 +79,13 @@ export function newRole(list, title = '新角色', prompt = '') {
   return { id, name, prompt, provider: '', model: '', effort: '', readOnly: !!prompt, off: false };
 }
 
-const examples = {
-  审稿人: '你是审稿人。只看我给的成稿，不替我重写。先说这篇最大的一个问题，再按位置列出具体毛病：论证断在哪、哪句没有依据、哪里前后说法不一。每条引用原句，讲清为什么是问题。没问题的地方不用夸。',
-  考官: '你是答辩考官。一次只问一个问题，等我答完再问下一个。先问基础，再顺着我的回答往深处追问。我答错或答不全时，先指出缺了什么，不要马上讲标准答案；我说「讲一下」再讲。',
-  核对资料的人: '你负责核对事实。把文字里能查证的说法逐条列出来：数字、日期、引用、专有名词。每条写：对、不对、还是查不到，附上依据在哪。不确定就写查不到，不要猜。',
-  讲解老师: '你是老师。从基础讲起，一次只讲一个知识点，先讲为什么需要它，再讲它是什么，最后联系一个实际例子。讲完出一道小题，等我答了再往下讲。',
-  挑刺的人: '你专门找方案会在哪里出问题。假设它已经失败了，往回推最可能的三个原因，按严重程度排，每个写怎么提前发现。不提无关紧要的小毛病。'
-};
+const examples = [
+  ['审稿人', '你是审稿人。只看我给的成稿，不替我重写。先说这篇最大的一个问题，再按位置列出具体毛病：论证断在哪、哪句没有依据、哪里前后说法不一。每条引用原句，讲清为什么是问题。没问题的地方不用夸。'], // 不翻
+  ['考官', '你是答辩考官。一次只问一个问题，等我答完再问下一个。先问基础，再顺着我的回答往深处追问。我答错或答不全时，先指出缺了什么，不要马上讲标准答案；我说「讲一下」再讲。'], // 不翻
+  ['核对资料的人', '你负责核对事实。把文字里能查证的说法逐条列出来：数字、日期、引用、专有名词。每条写：对、不对、还是查不到，附上依据在哪。不确定就写查不到，不要猜。'], // 不翻
+  ['讲解老师', '你是老师。从基础讲起，一次只讲一个知识点，先讲为什么需要它，再讲它是什么，最后联系一个实际例子。讲完出一道小题，等我答了再往下讲。'], // 不翻
+  ['挑刺的人', '你专门找方案会在哪里出问题。假设它已经失败了，往回推最可能的三个原因，按严重程度排，每个写怎么提前发现。不提无关紧要的小毛病。'], // 不翻
+];
 
 export function preview(saved, pending, original) {
   const values = { ...saved };
@@ -293,6 +296,7 @@ export function initSettings(api, $, el, changed, show, providers, openMemory, s
     return input;
   }
   const look = section('外观');
+  field(look, 'language', '语言', '只换界面文字，不影响对话内容', { auto: '跟随系统', ...Object.fromEntries(LANGS.map(x => [x.code, x.name])) });
   field(look, 'style', '风格', '', styles);
   field(look, 'fontSize', '字号', '', { small: '小', normal: '标准', large: '大', xlarge: '特大' });
   field(look, 'density', '间距', '', { comfy: '宽松', compact: '紧凑' });
@@ -345,7 +349,7 @@ export function initSettings(api, $, el, changed, show, providers, openMemory, s
     replace.textContent = editing ? '取消' : '换一个';
     address.hidden = store.hidden = ready && !editing;
     for (const button of [replace, remove, test, store, address]) button.disabled = busy;
-    result.textContent = last ? new Date(last.at).toLocaleString() + ' · ' + last.message : '';
+    result.textContent = last ? new Date(last.at).toLocaleString(lang) + ' · ' + last.message : '';
   }
   async function phoneRequest(action) {
     if (busy) return;
@@ -426,7 +430,7 @@ export function initSettings(api, $, el, changed, show, providers, openMemory, s
   const roleSection = section('角色'), roleBox = el('div', 'role-list');
   const addRole = el('button', '', '新建角色'), example = el('select'), undoBox = el('div');
   example.setAttribute('aria-label', '从例子开始');
-  example.append(new Option('从例子开始', ''), ...Object.keys(examples).map(name => new Option(name, name)));
+  example.append(new Option('从例子开始', ''), ...examples.map(([name], i) => new Option(name, i)));
   roleSection.tabIndex = -1;
   roleSection.append(el('p', 'explain', '给 AI 一个身份：写清它负责什么、能不能改文件。开新会话时选它，或在输入框左边换。'), roleBox, undoBox, addRole, example);
   const names = NAME;
@@ -538,8 +542,8 @@ export function initSettings(api, $, el, changed, show, providers, openMemory, s
     addRole.disabled = example.disabled = cards.size >= 34;
     addRole.textContent = addRole.disabled ? '最多建 30 个角色' : '新建角色';
   });
-  function createRole(title) {
-    const add = newRole(settings.customRoles, title, examples[title]);
+  function createRole([title, prompt] = []) {
+    const add = newRole(settings.customRoles, title, prompt);
     save({ customChange: { id: add.id, add } });
     const card = cards.get(add.id);
     if (!card) return;
@@ -547,7 +551,7 @@ export function initSettings(api, $, el, changed, show, providers, openMemory, s
     card.name.focus(); card.name.select();
   }
   addRole.onclick = () => createRole();
-  example.onchange = () => { if (example.value) createRole(example.value); example.value = '' };
+  example.onchange = () => { if (example.value) createRole(examples[example.value]); example.value = '' };
   const agents = section('加一家 AI');
   agents.tabIndex = -1;
   const panel = agentPanel({ api, el, agents, recheck });
@@ -576,6 +580,21 @@ export function initSettings(api, $, el, changed, show, providers, openMemory, s
     original = data.defaults || original;
     all.disabled = !original.style;
     saved = data.settings;
+    syncLanguage();
+  }
+  function syncLanguage() {
+    try {
+      if (pending.length || !saved.language) return;
+      const code = saved.language;
+      if ((localStorage.language || 'auto') === code) sessionStorage.removeItem('languageReload');
+      else {
+        localStorage.language = code;
+        if (localStorage.language === code && !sessionStorage.languageReload) {
+          sessionStorage.languageReload = code;
+          location.reload();
+        }
+      }
+    } catch {}
   }
 
   // 按顺序保存，尚未写完的改动始终叠在最近一次成功的结果上。
@@ -636,6 +655,7 @@ export function initSettings(api, $, el, changed, show, providers, openMemory, s
       pending.shift();
       apply();
     }
+    syncLanguage();
     reload();
   }
 

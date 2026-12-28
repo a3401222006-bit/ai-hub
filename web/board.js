@@ -1,3 +1,4 @@
+import { lang } from './i18n.js';
 import { BUILTINS, canRead } from './roster.js';
 // 工作状态台页面：顶上三家状态与 5 小时余量、等你、正在干（含接力链与二次确认停止）、没做成、刚交卷
 import { cleanTitle } from './titles.js';
@@ -259,7 +260,7 @@ export function boardPage({
           titleBtn.type = 'button';
           titleBtn.onclick = () => item.scheduleId ? openSchedule(item.scheduleId) : open(item.threadId);
           const tm = el('time', 'b-time', item.at ? relativeTime(item.at) : '');
-          if (item.at) { tm.dataset.at = String(item.at); tm.title = new Date(item.at).toLocaleString('zh-CN') }
+          if (item.at) { tm.dataset.at = String(item.at); tm.title = new Date(item.at).toLocaleString(lang) }
           head.append(tag, titleBtn, tm);
           card.append(head);
 
@@ -490,7 +491,7 @@ export function boardPage({
           head.append(whoBadge(item.provider, item.providers));
           const title = el('span', 'b-card-title', cleanTitle(item.compareId ? item.title.replace(/^同题对比：/, '') : item.title)); // 前面已经写了是对比
           const tm = el('time', 'b-time', item.at ? relativeTime(item.at) : '');
-          if (item.at) { tm.dataset.at = String(item.at); tm.title = new Date(item.at).toLocaleString('zh-CN') }
+          if (item.at) { tm.dataset.at = String(item.at); tm.title = new Date(item.at).toLocaleString(lang) }
           head.append(title, tm);
           const raw = item.summary || item.text || '这一轮出错了', err = el('p', 'b-err', plainError(raw));
           err.title = raw;
@@ -525,7 +526,7 @@ export function boardPage({
           head.append(whoBadge(item.provider, item.providers));
           const title = el('span', 'b-card-title', cleanTitle(item.compareId ? item.title.replace(/^同题对比：/, '') : item.title)); // 前面已经写了是对比
           const tm = el('time', 'b-time', item.at ? relativeTime(item.at) : '');
-          if (item.at) { tm.dataset.at = String(item.at); tm.title = new Date(item.at).toLocaleString('zh-CN') }
+          if (item.at) { tm.dataset.at = String(item.at); tm.title = new Date(item.at).toLocaleString(lang) }
           head.append(title, tm);
           card.append(head);
           if (item.summary) card.append(el('p', 'b-sum', item.summary));

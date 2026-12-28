@@ -1,3 +1,4 @@
+import { lang } from './i18n.js';
 import { tokens, csv, references, locationOf, products, changedWords } from './code.js'
 import { inApp, ask } from './desktop.js'
 
@@ -782,7 +783,7 @@ export function sidePanel({ $, el, api, NAME, markdown, undoRun, readLocal, stor
       if (s.cache.has(key)) return s.cache.get(key)
       const card = el('article','panel-card')
       const who = el('b','p-'+r.provider,NAME[r.provider] || r.provider)
-      const header = row(who,el('small','',new Date(r.at).toLocaleString()))
+      const header = row(who,el('small','',new Date(r.at).toLocaleString(lang === 'zh-CN' ? undefined : lang)))
       if (r.canUndo) header.append(button('撤回这一轮',async e => {
         await undoRun(r.runId,e.currentTarget)
         refresh(s)
@@ -883,7 +884,7 @@ export function sidePanel({ $, el, api, NAME, markdown, undoRun, readLocal, stor
     s.openProduct = path => {
       if (s.chosen !== path) pick(false)
       s.chosen = path
-      for (const b of cards.children) b.setAttribute('aria-pressed',b.title === path)
+      for (const b of cards.children) b.setAttribute('aria-pressed',b.dataset.path === path)
       request(s,'file?path='+encode(path),area,f => {
         if (s.chosen !== path || s.displayed?.path === path && s.displayed.hash === f.hash) return
         s.displayed = f
@@ -905,7 +906,7 @@ export function sidePanel({ $, el, api, NAME, markdown, undoRun, readLocal, stor
     const x = s.gallery.scrollLeft
     s.gallery.replaceChildren(...paths.map(path => {
       const b = button(path.split('/').at(-1), () => s.openProduct(path))
-      b.title = path
+      b.dataset.path = path; b.title = path
       return b
     }))
     s.gallery.scrollLeft = x
@@ -966,7 +967,7 @@ export function sidePanel({ $, el, api, NAME, markdown, undoRun, readLocal, stor
     scroll.append(table)
     area.append(filter,scroll)
     let column, order = 1
-    const compare = new Intl.Collator('zh',{numeric:true})
+    const compare = new Intl.Collator(lang,{numeric:true})
     header.forEach((value,i) => {
       const th = el('th')
       th.append(button(value || '第 '+(i+1)+' 列', () => {

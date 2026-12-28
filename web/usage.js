@@ -1,3 +1,4 @@
+import { lang } from './i18n.js';
 import { BUILTINS } from './roster.js';
 const emptyDay = { new: 0, out: 0, cache: 0, replies: 0 };
 import { compact, modelName, ticks, linePath, midnights, dayName } from './usage-fmt.js';
@@ -31,7 +32,7 @@ export function usagePage({ $, el, api, NAME, PROVIDERS, shown = () => PROVIDERS
   const value = r => metric.value === 'tokens' ? r.new + r.out : r.replies;
   const number = n => {
     const span = el('span', '', compact(n));
-    span.title = n.toLocaleString('zh-CN');
+    span.title = n.toLocaleString(lang);
     return span;
   };
   filters.append(days, who);
@@ -100,7 +101,7 @@ export function usagePage({ $, el, api, NAME, PROVIDERS, shown = () => PROVIDERS
         svg.append(grid); chart.append(marks, svg, dates);
         line.setAttribute('d', linePath(segments.map(s => s.map(r => ({ ...r, usedPct: 100 - r.usedPct }))), start, now)); svg.append(line);
         const d = new Date(since);
-        card.append(chart, el('small', '', since > start + 86400000 ? '每周还剩多少，从 ' + (d.getMonth() + 1) + '月' + d.getDate() + '日 开始记' : '近 7 天，每周额度还剩多少'));
+        card.append(chart, el('small', '', since > start + 86400000 ? '每周还剩多少，从 ' + (lang === 'zh-CN' ? (d.getMonth() + 1) + '月' + d.getDate() + '日' : d.toLocaleDateString(lang, { month: 'numeric', day: 'numeric' })) + ' 开始记' : '近 7 天，每周额度还剩多少'));
       } else card.append(el('small', '', '还没有每周额度记录'));
       cards.append(card);
     }
@@ -190,7 +191,7 @@ export function usagePage({ $, el, api, NAME, PROVIDERS, shown = () => PROVIDERS
         part.style.height = 'calc(' + value(r) / limit * 100 + '% - ' + gap * share + 'px)';
         part.style.marginTop = value(r) && visible.slice(j + 1).some(k => value(d[k] || emptyDay)) ? '2px' : '0';
         const row = el('tr');
-        for (const v of [d.day, NAME[p], r.new, r.out, r.cache, r.replies]) row.append(el('td', '', v.toLocaleString('zh-CN')));
+        for (const v of [d.day, NAME[p], r.new, r.out, r.cache, r.replies]) row.append(el('td', '', v.toLocaleString(lang)));
         rows.push(row);
       }
       if (i % Math.ceil(sums.length / 5) === 0) {

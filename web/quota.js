@@ -1,3 +1,4 @@
+import { lang } from './i18n.js';
 // 右上角的余量：平时每家一条 5 小时还剩多少，点开看 5 小时、每周和重置时间。
 import { face } from './faces.js';
 import { NAME, BUILTINS, PROVIDERS } from './roster.js';
@@ -5,9 +6,10 @@ import { compact } from './usage-fmt.js';
 const el = (tag, cls, text) => { const n = document.createElement(tag); if (cls) n.className = cls; if (text != null) n.textContent = text; return n };
 export function when(ms) {
   if (!ms) return '还没开始计时'; const m = Math.max(1, Math.round((ms - Date.now()) / 60000)), d = new Date(ms);
-  const at = d.toLocaleTimeString('zh-CN', { hour: '2-digit', minute: '2-digit' });
+  const at = d.toLocaleTimeString(lang, { hour: '2-digit', minute: '2-digit' });
   if (m < 60) return `${m} 分钟后重置（${at}）`;
   if (m < 1440) return `${Math.floor(m / 60)} 小时 ${m % 60} 分后重置（${at}）`;
+  if (lang !== 'zh-CN') return d.toLocaleDateString(lang, { month: 'numeric', day: 'numeric' }) + ' ' + at + ' 重置';
   return `${d.getMonth() + 1}月${d.getDate()}日 ${at} 重置`;
 }
 export function reading(quotas, id, w) {
@@ -51,7 +53,7 @@ function askKey(id, m) {
   form.append(el('h2', '', '显示 DeepSeek 余额'), el('p', '', '粘贴你的 DeepSeek 密钥。它只存在这台电脑上，只发给 DeepSeek 官方查余额，不会拿去聊天。'), input, link, said, foot);
   d.append(form); d.onclose = () => { input.value = ''; d.remove() }; document.body.append(d); d.showModal(); input.focus();
 }
-const day = ms => { const d = new Date(ms); return d.getMonth() + 1 + '月' + d.getDate() + '日' };
+const day = ms => { const d = new Date(ms); return lang !== 'zh-CN' ? d.toLocaleDateString(lang, { month: 'numeric', day: 'numeric' }) : d.getMonth() + 1 + '月' + d.getDate() + '日' };
 const DONE = { reset: '已经重置。上面的额度要过一会儿才更新。', alreadyRedeemed: '这张卡之前已经用掉了，没有再扣别的卡。', nothingToReset: '现在没有可以重置的额度，卡没有用掉。', noCredit: '这张卡已经不能用了。' };
 // 用卡前先确认：用掉就没了
 function askReset(cards, quotas) {
@@ -96,7 +98,7 @@ export function meterCard(m, id) {
   const today = m.days.at(-1), box = el('div', 'q-meter'), bars = el('div', 'q-days');
   const size = d => priced(m) ? d.cost : d.tokens, max = Math.max(1e-9, ...m.days.map(size));
   for (const d of m.days) {
-    const b = el('i'), text = `${d === today ? '今天' : d.day.slice(5).replace('-', '月') + '日'} ${spent(m, d)} · ${d.count} 次`;
+    const b = el('i'), text = `${d === today ? '今天' : lang !== 'zh-CN' ? day(new Date(d.day + 'T00:00:00')) : d.day.slice(5).replace('-', '月') + '日'} ${spent(m, d)} · ${d.count} 次`;
     b.style.height = Math.max(4, 100 * Math.sqrt(size(d) / max)) + '%'; b.title = text; bars.append(b);
   }
   bars.setAttribute('role', 'img'); bars.setAttribute('aria-label', '近 7 天每天的用量');
@@ -149,7 +151,7 @@ export function drawQuota(root, quotas, lowQuota = 70, members = PROVIDERS, mete
   }
   (best || btn.firstElementChild)?.classList.add('q-least'); // 地方小时只留最紧的那家，免得看错是谁的
   const foot = el('div', 'q-foot'), at = Math.max(0, ...quotas.map(q => q.takenAt));
-  foot.append(el('small', '', at ? new Date(at).toLocaleTimeString('zh-CN', { hour: '2-digit', minute: '2-digit' }) + ' 查的' : ''));
+  foot.append(el('small', '', at ? new Date(at).toLocaleTimeString(lang, { hour: '2-digit', minute: '2-digit' }) + ' 查的' : ''));
   const set = on => { pop.hidden = !on; btn.setAttribute('aria-expanded', String(on)) };
   const usage = el('button', 'q-usage', '用量统计');
   usage.type = 'button'; usage.onclick = () => set(false); foot.append(usage); pop.append(foot);

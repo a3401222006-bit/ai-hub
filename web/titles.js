@@ -1,3 +1,4 @@
+import { lang } from './i18n.js';
 // 会话标题和时间怎么显示：去掉各家自己塞进去的前缀，时间写短
 export function cleanTitle(raw) {
   let s = (raw || '').replace(/\s+/g, ' ').trim();
@@ -17,9 +18,10 @@ export function shortTime(ms, now = Date.now()) {
   if (!ms) return '';
   const d = new Date(ms), n = new Date(now);
   const ago = day(n) - day(d);
-  if (ago <= 0) return pad(d.getHours()) + ':' + pad(d.getMinutes());
+  if (ago <= 0) return lang !== 'zh-CN' ? d.toLocaleTimeString(lang, { hour: '2-digit', minute: '2-digit' }) : pad(d.getHours()) + ':' + pad(d.getMinutes());
   if (ago === 1) return '昨天';
   if (ago < 7) return ago + ' 天前';
+  if (lang !== 'zh-CN') return d.toLocaleDateString(lang, { year: d.getFullYear() === n.getFullYear() ? undefined : 'numeric', month: 'numeric', day: 'numeric' });
   return (d.getFullYear() === n.getFullYear() ? '' : d.getFullYear() + '/') + (d.getMonth() + 1) + '/' + d.getDate();
 }
 
@@ -27,9 +29,13 @@ const day = d => Date.UTC(d.getFullYear(), d.getMonth(), d.getDate()) / 86400000
 export function daysAgo(ms, now) {
   return day(new Date(now)) - day(new Date(ms));
 }
-export function timeGroup(ms, now) {
+export const dateLabels = { today: '今天', week: '近 7 天', month: '近 30 天', older: '更早' };
+export function dateBucket(ms, now) {
   const ago = daysAgo(ms, now);
-  return ago <= 0 ? '今天' : ago < 7 ? '近 7 天' : ago < 30 ? '近 30 天' : '更早';
+  return ago <= 0 ? 'today' : ago < 7 ? 'week' : ago < 30 ? 'month' : 'older';
+}
+export function timeGroup(ms, now) {
+  return dateLabels[dateBucket(ms, now)];
 }
 export function groupMode(provider, saved) {
   if (saved === 'time' || saved === 'project') return saved;

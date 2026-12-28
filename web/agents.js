@@ -23,10 +23,11 @@ export function agentPanel({ api, el, agents, recheck }) {
     b.onclick = async () => {
       if (b.disabled) return;
       b.disabled = true;
-      notice.textContent = '请稍候…';
+      const waiting = document.createTextNode('请稍候…');
+      notice.replaceChildren(waiting);
       try {
         await run(b);
-        if (notice.textContent === '请稍候…') notice.textContent = '';
+        waiting.remove();
       } catch (e) {
         notice.textContent = e.data?.message || (e.message && !/^[a-z]/i.test(e.message) ? e.message : '没办成，请再试一次。');
       } finally { b.disabled = false }

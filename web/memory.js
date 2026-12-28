@@ -1,3 +1,4 @@
+import { lang } from './i18n.js';
 // 记忆和规则页：集中查看和修改三家的全局规则、项目规则和记忆
 import { relativeTime } from './ui.js';
 import { changedWords } from './code.js';
@@ -16,8 +17,9 @@ export function estimateContext(text) {
 }
 
 export function formatTokens(n) {
+  if (lang !== 'zh-CN') return new Intl.NumberFormat(lang, { notation: 'compact', maximumFractionDigits: 1 }).format(n);
   if (n >= 10000) return (n / 10000).toFixed(1) + ' 万';
-  return n.toLocaleString('zh-CN');
+  return n.toLocaleString(lang);
 }
 
 // 轻量行级差异对比，用于历史版本查看
@@ -254,7 +256,7 @@ export function memoryPage({ $, el, api, NAME, markdown, enter, notify, storeLoc
     const gHead = el('div', 'm-ghead');
     gHead.append(el('strong', '', '全局规则'));
     const gStat = el('span', 'm-gstat' + (gChars > 10000 ? ' m-warn' : ''),
-      globals.length ? `共 ${gChars.toLocaleString('zh-CN')} 字 · 约 ${formatTokens(gTokens)} 上下文` + (gChars > 10000 ? '（偏长）' : '') : '暂无');
+      globals.length ? `共 ${gChars.toLocaleString(lang)} 字 · 约 ${formatTokens(gTokens)} 上下文` + (gChars > 10000 ? '（偏长）' : '') : '暂无');
     gHead.append(gStat);
     gBox.append(gHead);
     for (const { file, depth } of buildImportTree(globals)) gBox.append(itemButton(file, depth));
@@ -402,7 +404,7 @@ export function memoryPage({ $, el, api, NAME, markdown, enter, notify, storeLoc
     const text = currentText();
     const { chars, tokens } = estimateContext(text);
     statsEl.replaceChildren(
-      el('span', '', `共 ${chars.toLocaleString('zh-CN')} 字`),
+      el('span', '', `共 ${chars.toLocaleString(lang)} 字`),
       '·',
       el('span', '', `每次开工大约占 ${formatTokens(tokens)} 个词元上下文`)
     );
@@ -625,7 +627,7 @@ export function memoryPage({ $, el, api, NAME, markdown, enter, notify, storeLoc
     if (conflict && showDisk) {
       const diskBox = el('div', 'm-disk');
       const dh = el('div', 'm-disk-head');
-      dh.append(el('strong', '', '磁盘上的最新版'), el('span', '', conflict.mtime ? new Date(conflict.mtime).toLocaleString('zh-CN') : ''));
+      dh.append(el('strong', '', '磁盘上的最新版'), el('span', '', conflict.mtime ? new Date(conflict.mtime).toLocaleString(lang) : ''));
       const closeDisk = el('button', 'ico', '关闭');
       closeDisk.type = 'button';
       closeDisk.dataset.icon = 'close';
@@ -659,7 +661,7 @@ export function memoryPage({ $, el, api, NAME, markdown, enter, notify, storeLoc
           b.type = 'button';
           if (histSelected?.at === item.at) b.setAttribute('aria-current', 'true');
           b.append(
-            el('span', '', new Date(item.at).toLocaleString('zh-CN')),
+            el('span', '', new Date(item.at).toLocaleString(lang)),
             el('span', 'm-item-time', relativeTime(item.at))
           );
           b.onclick = () => pickHistory(item);
@@ -693,7 +695,7 @@ export function memoryPage({ $, el, api, NAME, markdown, enter, notify, storeLoc
 
     // 底部信息与 git 提示
     const foot = el('div', 'm-foot');
-    foot.append(el('span', '', `大小：${doc.size.toLocaleString('zh-CN')} 字节 · 上次修改：${new Date(doc.mtime).toLocaleString('zh-CN')}`));
+    foot.append(el('span', '', `大小：${doc.size.toLocaleString(lang)} 字节 · 上次修改：${new Date(doc.mtime).toLocaleString(lang)}`));
     if (doc.git && (justSavedGit || doc.git.dirty)) {
       foot.append(el('span', 'm-git-tip', '这份在 git 仓库里，要提交才会同步到别的电脑'));
     }

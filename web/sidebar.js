@@ -1,3 +1,4 @@
+import { lang } from './i18n.js';
 import { cleanTitle, daysAgo } from './titles.js';
 
 export function changeProject(sidebar, key, change) {
@@ -22,7 +23,7 @@ export function visibleThread(t, all, prefs) {
 export function projectRows(rows, prefs, now, expanded, important) {
   const sorted = rows.filter(t => !prefs.within || daysAgo(t.updatedAt, now) < prefs.within);
   if (prefs.sort === 'created') sorted.sort((a, b) => (b.createdAt ?? b.updatedAt) - (a.createdAt ?? a.updatedAt));
-  else if (prefs.sort === 'name') sorted.sort((a, b) => cleanTitle(a.title).localeCompare(cleanTitle(b.title), 'zh-CN', { numeric: true }));
+  else if (prefs.sort === 'name') sorted.sort((a, b) => cleanTitle(a.title).localeCompare(cleanTitle(b.title), lang, { numeric: true }));
   else sorted.sort((a, b) => b.updatedAt - a.updatedAt);
   const visible = expanded ? sorted : sorted.filter((t, i) => i < 10 || important(t.id));
   return { visible, count: sorted.length, more: expanded ? sorted.length > 10 : visible.length < sorted.length };

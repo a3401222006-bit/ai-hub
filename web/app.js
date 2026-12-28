@@ -1,7 +1,8 @@
+import { lang } from './i18n.js';
 import { popup, closeMenu } from '/menu.js';
 import { mergedPrefs, projectOrder, reorder, rangeIds, groupSections, moveThread, deleteSection, restoreSection, shiftSection, projectRows, visibleThread, changeProject } from '/sidebar.js';
-import { projectName as originalName, setProjectNames, flowProjects, flowSections, flowHighlights, foldedGroups, flowGroups, hiddenSteps, noticeDelay } from '/ui.js';
-import { tool, states, canStop, clean, decodeDrafts, mergeDraft, mergeRunning, afterSend, recent, canResume, rowIndex } from '/ui.js';
+import { projectName as originalName, legacyProjectName, setProjectNames, flowProjects, flowSections, flowHighlights, foldedGroups, flowGroups, hiddenSteps, noticeDelay } from '/ui.js';
+import { otherTool, states, canStop, clean, decodeDrafts, mergeDraft, mergeRunning, afterSend, recent, canResume, rowIndex } from '/ui.js';
 import { relativeTime, speechText, quoteText, undoMatch } from '/ui.js';
 import { NAME, PROVIDERS, BUILTINS, updateRoster, canRead } from '/roster.js';
 import { settings, initSettings, roleConfig, roleTitles, styles, visibleRole } from '/settings.js';
@@ -14,7 +15,7 @@ import { filename } from '/filename.js';
 import * as steps from '/steps.js';
 import { face, setMood, setArt } from '/faces.js';
 import { GOOD_AT, initComposer } from '/composer.js';
-import { timeGroup, groupMode, cleanTitle, shortTime } from '/titles.js';
+import { dateBucket, dateLabels, groupMode, cleanTitle, shortTime } from '/titles.js';
 import { decisionsFeature, firstSentence, parseCarriedBlock } from '/decisions.js';
 import { boardPage } from '/board.js';
 import { schedulesFeature } from '/schedules.js';
@@ -155,8 +156,9 @@ async function withForce(fn, lost) {
   }
 }
 const time = ms => {
-  if (!ms) return ''; const d = new Date(ms), now = new Date(), hm = d.toLocaleTimeString('zh-CN', { hour: '2-digit', minute: '2-digit' });
+  if (!ms) return ''; const d = new Date(ms), now = new Date(), hm = d.toLocaleTimeString(lang, { hour: '2-digit', minute: '2-digit' });
   if (d.toDateString() === now.toDateString()) return hm;
+  if (lang !== 'zh-CN') return d.toLocaleString(lang, { year: d.getFullYear() === now.getFullYear() ? undefined : 'numeric', month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' });
   return (d.getFullYear() === now.getFullYear() ? '' : d.getFullYear() + '年') + `${d.getMonth() + 1}月${d.getDate()}日 ${hm}`;
 };
 const setErr = msg => { const n = $('err'); n.hidden = !msg; n.textContent = msg || '' };
@@ -258,7 +260,10 @@ const prefsFor = key => {
 const projectName = key => prefsFor(key || '').name || originalName(key);
 const important = id => id === (S.cur || compare.id) || ['running', 'needs_you', 'error'].includes(marks.get(id));
 const listCache = new Map(), folded = foldedGroups(readLocal('folded'));
-const dates = foldedGroups(readLocal('foldedDates') || '["近 30 天","更早"]');
+// 旧版按中文标题存折叠状态。
+const oldDates = { 今天: 'today', '近 7 天': 'week', '近 30 天': 'month', 更早: 'older' }; // 不翻
+const dates = new Set([...foldedGroups(readLocal('foldedDates') || '["month","older"]')].map(k => oldDates[k] || k));
+if (folded.delete('置顶')) folded.add('pinned'); // 不翻
 const mode = () => groupMode(S.filter, readLocal('groupBy:' + S.filter));
 $('group-by').onclick = () => {
   storeLocal('groupBy:' + S.filter, mode() === 'time' ? 'project' : 'time'); renderList();
@@ -492,7 +497,8 @@ function renderList() {
   const shown = allRows.filter(matches).sort((a, b) => Number(!!b.pinned) - Number(!!a.pinned) || b.updatedAt - a.updatedAt);
   if (!byTime && !readLocal('foldedRaw')) {
     for (const t of allRows) {
-      if (folded.has(originalName(t.project))) rawFolds.add(t.project || '');
+      const legacy = legacyProjectName(t.project);
+      if (folded.has(legacy)) rawFolds.add(t.project || '');
     }
     if (S.loaded && !S.scanning && allRows.length) storeLocal('foldedRaw', JSON.stringify([...rawFolds]));
   }
@@ -502,7 +508,7 @@ function renderList() {
     if (rows.length || !(S.tag || S.filter || onlyProject !== null)) groups.set(rows, rows);
   }
   for (const t of rest) {
-    const k = t.pinned ? null : byTime ? timeGroup(t.updatedAt, now) : t.project || '';
+    const k = t.pinned ? null : byTime ? dateBucket(t.updatedAt, now) : t.project || '';
     if (!groups.has(k)) groups.set(k, []);
     groups.get(k).push(t);
   }
@@ -512,13 +518,13 @@ function renderList() {
   for (const k of [...groups.keys()].sort((a, b) => rank(b) - rank(a))) {
     const section = owners.get(k);
     const dated = !section && byTime && k !== null, project = !section && !byTime && k !== null;
-    const title = section ? section.name : project ? projectName(k) : k ?? '置顶', prefs = special ? {} : project ? mergedPrefs(settings.sidebar || { projects: {} }, k) : viewPrefs();
+    const title = section ? section.name : project ? projectName(k) : dated ? dateLabels[k] : '置顶', prefs = special ? {} : project ? mergedPrefs(settings.sidebar || { projects: {} }, k) : viewPrefs();
     const rows = groups.get(k), ids = rows.map(t => t.id), expanded = expandedProjects.has(k) || showEvery || !!special;
     const { visible, count, more } = projectRows(rows, prefs, now, !project || expanded, important);
     if (!section && !count) continue;
     const label = count === ids.length ? count : count + '/' + ids.length;
-    const key = section ? section.id : project ? 'p:' + k : 'h:' + title;
-    const foldKey = section ? section.id : project ? k : title;
+    const key = section ? section.id : project ? 'p:' + k : 'h:' + (k ?? 'pinned');
+    const foldKey = section ? section.id : k ?? 'pinned';
     const bucket = section ? sectionFolds : project ? rawFolds : dated ? dates : folded, closed = bucket.has(foldKey);
     headers.set(key, { rows, bucket, foldKey, ids: projectRows(rows, prefs, now, true).visible.map(t => t.id),
       storage: section ? 'foldedSections' : project ? 'foldedRaw' : dated ? 'foldedDates' : 'folded',
@@ -529,7 +535,7 @@ function renderList() {
       c.button.querySelector('small').textContent = label;
       c.button.title = count === ids.length ? title : title + '，最近有活动的 ' + count + ' 条，共 ' + ids.length + ' 条';
     };
-    entries.push({ key, struct: title, sig: JSON.stringify([title, closed, ids, label]), update, make: () => {
+    entries.push({ key, struct: section?.name ?? (project ? title : key), sig: JSON.stringify([closed, ids, count]), update, make: () => {
       const button = foldButton(title, label, closed, () => {
         if (bucket.has(foldKey)) bucket.delete(foldKey); else bucket.add(foldKey);
         storeLocal(section ? 'foldedSections' : project ? 'foldedRaw' : dated ? 'foldedDates' : 'folded', JSON.stringify([...bucket])); renderList();
@@ -556,7 +562,7 @@ function renderList() {
       return { node };
     } });
   }
-  if (!entries.length) { const msg = S.scanning ? '正在读取会话…' : '没有会话。'; entries.push({ key: 'note', sig: msg, make: () => ({ node: el('p', 'note', msg) }) }) }
+  if (!entries.length) { const msg = S.scanning ? '正在读取会话…' : '没有会话。'; entries.push({ key: 'note', sig: S.scanning, make: () => ({ node: el('p', 'note', msg) }) }) }
   if (sectionInput) entries.unshift({ key: 'new-section', sig: '', make: () => ({ node: sectionInput }) });
   const focus = list.contains(document.activeElement) && document.activeElement;
   reconcile(list, entries, listCache);
@@ -668,7 +674,7 @@ function lensMarks() {
     const id = b.dataset.id, on = S.filter === id, state = active.get(id) || '';
     const label = on ? '看全部' : state ? NAME[id] + (state === 'run' ? '，正在运行' : '，等你处理') : '只看 ' + NAME[id];
     if (b.dataset.state !== state) b.dataset.state = state;
-    if (b.title !== label) { b.title = label; b.setAttribute('aria-label', label) }
+    b.title = label; b.setAttribute('aria-label', label);
     if (b.getAttribute('aria-pressed') !== String(on)) b.setAttribute('aria-pressed', String(on));
   }
 }
@@ -911,7 +917,7 @@ function toolNode(i) {
     d.classList.add('to-talk'); s.title = '进它们的对话';
     s.onclick = e => { if (d.open) return; e.preventDefault(); openTalk(i, s, () => { d.open = true }) };
   }
-  if (i.kind === 'tool' && tool(i.toolName) === '其他工具') d.append(el('div', 'note', i.toolName));
+  if (i.kind === 'tool' && otherTool(i.toolName)) d.append(el('div', 'note', i.toolName));
   d.ontoggle = () => {
     if (!d.open || d.dataset.done) return; d.dataset.done = 1;
     const fill = x => {
@@ -985,21 +991,21 @@ function userMessage(raw, article, after) {
 }
 
 const paths = {
-  复制: 'M9 9h11v11H9z M15 9V4H4v11h5',
-  从这里另开: 'M3 12h6l9-8M13 4h5v5M12 14l6 6M13 20h5v-5',
-  钉住: 'M14 3l7 7-3 .5-3.500 3.500.5 4-2 2-9-9 2-2 4 .5L13.500 6zM8.500 15.500L3 21',
-  朗读: 'M3 9h4l5-5v16l-5-5H3zM16 9q3 3 0 6M19 6q5 6 0 12',
-  引用着问: 'M9 17H3l2-3a7.500 7.500 0 1 1 13-6M21 21h-4.500a4.500 4.500 0 1 1 3.700-2z',
-  改了重发: 'M4 20l1-5L16 4a2.100 2.100 0 0 1 4 4L9 19z',
-  撤回这一轮改的文件: 'M4 4v5h5M4.500 9a8 8 0 1 1-.4 6',
-  记成决定: 'M5 4h14v16l-7-4-7 4zM9 10l2 2 4-4'
+  copy: 'M9 9h11v11H9z M15 9V4H4v11h5',
+  fork: 'M3 12h6l9-8M13 4h5v5M12 14l6 6M13 20h5v-5',
+  pin: 'M14 3l7 7-3 .5-3.500 3.500.5 4-2 2-9-9 2-2 4 .5L13.500 6zM8.500 15.500L3 21',
+  read: 'M3 9h4l5-5v16l-5-5H3zM16 9q3 3 0 6M19 6q5 6 0 12',
+  quote: 'M9 17H3l2-3a7.500 7.500 0 1 1 13-6M21 21h-4.500a4.500 4.500 0 1 1 3.700-2z',
+  edit: 'M4 20l1-5L16 4a2.100 2.100 0 0 1 4 4L9 19z',
+  undo: 'M4 4v5h5M4.500 9a8 8 0 1 1-.4 6',
+  decide: 'M5 4h14v16l-7-4-7 4zM9 10l2 2 4-4'
 };
-function icon(label, click, b = el('button')) {
+function icon(key, label, click, b = el('button')) {
   b.type = 'button';
   b.title = label;
   b.setAttribute('aria-label', label);
-  b.innerHTML = '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round" aria-hidden="true"><path d="' + paths[label] + '"/></svg>';
-  if (label === '复制') b.dataset.icon = 'check'; // 复制好了换成对勾
+  b.innerHTML = '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round" aria-hidden="true"><path d="' + paths[key] + '"/></svg>';
+  if (key === 'copy') b.dataset.icon = 'check'; // 复制好了换成对勾
   if (click) b.onclick = click;
   return b;
 }
@@ -1049,7 +1055,7 @@ function speak(id, button, text) {
   silence();
   if (stop) return;
   const voices = window.speechSynthesis?.getVoices().filter(v => v.localService) || [];
-  const voice = voices.find(v => /^zh-CN/i.test(v.lang)) || voices.find(v => /^zh/i.test(v.lang)) || voices[0];
+  const voice = voices.find(v => v.lang.toLowerCase().startsWith(lang.toLowerCase())) || voices.find(v => v.lang.split('-')[0] === lang.split('-')[0]) || voices[0];
   if (!voice) return setErr('这台电脑没装朗读的声音');
   const parts = speechText(text).match(/[^。！？\n]{1,150}[。！？]?/gu) || [];
   const job = reading = { id, button };
@@ -1099,22 +1105,22 @@ function renderPins() {
 function messageTools(m, i, text, user, feedback) {
   const row = el('div', user ? 'tools right' : 'tools');
   m.append(row);
-  const copy = icon('复制', null, copyButton(text));
+  const copy = icon('copy', '复制', null, copyButton(text));
   if (!i) return row.append(copy);
   const stamp = el('time');
-  stamp.title = new Date(i.createdAt).toLocaleString('zh-CN');
+  stamp.title = new Date(i.createdAt).toLocaleString(lang);
   row.item = i;
-  const fork = icon('从这里另开', () => startBranch(i.id));
-  const decide = icon('记成决定', () => decisions.recordFromMessage(i, text));
+  const fork = icon('fork', '从这里另开', () => startBranch(i.id));
+  const decide = icon('decide', '记成决定', () => decisions.recordFromMessage(i, text));
   if (user) {
-    row.undo = icon('撤回这一轮改的文件', () => confirm('把这一轮改的文件退回去？对话不变。') && undoRun(row.run.id, row.undo)); // 图标小，容易误点
+    row.undo = icon('undo', '撤回这一轮改的文件', () => confirm('把这一轮改的文件退回去？对话不变。') && undoRun(row.run.id, row.undo)); // 图标小，容易误点
     row.append(stamp, fork, row.undo);
-    if (!feedback) row.append(icon('改了重发', () => resend(i, text)));
+    if (!feedback) row.append(icon('edit', '改了重发', () => resend(i, text)));
     row.append(decide, copy);
   } else {
-    row.pin = icon('钉住', () => togglePin(i));
-    const read = row.read = icon('朗读', () => speak(i.id, read, text));
-    const quote = icon('引用着问', () => {
+    row.pin = icon('pin', '钉住', () => togglePin(i));
+    const read = row.read = icon('read', '朗读', () => speak(i.id, read, text));
+    const quote = icon('quote', '引用着问', () => {
       const sel = getSelection(), body = m.querySelector('.body');
       const selected = body.contains(sel.anchorNode) && body.contains(sel.focusNode) ? sel.toString() : '';
       insertText(quoteText(text, selected));
@@ -1272,7 +1278,7 @@ function renderItems() {
         if (call) {
           const to = i.provider || S.items.find(x => x.ord > i.ord && PROVIDERS.includes(x.author))?.author;
           const label = call[1] + ' 叫了 ' + (NAME[to] || '群成员');
-          entries.push({ key: 'relay' + i.id, sig: label, make: () => ({ node: relayNode(idOf(call[1]), to, label) }) });
+          entries.push({ key: 'relay' + i.id, sig: call[1] + ':' + to, make: () => ({ node: relayNode(idOf(call[1]), to, label) }) });
           prev = null; continue;
         }
         if (/^\s*(?:<USER_REQUEST>\s*)?(?:【角色 · [^】]*】[\s\S]*?【角色说明到此】\s*)?【交接卡 · 多人续答 · /.test(i.text)) continue;
@@ -1309,7 +1315,7 @@ function headMoods(act) {
     const effort = EFFORT[from.effort] || from.effort, text = [from.model && modelName(from.model), effort].filter(Boolean).join(' · ');
     let tag = last.querySelector('small');
     if (!tag && text) last.append(tag = el('small'));
-    if (tag && text) { if (tag.textContent !== text) tag.textContent = text; tag.title = from.pick?.reason || '' }
+    if (tag && text) { tag.textContent = text; tag.title = from.pick?.reason || '' }
   }
   setMood(f, who, mood, act?.runId || '');
 }
@@ -1410,7 +1416,7 @@ function renderLive() {
     if (!group) return;
     const g = group; group = null; head();
     const now = last && !held ? steps.doing(g.list.at(-1).text) : '';
-    entries.push({ key: 'l' + g.at, sig: g.list.length + now + g.list.at(-1).text, make: old => ({ node: toolGroup(g.list.map(steps.fromLive), openAct(old), now) }) });
+    entries.push({ key: 'l' + g.at, sig: [g.list.length, last && !held, g.list.at(-1).text].join('\0'), make: old => ({ node: toolGroup(g.list.map(steps.fromLive), openAct(old), now) }) });
   };
   if (act.relay?.from && !seen.has(prov + '\0' + act.live.find(b => b.kind === 'text')?.text?.trim())) {
     entries.push({ key: 'relay', sig: act.runId, make: () => ({ node: relayNode(act.relay.from, prov, NAME[act.relay.from] + ' 叫了 ' + NAME[prov], true) }) });
@@ -1496,11 +1502,12 @@ function renderReview() {
   };
   if (v) {
     const ai = NAME[v.reviewer] || 'AI', d = el('details', 'run-card team');
+    const decision = /(你选了就这样|已按你的选择修改)。$/.exec(v.note || '')?.[0];
     const labels = v.kind === 'help' ? {
       reviewing: '正在请 ' + ai + '（' + (roleTitles(true)[v.role] || '普通') + '）帮忙…', fixing: '正在把回答发回去，接着做…',
       passed: '已请 ' + ai + ' 帮忙，接着做完了', stopped: '已停止请教', error: (v.opinion ? '对方答了，但没接着做完：' : '没请成：') + (v.note || '请看详情')
     } : { reviewing: ai + ' 正在复核…', fixing: ai + ' 挑出问题，' + (NAME[curProvider()] || '执行者') + ' 正在改',
-      passed: /(你选了就这样|已按你的选择修改)。$/.exec(v.note || '')?.[0] || (v.minor ? '复核通过，有 ' + v.minor + ' 个小问题' : '复核通过'), /* 你拍板的不能写成复核通过 */ needs_you: '要你定：' + ((v.note || '').split('\n').at(-1) || '复核有疑问。'),
+      passed: decision || (v.minor ? '复核通过，有 ' + v.minor + ' 个小问题' : '复核通过'), /* 你拍板的不能写成复核通过 */ needs_you: '要你定：' + ((v.note || '').split('\n').at(-1) || '复核有疑问。'),
       stopped: '复核已停', error: '复核出错了' };
     reviewEl.dataset.id = v.id + v.status;
     d.open = !!expanded;
@@ -1509,7 +1516,9 @@ function renderReview() {
     for (const p of [from, to]) if (PROVIDERS.includes(p)) pair.append(face(p, mood(p), { size: 28, key: v.id, live: busy && mood(p) === 'think' }));
     top.append(pair, el('span', '', labels[v.status]));
     d.append(top);
-    if (v.note && !labels[v.status].endsWith(v.note) && !(v.kind === 'help' && v.status === 'error')) d.append(el('p', 'note', v.note));
+    const included = v.kind === 'help' ? v.status === 'error' :
+      (v.status === 'needs_you' && !v.note?.includes('\n')) || (v.status === 'passed' && v.note === decision);
+    if (v.note && !included) d.append(el('p', 'note', v.note));
     if (v.opinion) d.append(el('pre', '', v.opinion));
     if (v.threadId) {
       const jump = el('button', '', v.kind === 'help' ? '看帮忙会话' : '看复核会话');
@@ -2083,7 +2092,7 @@ function finishDraft(key) {
   flushDrafts();
   if (readLocal('draft:' + key) === (disk.get(key) || '')) remember(key, true);
 }
-window.addEventListener('pagehide', flushDrafts);
+window.addEventListener('pagehide', () => { saveDraft(); flushDrafts() });
 
 function saveDraft() {
   const k = draftKey(); if (!k) return;
@@ -2679,14 +2688,14 @@ function flowTerm() {
 }
 function flowResults(term) {
   const sections = flowSections(S.flows || [], term, scope, chatMatches), nodes = [];
-  for (const [label, rows] of sections) {
-    nodes.push(el('h2', '', label + '（' + rows.length + (label === '聊天内容' && chatMore ? '+' : '') + '）'));
+  for (const [label, rows, kind] of sections) {
+    nodes.push(el('h2', '', label + '（' + rows.length + (kind === 'chat' && chatMore ? '+' : '') + '）'));
     for (const r of rows) {
       const b = el('button', 'flow-row'); b.type = 'button';
-      if (label === '项目') {
+      if (kind === 'project') {
         b.append(r.name, el('span', 'flow-meta', r.count + ' 条'));
         b.onclick = () => chooseScope(r.project, true);
-      } else if (label === '标题') {
+      } else if (kind === 'title') {
         b.append(el('div', 'flow-title', cleanTitle(r.title)), el('div', 'flow-meta', projectName(r.project) + ' · ' + time(r.updatedAt)));
         b.onclick = () => openFlow(r.threadId);
       } else {
@@ -2724,13 +2733,13 @@ function renderFlows(msg) {
   else if (!scoped.length) nodes.push(el('p', 'empty', '还没有 AI 之间的往来。'));
   else {
     const list = el('div', 'flow-list');
-    for (const { label, rows, month } of flowGroups(scoped)) {
+    for (const { key, label, rows, month } of flowGroups(scoped)) {
       const section = el('div', 'flow-list');
       if (month) {
-        section.hidden = !openMonths.has(label);
+        section.hidden = !openMonths.has(key);
         const button = foldButton(label, rows.length, section.hidden, () => {
           section.hidden = !section.hidden;
-          if (section.hidden) openMonths.delete(label); else openMonths.add(label);
+          if (section.hidden) openMonths.delete(key); else openMonths.add(key);
           button.setAttribute('aria-expanded', String(!section.hidden));
         });
         list.append(button);
@@ -2998,11 +3007,12 @@ function drawContext(ctx) {
   box.replaceChildren();
   if (!ctx) return;
   const { used, limit } = ctx;
-  const exact = used.toLocaleString() + (limit ? ' / ' + limit.toLocaleString() : '') + ' 个词元';
+  const exact = used.toLocaleString(lang === 'zh-CN' ? undefined : lang) + (limit ? ' / ' + limit.toLocaleString(lang === 'zh-CN' ? undefined : lang) : '') + ' 个词元';
   box.title = exact;
   box.setAttribute('aria-label', '上下文 ' + exact);
   box.style.color = '';
-  const short = used >= 10000 ? (used / 10000).toFixed(1) + ' 万' : used.toLocaleString();
+  const short = lang !== 'zh-CN' ? new Intl.NumberFormat(lang, { notation: 'compact', maximumFractionDigits: 1 }).format(used) :
+    used >= 10000 ? (used / 10000).toFixed(1) + ' 万' : used.toLocaleString();
   if (!limit) { box.append(el('span', '', '上下文 ' + short)); return }
   const pct = Math.min(100, used / limit * 100), ring = el('i');
   box.style.color = pct >= 90 ? 'var(--err)' : pct >= 75 ? 'var(--jev)' : '';
@@ -3579,7 +3589,7 @@ function updateTitle() {
   const title = document.title.startsWith(count) ? document.title.slice(count.length) : document.title;
   count = itemsToRead.length ? '(' + itemsToRead.length + ') ' : '';
   const next = count + title;
-  if (document.title !== next) document.title = next;
+  document.title = next;
 }
 new MutationObserver(updateTitle).observe(document.querySelector('title'), { childList: true });
 

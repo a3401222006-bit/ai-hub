@@ -40,7 +40,7 @@ export function initComposer({ $, el, NAME, leftOf, openSettings }) {
       pop.replaceChildren(...nodes);
     },
     model(pop) {
-      const nodes = [...model.options].map(o => item(o.text.replace(/^默认模型$/, '默认'), o.dataset.note || MODEL_NOTE[o.value], o.value === model.value, () => {
+      const nodes = [...model.options].map(o => item(o.value ? o.text : '默认', o.dataset.note || MODEL_NOTE[o.value], o.value === model.value, () => {
         set(model, o.value);
         if (effort.hidden) return done(pop);
         drawn.model(pop); pop.querySelector('.pick-seg button[aria-pressed=true]')?.focus(); // 还能选强度，先别关
@@ -88,7 +88,7 @@ export function initComposer({ $, el, NAME, leftOf, openSettings }) {
     wb.hidden = who.hidden; wb.disabled = who.disabled; wb.title = who.title || '谁来答';
     wb.replaceChildren(el('span', 'dot drop'), el('span', 'pill-tx', isRole ? who.selectedOptions[0]?.text || '' : NAME[id] || '选 AI'));
     mb.hidden = model.hidden;
-    const name = model.selectedOptions[0]?.text.replace(/^默认模型$/, '默认') || '自动';
+    const name = model.value ? model.selectedOptions[0]?.text || '自动' : model.selectedOptions.length ? '默认' : '自动';
     mb.replaceChildren(el('span', 'pill-tx', name + (!effort.hidden && effort.value ? ' · ' + (EFFORT[effort.value] || effort.value) : '')));
     mb.title = '用哪个模型、想多深';
     sb.hidden = mode.hidden;

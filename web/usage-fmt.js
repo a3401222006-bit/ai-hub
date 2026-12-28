@@ -1,5 +1,7 @@
+import { lang } from './i18n.js';
 export function compact(n) {
-  if (n < 10000) return n.toLocaleString('zh-CN');
+  if (lang !== 'zh-CN') return new Intl.NumberFormat(lang, { notation: 'compact', maximumFractionDigits: 1 }).format(n);
+  if (n < 10000) return n.toLocaleString(lang);
   const large = n >= 1e8;
   return Number((n / (large ? 1e8 : 1e4)).toFixed(1)) + (large ? ' 亿' : ' 万');
 }
@@ -25,11 +27,12 @@ export function midnights(start, end) {
   for (let i = 1; ; i++) {
     const at = new Date(d.getFullYear(), d.getMonth(), d.getDate() + i);
     if (at >= end) return out;
-    out.push({ x: 100 * (at - start) / (end - start), label: (!out.length || at.getDate() === 1 ? at.getMonth() + 1 + '/' : '') + at.getDate() });
+    out.push({ x: 100 * (at - start) / (end - start), label: lang !== 'zh-CN' ? at.toLocaleDateString(lang, { month: !out.length || at.getDate() === 1 ? 'numeric' : undefined, day: 'numeric' }) : (!out.length || at.getDate() === 1 ? at.getMonth() + 1 + '/' : '') + at.getDate() });
   }
 }
 export function dayName(day, now = new Date()) {
   const [y, m, d] = day.split('-').map(Number), date = new Date(y, m - 1, d);
   const gap = Math.round((new Date(now.getFullYear(), now.getMonth(), now.getDate()) - date) / 86400000);
+  if (lang !== 'zh-CN') return date.toLocaleDateString(lang, { year: y === now.getFullYear() ? undefined : 'numeric', month: 'numeric', day: 'numeric', weekday: 'short' });
   return (y === now.getFullYear() ? '' : y + '年') + m + '月' + d + '日 ' + (['今天', '昨天'][gap] || '周' + '日一二三四五六'[date.getDay()]);
 }

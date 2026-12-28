@@ -87,6 +87,7 @@ export function validSidebar(v){
   return true
 }
 const choices={
+  language:['auto','zh-CN','en','zh-TW','ja','ko','es','fr','de','pt-BR','ru'],
   sidebar:[{projects:{},sections:[]}],
   bark:[false,true],barkWhen:['away','always'],barkEvents:['all','wait'],quietFrom:[''],quietTo:[''],
   roles:[roles],customRoles:[[]],

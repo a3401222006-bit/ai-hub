@@ -1,3 +1,4 @@
+import { lang } from './i18n.js';
 import { BUILTINS, canRead } from './roster.js';
 // 定时任务页面与新建/修改弹窗
 import { firstSentence } from './decisions.js';
@@ -65,6 +66,7 @@ export function formatRule(rule) {
 function shortDateTime(ms) {
   if (!ms) return '';
   const d = new Date(ms), now = new Date();
+  if (lang !== 'zh-CN') return d.toLocaleString(lang, { year: d.getFullYear() === now.getFullYear() ? undefined : 'numeric', month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' });
   const y = d.getFullYear() === now.getFullYear() ? '' : d.getFullYear() + '年';
   return `${y}${d.getMonth() + 1}月${d.getDate()}日 ${pad(d.getHours())}:${pad(d.getMinutes())}`;
 }
@@ -88,7 +90,7 @@ export function missedLabel(dueAt, now = Date.now()) {
   yesterday.setDate(yesterday.getDate() - 1);
   const day = new Date(d);
   day.setHours(0, 0, 0, 0);
-  const hm = `${pad(d.getHours())}:${pad(d.getMinutes())}`;
+  const hm = lang !== 'zh-CN' ? d.toLocaleTimeString(lang, { hour: '2-digit', minute: '2-digit' }) : `${pad(d.getHours())}:${pad(d.getMinutes())}`;
   if (+day === +today) return '今天 ' + hm;
   if (+day === +yesterday) return '昨天 ' + hm;
   return shortDateTime(dueAt);

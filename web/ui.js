@@ -1,3 +1,4 @@
+import { lang } from './i18n.js';
 import { PROVIDERS } from './roster.js';
 const TOOL = {
   Bash: '运行命令',
@@ -84,12 +85,32 @@ const SOURCE = {
   '1a59c906-04da-521d-bda7-7f71b9f9e01c': '写文档', claude_ai_Claude_Docs: '写文档', 'scheduled-tasks': '定时任务',
   ccd_turn: '更新进度', ccd_view: '切换面板', ccd_session: '管理会话', ccd_session_mgmt: '管理会话', ccd_pr: '看合并请求'
 };
-export function tool(name) {
-  if (!name) return '工具';
+function knownTool(name) {
   if (Object.hasOwn(TOOL, name)) return TOOL[name];
   const from = /^mcp__(.+?)__/.exec(name)?.[1];
   if (from && Object.hasOwn(SOURCE, from)) return SOURCE[from];
-  return /^[\x20-\x7e]+$/.test(name) ? '其他工具' : name;
+}
+// 多个协议名可代表同一动作，汇总按动作去重。
+const aliases = {
+  PowerShell:'Bash', CommandExecution:'Bash', run_command:'Bash', view_file:'Read', FileChange:'Edit',
+  write_to_file:'Write', write_file:'Write', read_file:'Read', edit_file:'Edit', run_shell_command:'Bash',
+  replace_file_content:'Edit', grep_search:'Grep', LocalShellCall:'Bash', Shell:'Bash', apply_patch:'Edit',
+  read_url_content:'WebFetch', search_web:'WebSearch', spawn_agent:'CollabAgentToolCall', exec_command:'Bash', list_directory:'list_dir',
+  view_image:'ImageView', web_search:'WebSearch', find_by_name:'Glob', multi_replace_file_content:'MultiEdit', SendMessage:'send_message',
+};
+export function toolId(name) {
+  if (Object.hasOwn(aliases, name)) return aliases[name];
+  if (otherTool(name)) return 'unknown';
+  const from = /^mcp__(.+?)__/.exec(name)?.[1];
+  if (!from || !Object.hasOwn(SOURCE, from)) return name;
+  const id = from === 'claude-in-chrome' ? 'Claude_Browser' : from === 'ccd_session_mgmt' ? 'ccd_session' :
+    from === 'claude_ai_Claude_Docs' ? '1a59c906-04da-521d-bda7-7f71b9f9e01c' : from;
+  return 'mcp__' + id + '__';
+}
+export const otherTool = name => !!name && !knownTool(name) && /^[\x20-\x7e]+$/.test(name);
+export function tool(name) {
+  if (!name) return '工具';
+  return knownTool(name) || (/^[\x20-\x7e]+$/.test(name) ? '其他工具' : name);
 }
 
 export function states(items, running) {
@@ -184,6 +205,7 @@ export function relativeTime(at, now = Date.now()) {
   if (mins < 1) return '刚刚';
   if (mins < 60) return mins + '分钟前';
   const d = new Date(at), today = new Date(now);
+  if (lang !== 'zh-CN') return d.toDateString() === today.toDateString() ? d.toLocaleTimeString(lang, { hour: '2-digit', minute: '2-digit' }) : d.toLocaleString(lang, { year: d.getFullYear() === today.getFullYear() ? undefined : 'numeric', month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' });
   const clock = d.toTimeString().slice(0, 5);
   if (d.toDateString() === today.toDateString()) return clock;
   return (d.getFullYear() === today.getFullYear() ? '' : d.getFullYear() + '年') + (d.getMonth() + 1) + '月' + d.getDate() + '日 ' + clock;
@@ -225,9 +247,10 @@ export function flowGroups(flows, now = Date.now()) {
   for (const f of [...flows].sort((a, b) => b.updatedAt - a.updatedAt)) {
     const d = new Date(f.updatedAt);
     const month = d < week;
-    const label = !f.updatedAt ? '时间不明' : d >= today ? '今天' : d >= yesterday ? '昨天' : !month ? '最近 7 天' : d.getFullYear() + '年' + (d.getMonth() + 1) + '月';
-    if (!groups.has(label)) groups.set(label, { label, month, rows: [] });
-    groups.get(label).rows.push(f);
+    const label = !f.updatedAt ? '时间不明' : d >= today ? '今天' : d >= yesterday ? '昨天' : !month ? '最近 7 天' : lang !== 'zh-CN' ? d.toLocaleDateString(lang, { year: 'numeric', month: 'long' }) : d.getFullYear() + '年' + (d.getMonth() + 1) + '月';
+    const key = !f.updatedAt ? 'unknown' : d >= today ? 'today' : d >= yesterday ? 'yesterday' : !month ? 'week' : d.getFullYear() + '-' + d.getMonth();
+    if (!groups.has(key)) groups.set(key, { key, label, month, rows: [] });
+    groups.get(key).rows.push(f);
   }
   return [...groups.values()];
 }
@@ -246,7 +269,13 @@ export function setProjectNames(names = {}) { // 有变化才返回 true，好�
   chatgptProjects = names;
   return true;
 }
-export const projectName = p => /^g-p-[0-9a-f]+$/.test(p) ? Object.hasOwn(chatgptProjects, p) ? chatgptProjects[p] : 'ChatGPT 项目' : p || '没有项目'; // 它的项目文件夹名是一串编号
+function projectTitle(p, empty, unnamed) {
+  if (!p) return empty;
+  if (!/^g-p-[0-9a-f]+$/.test(p)) return p;
+  return Object.hasOwn(chatgptProjects, p) ? chatgptProjects[p] : unnamed;
+}
+export const projectName = p => projectTitle(p, '没有项目', 'ChatGPT 项目');
+export const legacyProjectName = p => projectTitle(p, '没有项目', 'ChatGPT 项目'); // 不翻
 
 export function flowProjects(rows) {
   const groups = new Map();
@@ -264,7 +293,7 @@ export function flowSections(rows, query, project, chats) {
   const term = query.trim().toLowerCase();
   const projects = project === null ? flowProjects(rows).filter(p => p.name.toLowerCase().includes(term)) : [];
   const titles = rows.filter(f => (project === null || (f.project || '') === project) && f.title.toLowerCase().includes(term));
-  return [['项目', projects], ['标题', titles], ['聊天内容', chats]].filter(([, items]) => items.length);
+  return [['项目', projects, 'project'], ['标题', titles, 'title'], ['聊天内容', chats, 'chat']].filter(([, items]) => items.length);
 }
 
 export function flowHighlights(text, term) {

@@ -21,7 +21,7 @@ import {memoryApi} from './memory.mjs'
 import os from 'node:os'
 
 const web=fileURLToPath(new URL('../web/',import.meta.url))
-const types={'.html':'text/html','.js':'text/javascript','.mjs':'text/javascript','.css':'text/css','.svg':'image/svg+xml','.png':'image/png','.ico':'image/x-icon'}
+const types={'.json':'application/json','.html':'text/html','.js':'text/javascript','.mjs':'text/javascript','.css':'text/css','.svg':'image/svg+xml','.png':'image/png','.ico':'image/x-icon'}
 const threadSQL=`SELECT t.id,t.grp,t.title,t.project,v.provider,v.origin,t.role,t.parent_thread_id parentId,
   (SELECT title FROM threads WHERE id=t.parent_thread_id) parentTitle,
   (SELECT json_group_array(provider) FROM (SELECT provider FROM natives WHERE thread_id=t.id ORDER BY rowid)) providers,t.created_at createdAt,updated_at updatedAt,
@@ -109,7 +109,7 @@ function dirs(text){
   }catch{return []}
 }
 // 从别的设备连进来只管看和聊。会一直留着的东西（定时任务、记忆、通知发到哪、角色和权限）只能在本机改，不然移除了设备，它留下的还在起作用
-const looks=['sidebar','style','fontSize','density','sendKey']
+const looks=['language','sidebar','style','fontSize','density','sendKey']
 function localOnly(route,method,body){
   if(method==='GET')return false
   if(route==='settings')return !body||Object.keys(body).some(k=>!looks.includes(k))

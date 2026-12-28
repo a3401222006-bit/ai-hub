@@ -1,3 +1,4 @@
+import { lang } from './i18n.js';
 export function devicesUi({ api, el }) {
   const box = el('div', 'preference agent-list'), dialog = el('dialog', 'device-dialog');
   dialog.setAttribute('aria-label', '有设备申请连接');
@@ -79,7 +80,7 @@ export function devicesUi({ api, el }) {
     for (const p of pending) box.append(request(p));
     for (const d of devices) {
       const card = el('div', 'agent-card host-card');
-      card.append(el('h3', '', d.name), el('p', '', (d.kind === 'hub' ? '电脑' : '手机浏览器') + ' · 上次连接 ' + new Date(d.lastAt).toLocaleString()),
+      card.append(el('h3', '', d.name), el('p', '', (d.kind === 'hub' ? '电脑' : '手机浏览器') + ' · 上次连接 ' + new Date(d.lastAt).toLocaleString(lang === 'zh-CN' ? undefined : lang)),
         button('移除', {}, '/' + d.id + '/remove', '移除「' + d.name + '」？它会马上断开。'));
       box.append(card);
     }

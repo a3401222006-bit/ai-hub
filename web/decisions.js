@@ -1,3 +1,4 @@
+import { lang } from './i18n.js';
 // 决定墙页面、记录/编辑弹窗、划词记决定、轻提示和发送时带上决定
 import { cleanTitle } from './titles.js';
 const clip = (s, n) => {
@@ -47,6 +48,7 @@ export function parseCarriedBlock(block) {
 
 function shortDate(ms) {
   const d = new Date(ms), now = new Date();
+  if (lang !== 'zh-CN') return d.toLocaleDateString(lang, { year: d.getFullYear() === now.getFullYear() ? undefined : 'numeric', month: 'numeric', day: 'numeric' });
   const md = `${d.getMonth() + 1}月${d.getDate()}日`;
   return d.getFullYear() === now.getFullYear() ? md : `${d.getFullYear()}年${md}`;
 }
@@ -145,7 +147,7 @@ export function decisionsFeature({
     }
     const meta = el('div', 'd-meta');
     const dt = el('time', '', shortDate(item.createdAt));
-    dt.title = new Date(item.createdAt).toLocaleString('zh-CN');
+    dt.title = new Date(item.createdAt).toLocaleString(lang);
     meta.append(dt);
     if (item.provider && NAME[item.provider]) {
       const who = el('span', 'd-who p-' + item.provider);
