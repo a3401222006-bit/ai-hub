@@ -20,11 +20,12 @@ export async function refreshPath(){
     // 从应用菜单或开机自启打开时没有终端里的 PATH（nvm、npm 的目录都在里面），问一下登录 shell。前后加记号，免得混进它启动时打印的话
     const sh=process.env.SHELL||os.userInfo().shell // 系统服务里常常没有 SHELL
     if(!sh||!path.isAbsolute(sh))return
-    const out=await new Promise(done=>{
-      const p=execFile(sh,['-lic','printf "<hub>%s</hub>" "$(printenv PATH)"'],{timeout:5000,detached:true},(e,so)=>done(so??''))
+    // 登录的读 .bash_profile，终端里开的读 .bashrc，两种都问
+    const ask=how=>new Promise(done=>{
+      const p=execFile(sh,[how,'printf "<hub>%s</hub>" "$(printenv PATH)"'],{timeout:5000,detached:true},(e,out)=>done(/<hub>([^]*?)<\/hub>/.exec(out??'')?.[1]??''))
       p.stdin.end()
     })
-    process.env.PATH=addDirs(process.env.PATH??'',(/<hub>([^]*?)<\/hub>/.exec(out)?.[1]??'').split(':').map(x=>x.trim()))
+    process.env.PATH=addDirs(process.env.PATH??'',(await Promise.all([ask('-lic'),ask('-ic')])).join(':').split(':').map(x=>x.trim()))
     return
   }
   // 用 PowerShell 读：reg.exe 的输出按系统老编码走，中文路径会读坏
