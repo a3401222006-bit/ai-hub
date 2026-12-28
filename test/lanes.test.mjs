@@ -1,0 +1,67 @@
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import {execFileSync} from 'node:child_process'
+import {createHash} from 'node:crypto'
+import fs from 'node:fs'
+import os from 'node:os'
+import path from 'node:path'
+import {open} from '../server/db.mjs'
+import {createLanes} from '../server/lanes.mjs'
+
+test('线路图只读扫描、会话刷新和改名路径',async t=>{
+  const tmp=fs.mkdtempSync(path.join(os.tmpdir(),'hub-lanes-'))
+  const db=open(path.join(tmp,'db'))
+  t.after(()=>{
+    db.close()
+    fs.rmSync(tmp,{recursive:true,force:true,maxRetries:5})
+  })
+  function session(id,cwd){
+    db.prepare('INSERT INTO threads(id,machine,updated_at) VALUES(?,?,?)').run(id,os.hostname(),Date.now())
+    db.prepare("INSERT INTO natives(id,thread_id,provider,origin,native_id,machine,cwd,adapter_version) VALUES(?,?,'codex','app',?,?,?,1)")
+      .run(id,id,id,os.hostname(),cwd)
+  }
+  function init(name){
+    const cwd=path.join(tmp,name)
+    fs.mkdirSync(cwd)
+    session(name,cwd)
+    const git=(...args)=>execFileSync('git',['-c','user.name=test','-c','user.email=test@example.org',...args],{cwd,stdio:'pipe'})
+    git('init','-b','main')
+    fs.writeFileSync(path.join(cwd,'旧.txt'),'hello')
+    git('add','.')
+    git('commit','-m','初始')
+    return git
+  }
+  const git=init('项目'),root=path.join(tmp,'项目'),tree=path.join(tmp,'工作区')
+  init('单线')
+  session('坏',path.join(tmp,'db'))
+  git('branch','旧分支')
+  git('worktree','add','-b','中文',tree)
+  git('-C',tree,'mv','旧.txt','新.txt')
+  git('-C',tree,'commit','-m','改名')
+  git('commit','--allow-empty','-m','主线')
+  fs.writeFileSync(path.join(tree,'草稿'),'x')
+  fs.mkdirSync(path.join(tree,'子目录'))
+  session('子',path.join(tree,'子目录'))
+  const hash=()=>createHash('sha256').update(fs.readFileSync(path.join(root,'.git','index'))).digest('hex')
+  const before=hash()
+  assert.deepEqual(await createLanes({db}).list(),{repos:[]})
+  const api=createLanes({db,skip:()=>false,ttl:60000})
+  const {repos}=await api.list()
+  assert.equal(repos.length,1)
+  const [r]=repos,[b]=r.lanes
+  assert.equal(r.name,'项目')
+  assert.equal(r.worktrees,2)
+  assert.equal(r.merged[0].branch,'旧分支')
+  assert.deepEqual([b.branch,b.ahead,b.behind,b.dirty],['中文',1,1,1])
+  assert.equal(b.sessions[0].running,false)
+  db.exec("INSERT INTO runs(id,thread_id,cwd,status,started_at) VALUES('r','子','w','running',1)")
+  assert.equal((await api.list()).repos[0].lanes[0].sessions[0].running,true)
+  assert.deepEqual((await api.files(r.id,'中文')).files,[
+    {path:'新.txt',status:'R',committed:true},{path:'草稿',status:'??',committed:false}
+  ])
+  git('-C',tree,'mv','新.txt','再改.txt')
+  assert.equal((await api.files(r.id,'中文')).files[1].path,'再改.txt')
+  await assert.rejects(api.files('x','main'),{status:404})
+  await assert.rejects(api.files(r.id,'--help'),{status:404})
+  assert.equal(hash(),before)
+})
