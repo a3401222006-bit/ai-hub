@@ -175,7 +175,9 @@ if(import.meta.main){
   // 挂着这条线，总管才知道有人在看，会每 5 分钟刷新额度
   let request,stream,reconnect,closing=false
   const watch=()=>{
-    const again=()=>{online=false;pending=[];request?.destroy();if(!closing)reconnect=setTimeout(watch,3000)}
+    // 一次断线会同时报「出错」和「关闭」：只认第一次，不然每断一次连接就翻一倍
+    let gone=false
+    const again=()=>{if(gone)return;gone=true;online=false;pending=[];request?.destroy();if(!closing)reconnect=setTimeout(watch,3000)}
     stream=get('events',r=>{online=r.statusCode===200;r.resume();r.on('close',again)}).on('error',again)
   }
   const inbox=()=>{

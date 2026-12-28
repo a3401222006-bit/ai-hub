@@ -154,3 +154,31 @@ test('助手串行返回状态、详情和动作，失败发送仅请求一次',
     ['POST','/api/threads/t/send','1',{text}],['POST','/api/chats','1',{provider:'codex',text,cwd:'C:/x'}]
   ])
 })
+
+test('后台被强行关掉几次，水滴也只留一条连接',{timeout:40000},async t=>{
+  const {dir}=fixture(t)
+  let open=new Set(),seen=0,child
+  const serve=port=>new Promise(resolve=>{
+    const s=createServer((req,res)=>{
+      if(req.url!=='/api/events'){res.end('{}');return}
+      seen++;open.add(res);res.on('close',()=>open.delete(res))
+      res.writeHead(200).flushHeaders();res.write(': hi\n\n')
+    })
+    s.listen(port,'127.0.0.1',()=>resolve(s))
+  })
+  let server=await serve(0)
+  const port=server.address().port
+  t.after(()=>{child?.kill();server.closeAllConnections();server.close()})
+  child=spawn(process.execPath,['--no-warnings','server/overlay.mjs','http://127.0.0.1:'+port+'/'],
+    {env:{...process.env,AI_HUB_HOME:dir,PATH:dir,AI_HUB_ONLY:'claude'},windowsHide:true})
+  const until=async n=>{for(let i=0;i<200&&seen<n;i++)await new Promise(r=>setTimeout(r,50))}
+  await until(1)
+  for(let round=0;round<3;round++){
+    const before=seen
+    for(const res of open)res.socket.resetAndDestroy() // 和强行结束后台一样：连接是被掐断的
+    await until(before+1)
+    await new Promise(r=>setTimeout(r,500))
+    assert.equal(open.size,1)
+  }
+  assert.equal(seen,4)
+})
