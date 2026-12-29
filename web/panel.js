@@ -46,7 +46,7 @@ export function autoRefresh(kind,busy) {
 }
 
 export function recentTabs(keys, key) {
-  return [...keys.filter(k => k !== key),key].slice(-6)
+  return [...keys.filter(k => k !== key),key]
 }
 
 function relativePath(p, cwd) {
@@ -60,29 +60,18 @@ export function productRequest(p, cwd = '') {
   return 'file?path='+encodeURIComponent(relativePath(p,cwd))
 }
 
-export function productGroups(items,now = new Date()) {
-  const today = new Date(now).setHours(0,0,0,0)
-  const yesterday = new Date(today)
-  yesterday.setDate(yesterday.getDate()-1)
-  const groups = [[],[],[]]
-  for (const p of items) {
-    const at = new Date(p.at)
-    groups[at >= today ? 0 : at >= yesterday ? 1 : 2].push(p)
-  }
-  return groups
+export function overviewGroups(groups) {
+  return Object.entries(groups).filter(([,items]) => items.length)
 }
 
-export function panelCounts(items,runs) {
-  return [items?.length || '',runs && new Set(runs.flatMap(r => r.files.map(f => f.path))).size || '']
-}
-
-export function collapseTab(open,active,index,mobile) {
-  return open && active === index && !mobile
+export function closeTab(keys,key,dirty,confirmed) {
+  return dirty && !confirmed ? keys : keys.filter(k => k !== key)
 }
 
 export function sidePanel({ $, el, api, NAME, markdown, undoRun, readLocal, storeLocal, running, folder, quote, jump }) {
   const root = $('panel'), toggle = $('panel-toggle'), shade = $('panel-shade'), main = $('main')
-  const sessions = new Map(), labels = [trr('成品'),trr('改动'),trr('文件'),trr('任务')]
+  const sessions = new Map()
+  let tabId = 0
   const button = (name, click, icon) => {
     const b = el('button', icon ? 'ico' : '', name)
     b.type = 'button'
@@ -111,24 +100,21 @@ export function sidePanel({ $, el, api, NAME, markdown, undoRun, readLocal, stor
   const grip = el('div','panel-grip'), tabs = el('div','panel-row panel-tabs')
   const zoom = button(trr('放大'), () => maximize(!large), 'enlarge')
   const close = button(trr('关闭面板'), hide, 'close')
-  const sections = labels.map((label,i) => {
-    const tab = button(label, () => {
-      if (collapseTab(opened,current?.tab,i,innerWidth <= 600)) hide()
-      else show(i)
-    },['archive','compare','folder','check'][i])
-    tab.title = label
-    tab.append(el('small'))
-    tab.setAttribute('role','tab')
-    tab.id = 'panel-tab-'+i
-    tabs.append(tab)
-    return tab
-  })
+  const home = button(trr('概览'),() => show(null),'archive')
+  home.setAttribute('role','tab')
+  home.id = 'panel-home'
+  const strip = el('div','panel-row panel-strip')
+  tabs.append(home,strip)
   tabs.setAttribute('role','tablist')
-  sections.forEach((b,i) => b.setAttribute('aria-controls','pane-'+i))
+
   tabs.setAttribute('aria-label',trr('面板内容'))
-  const heading = el('div','panel-heading')
-  const header = row(tabs,heading,zoom,close)
-  tabs.hidden = true
+  const add = button(trr('添加'),() => {
+    const s = current
+    popup(add,[button(trr('找文件'),() => s.drawer(true)),
+      button(trr('打开网址'),() => openAddress(s)),button(trr('终端'),() => openTerminal(s))])
+  },'plus')
+  add.setAttribute('aria-haspopup','menu')
+  const header = row(tabs,add,zoom,close)
   root.append(grip,header)
   let current, opened = false, large = false, width = Number(readLocal('panel-width')) || 45
   let epoch = 0, narrow = false, picking
@@ -137,7 +123,7 @@ export function sidePanel({ $, el, api, NAME, markdown, undoRun, readLocal, stor
   menu.setAttribute('role','menu')
   document.body.append(menu)
   menu.addEventListener('click',e => {
-    if ((heading.contains(menu.back) || menu.back?.closest('.panel-bar')) && e.target.closest('button') && !e.target.closest('.panel-seg') &&
+    if ((add === menu.back || menu.back?.closest('.panel-bar')) && e.target.closest('button') && !e.target.closest('.panel-seg') &&
         !e.target.closest('[data-icon=close]') && menu.matches(':popover-open')) menu.hidePopover()
   })
   menu.onkeydown = e => {
@@ -170,9 +156,8 @@ export function sidePanel({ $, el, api, NAME, markdown, undoRun, readLocal, stor
     shade.hidden = !opened || !(narrow || large)
     grip.hidden = narrow || large
     root.inert = !opened
-    sections.forEach((b,i) => b.setAttribute('aria-selected',opened && current?.tab === i))
+
     toggle.setAttribute('aria-expanded',opened)
-    if (opened && current && heading.childElementCount && current.tab === 0 && !current.listing) renderHeading(current)
   }
   function maximize(value) {
     large = value
@@ -198,7 +183,7 @@ export function sidePanel({ $, el, api, NAME, markdown, undoRun, readLocal, stor
     epoch++
     pick(false)
     opened = false
-    if (current) rest(current)
+    if (current) { current.drawer(false); rest(current) }
     ask.hidden = true
     if (menu.matches(':popover-open')) menu.hidePopover()
     maximize(false)
@@ -208,51 +193,49 @@ export function sidePanel({ $, el, api, NAME, markdown, undoRun, readLocal, stor
   }
   function session(id) {
     if ((current?.id ?? null) === id) return
+    const resume = opened
     if (current) {
       current.resume = opened
       hide()
-      current.box.remove()
-      // 只保留最近使用的会话，未保存的文件始终留着。
-      if (![...current.docs.values()].some(d => d.dirty) && sessions.size > 12) sessions.delete(current.id)
+      current.box.hidden = true
+      if (!current.views.size && sessions.size > 12) {
+        current.box.remove()
+        sessions.delete(current.id)
+      }
     }
     current = null
     toggle.hidden = !id
     toggle.classList.remove('has-news','has-draft')
-    if (!id) {
-      heading.replaceChildren()
-      return
-    }
+    strip.replaceChildren()
+    if (!id) return
     if (!sessions.has(id)) sessions.set(id, create(id))
     current = sessions.get(id)
     current.wasRunning = running()
-    root.append(current.box)
-    current.faint.forEach((v,i) => sections[i].classList.toggle('dim',v))
+    current.box.hidden = false
+    strip.append(...[...current.views.values()].map(v => v.bar))
     badge()
-    sections.forEach((b,i) => b.tabIndex = current.tab === i ? 0 : -1)
-    if (current.resume) show()
+    if (resume && current.resume !== false) show()
     else layout()
   }
   function create(id) {
-    const box = el('div','panel-stack')
-    const panes = labels.map((label,i) => {
-      const pane = el('div','panel-pane')
-      pane.setAttribute('role','tabpanel')
-      pane.setAttribute('aria-labelledby',sections[i].id)
-      pane.id = 'pane-'+i
-      box.append(pane)
-      return pane
-    })
-    const s = { id, box, panes, tab:0, docs:new Map(), faint:[true,true,false,true], runs:[], urls:new Set(), pending:new Map(), cache:new Map() }
+    const box = el('div','panel-stack panel-files')
+    root.append(box)
+    const overview = el('div','panel-overview')
+    overview.setAttribute('role','tabpanel')
+    overview.setAttribute('aria-labelledby',home.id)
+    overview.id = 'panel-overview-'+id
+    box.append(overview)
+    const s = { id, box, overview, views:new Map(), recent:[], docs:new Map(), runs:[], urls:new Set(),
+      pending:new Map(), expanded:new Set(), tab:null, one:true }
     setupFiles(s)
     setupChanges(s)
     setupProducts(s)
+    overview.append(s.gallery,s.changesBox,s.tasksBox,s.links,s.empty,
+      row(button(trr('找文件'),() => s.drawer(true)),button(trr('终端'),() => openTerminal(s))))
+    overviewPage(s)
     return s
   }
-  // 四个页签是所有会话共用的，哪个该淡每个会话自己记
-  function faint(s,i,empty) {
-    s.faint[i] = empty
-    if (s === current) sections[i].classList.toggle('dim',empty)
-  }
+
   // 面板收起来，网页和音视频也停下；再打开时重新载入
   function rest(s) {
     for (const tab of s.opened.values()) {
@@ -267,42 +250,85 @@ export function sidePanel({ $, el, api, NAME, markdown, undoRun, readLocal, stor
     if ([...sessions.values()].some(s => [...s.docs.values()].some(d => d.dirty))) e.preventDefault()
   })
   function badge() {
-    panelCounts(current.items,current.runs).forEach((n,i) => sections[i].lastChild.textContent = n)
     toggle.classList.toggle('has-news',!!current.news)
     toggle.classList.toggle('has-draft',[...current.docs.values()].some(d => d.dirty))
-    sections[0].classList.toggle('has-news',!!current.news)
-    sections[2].classList.toggle('has-draft',toggle.classList.contains('has-draft'))
   }
-  function show(tab = current?.tab) {
+  function register(s,key,kind,title,box,load) {
+    const tab = button(title,() => show(key))
+    tab.title = title
+    tab.id = 'panel-tab-'+(++tabId)
+    tab.setAttribute('role','tab')
+    box.id = tab.id+'-page'
+    tab.setAttribute('aria-controls',box.id)
+    box.setAttribute('role','tabpanel')
+    box.setAttribute('aria-labelledby',tab.id)
+    const bar = row(tab,button(trr('关闭 {0}',title),() => {
+      const doc = kind === 'file' && s.docs.get(title)
+      const next = closeTab(s.recent,key,doc?.dirty,doc?.dirty && confirm(trr('放弃对 {0} 的修改？',title)))
+      if (next === s.recent) return
+      s.recent = next
+      s.views.delete(key)
+      if (doc) s.docs.delete(title)
+      if (kind === 'product') s.opened.delete(key)
+      bar.remove()
+      box.remove()
+      if (s.tab === key) show(next.at(-1) ?? null)
+      badge()
+      tabs.querySelector('[aria-selected=true]')?.focus()
+    },'close'))
+    s.views.set(key,{kind,tab,bar,box,load})
+    strip.append(bar)
+    s.box.append(box)
+    return tab
+  }
+  function show(key = current?.tab) {
     if (!current) return
-    opened = true
-    current.news = false
-    badge()
-    layout()
-    select(tab)
-  }
-  function select(index) {
     const s = current
+    opened = true
+    s.news = false
     pick(false)
     ask.hidden = true
-    s.tab = index
-    if (index !== 0 || !s.chosen || s.listing) renderHeading(s)
-    s.panes.forEach((pane,i) => {
-      pane.hidden = i !== index
-      sections[i].setAttribute('aria-selected', i === index)
-      sections[i].tabIndex = i === index ? 0 : -1
-    })
-    if (index === 0 && s.chosen && !s.listing) activate(s,s.chosen,false)
-    if (index === 1 && s.diffKey && !s.diff.hidden && !s.diff.lastChild.childElementCount) {
-      const params = new URLSearchParams(s.diffKey.split('?')[1])
-      showDiff(s,params.get('run'),params.get('path'))
-      return
+    s.drawer(false)
+    s.tab = key
+    if (key !== null) s.recent = recentTabs(s.recent,key)
+    home.setAttribute('aria-controls',s.overview.id)
+    home.setAttribute('aria-selected',key === null)
+    home.tabIndex = key === null ? 0 : -1
+    s.overview.hidden = key !== null
+    for (const [k,v] of s.views) {
+      v.box.hidden = k !== key
+      v.tab.tabIndex = k === key ? 0 : -1
+      v.tab.setAttribute('aria-selected',k === key)
+      if (k !== key && v.kind !== 'terminal') {
+        for (const media of v.box.querySelectorAll('audio,video')) media.pause()
+      }
     }
-    if (index === 2) {
-      if (!s.tree.childElementCount || s.tree.dataset.failed) list(s,'',s.tree)
-      if (s.active) openFile(s,s.active)
-    }
+    badge()
+    layout()
+    const view = s.views.get(key)
+    const selected = view?.tab || home
+    selected.scrollIntoView({block:'nearest',inline:'nearest'})
+    view?.load?.()
+    if (key === null) overviewPage(s)
     refresh(s)
+  }
+  function openTerminal(s) {
+    if (!s.views.has('terminal')) {
+      const box = el('div','panel-column')
+      box.append(hint(trr('终端还在做')))
+      register(s,'terminal','terminal',trr('终端'),box)
+    }
+    show('terminal')
+  }
+  function openAddress(s) {
+    const text = prompt(trr('输入网址'))
+    if (!text?.trim()) return
+    try {
+      const value = text.trim()
+      const url = new URL(value.includes('://') ? value : (/^(localhost|127\.0\.0\.1)(:|\/|$)/.test(value) ? 'http://' : 'https://')+value)
+      if (!['http:','https:'].includes(url.protocol)) throw Error()
+      openProduct(s,{kind:'link',key:'url:'+url.href,url:url.href,title:url.host})
+    } catch { alert(trr('请填本机地址或 HTTPS 网址。')) }
   }
   function keydown(e) {
     if (opened && e.key === 'Escape' && menu.matches(':popover-open')) return true
@@ -326,8 +352,9 @@ export function sidePanel({ $, el, api, NAME, markdown, undoRun, readLocal, stor
       target.blur()
     } else if (picking) pick(false)
     else if (!ask.hidden) ask.hidden = true
+    else if (current.box.classList.contains('browse')) current.drawer(false)
     else if (large) maximize(false)
-    else if (current.tab === 0 && current.chosen && !current.listing) toList(current)
+    else if (current.tab !== null) { show(null); home.focus() }
     else hide()
     e.preventDefault()
     return true
@@ -346,7 +373,7 @@ export function sidePanel({ $, el, api, NAME, markdown, undoRun, readLocal, stor
     }
     const next = e.key === 'Home' ? 0 : e.key === 'End' ? items.length-1 : (i+(/Left|Up/.test(e.key) ? -1 : 1)+items.length)%items.length
     items[next]?.focus()
-    if (group === tabs && next !== i) show(next)
+    if (group === tabs && next !== i) items[next]?.click()
   })
 
   // 同一会话同一地址只保留一个请求，旧一代的响应不能再写回界面。
@@ -383,7 +410,7 @@ export function sidePanel({ $, el, api, NAME, markdown, undoRun, readLocal, stor
   }
   function refresh(s) {
     for (const name of ['changes','tasks','products']) {
-      const box = name === 'changes' ? s.cards : name === 'products' ? s.gallery : s.panes[3]
+      const box = name === 'changes' ? s.cards : name === 'products' ? s.gallery : s.tasksBox
       request(s,name,box,data => {
         const signature = JSON.stringify(data)
         if (s[name] === signature && !box.dataset.failed) return
@@ -393,17 +420,17 @@ export function sidePanel({ $, el, api, NAME, markdown, undoRun, readLocal, stor
         if (name === 'changes') {
           s.runs = data.changes
           badge()
-          paintChanges(s)
         } else if (name === 'products') {
           s.items = data.items
           badge()
-          paintProducts(s)
+          for (const p of s.items) {
+            const tab = s.opened.get(productKey(p,folder() || ''))
+            if (tab && p.path && tab.p.key !== p.key) updateProduct(s,tab,{...p,title:productTitle(p)})
+          }
         } else {
-          faint(s,3,!data.items.length)
-          box.replaceChildren(...data.items.map(item => el('div','panel-task '+item.status,
-            ({done:trr('✓ 已做完'),doing:trr('● 正在做'),todo:trr('○ 待办')})[item.status]+'　'+item.text)))
-          if (!data.items.length) box.append(hint(trr('AI 还没列任务。')))
+          s.tasksList = data.items
         }
+        overviewPage(s)
         box.scrollTop = y
       })
     }
@@ -414,15 +441,20 @@ export function sidePanel({ $, el, api, NAME, markdown, undoRun, readLocal, stor
       current.wasRunning = true
       refresh(current)
     }
-    if (current.tab === 2 && current.active) checkFile(current,current.docs.get(current.active))
+    checkActiveFile()
   },2000)
+  function checkActiveFile() {
+    if (current.views.get(current.tab)?.kind === 'file') checkFile(current,current.docs.get(current.active))
+  }
   function finished(runId, changed) {
     if (!current || current.lastRun === runId) return
     const initial = !current.lastRun
     current.lastRun = runId
-    if (!current) return
-    if (opened) refresh(current)
-    else if (changed && (!initial || current.wasRunning)) { current.news = true; badge() }
+    if (opened) {
+      refresh(current)
+      checkActiveFile()
+    }
+    if (changed && (!initial || current.wasRunning)) { current.news = true; badge() }
   }
 
   function insert(text) {
@@ -445,6 +477,7 @@ export function sidePanel({ $, el, api, NAME, markdown, undoRun, readLocal, stor
     return b
   }
   function link(node) {
+    const count = current?.urls.size
     for (const a of node.querySelectorAll?.('a[href]') || []) {
       let url
       try { url = new URL(a.href) } catch { continue }
@@ -508,48 +541,34 @@ export function sidePanel({ $, el, api, NAME, markdown, undoRun, readLocal, stor
       fragment.append(raw.slice(pos))
       t.replaceWith(fragment)
     }
+    if (current && current.urls.size !== count && opened && current.tab === null) overviewPage(current)
   }
   function decodePath(text) {
     try { return decodeURIComponent(text) } catch { return text }
   }
   function go(path,line) {
     if (!current) return
-    show(2)
     openFile(current,path,line)
   }
 
   function setupFiles(s) {
-    const search = field(trr('搜文件名'),'search'), left = el('div','panel-tree'), right = el('div','panel-column')
+    const search = field(trr('搜文件名'),'search'), left = el('div','panel-tree')
     const tree = s.tree = el('div'), results = el('div')
     tree.setAttribute('role','tree')
     tree.setAttribute('aria-label',trr('会话文件'))
-    const strip = s.strip = el('div','panel-row panel-strip')
-    const preview = s.preview = el('div','panel-column')
-    // 打开了文件就把地方全让给它，要找别的再把列表盖上来，选完自己收
+
     const drawer = s.drawer = shown => {
-      s.panes[2].classList.toggle('browse',shown)
-      find.setAttribute('aria-expanded',shown)
-      if (shown) search.focus({preventScroll:true}) // 列表还在往外滑，跟着滚会把整栏推歪
+      s.box.classList.toggle('browse',shown)
+      if (shown) {
+        if (!tree.childElementCount || tree.dataset.failed) list(s,'',tree)
+        search.focus({preventScroll:true})
+      }
     }
-    const find = button(trr('找文件'),() => drawer(!s.panes[2].classList.contains('browse')),'folder')
-    find.setAttribute('aria-expanded',false)
     const cover = el('div','panel-cover')
     cover.onclick = () => drawer(false)
-    s.panes[2].addEventListener('keydown',e => {
-      if (e.key !== 'Escape' || !s.panes[2].classList.contains('browse') || !s.active) return
-      e.preventDefault()
-      e.stopPropagation()
-      drawer(false)
-      find.focus()
-    })
-    strip.setAttribute('role','tablist')
-    strip.setAttribute('aria-label',trr('打开的文件'))
+
     left.append(search,tree,results)
-    const top = el('div','panel-row panel-top')
-    top.append(find,strip)
-    right.append(top,preview,cover)
-    s.panes[2].classList.add('panel-files')
-    s.panes[2].append(left,right)
+    s.box.append(left,cover)
     let timer
     search.oninput = () => {
       clearTimeout(timer)
@@ -619,7 +638,7 @@ export function sidePanel({ $, el, api, NAME, markdown, undoRun, readLocal, stor
   function list(s,dir,group) {
     request(s,'files?dir='+encode(dir),group,data => {
       delete group.dataset.failed
-      if (!dir) faint(s,2,!data.files.length)
+
       group.replaceChildren()
       for (const f of data.files) {
         const path = dir ? dir+'/'+f.name : f.name
@@ -650,38 +669,22 @@ export function sidePanel({ $, el, api, NAME, markdown, undoRun, readLocal, stor
     })
   }
   function titles(s) {
-    for (const [path,d] of s.docs) {
-      d.tab.textContent = (d.dirty ? '● ' : '')+path.split('/').at(-1)
-      d.tab.setAttribute('aria-selected',s.active === path)
-      d.tab.tabIndex = s.active === path ? 0 : -1
-      d.box.hidden = s.active !== path
-    }
+    for (const [path,d] of s.docs) d.tab.textContent = (d.dirty ? '● ' : '')+path.split('/').at(-1)
     if (current === s) badge()
   }
   function openFile(s,path,line) {
     let doc = s.docs.get(path)
     if (!doc) {
-      const tab = button('', () => openFile(s,path)), box = el('div','panel-column')
-      tab.title = path
-      tab.setAttribute('role','tab')
-      const item = row(tab,button(trr('关闭 {0}', path), () => {
-        if (doc.dirty && !confirm(trr('放弃对 {0} 的修改？', path))) return
-        s.docs.delete(path)
-        item.remove()
-        box.remove()
-        if (s.active === path) {
-          s.active = [...s.docs.keys()].at(-1)
-          if (s.active) openFile(s,s.active)
-        }
-        titles(s)
-      },'close'))
-      s.strip.append(item)
-      s.preview.append(box)
+      const box = el('div','panel-column')
+      const tab = register(s,'doc:'+path,'file',path,box,() => {
+        s.active = path
+        doc.scroll?.()
+        checkFile(s,doc)
+      })
       doc = { path,tab,box }
       s.docs.set(path,doc)
     }
-    s.active = path
-    s.drawer(false)
+    show('doc:'+path)
     if (line) {
       doc.jump = line
       if (doc.data && !doc.scroll && !doc.dirty && doc.data.text != null) {
@@ -690,9 +693,7 @@ export function sidePanel({ $, el, api, NAME, markdown, undoRun, readLocal, stor
       }
     }
     titles(s)
-    doc.tab.scrollIntoView({block:'nearest',inline:'nearest'})
     doc.scroll?.()
-    checkFile(s,doc)
   }
   function checkFile(s,d) {
     if (!d || d.saving) return
@@ -702,8 +703,9 @@ export function sidePanel({ $, el, api, NAME, markdown, undoRun, readLocal, stor
         if (d.asked) { d.asked = null; d.note.textContent = ''; d.box.querySelector('.panel-latest')?.remove() }
         return
       }
+      const reload = d.failed
       d.failed = false
-      if (d.dirty || d.editor === document.activeElement) {
+      if (d.dirty || d.editor === document.activeElement || d.data && !reload && !d.box.hidden) {
         d.latest = data
         conflict(s,d)
       } else {
@@ -899,8 +901,7 @@ export function sidePanel({ $, el, api, NAME, markdown, undoRun, readLocal, stor
     ask.hidden = true
     const sel = getSelection()
     if (!sel?.rangeCount) return
-    if (!sel?.rangeCount) return
-    const node = sel.rangeCount ? sel.getRangeAt(0).startContainer.parentElement : null
+    const node = sel.getRangeAt(0).startContainer.parentElement
     const source = node?.closest('[data-path]')
     ask.hidden = true
     if (!source || !root.contains(source) || sel.isCollapsed) return
@@ -914,26 +915,26 @@ export function sidePanel({ $, el, api, NAME, markdown, undoRun, readLocal, stor
 
   function setupChanges(s) {
     const latest = button(trr('这一轮'), () => filter(true)), all = button(trr('整个会话'), () => filter(false))
-    const cards = s.cards = el('div','panel-area')
-    const diff = s.diff = el('div','panel-column')
-    diff.hidden = true
-    s.panes[1].append(row(latest,all),cards,diff)
+    const cards = s.cards = el('div')
+    s.changesBox = el('section')
+    s.changesBox.append(row(el('b','',trr('改动')),latest,all),cards)
     function filter(one) {
       s.one = one
       latest.setAttribute('aria-pressed',one)
       all.setAttribute('aria-pressed',!one)
-      diff.hidden = true
-      cards.hidden = false
+
       paintChanges(s)
     }
     filter(true)
   }
   function paintChanges(s) {
-    faint(s,1,!s.runs.length)
-    const cards = s.one ? s.runs.slice(0,1) : s.runs
+    const runs = s.one ? s.runs.slice(0,1) : s.runs
+    const cards = runs.filter(r => r.files.length)
+    let left = s.expanded.has('changes') ? Infinity : 4
     const nodes = cards.map(r => {
-      const key = JSON.stringify(r)
-      if (s.cache.has(key)) return s.cache.get(key)
+      if (!left) return null
+      const files = r.files.slice(0,left)
+      left -= files.length
       const card = el('article','panel-card')
       const who = el('b','p-'+r.provider,NAME[r.provider] || r.provider)
       const header = row(who,el('small','',new Date(r.at).toLocaleString(lang === 'zh-CN' ? undefined : lang)))
@@ -944,36 +945,37 @@ export function sidePanel({ $, el, api, NAME, markdown, undoRun, readLocal, stor
       if (r.undone) header.append(trr('已撤回'))
       card.append(header,el('p','',r.summary || trr('这轮没有说明。')))
       if (r.source === 'tools') card.append(el('small','',trr('从操作记录还原，可能不全')))
-      for (const f of r.files) {
+      for (const f of files) {
         const b = fileButton(f.path,r.runId)
         const item = row(el('small','',({new:trr('新'),gone:trr('删'),edit:trr('改')})[f.status]),b,
           el('span','panel-plus','+'+f.add),el('span','panel-minus','−'+f.del))
         card.append(item)
       }
-      if (!r.files.length) card.append(hint(trr('这轮没改文件。')))
-      s.cache.set(key,card)
+
       return card
-    })
-    if (!nodes.length) nodes.push(hint(trr('还没看到改动。')))
+    }).filter(Boolean)
     s.cards.replaceChildren(...nodes)
-    for (const [key,node] of s.cache) if (!s.cards.contains(node)) s.cache.delete(key)
+    more(s,'changes',s.cards,runs.flatMap(r => r.files).length)
+    s.changesBox.hidden = !cards.length && !s.runs.some(r => r.files.length)
   }
   function showDiff(s,run,path) {
-    s.diff.hidden = true
-    show(1)
-    s.cards.hidden = true
-    s.diff.hidden = false
+
     const key = 'diff?run='+encode(run)+'&path='+encode(path)
-    s.diffKey = key
-    const back = button(trr('回到清单'), () => {
-      s.diff.hidden = true
-      s.cards.hidden = false
-    },'back')
+    let box = s.views.get(key)?.box
+    if (!box) {
+      box = el('div','panel-column')
+      register(s,key,'diff',trr('改动')+' · '+path,box,() => {
+        if (!box.querySelector('.panel-area')?.childElementCount) readDiff(s,key,path,box)
+      })
+    }
+    show(key)
+  }
+  function readDiff(s,key,path,box) {
     const area = el('div','panel-area')
     area.dataset.path = path
-    s.diff.replaceChildren(row(back,button(path, () => go(path))),area)
+    box.replaceChildren(row(button(trr('回到清单'),() => show(null),'back'),button(path,() => go(path))),area)
     request(s,key,area,d => {
-      if (s.diffKey !== key) return
+      if (!box.isConnected) return
       if (d.before || d.after) {
         const pair = el('div','panel-pair'), range = field(trr('左右对比'),'range')
         for (const [label,url] of [[trr('改前'),d.before],[trr('改后'),d.after]]) {
@@ -1026,13 +1028,12 @@ export function sidePanel({ $, el, api, NAME, markdown, undoRun, readLocal, stor
   }
 
   function setupProducts(s) {
-    s.gallery = el('div','product-list')
-    s.product = el('div','panel-column product-preview')
-    s.product.hidden = true
-    s.panes[0].classList.add('products')
-    s.panes[0].append(s.gallery,s.product)
+    s.gallery = el('section')
+    s.tasksBox = el('section')
+    s.links = el('section')
+    s.empty = hint(trr('这里还没有内容。'))
     s.opened = new Map()
-    s.recent = []
+
     s.showImage = path => openProduct(s,s.items?.find(p => p.inside && relativePath(p,folder() || '') === path) ||
       {kind:'file',inside:true,path,key:'image:'+path,title:path.split(/[\\/]/).at(-1)})
   }
@@ -1043,16 +1044,14 @@ export function sidePanel({ $, el, api, NAME, markdown, undoRun, readLocal, stor
     },'target')
   }
   function paintProducts(s) {
-    faint(s,0,!s.items.length && !s.opened.size)
+
     const active = document.activeElement
     const focusKey = s.gallery.contains(active) && active.parentElement.querySelector('[data-key]')?.dataset.key
     const now = new Date()
-    const names = [trr('今天'),trr('昨天'),trr('更早')]
+
     function productRow(p) {
       const key = productKey(p,folder() || '')
-      const tab = s.opened.get(key)
-      if (tab && p.path && tab.p.key !== p.key) updateProduct(s,tab,p)
-      p.title = productTitle(p)
+      p = {...p,title:productTitle(p)}
       const b = button(p.title,() => openProduct(s,p))
       b.className = 'product-title'
       b.title = [NAME[p.provider] || p.provider,p.note || p.path || p.title].filter(Boolean).join(' · ')
@@ -1062,27 +1061,50 @@ export function sidePanel({ $, el, api, NAME, markdown, undoRun, readLocal, stor
       meta.title = new Date(p.at).toLocaleString(lang)
       b.replaceChildren(icon,el('span','',p.title),meta)
       b.dataset.key = key
-      b.setAttribute('aria-pressed',key === s.chosen)
+      if (p.path && /\.(png|jpe?g|gif|webp|avif|bmp)$/i.test(p.path)) {
+        request(s,productRequest(p,folder() || ''),icon,f => {
+          if (icon.isConnected && f.kind === 'image' && f.url) icon.replaceWith(image(f.url,p.title))
+        },() => {})
+      }
       return row(b,back(s,p))
     }
-    const contents = []
-    productGroups(s.items,now).forEach((group,i) => {
-      if (group.length) contents.push(el('div','product-day',names[i]),...group.map(productRow))
-    })
-    s.gallery.replaceChildren(...contents)
+    s.gallery.replaceChildren(el('b','',trr('成品')))
+    const grid = el('div','panel-grid')
+    grid.append(...s.items.slice(0,s.expanded.has('products') ? undefined : 4).map(productRow))
+    s.gallery.append(grid)
+    more(s,'products',s.gallery,s.items.length)
     if (focusKey) {
       const target = focusTarget([...s.gallery.querySelectorAll('[data-key]')],focusKey,active.dataset.icon)
       target?.focus({preventScroll:true})
     }
-    if (!s.items.length) s.gallery.append(hint(trr('还没有网页、图片或文档。')))
   }
-  function toList(s) {
-    pick(false)
-    s.listing = true
-    s.product.hidden = true
-    renderHeading(s)
-    const buttons = [...s.gallery.querySelectorAll('[data-key]')]
-    buttons.find(b => b.dataset.key === s.chosen)?.focus({preventScroll:true})
+  function more(s,key,box,count) {
+    if (count <= 4 || s.expanded.has(key)) return
+    box.append(button(trr('全部'),() => {
+      s.expanded.add(key)
+      overviewPage(s)
+    }))
+  }
+  function overviewPage(s) {
+    const groups = overviewGroups({products:s.items || [],changes:s.runs.flatMap(r => r.files),
+      tasks:s.tasksList || [],urls:[...s.urls]})
+    s.empty.hidden = !!groups.length
+    s.gallery.hidden = !s.items?.length
+    if (s.items?.length && !s.overview.hidden) paintProducts(s)
+    paintChanges(s)
+    for (const [key,items] of groups) {
+      if (key === 'products' || key === 'changes') continue
+      const tasks = key === 'tasks', box = tasks ? s.tasksBox : s.links
+      box.replaceChildren(el('b','',tasks ? trr('任务') : trr('本机网址')))
+      for (const item of items.slice(0,s.expanded.has(key) ? undefined : 4)) {
+        if (tasks) box.append(el('div','panel-task '+item.status,
+          ({done:trr('✓ 已做完'),doing:trr('● 正在做'),todo:trr('○ 待办')})[item.status]+'　'+item.text))
+        else box.append(button(item,() => openProduct(s,{kind:'link',key:'url:'+item,url:item,title:item})))
+      }
+      more(s,key,box,items.length)
+    }
+    s.tasksBox.hidden = !s.tasksList?.length
+    s.links.hidden = !s.urls.size
   }
   function popup(anchor,nodes) {
     menu.back = anchor
@@ -1094,62 +1116,7 @@ export function sidePanel({ $, el, api, NAME, markdown, undoRun, readLocal, stor
     menu.style.top = Math.max(0,Math.min(innerHeight-menu.offsetHeight,rect.bottom))+'px'
     menu.querySelector('button')?.focus()
   }
-  function productMenu(s,anchor) {
-    const entries = [...s.opened.values()].map(t => t.bar)
-    for (const p of s.items || []) {
-      if (!s.opened.has(productKey(p,folder() || ''))) entries.push(button(productTitle(p),() => openProduct(s,p)))
-    }
-    popup(anchor,entries)
-  }
-  function renderHeading(s) {
-    const t = s.tab === 0 && !s.listing && s.opened.get(s.chosen)
-    if (!t) {
-      tabs.hidden = false
-      heading.replaceChildren()
-      if (s.tab === 0 && s.opened.size) {
-        const list = button(trr('打开的'),() => productMenu(s,list),'chevron')
-        heading.append(list)
-      }
-      return
-    }
-    tabs.hidden = true // 看着一样东西时，这一行让给它的名字；左边的返回能回来
-    const title = button(t.p.title,() => productMenu(s,title))
-    title.className = 'product-picker'
-    title.title = t.p.title
-    const arrow = el('span','ico')
-    arrow.dataset.icon = 'chevron'
-    title.replaceChildren(el('span','',t.p.title),arrow)
-    heading.replaceChildren(button(trr('返回'),() => toList(s),'back'),title,t.tools)
-    t.tools.querySelector('[data-icon=dots]')?.remove()
-    const actions = [...t.tools.querySelectorAll('button.ico')]
-    for (const b of actions) b.hidden = false
-    const limit = root.clientWidth < 380 ? 1 : root.clientWidth < 460 ? 2 : 3
-    if (actions.length > limit) {
-      const extra = actions.slice(limit-1)
-      for (const b of extra) b.hidden = true
-      const more = button(trr('更多'),() => {
-        popup(more,extra.map(b => button(b.title,() => b.click())))
-      },'dots')
-      t.tools.append(more)
-    }
-  }
-  function closeProduct(s,key) {
-    const tab = s.opened.get(key)
-    if (tab.bar.parentNode === menu) tab.bar.remove()
-    tab.box.remove()
-    s.opened.delete(key)
-    s.recent = s.recent.filter(k => k !== key)
-    if (s.chosen === key) {
-      s.chosen = s.recent.at(-1)
-      if (s.chosen && !s.listing) activate(s,s.chosen)
-      else {
-        pick(false)
-        toList(s)
-        s.gallery.querySelector('[aria-pressed=true]')?.setAttribute('aria-pressed',false)
-        faint(s,0,!s.items?.length)
-      }
-    }
-  }
+
   function updateProduct(s,t,p) {
     const changed = p.path && t.p.key !== p.key
     t.p = p
@@ -1157,12 +1124,12 @@ export function sidePanel({ $, el, api, NAME, markdown, undoRun, readLocal, stor
     t.tab.setAttribute('aria-label',p.title)
     t.tools.querySelector('[data-icon=back]')?.remove()
     if (p.ord != null) t.tools.prepend(back(s,p))
-    if (s === current && opened && s.opened.get(s.chosen) === t && s.tab === 0 && !s.listing) renderHeading(s)
+
     if (!changed) return
     const selection = document.getSelection()
     const busy = t.area.contains(document.activeElement) || t.area.matches(':active') ||
       (!selection.isCollapsed && (t.area.contains(selection.anchorNode) || t.area.contains(selection.focusNode)))
-    if (!t.ready || autoRefresh(t.kind,busy)) reloadProduct(s,t)
+    if (t.box.hidden && (!t.ready || autoRefresh(t.kind,busy))) reloadProduct(s,t)
     else if (!t.box.querySelector('.product-refresh')) {
       const refresh = button(trr('有新版，点这里刷新'),() => reloadProduct(s,t))
       refresh.className = 'product-refresh'
@@ -1174,7 +1141,7 @@ export function sidePanel({ $, el, api, NAME, markdown, undoRun, readLocal, stor
     t.ready = false
     t.loading = null
     t.kind = null
-    if (opened && current === s && s.tab === 0 && !t.box.hidden) loadProduct(s,t)
+    if (opened && current === s && !t.box.hidden) loadProduct(s,t)
   }
   // 网站不许嵌入就直接用浏览器开，不留一片白
   async function visit(url,show) {
@@ -1191,14 +1158,8 @@ export function sidePanel({ $, el, api, NAME, markdown, undoRun, readLocal, stor
     p = {...p,title:productTitle(p)}
     if (s.opened.has(key)) updateProduct(s,s.opened.get(key),p)
     else {
-      const tab = button(p.title,() => activate(s,key))
-      tab.title = p.title
-      const close = button(trr('关闭 {0}',p.title),() => {
-        closeProduct(s,key)
-        const next = menu.querySelector('button') || heading.querySelector('button') || s.gallery.querySelector('button')
-        next?.focus()
-      },'close')
-      const bar = row(tab,close), box = el('div','panel-column'), area = el('div','panel-column product-area')
+      const box = el('div','panel-column'), area = el('div','panel-column product-area')
+      const tab = register(s,key,'product',p.title,box,() => loadProduct(s,s.opened.get(key)))
       const tools = row()
       if (p.ord != null) tools.append(back(s,p))
       if (p.path) {
@@ -1215,38 +1176,11 @@ export function sidePanel({ $, el, api, NAME, markdown, undoRun, readLocal, stor
         }
         if (p.url) tools.append(button(trr('打开线上版'),() => window.open(p.url,'_blank','noopener,noreferrer'),'outside'))
       }
+      box.append(tools)
       box.append(area)
-      s.product.append(box)
-      s.opened.set(key,{p,tab,bar,box,area,tools})
+      s.opened.set(key,{p,tab,box,area,tools})
     }
-    if (current !== s) return
-    s.listing = false
-    if (!opened || s.tab !== 0) {
-      s.chosen = key
-      show(0)
-    } else activate(s,key)
-  }
-  function activate(s,key,focus = true) {
-    if (s.chosen !== key) pick(false)
-    s.chosen = key
-    const recent = recentTabs(s.recent,key)
-    for (const old of s.recent) if (!recent.includes(old)) closeProduct(s,old)
-    s.recent = recent
-    for (const [k,t] of s.opened) {
-      t.box.hidden = k !== key
-      t.tab.setAttribute('aria-pressed',k === key)
-      if (t.box.hidden) for (const media of t.area.querySelectorAll('audio,video')) media.pause()
-    }
-    for (const b of s.gallery.querySelectorAll('[data-key]')) b.setAttribute('aria-pressed',b.dataset.key === key)
-    faint(s,0,false)
-    s.listing = false
-    s.product.hidden = false
-    renderHeading(s)
-    if (menu.matches(':popover-open')) menu.hidePopover()
-    if (focus && !tabs.contains(document.activeElement) && !s.opened.get(key).area.contains(document.activeElement)) {
-      heading.querySelector('.product-picker')?.focus({preventScroll:true})
-    }
-    loadProduct(s,s.opened.get(key))
+    if (current === s) show(key)
   }
   function loadProduct(s,tab) {
     if (tab.ready || tab.loading?.epoch === epoch) return

@@ -59,3 +59,18 @@ test('面板脚本和样式可从临时服务读取', async t => {
     assert.doesNotMatch(res.text,/<!doctype html/i)
   }
 })
+
+import { overviewGroups, recentTabs, closeTab } from '../web/panel.js'
+
+test('概览只显示非空分组，保留分组顺序', () => {
+  assert.deepEqual(overviewGroups({products:[],changes:[],tasks:[],urls:[]}),[])
+  assert.deepEqual(overviewGroups({products:[1],changes:[],tasks:[2],urls:[]}),[['products',[1]],['tasks',[2]]])
+})
+
+test('切换后关闭回到最近标签，取消放弃编辑保留原顺序', () => {
+  const keys = recentTabs(['file','terminal','diff'],'file')
+  assert.equal(closeTab(keys,'file',true,false),keys)
+  assert.deepEqual(closeTab(keys,'file',true,true),['terminal','diff'])
+  assert.equal(closeTab(keys,'terminal').at(-1),'file')
+  assert.deepEqual(closeTab(['terminal'],'terminal'),[])
+})
