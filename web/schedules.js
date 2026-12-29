@@ -733,7 +733,8 @@ export function schedulesFeature({
       name, text, provider: modalCtx.provider, model, effort, cwd, rule,
       canWrite: mWrite.checked, limitMin
     };
-    modalCtx.saving = true;
+    const ctx = modalCtx;
+    ctx.saving = true;
     mSave.disabled = true;
     mErr.textContent = '';
     try {
@@ -744,13 +745,13 @@ export function schedulesFeature({
         await api('/api/schedules', body, 'POST');
         notify(tr('定时任务已建好'));
       }
-      modal.close();
+      if (modalCtx === ctx) modal.close();
       load();
     } catch (err) {
-      mErr.textContent = err.message || tr('没保存成功，再试一次。');
+      if (modalCtx === ctx) mErr.textContent = err.message || tr('没保存成功，再试一次。');
     } finally {
-      if (modalCtx) modalCtx.saving = false;
-      mSave.disabled = false;
+      ctx.saving = false;
+      if (modalCtx === ctx) mSave.disabled = false;
     }
   };
 
