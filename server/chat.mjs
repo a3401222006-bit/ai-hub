@@ -1,4 +1,5 @@
 // 发话、排队、插话、停止、撤回。每轮启动一次原厂命令行，跑完就退。
+import {Worktrees} from './worktrees.mjs'
 import {Compares} from './compare.mjs'
 import {Schedules} from './schedule.mjs'
 import {Reviews,lastAnswer} from './review.mjs'
@@ -50,8 +51,9 @@ function missed(run,reason,queue=waitingWords(run.queue)){
   return {words,error:mask(note||null),json:words.length?JSON.stringify(words):null}
 }
 export class Chat{
-  constructor(db,{home,sourceHome,classify,cli={},runners:injected,agents,keys,check:agentCheck,now,minuteMs}){ // injected：测试里换假的 runner
+  constructor(db,{home,sourceHome,classify,cli={},runners:injected,agents,keys,check:agentCheck,now,minuteMs,treeBase}){ // injected：测试里换假的 runner
     Object.assign(this,{db,sourceHome,cli,runners:injected??runners,active:new Map(),starts:new Set(),asking:new Set(),folders:new Set(),emit:()=>{}})
+    this.trees=new Worktrees({home,base:treeBase,chat:this})
     this.classify=classify
     this.attachDir=path.join(home,'attachments')
     this.agents=agents??new Agents(home,{keys,check:agentCheck})
@@ -209,6 +211,9 @@ export class Chat{
     this.folders.add(key)
     return ()=>this.folders.delete(key)
   }
+  available(cwd){
+    if(this.trees.treeOf(cwd)?.gone)throw new HubError(409,'tree_gone','这个会话单独开的那份已经清掉了，可以在原项目里另开会话接着聊。')
+  }
   dir(cwd){
     if(typeof cwd!=='string'||!path.isAbsolute(cwd))throw bad('文件夹要写完整路径')
     try{if(fs.statSync(cwd).isDirectory())return path.resolve(cwd)}catch{}
@@ -233,6 +238,7 @@ export class Chat{
       if(cwd)this.db.prepare('UPDATE natives SET cwd=? WHERE id=?').run(cwd,n.id)
     }
     if(!cwd)throw new HubError(409,'no_folder','不知道这个会话属于哪个文件夹，接不上。')
+    this.available(cwd)
     return this.dir(cwd)
   }
   desktop(n){return n.provider==='antigravity'&&/[\\/]\.gemini[\\/]antigravity[\\/]/.test(n.path??'')}
@@ -268,8 +274,17 @@ export class Chat{
     if(!this.agents.known(b.provider))throw bad('没有这个 AI')
     const cmd=this.cmd(b.provider),threadId=uid(),now=Date.now()
     const before=parent&&card(this.db,parent,{names:this.agents.names(),to:b.provider,upto:this.spot(parent,b.upto),branch:true})
-    const r=await this.start({threadId,provider:b.provider,cwd,cmd,role:b.role,card:before,...this.turn(b),...this.pick(b),fresh:this.register(threadId,b,cwd,now,'app',parent)})
-    return [202,{threadId,runId:r.id}]
+    const options={threadId,provider:b.provider,cmd,role:b.role,card:before,...this.turn(b),...this.pick(b)}
+    if(b.tree!=null&&typeof b.tree!=='boolean')throw bad('请选择是否单独开一份。')
+    const tree=b.tree===true&&!parent?await this.trees.create(cwd):null
+    if(tree)cwd=tree.cwd
+    try{
+      const r=await this.start({...options,cwd,fresh:this.register(threadId,b,cwd,now,'app',parent)})
+      return [202,{threadId,runId:r.id}]
+    }catch(e){
+      if(tree&&!this.current(threadId))await this.trees.remove({...tree,fresh:true}).catch(()=>{})
+      throw e
+    }
   }
   // 另开会话：原会话不动，只能看的也行
   async branch(id,b){
@@ -277,7 +292,8 @@ export class Chat{
     const n=this.current(id)
     if(!n)throw new HubError(404,'not_found','没有这个会话')
     this.spot(id,b.upto)
-    return this.create({...b,provider:b.provider??n.provider},await this.cwdOf(n),id)
+    const tree=this.trees.treeOf(n.cwd)
+    return this.create({...b,provider:b.provider??n.provider},tree?.gone?tree.home:await this.cwdOf(n),id)
   }
   // 「从这里另开」认的是消息编号；顺序号会随重排变
   spot(id,item){
@@ -305,7 +321,7 @@ export class Chat{
         const ref=uid()
         const title=b.title||Array.from((b.text||'[图片]').replace(/\s+/g,' ').trim()).slice(0,40).join('')
         this.db.prepare('INSERT INTO threads(id,title,title_by_user,project,machine,created_at,updated_at,current_ref,parent_thread_id) VALUES(?,?,?,?,?,?,?,?,?)')
-          .run(threadId,title,b.title?1:0,path.basename(cwd),hostname(),now,now,ref,parent)
+          .run(threadId,title,b.title?1:0,path.basename(this.trees.treeOf(cwd)?.root??cwd),hostname(),now,now,ref,parent)
         this.db.prepare("INSERT INTO natives(id,thread_id,provider,origin,native_id,machine,cwd,adapter_version,state) VALUES(?,?,?,?,?,?,?,0,'detached')")
           .run(ref,threadId,b.provider,origin,nativeId,hostname(),cwd)
         if(origin==='compare')this.db.prepare("UPDATE threads SET kind='compare' WHERE id=?").run(threadId)
@@ -320,6 +336,7 @@ export class Chat{
   }
 
   async send(id,b){
+    this.available(this.current(id)?.cwd)
     check(b,this.attachDir)
     if(b.provider!==undefined&&!this.agents.known(b.provider)&&b.provider!==this.current(id)?.provider)throw bad('没有这个 AI')
     b={...b,decisions:decisionText(this.db,b.decisions)}
@@ -473,6 +490,11 @@ export class Chat{
     if(external(o.provider)){
       o.auto=false
       o.cmd=this.agents.ready(o.provider).cmd
+    }
+    this.available(o.cwd)
+    if(this.trees.cleaning.size){
+      const k=folderKey(o.cwd)
+      for(const p of this.trees.cleaning)if(inside(p,k)||inside(k,p))throw new HubError(409,'folder_busy','正在清理这个文件夹。')
     }
     const unlock=o.compare||(o.scheduleId&&o.readOnly)?()=>{}:this.lock(o.cwd),P=s=>this.db.prepare(s)
     const run={id:uid(),threadId:o.threadId,o,startedAt:Date.now(),status:'starting',live:[{kind:'user',text:o.text||'[图片]'}],queue,block:null,quit:new AbortController()}
@@ -801,6 +823,7 @@ export class Chat{
   async undo(id,b){
     const r=this.db.prepare('SELECT * FROM runs WHERE id=?').get(id)
     if(!r)throw new HubError(404,'not_found','没有这一轮')
+    this.available(r.cwd)
     if(!r.after_ref||r.undone_at)throw new HubError(409,'cannot_undo','这一轮不能撤回')
     const job=this.reviews?.jobs.get(r.thread_id)
     if(job){this.reviews.stop(r.thread_id);await job.done}
@@ -816,9 +839,10 @@ export class Chat{
   }
   async options(){
     const folders=[],seen=new Set()
-    for(const {cwd} of this.db.prepare(`SELECT v.cwd,max(t.updated_at) u FROM natives v JOIN threads t ON t.id=v.thread_id
+    for(let {cwd} of this.db.prepare(`SELECT v.cwd,max(t.updated_at) u FROM natives v JOIN threads t ON t.id=v.thread_id
       WHERE v.origin='app' AND v.cwd IS NOT NULL GROUP BY v.cwd ORDER BY u DESC`).all()){
       try{
+        cwd=this.trees.treeOf(cwd)?.root??cwd
         const key=folderKey(cwd)
         if(!seen.has(key)){seen.add(key);folders.push({name:path.basename(cwd),cwd})}
       }catch{}

@@ -7,7 +7,7 @@ function el(tag,cls,value){
   return node
 }
 
-export function lanesView({data,faces,onOpen,onFiles,open,onToggle}){
+export function lanesView({data,faces,onOpen,onFiles,open,onToggle,trees}){
   const view=el('div','lanes')
   let current
   function expand(item){
@@ -39,6 +39,7 @@ export function lanesView({data,faces,onOpen,onFiles,open,onToggle}){
       }catch{list.textContent=tr('没读到，收起再点开试试。')}
     }
     load()
+    if(b!==repo.main)trees?.single(panel,repo,b)
   }
   for(const repo of data.repos){
     const card=el('section','lane-repo'),header=el('header')
@@ -92,7 +93,8 @@ export function lanesView({data,faces,onOpen,onFiles,open,onToggle}){
     const observer=new ResizeObserver(draw)
     observer.observe(card)
     for(const {track} of rows)observer.observe(track)
-    if(repo.merged.length){
+    if(trees)trees.history(card,repo)
+    else if(repo.merged.length){
       const old=el('details')
       old.append(el('summary','',tr('{0} 条旧分支已经全部合进主线',repo.merged.length)))
       for(const b of repo.merged)old.append(el('div','',b.branch))

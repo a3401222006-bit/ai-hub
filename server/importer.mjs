@@ -1,4 +1,5 @@
 import {strip} from './card.mjs'
+import {treeOf} from './worktrees.mjs'
 import fs from 'node:fs'
 import path from 'node:path'
 import {hostname} from 'node:os'
@@ -54,7 +55,7 @@ function reorder(db,id){
   rows.forEach((r,i)=>set.run(i+1,r.n))
   db.prepare("INSERT INTO events(at,type,thread_id) VALUES(?,'resync',?)").run(Date.now(),id)
 }
-function ingest(db,{file,provider,origin,size},fd,name){
+function ingest(db,{file,provider,origin,size},fd,name,home){
   const P=sql=>db.prepare(sql),VERSION=Object.hasOwn(VERSIONS,provider)?VERSIONS[provider]:1
   const head=Buffer.alloc(Math.min(4096,size))
   fs.readSync(fd,head,0,head.length,0)
@@ -134,7 +135,7 @@ function ingest(db,{file,provider,origin,size},fd,name){
         if(sources[0].id!==n.id)return
       }
       P('UPDATE threads SET title=CASE WHEN title_by_user THEN title ELSE ? END, project=?,updated_at=CASE WHEN ? THEN updated_at ELSE ? END WHERE id=?')
-        .run(S.custom||(S.origin??origin)==='app'&&name(provider,nid)||S.ai||S.first||'未命名',(S.cwd??n.cwd)?path.win32.basename(S.cwd??n.cwd):null,Number(sources.length>1),S.latest??null,n.thread_id)
+        .run(S.custom||(S.origin??origin)==='app'&&name(provider,nid)||S.ai||S.first||'未命名',(S.cwd??n.cwd)?path.win32.basename(treeOf(home,S.cwd??n.cwd)?.root??S.cwd??n.cwd):null,Number(sources.length>1),S.latest??null,n.thread_id)
     })
   }
   for(const rows of chunks(fd,offset,size))save(rows)
@@ -171,7 +172,7 @@ export function scan(db,root,progress=()=>{},quiet=false,home=workerData?.home??
   for(const f of files.sort((a,b)=>b.mtimeMs-a.mtimeMs)){
     try{
       const fd=fs.openSync(f.file,'r')
-      try{if(ingest(db,f,fd,name)){changed=true;report(true)}}finally{fs.closeSync(fd)}
+      try{if(ingest(db,f,fd,name,home)){changed=true;report(true)}}finally{fs.closeSync(fd)}
     }catch(e){console.error('导入失败',e.code)}
     filesDone++
   }

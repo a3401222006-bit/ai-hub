@@ -30,7 +30,8 @@ export function decisionText(db,ids){
   return `【已定下的事 · ${rows.length} 条】\n这个项目已经定下的事（用户定的，照着来；觉得不合适先说，不要自己改）：\n${lines.join('\n')}\n【已定下的事到此】\n\n`
 }
 
-export function decisionsApi(db,emit,agents){
+export function decisionsApi(db,emit,agents,trees){
+  const original=p=>trees?.treeOf(p)?.root??p
   const known=id=>builtin(id)||agents?.known(id)
   const P=s=>db.prepare(s)
   const ONE=`SELECT d.*,t.title threadTitle,
@@ -103,7 +104,7 @@ export function decisionsApi(db,emit,agents){
         old=P('SELECT id,state,project FROM decisions WHERE id=?').get(replaces)
         if(!old||old.state!=='on')throw conflict('这条决定已经被替代或作废了，不能再替代。')
       }
-      const project=thread?(thread.cwd||null):body.project!==undefined?(body.project?.trim()||null):(old?.project??null)
+      const project=original(thread?(thread.cwd||null):body.project!==undefined?(body.project?.trim()||null):(old?.project??null))
       let provider=givenProvider
       if(!provider&&thread){
         const author=itemId&&P('SELECT author FROM items WHERE id=? AND thread_id=?').get(itemId,threadId)?.author
@@ -141,7 +142,7 @@ export function decisionsApi(db,emit,agents){
     }
     if('project' in body){
       if(body.project!==null&&(typeof body.project!=='string'||body.project.length>500))throw bad('项目路径不对。')
-      sets.push('project=?');vals.push(body.project?.trim()||null)
+      sets.push('project=?');vals.push(original(body.project?.trim()||null))
     }
     if('state' in body){
       if(!['on','dropped'].includes(body.state))throw bad('状态只能改成有效或作废。')

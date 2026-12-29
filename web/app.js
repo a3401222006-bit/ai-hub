@@ -1,4 +1,5 @@
 import { t as tr, lang, ts, sep } from './i18n.js';
+import { folderProbe } from './trees.js';
 import { popup, closeMenu } from '/menu.js';
 import { mergedPrefs, projectOrder, reorder, rangeIds, groupSections, moveThread, deleteSection, restoreSection, shiftSection, projectRows, visibleThread, changeProject } from '/sidebar.js';
 import { projectName as originalName, legacyProjectName, setProjectNames, flowProjects, flowSections, flowHighlights, foldedGroups, flowGroups, hiddenSteps, noticeDelay } from '/ui.js';
@@ -165,6 +166,11 @@ const time = ms => {
 const setErr = msg => { const n = $('err'); n.hidden = !msg; n.textContent = msg || '' };
 
 /* ---- 左栏 ---- */
+function treeLabel(tree) {
+  const badge = el('span', 'tree-badge', tr('单独一份'));
+  badge.title = tree.branch;
+  return badge;
+}
 function row(t, sub, onclick, hide = []) {
   const b = el('button', 'row p-' + t.provider), title = cleanTitle(t.title);
   b.type = 'button'; b.dataset.id = t.id;
@@ -174,7 +180,7 @@ function row(t, sub, onclick, hide = []) {
   const mark = el('span', 'row-faces');
   for (const p of providersOf(t).slice(0, 2)) mark.append(face(p, 'idle', { size: 20 }));
   name.append(mark, el('span', 'vh', t.grp ? tr('群聊，') : ''), el('span', 'vh', NAME[t.provider] ? NAME[t.provider] + sep.comma : ''),
-    el('span', 't-name', title), dot, el('span', 'r-time', shortTime(t.updatedAt)), more);
+    el('span', 't-name', title), ...(t.tree ? [treeLabel(t.tree)] : []), dot, el('span', 'r-time', shortTime(t.updatedAt)), more);
   b.append(name);
   if (hide.includes('time')) b.querySelector('.r-time').remove();
   if (!hide.includes('tags') && t.tags?.length) b.append(el('span', 'tags', t.tags.map(tag => '#' + tag).join(' ')));
@@ -852,8 +858,22 @@ const leftOf = id => {
   const all = ['300m', '10080m'].map(w => S.quotas && quotaReading(S.quotas, id, w)).filter(Boolean);
   return all.length ? tr('剩 {0}%', Math.max(0, 100 - Math.max(...all.map(q => q.used >= 90 || q === all[0] ? q.used : 0)))) : '';
 };
+let treeProbe;
+const probeFolder = folderProbe(api, answer => {
+  treeProbe = answer;
+  $('tree-switch').hidden = !answer;
+  if (!answer) $('tree-on').checked = false;
+  $('tree-on').onchange();
+});
+$('tree-switch').querySelector('span').textContent = tr('单独开一份');
+$('tree-on').onchange = () => {
+  const n = treeProbe?.dirty || 0;
+  $('tree-dirty').hidden = !$('tree-on').checked || !n;
+  $('tree-dirty').textContent = tr('原文件夹有 {0} 个文件没存档，不会带过去。', n);
+};
 function renderFolder() {
   const path = $('cwd').value.trim(), name = path.split(/[\\/]/).filter(Boolean).at(-1);
+  probeFolder(path, comparing());
   $('folder-btn').textContent = name ? projectName(name) : tr('选文件夹');
   $('folder-btn').title = path || tr('在哪个文件夹里干活');
 }
@@ -876,6 +896,7 @@ const hello = () => {
   return list[new Date().getDate() % list.length];
 };
 function openNewChat() {
+  probeFolder('', false, true);
   if (!memory.confirmLeave()) return;
   storeLocal('thread', '__new__');
   saveDraft(); saveView();
@@ -1649,6 +1670,13 @@ function renderHead() {
   const t = S.thread;
   $('tags').hidden = $('export').hidden = !t;
   $('another').hidden = !t;
+  $('tree-note').hidden = !t?.tree?.gone;
+  if (t?.tree?.gone) {
+    const b = el('button', '', tr('在原项目另开会话'));
+    b.type = 'button';
+    b.onclick = () => startBranch(undefined, true);
+    $('tree-note').replaceChildren(tr('这个会话单独开的那份已经清掉了。'), b);
+  }
   $('parent').hidden = !t?.parent;
   if (t?.parent) {
     $('parent').textContent = tr('来自：《{0}》', cleanTitle(t.parent.title));
@@ -1666,7 +1694,7 @@ function renderHead() {
   $('back-flow').hidden = !S.fromFlow && !S.fromTalk; $('back-flow').textContent = S.fromTalk ? tr('回到原对话') : tr('回到流程图'); $('open-flow').hidden = !!S.fromFlow;
   $('pin').hidden = $('rename').hidden = $('archive').hidden = false;
   $('title').textContent = cleanTitle(t.title); $('title').title = t.title || ''; document.title = tr('{0} · AI 总管', cleanTitle(t.title));
-  $('meta').textContent = projectName(t.project); $('meta').title = [NAME[t.provider], FROM[t.origin], projectName(t.project)].filter(Boolean).join(' · ');
+  $('meta').textContent = projectName(t.project); if (t.tree) $('meta').append(treeLabel(t.tree)); $('meta').title = [NAME[t.provider], FROM[t.origin], projectName(t.project)].filter(Boolean).join(' · ');
   $('pin').textContent = t.pinned ? tr('取消置顶') : tr('置顶#act'); $('pin').dataset.icon = t.pinned ? 'pinned' : 'pin'; $('archive').textContent = t.archived ? tr('取消归档') : tr('归档');
 }
 // 标题左边的脸跟着这个会话的状态走
@@ -1992,7 +2020,7 @@ function warm() {
 function renderSwitch() {
   const busy = !!S.run?.active || reviewBusy(S.run?.review);
   const sending = S.inflight.has(draftKey());
-  $('send').disabled = sending;
+  $('send').disabled = sending || !!S.thread?.tree?.gone;
   $('who').disabled = busy || sending || !S.options;
   $('who').title = busy ? tr('等这一轮做完再换') : '';
   renderGroup();
@@ -2259,6 +2287,7 @@ function showCreating() {
   view = newView(); mount(); liveEl.replaceChildren(); lv = { run: null, cache: new Map() }; shownUsers = new Map();
 }
 async function send(e) {
+  if (S.thread?.tree?.gone) { e.preventDefault(); return }
   e.preventDefault();
   const key = draftKey();
   if (!key || S.inflight.has(key)) return;
@@ -2292,6 +2321,7 @@ async function send(e) {
   const picked = sent.picked;
   const choice = grp ? {} : model === 'auto' ? { auto: true } : { model, effort };
   const isNew = S.newChat, targetId = S.cur, token = S.token;
+  const tree = isNew && !providers && treeProbe?.ok && $('tree-on').checked;
   const cwd = isNew ? $('cwd').value.trim() : '';
   if (isNew && !cwd) { setErr(tr('先选一个文件夹。')); $('folder-pop').showPopover({ source: $('folder-btn') }); $('cwd').focus(); return }
   if (!isNew && (!targetId || !S.thread)) return;
@@ -2320,7 +2350,7 @@ async function send(e) {
     const changes = grp ? {} : { provider, role }; // 每次都写明：别的窗口可能已经换过人
     const carried = decisionIds.length ? { decisions: decisionIds } : {};
     const res = providers ? await api('/api/compares', { providers, cwd, text, images }, 'POST')
-      : await withForce(force => isNew ? api('/api/chats', { ...(grp ? { grp } : changes), cwd, text, images, ...carried, ...choice, ...(force && { force: true }) }, 'POST')
+      : await withForce(force => isNew ? api('/api/chats', { ...(grp ? { grp } : changes), ...(tree && { tree: true }), cwd, text, images, ...carried, ...choice, ...(force && { force: true }) }, 'POST')
       : api(`/api/threads/${targetId}/send`, { text, images, ...changes, ...carried, ...choice, ...(mode && { mode }), ...(force && { force: true }) }, 'POST'), words => putBack(key, words.join('\n\n')));
     if (res != null) {
       confirmed = true;
@@ -2363,7 +2393,7 @@ async function send(e) {
     }
   } catch (err) {
     if (confirmed) dropPending(p);
-    else failed = { given: err?.given, unsent: err?.unsent, message: err?.message || tr('发送失败。') };
+    else failed = { code: err?.error, given: err?.given, unsent: err?.unsent, message: err?.message || tr('发送失败。') };
   }
   S.inflight.delete(key);
   if (failed) {
@@ -2376,6 +2406,17 @@ async function send(e) {
     }
     const returned = [...(failed.given ? [] : [text]), ...(failed.unsent || [])].join('\n\n');
     giveBack(key, returned, failed.message);
+    if (failed.code === 'folder_busy' && isNew && !providers && token === S.token && treeProbe?.ok) {
+      const retry = el('button', '', tr('单独开一份来跑'));
+      retry.type = 'button';
+      retry.onclick = () => {
+        if (S.token !== token || $('cwd').value.trim() !== cwd || $('input').value !== text) return;
+        $('tree-on').checked = true;
+        $('tree-on').onchange();
+        $('compose').requestSubmit();
+      };
+      $('err').append(retry);
+    }
     if (returned) remember(key, true);
     else finishDraft(key);
     if (!dirty.has(key)) removeLocal(sendKey);
@@ -2941,7 +2982,10 @@ function connect() {
   es.addEventListener('progress', () => { lazyStatus(); lazyThreads(); board.schedule() });
   es.addEventListener('resync', () => { machines?.refresh(); devices?.refresh(); compare.schedule(); board.schedule(); schedules.onUpdate(); reloadItems(); reloadSettings(); lazyThreads(); lazyStatus(); lazyRefresh(); if (S.cur) loadRun(S.cur, S.token); if (S.flowId) scheduleFlowRefresh() });
   es.addEventListener('settings', reloadSettings);
-  es.addEventListener('lanes', () => board.lanesChanged());
+  es.addEventListener('lanes', () => {
+    board.lanesChanged(); lazyThreads();
+    if (S.thread?.tree) refresh().catch(() => {});
+  });
   desktop.on('resume', () => es.dispatchEvent(new Event('resync'))); // 电脑睡醒，中间可能漏了更新
   es.addEventListener('quota', () => { lazyStatus(); if (S.cur && S.run?.runs?.[0]?.status === 'error') loadRun(S.cur, S.token) }); // 出错后才查到额度满了，那张卡片也要跟着变
   es.addEventListener('live', e => {
