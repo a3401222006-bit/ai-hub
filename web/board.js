@@ -179,6 +179,7 @@ export function boardPage({
   lanesHead.append(el('h2', '', tr('线路图')));
   lanesSec.append(lanesHead);
   let lanesText = '', lanesOpen = null, lanesAt = 0, lanesBusy = false;
+  const trees = actions({ api, notify, desktop, refresh: () => { lanesText = ''; loadLanes(true) } });
   async function loadLanes(now) {
     if (lanesBusy || !now && Date.now() - lanesAt < 10000) return;
     lanesBusy = true;
@@ -193,7 +194,7 @@ export function boardPage({
       lanesText = text;
       lanesSec.hidden = !next.repos.length;
       lanesSec.querySelector('.lanes')?.remove();
-      lanesSec.append(lanesView({ data: next, trees: actions({ api, notify, desktop, refresh: () => { lanesText = ''; loadLanes(true) } }), open: lanesOpen, onToggle: o => { lanesOpen = o }, onOpen: open,
+      lanesSec.append(lanesView({ data: next, trees, open: lanesOpen, onToggle: o => { lanesOpen = o }, onOpen: open,
         faces: id => face(id, 'think', { size: 24, live: true, label: NAME[id] || id }),
         onFiles: (repo, branch) => api('/api/lanes/' + repo + '/files?branch=' + encodeURIComponent(branch)) }));
     } catch {} finally { lanesBusy = false; lanesAt = Date.now() }

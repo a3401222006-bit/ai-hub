@@ -65,6 +65,7 @@ function confirm(items){
 }
 
 export function actions({api,notify,refresh,desktop}){
+  const lists=new Map() // 状态台隔几秒重画一次，列表没变就沿用，免得正勾着就收起来
   async function check(repo,branches){
     const items=[]
     for(let i=0;i<branches.length;i+=50){
@@ -85,7 +86,7 @@ export function actions({api,notify,refresh,desktop}){
       }
       if(failures.length)notify(failures.join('\n'))
     }catch(e){notify(e.message)}
-    finally{refresh()}
+    finally{lists.delete(repo.id);refresh()}
   }
   function reveal(node,p){
     if(p&&desktop?.inApp&&!desktop.embedded)node.append(button(tr('打开文件夹'),()=>desktop.ask('reveal',{path:p})))
@@ -101,10 +102,14 @@ export function actions({api,notify,refresh,desktop}){
     reveal(panel,b.path)
   }
   function history(card,repo){
-    if(repo.merged.length){
+    const now=JSON.stringify(repo.merged),last=lists.get(repo.id)
+    if(!repo.merged.length)lists.delete(repo.id)
+    else if(last?.now===now)card.append(last.old)
+    else{
       const old=el('details'),body=el('div')
       old.append(el('summary',tr('{0} 条旧分支已经全部合进主线',repo.merged.length)),body)
       card.append(old)
+      lists.set(repo.id,{now,old})
       let version=0
       old.ontoggle=async()=>{
         const v=++version

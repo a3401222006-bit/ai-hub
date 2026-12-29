@@ -24,7 +24,7 @@
 .tree-detail{white-space:pre-wrap;overflow-wrap:anywhere;max-height:52vh;overflow:auto}
 .tree-badge{display:inline-block;border:1px solid var(--bd);border-radius:5px;padding:1px 4px;margin-inline:4px;color:var(--tone);font-size:11px;white-space:nowrap;font-weight:500}
 #tree-switch{cursor:pointer}
-#tree-switch[hidden]{display:none}
+#tree-switch[hidden],#tray[hidden]~#tree-dirty{display:none}
 #tree-dirty,#tree-note{font-size:13px;color:var(--mu);padding:6px 0}
 #tray{flex-wrap:wrap}
 @container(max-width:480px){
