@@ -109,6 +109,23 @@ test('按编号取出排队的话，图片只给编号，剩余顺序不变',asy
   assert.equal(chat.view(id).runs.flatMap(r=>r.unsent??[]).length,1)
 })
 
+test('只发图再插话发图，结束后两句都能看到图片标记',async t=>{
+  const {promise,resolve}=Promise.withResolvers()
+  const runner={async run(o){
+    o.onNative('n')
+    return {done:promise,stop(){resolve({status:'interrupted'})},steer:()=>true}
+  }}
+  const {upload,chat,cwd,req}=await rig(t,{runner})
+  chat.snaps.take=async()=>null
+  const images=[(await (await upload(png)).json()).id]
+  const {body:{threadId}}=await req('chats',{cwd,provider:'claude',images,model:'sonnet'})
+  const run=chat.active.get(threadId)
+  assert.ok((await req('threads/'+threadId+'/send',{images,mode:'steer'})).body.steered)
+  resolve({status:'done'})
+  await run.finished
+  assert.equal(chat.db.prepare('SELECT text FROM runs WHERE id=?').get(run.id).text,'[图片]\n[图片]')
+})
+
 test('只发图、插话转排队、接力、找回和清理',async t=>{
   const turns=[]
   const runner={async run(o){
