@@ -28,5 +28,5 @@ if (Test-Path $zip) { Remove-Item $zip }
 Add-Type -AssemblyName System.IO.Compression.FileSystem
 [IO.Compression.ZipFile]::CreateFromDirectory($dir, $zip, 'Optimal', $true)
 $hash = (Get-FileHash $zip -Algorithm SHA256).Hash.ToLower()
-"$hash  $(Split-Path $zip -Leaf)" | Out-File "$zip.sha256" -Encoding ascii
+[IO.File]::WriteAllText("$zip.sha256", "$hash  $(Split-Path $zip -Leaf)`n") # 只用 LF，不然 sha256sum -c 不认
 '{0}  {1:n1} MB' -f $zip, ((Get-Item $zip).Length / 1MB)
