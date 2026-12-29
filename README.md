@@ -1,4 +1,6 @@
-# AI 总管
+# AI 总管 (AI Hub)
+
+**One window for Claude Code, Codex and Antigravity (Gemini).** [Read this in English →](docs/i18n/README.en.md)
 
 [English](docs/i18n/README.en.md) · [繁體中文](docs/i18n/README.zh-TW.md) · [日本語](docs/i18n/README.ja.md) · [한국어](docs/i18n/README.ko.md) · [Español](docs/i18n/README.es.md) · [Français](docs/i18n/README.fr.md) · [Deutsch](docs/i18n/README.de.md) · [Português](docs/i18n/README.pt-BR.md) · [Русский](docs/i18n/README.ru.md)
 
@@ -6,7 +8,9 @@
 
 用的是你电脑上已经装好的命令行和你自己的账号。软件只在本机跑，没有自己的服务器：你说的话和 AI 要看的文件，由各家命令行直接发给各家官方。
 
-![同题对比](docs/compare.jpg)
+![同一个问题发给三家，答案并排出来](docs/demo.gif)
+
+<sub>动图里的会话和回答是演示内容，速度也比真实的快。</sub>
 
 界面有 10 种语言，默认跟随系统，也可以在设置里换。只装一家也能用；群聊、同题对比、互相请教、复核要两家以上。
 

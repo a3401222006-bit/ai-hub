@@ -14,7 +14,7 @@ test('各语言说明用自己语言的图，图都在', () => {
   assert.equal(files.length, 9);
   for (const f of files) {
     const lang = f.slice(7, -3), pics = [...read('docs/i18n/' + f).matchAll(/!\[[^\]]*\]\(([^)]+)\)/g)].map(m => m[1]);
-    assert.deepEqual(pics, ['compare.' + lang + '.jpg', 'board.' + lang + '.jpg'], f);
+    assert.deepEqual(pics, [lang === 'en' ? 'demo.en.gif' : 'compare.' + lang + '.jpg', 'board.' + lang + '.jpg'], f);
     for (const p of pics) assert.ok(fs.existsSync(new URL(p, dir)), p);
   }
 });

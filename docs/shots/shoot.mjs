@@ -1,10 +1,11 @@
 // 重拍各语言 README 里的两张图：node docs/shots/shoot.mjs [语言…]
+// 加 --gif 改录 README 顶上的动图 demo.gif（要装 ffmpeg）
 // 用假数据和假 AI 起演示后台，不碰真会话，也不花额度。演示文字在 text.json
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import {createServer} from 'node:http'
-import {spawn} from 'node:child_process'
+import {spawn,execFileSync} from 'node:child_process'
 import {once} from 'node:events'
 import {setTimeout as sleep} from 'node:timers/promises'
 import {open,uid} from '../../server/db.mjs'
@@ -12,7 +13,7 @@ import {Chat} from '../../server/chat.mjs'
 import {api} from '../../server/http.mjs'
 
 const texts=JSON.parse(fs.readFileSync(new URL('./text.json',import.meta.url),'utf8'))
-const langs=process.argv.slice(2).length?process.argv.slice(2):Object.keys(texts)
+const args=process.argv.slice(2),gif=args.includes('--gif'),picked=args.filter(a=>a!=='--gif'),langs=picked.length?picked:gif?['zh-CN','en']:Object.keys(texts)
 const docs=path.dirname(import.meta.dirname),root=fs.mkdtempSync(path.join(os.tmpdir(),'ai-hub-shots-'))
 const providers=['claude','codex','antigravity'],MIN=60000
 const until=async(f,what)=>{for(let i=0;i<200;i++){const v=await f();if(v)return v;await sleep(100)}throw new Error('等不到：'+what)}
@@ -23,7 +24,13 @@ async function demo(lang){
   const runner={async run(o){
     if(!o.nativeId)o.onNative(uid())
     const {promise,resolve}=Promise.withResolvers(),stop=()=>resolve({status:'interrupted'})
-    if(o.compare){o.live.text(x[{claude:'claude',codex:'gpt',antigravity:'gemini'}[o.provider]]);setTimeout(()=>resolve({status:'done'}),50)}
+    if(o.compare&&gif)(async()=>{
+      const [wait,step]={claude:[900,75],codex:[1300,95],antigravity:[600,65]}[o.provider]
+      await sleep(wait)
+      for(const part of x[{claude:'claude',codex:'gpt',antigravity:'gemini'}[o.provider]].match(/[\s\S]{1,4}/g)){o.live.text(part);await sleep(step*(lang==='zh-CN'?1:.6))}
+      resolve({status:'done'})
+    })()
+    else if(o.compare){o.live.text(x[{claude:'claude',codex:'gpt',antigravity:'gemini'}[o.provider]]);setTimeout(()=>resolve({status:'done'}),50)}
     else if(o.provider==='codex')o.live.tool('运行命令','npm test')
     else o.live.tool('Edit','hours.js')
     return {done:promise,stop,kill:stop}
@@ -50,15 +57,18 @@ async function demo(lang){
     if(!r.ok)throw new Error(JSON.stringify(d))
     return d
   }
+  const close=async()=>{await chat.close();app.stop();server.close();server.closeAllConnections();db.close()}
+  const answered=()=>db.prepare("SELECT count(*) n FROM runs WHERE status='done'").get().n===3&&!chat.active.size
+  if(gif)return {url,shop,answered,close}
   const {id}=await post('compares',{providers,cwd:shop,text:x.question})
-  await until(()=>db.prepare("SELECT count(*) n FROM runs WHERE status='done'").get().n===3&&!chat.active.size,'三家答完')
+  await until(answered,'三家答完')
   for(const [p,s] of [['claude',14],['codex',23],['antigravity',9]])
     db.prepare('UPDATE runs SET started_at=ended_at-? WHERE thread_id=(SELECT thread_id FROM compare_members WHERE provider=?)').run(s*1000,p)
   await post('chats',{provider:'claude',cwd:shop,text:x.hours})
   await post('chats',{provider:'codex',cwd:ledger,text:x.test})
   await until(()=>chat.active.size===2&&[...chat.active.values()].every(r=>r.status==='running'),'两件在跑')
   for(const r of chat.active.values())r.startedAt=Date.now()-7000
-  return {url,id,async close(){await chat.close();app.stop();server.close();server.closeAllConnections();db.close()}}
+  return {url,id,close}
 }
 
 const exe=process.env.BROWSER_EXE||['C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe','C:/Program Files/Google/Chrome/Application/chrome.exe',
@@ -82,6 +92,7 @@ async function shoot(lang){
     await tab('Emulation.setDeviceMetricsOverride',{width:1265,height:822,deviceScaleFactor:1.5,mobile:false})
     await tab('Emulation.setFocusEmulationEnabled',{enabled:true})
     await tab('Page.addScriptToEvaluateOnNewDocument',{source:"localStorage.setItem('hub:arrived','1');localStorage.setItem('hub:groupBy:all','project')"})
+    if(gif)return await record(lang,d,tab,js)
     for(const [name,thread,ready] of [['board','__board__',"document.querySelectorAll('#board article').length>1"],['compare','compare.'+d.id,"document.querySelector('#compare')?.innerText.includes('menu.json')"]]){
       await tab('Page.navigate',{url:d.url+'/?lang='+lang+'&thread='+thread})
       await until(()=>js("document.readyState==='complete'&&document.querySelectorAll('#list button').length>5&&"+ready),lang+' '+name)
@@ -91,6 +102,24 @@ async function shoot(lang){
       fs.writeFileSync(file,Buffer.from(data,'base64'));console.log(file)
     }
   }finally{await d.close()}
+}
+// 打字、发送、三家一起答、挑一个：按真实时间间隔拼成动图
+async function record(lang,d,tab,js){
+  const dir=path.join(root,'frames-'+lang),shots=[],click=s=>js(`document.querySelector('${s}').click()`);fs.mkdirSync(dir)
+  await tab('Page.navigate',{url:d.url+'/?thread=__new__&lang='+lang})
+  await until(()=>js("document.querySelectorAll('#modes button').length===3&&!document.querySelector('#modes button:last-child').disabled"),'新会话页')
+  await click('#modes button:last-child');await js("{const c=document.querySelector('#cwd');c.value="+JSON.stringify(d.shop)+";c.oninput()};document.querySelector('#input').focus()");await sleep(800)
+  let on=true
+  const loop=(async()=>{while(on){const at=Date.now(),{data}=await tab('Page.captureScreenshot',{format:'png'}),file=path.join(dir,shots.length+'.png');fs.writeFileSync(file,Buffer.from(data,'base64'));shots.push([file,at]);await sleep(Math.max(0,100-(Date.now()-at)))}})()
+  await sleep(700)
+  for(const c of texts[lang].question){await tab('Input.insertText',{text:c});await sleep(lang==='zh-CN'?80:40)}
+  await sleep(500);await click('#send')
+  await until(d.answered,'三家答完')
+  await sleep(3500);on=false;await loop
+  const list=path.join(dir,'list.txt'),out=lang==='zh-CN'?path.join(docs,'demo.gif'):path.join(docs,'i18n','demo.'+lang+'.gif')
+  fs.writeFileSync(list,shots.map(([f,at],i)=>`file '${f.replaceAll('\\','/')}'\nduration ${((shots[i+1]?.[1]??at+100)-at)/1000}`).join('\n'))
+  execFileSync('ffmpeg',['-y','-v','error','-f','concat','-safe','0','-i',list,'-vf','fps=10,scale=1000:-1:flags=lanczos,split[a][b];[a]palettegen=max_colors=128:stats_mode=diff[p];[b][p]paletteuse=dither=none:diff_mode=rectangle',out])
+  console.log(out,shots.length,fs.statSync(out).size)
 }
 let failed
 try{await Promise.all(langs.map(shoot))}catch(e){failed=e}

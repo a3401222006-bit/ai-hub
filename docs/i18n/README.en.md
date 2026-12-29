@@ -6,7 +6,9 @@ AI Hub brings the Claude Code, Codex (GPT), and Antigravity (Gemini) command-lin
 
 It uses the command-line tools already installed on your computer and your own accounts. The software runs locally and has no server of its own. Each provider's command-line tool sends your messages and the files the AI needs to see directly to that provider.
 
-![Same-question comparison](compare.en.jpg)
+![One question sent to three AIs, with the answers side by side](demo.en.gif)
+
+<sub>The sessions and answers shown are demo content, and replies are faster than in real use.</sub>
 
 The interface is available in 10 languages. It follows your system language by default, and you can change it in Settings. You can use AI Hub with just one provider. Group chat, comparisons, asking another AI for help, and reviews require at least two.
 
