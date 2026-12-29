@@ -43,3 +43,5 @@
 .u-table :is(th,td){white-space:nowrap;text-align:right;padding:4px;border-bottom:1px solid var(--bd)}
 @container(max-width:720px){.u-cards,.u-ranks{grid-template-columns:minmax(0,1fr)}.u-detail{display:grid}.u-row{gap:6px}.u-row select{padding:5px}}
 @media(prefers-reduced-motion:reduce){.u-bars i{transition:none}}
+.u-detail>div{flex-basis:100%}
+.u-detail .dot{background:var(--who)}

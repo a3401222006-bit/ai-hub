@@ -28,7 +28,7 @@ export function usagePage({ $, el, api, NAME, PROVIDERS, shown = () => PROVIDERS
   }
   const days = select(t('时间'), 'usage-days', [['7', t('7 天')], ['1', t('今天')], ['30', t('30 天')], ['90', t('90 天')], ['0', t('全部')]], () => refresh(true));
   const who = select(t('谁发起的'), 'usage-who', [['all', t('全部')], ['me', t('我聊的')], ['ai', t('AI 自己跑的')]], () => refresh(true));
-  const metric = select(t('指标'), 'usage-metric', [['tokens', t('处理量')], ['replies', t('回复次数')]], paint);
+  const metric = select(t('指标'), 'usage-metric', [['tokens', t('读写量')], ['replies', t('步数')]], paint);
   const value = r => metric.value === 'tokens' ? r.new + r.out : r.replies;
   const number = n => {
     const span = el('span', '', compact(n));
@@ -58,7 +58,7 @@ export function usagePage({ $, el, api, NAME, PROVIDERS, shown = () => PROVIDERS
     toggle.setAttribute('aria-expanded', String(open));
   };
   root.append(head, el('h2', '', t('额度')), cards, filters, summary, tools, legend, plot, scale, detail,
-    el('h2', '', t('花在哪了')), ranks, el('p', 'u-note', t('处理量 = 新输入 + 输出，不含反复读取的缓存。它和订阅额度不是一回事，还剩多少以上面的额度为准。')), toggle, table);
+    el('h2', '', t('花在哪了')), ranks, el('p', 'u-note', t('token 是 AI 数字数的单位。新读：第一次看到的内容。写出：AI 写的字和它的思考。重看前文：AI 每走一步都要把前面的对话再看一遍，所以数字特别大；它单价便宜得多，图里没算进去。一步：AI 想一次或动一次手。这些都不是订阅额度，还剩多少看上面。')), toggle, table);
 
   let quotaSignature = '';
   function quota(current, history, meters) {
@@ -137,9 +137,15 @@ export function usagePage({ $, el, api, NAME, PROVIDERS, shown = () => PROVIDERS
     bars.querySelector('.active')?.classList.remove('active');
     bars.children[index].classList.add('active');
     detail.replaceChildren(el('b', '', data.unit === 'week' ? t('{0} 起的一周', dayName(day.day)) : dayName(day.day)));
-    for (const p of visible) {
-      const r = day[p] || emptyDay, line = el('span');
-      line.append(...tn('{0}　处理 {1}，回复 {2} 次，读缓存 {3}', NAME[p], number(r.new + r.out), number(r.replies), number(r.cache)));
+    const work = d => PROVIDERS.reduce((sum, p) => sum + (d[p] ? d[p].new + d[p].out : 0), 0), all = work(day);
+    const others = data.days.filter(d => d !== day && work(d)), usual = others.reduce((sum, d) => sum + work(d), 0) / others.length;
+    // 今天还没过完，不拿来比；一周一栏时也不比
+    if (all && data.unit !== 'week' && others.length > 1 && index < data.days.length - 1) detail.append(el('span', '', t('是其他日子平均的 {0} 倍', (all / usual).toLocaleString(lang, { maximumFractionDigits: 1 }))));
+    const used = visible.filter(p => day[p]?.replies);
+    if (!used.length) detail.append(el('span', '', t('没有用 AI')));
+    for (const p of used) {
+      const r = day[p], share = (r.new + r.out) / (all || 1) * 100, line = el('div', 'p-' + p);
+      line.append(el('i', 'dot'), ...tn('{0} 占 {1}：新读 {2}，写出 {3}，重看前文 {4}，走了 {5} 步', NAME[p], share && share < 1 ? '<1%' : Math.round(share) + '%', number(r.new), number(r.out), number(r.cache), number(r.replies)));
       detail.append(line);
     }
   }
@@ -160,7 +166,7 @@ export function usagePage({ $, el, api, NAME, PROVIDERS, shown = () => PROVIDERS
     drawLegend();
     const { totals, prev, unit } = data, n = data.range; // 按这份数据自己的时间段说，不看下拉框
     const span = n === '0' ? t('到现在一共') : n === '1' ? t('今天') : t('这 {0} 天', n);
-    summary.replaceChildren(...tn('{0}回了 {1} 次，处理 {2} token', span, number(totals.replies), number(totals.new + totals.out)));
+    summary.replaceChildren(...tn('{0} AI 读写了 {1} token，走了 {2} 步', span, number(totals.new + totals.out), number(totals.replies)));
     const before = prev && prev.new + prev.out;
     if (before) {
       const diff = Math.round(((totals.new + totals.out) / before - 1) * 100);
@@ -175,7 +181,7 @@ export function usagePage({ $, el, api, NAME, PROVIDERS, shown = () => PROVIDERS
     axis.replaceChildren(...grid.map(number));
     while (bars.childElementCount > sums.length) bars.lastChild.remove();
     const dates = [], rows = [], header = el('tr');
-    for (const title of [heading.textContent, t('哪家'), t('新输入'), t('输出'), t('读缓存'), t('回复次数')]) header.append(el('th', '', title));
+    for (const title of [heading.textContent, t('哪家'), t('新读'), t('写出'), t('重看前文'), t('步数')]) header.append(el('th', '', title));
     rows.push(header);
     data.days.forEach((d, i) => {
       let bar = bars.children[i];
