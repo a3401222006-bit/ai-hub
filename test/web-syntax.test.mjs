@@ -43,3 +43,8 @@ test('app.js 里没有局部变量盖住顶层函数',()=>{
   })
   assert.deepEqual(bad,[])
 })
+
+test('首页里只念不显示的字，用随首页加载的 vh，不用别的样式表里的类',()=>{
+  const html=fs.readFileSync(new URL('../web/index.html',import.meta.url),'utf8')
+  assert.doesNotMatch(html,/class="[^"]*\bsr-only\b/)
+})
