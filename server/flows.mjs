@@ -84,7 +84,7 @@ export function flows(db){
       for(const c of [...direct.all(...TOOLS,id,id),...shell.all(id,id).filter(c=>AGY.test(c.input))]){
         if(!tools.has(c.thread_id))tools.set(c.thread_id,[])
         const out=plain(c.output)
-        const task=flat(field(c.input,c.name===GPT||c.name===GEM?'task':'prompt')).slice(0,120)
+        const task=flat(field(c.input,c.name===GPT||c.name===GEM?'task':'prompt'))
         const session=c.name===GPT||c.name===GEM?out.match(new RegExp('session: ('+UUID+')'))?.[1]:out.match(/agentId: (\w+)/)?.[1]
         tools.get(c.thread_id).push({...c,out,task,session,shell:!TOOLS.includes(c.name)})
       }
@@ -121,7 +121,9 @@ export function flows(db){
     for(const {c,out,agy} of loose)if(!agy){
       const want=c.name===GPT?'ask_gpt':c.name===GEM?'ask_gemini':'subagent'
       const text=c.task
-      const kid=text.length>8&&kids.find(k=>k.origin===want&&!taken.has(k)&&k.started>c.at-60000&&k.started<c.at+3600000&&k.text.includes(text))
+      // 先整段比：几件活常用同一段开头，只比开头会认错。太长被截过的才退回比开头。
+      const near=text.length>8?kids.filter(k=>k.origin===want&&!taken.has(k)&&k.started>c.at-60000&&k.started<c.at+3600000):[]
+      const kid=near.find(k=>k.text.includes(text))??(c.input.length>=3900?near.find(k=>k.text.includes(text.slice(0,120))):null)
       if(kid)taken.set(kid,c)
       add(c.thread_id,{call:c,out,kid:kid||null})
     }

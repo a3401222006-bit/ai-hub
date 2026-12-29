@@ -1,4 +1,4 @@
-﻿import fs from 'node:fs/promises'
+import fs from 'node:fs/promises'
 import path from 'node:path'
 import {execFile} from 'node:child_process'
 import {promisify} from 'node:util'
@@ -55,16 +55,16 @@ public class ParentInfo {
 
 export function tree(root,rows){
   const live=rows.find(r=>r.pid===root.pid)
-  if(live&&(Math.abs(live.at-root.at)>3000||name(live.name)!==name(root.name)))return []
-  // 父进程退出后，Windows 仍保留子进程的父号。
-  const queue=[live??root],seen=new Set([root.pid])
+  // Windows 会重复用编号：登记的那个不在了，就认不准谁是它的子进程，一个都不动，免得误停别的程序。
+  if(!live||Math.abs(live.at-root.at)>3000||name(live.name)!==name(root.name))return []
+  const queue=[live],seen=new Set([root.pid])
   for(const parent of queue)for(const row of rows){
     if(row.parent===parent.pid&&row.at>=parent.at&&!seen.has(row.pid)){
       seen.add(row.pid)
       queue.push(row)
     }
   }
-  return queue.slice(live?0:1).reverse()
+  return queue.reverse()
 }
 
 export async function cleanupChildren(home,log){

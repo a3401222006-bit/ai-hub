@@ -1,4 +1,4 @@
-﻿import test from 'node:test'
+import test from 'node:test'
 import assert from 'node:assert/strict'
 import fs from 'node:fs'
 import path from 'node:path'
@@ -9,10 +9,11 @@ import {setTimeout as delay} from 'node:timers/promises'
 import {makeEnv,writeFile} from './helper.mjs'
 import {tree,register} from '../server/children.mjs'
 
-test('父进程已退，跳过更早的子进程，先停孙进程',()=>{
+test('登记的进程还在才动手，跳过更早的子进程，先停孙进程；对不上一个都不动',()=>{
   const root={pid:10,name:'node',at:5000}
   const rows=[{pid:11,parent:10,at:5000},{pid:12,parent:11,at:5001},{pid:13,parent:10,at:4999}]
-  assert.deepEqual(tree(root,rows).map(r=>r.pid),[12,11])
+  assert.deepEqual(tree(root,rows),[])
+  assert.deepEqual(tree(root,[...rows,root]).map(r=>r.pid),[12,11,10])
   for(const change of [{name:'other.exe'},{at:1999}])
     assert.deepEqual(tree(root,[...rows,{...root,...change}]),[])
 })

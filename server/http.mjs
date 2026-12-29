@@ -22,6 +22,22 @@ import {createLanes} from './lanes.mjs'
 import {board} from './activity.mjs'
 import {memoryApi} from './memory.mjs'
 import os from 'node:os'
+import {spawn} from 'node:child_process'
+
+async function terminal(cwd,launch){
+  for(const name of ['x-terminal-emulator','gnome-terminal','konsole','xfce4-terminal','kitty','alacritty','xterm']){
+    try{
+      const child=launch(name,[],{cwd,detached:true,stdio:'ignore'})
+      await new Promise((resolve,reject)=>{
+        child.once('error',reject)
+        child.once('spawn',resolve)
+      })
+      child.unref()
+      return true
+    }catch(e){if(e.code!=='ENOENT')throw e}
+  }
+  return false
+}
 import {widget,widgetPolicy} from './widget.mjs'
 import {canEmbed} from './embed.mjs'
 import {widgetText} from '../web/widget-markers.js'
@@ -125,11 +141,12 @@ function localOnly(route,method,body){
   if(route==='settings')return !body||Object.keys(body).some(k=>!looks.includes(k))
   return ['schedules','memory','bark'].includes(route)
 }
-export function api(db,chat,home,{backupNow,remotes,gate,socket,update,parents:parentFile=socket&&path.join(path.dirname(socket),'parents'),version}={}){
+export function api(db,chat,home,{platform=process.platform,launch=spawn,backupNow,remotes,gate,socket,update,parents:parentFile=socket&&path.join(path.dirname(socket),'parents'),version}={}){
   const usage=usageApi(db)
   const files=chat&&panel(db,chat,home,socket&&(process.platform==='win32'?socket+'-p':path.dirname(socket)),full)
   const claims=new Map() // 哪个窗口领走了哪批没发出的话
   const P=sql=>db.prepare(sql)
+  const threadFolder=id=>P('SELECT coalesce(v.cwd,(SELECT cwd FROM natives WHERE thread_id=t.id AND cwd IS NOT NULL ORDER BY rowid LIMIT 1)) cwd FROM threads t JOIN natives v ON v.id=t.current_ref WHERE t.id=?').get(id)
   const clients=new Map(),windows=new Set(),flow=flows(db)
   let pendingOpen=null // 没有打开着网页窗口时记住 20 秒，下一个窗口连上就打开
   const emit=(type,data)=>{
@@ -211,6 +228,8 @@ export function api(db,chat,home,{backupNow,remotes,gate,socket,update,parents:p
     if(!get&&(req.headers['x-ai-hub']!=='1'||('origin' in req.headers&&req.headers.origin!=='http://'+host)))return send(403)
     const {pathname,searchParams:q}=new URL(req.url,'http://'+host)
     const [,prefix,route,id,action,extra]=pathname.split('/')
+    const localTerminal=!socket&&!res.remoteHub&&['127.0.0.1','::1','::ffff:127.0.0.1'].includes(req.socket.remoteAddress)
+    if(prefix==='api'&&route==='terminal'&&!localTerminal)return send(403)
     if(prefix==='api'&&route==='quit'&&!get){ // 托盘里点「全部退出」；测试里没有接收的人，等于没有这个口
       const on=process.listenerCount('SIGTERM')>0
       send(on?200:404,{})
@@ -253,6 +272,7 @@ export function api(db,chat,home,{backupNow,remotes,gate,socket,update,parents:p
     }
     if(!get){
       const backupPost=backupNow&&req.method==='POST'&&route==='backup'&&!action&&(!id||id==='now'||id==='folder')
+      const terminalPost=req.method==='POST'&&pathname==='/api/terminal'&&platform==='linux'
       const openPost=req.method==='POST'&&route==='open'&&!id&&!action
       const decisionWrite=route==='decisions'&&(req.method==='POST'&&(!id&&!action||id&&action==='delete')||req.method==='PATCH'&&id&&!action)
       const scheduleWrite=chat&&route==='schedules'&&(req.method==='POST'&&(!id&&!action||id&&['run','pause','resume','delete'].includes(action))||req.method==='PATCH'&&id&&!action)
@@ -271,7 +291,7 @@ export function api(db,chat,home,{backupNow,remotes,gate,socket,update,parents:p
       const deviceWrite=gate&&req.method==='POST'&&route==='devices'&&(!id&&!action||id&&['approve','deny','remove'].includes(action))
       const updateWrite=update&&req.method==='POST'&&route==='update'&&['check','download','apply'].includes(id)&&!action
       const settings=route==='settings'&&!id&&chat
-      if(!backupPost&&!updateWrite&&!treeWrite&&!agentWrite&&!cardWrite&&!hostWrite&&!deviceWrite&&!openPost&&!decisionWrite&&!scheduleWrite&&!memoryWrite&&!phone&&!post&&(req.method!=='PATCH'||!settings&&(route!=='threads'||!id||action)))return send(405)
+      if(!terminalPost&&!backupPost&&!updateWrite&&!treeWrite&&!agentWrite&&!cardWrite&&!hostWrite&&!deviceWrite&&!openPost&&!decisionWrite&&!scheduleWrite&&!memoryWrite&&!phone&&!post&&(req.method!=='PATCH'||!settings&&(route!=='threads'||!id||action)))return send(405)
       const chunks=[]
       let size=0
       for await(const chunk of req){
@@ -286,6 +306,15 @@ export function api(db,chat,home,{backupNow,remotes,gate,socket,update,parents:p
         throw e
       }
       if(res.remoteHub&&localOnly(route,req.method,body))return send(403,{error:'local_only',message:'这个只能在那台电脑上改'})
+      if(terminalPost){
+        if(!body||typeof body.threadId!=='string'||Object.keys(body).length!==1||q.size)return send(400)
+        const row=threadFolder(body.threadId)
+        if(!row)return send(404,{message:'找不到这个会话。'})
+        try{
+          if(await terminal(row.cwd||os.homedir(),launch))return send(200,{ok:true})
+          return send(503,{message:'没找到终端，请先安装 xterm 或其他终端。'})
+        }catch{return send(500,{message:'打不开终端，请检查会话文件夹。'})}
+      }
       if(backupPost){
         if(res.remoteHub)return send(403)
         if(!body||typeof body!=='object'||Array.isArray(body)||Object.keys(body).length)return send(400)
@@ -568,7 +597,7 @@ export function api(db,chat,home,{backupNow,remotes,gate,socket,update,parents:p
       }
       const t=P(threadSQL+' WHERE t.id=?').get(id)
       if(!t)return send(404)
-      t.cwd=P('SELECT coalesce(v.cwd,(SELECT cwd FROM natives WHERE thread_id=t.id AND cwd IS NOT NULL ORDER BY rowid LIMIT 1)) cwd FROM threads t JOIN natives v ON v.id=t.current_ref WHERE t.id=?').get(id)?.cwd??null
+      t.cwd=threadFolder(id)?.cwd??null
       t.context=P(`SELECT context_used used,context_limit "limit" FROM turns
         WHERE native_ref=(SELECT current_ref FROM threads WHERE id=?) AND context_used IS NOT NULL
         ORDER BY started_at DESC,rowid DESC LIMIT 1`).get(id)??null
@@ -659,7 +688,7 @@ export function api(db,chat,home,{backupNow,remotes,gate,socket,update,parents:p
     if(route==='hosts'&&!id&&remotes)return send(200,remotes.view())
     if(route==='dirs'&&!id&&socket)return send(200,{dirs:dirs(String(q.get('path')??'').slice(0,4000))})
     if(route==='agents'&&!id&&chat)return send(200,chat.agents.view())
-    if(route==='options'&&chat)return send(200,await chat.options())
+    if(route==='options'&&chat)return send(200,{...await chat.options(),terminal:localTerminal&&platform==='linux'})
     if(route==='threads'&&action==='card'&&chat){
       try{
         const text=chat.cardText(id,{provider:q.get('provider'),branch:q.get('branch')==='1',upto:q.get('upto')})
