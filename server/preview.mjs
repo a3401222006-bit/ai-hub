@@ -1,11 +1,11 @@
 import {createServer} from 'node:http'
 import {randomBytes} from 'node:crypto'
-import {isUtf8} from 'node:buffer'
 import {once} from 'node:events'
 import {pipeline} from 'node:stream/promises'
 import path from 'node:path'
 import fs from 'node:fs'
 import {cdn} from './widget.mjs'
+import {decode} from './files.mjs'
 
 const types=new Map()
 for(const [kind,group] of Object.entries({
@@ -62,16 +62,15 @@ function picker(){
 // 还有东西被拦下时说一声，外面好问要不要放开。
 function shelter(){
   for(const name of ['localStorage','sessionStorage']){
-    const map=new Map()
-    const store={getItem:k=>map.get(String(k))??null,setItem:(k,v)=>{map.set(String(k),String(v))},removeItem:k=>{map.delete(String(k))},
-      clear:()=>map.clear(),key:i=>[...map.keys()][i]??null}
-    const value=new Proxy(store,{
-      get:(o,k)=>k==='length'?map.size:k in o?o[k]:map.get(k),
-      set:(o,k,v)=>(map.set(k,String(v)),true),
-      has:(o,k)=>k in o||map.has(k),
-      deleteProperty:(o,k)=>(map.delete(k),true),
-      ownKeys:()=>[...map.keys()],
-      getOwnPropertyDescriptor:(o,k)=>map.has(k)?{value:map.get(k),writable:true,enumerable:true,configurable:true}:undefined
+    // 数据只放在 o 这一份里，点属性、defineProperty、枚举看到的都一样
+    const o=Object.create(null),has=k=>Object.prototype.hasOwnProperty.call(o,k)
+    const api={getItem:k=>has(String(k))?o[k]:null,setItem:(k,v)=>{o[k]=String(v)},removeItem:k=>{delete o[k]},
+      clear:()=>{for(const k of Object.keys(o))delete o[k]},key:i=>Object.keys(o)[i]??null}
+    const value=new Proxy(o,{
+      get:(_,k)=>k==='length'?Object.keys(o).length:k in api?api[k]:o[k],
+      set:(_,k,v)=>(o[k]=String(v),true),
+      has:(_,k)=>k==='length'||k in api||has(k),
+      defineProperty:(_,k,d)=>(o[k]=String(d.value),true)
     })
     Object.defineProperty(window,name,{value,configurable:true})
   }
@@ -86,23 +85,34 @@ function shelter(){
 }
 const tag=code=>'<script>('+code.toString().replace(/\n\s*/g,'\n')+')()</script>'
 const script=tag(picker),guard=tag(shelter)
-function inject(data,alone){
+// 放到末尾，浏览器读到声明和原来的头部时，字节位置都没变。
+function inject(data){
   const mark=data.length>=2?data.readUInt16LE(0):0,wide=mark===0xfeff||mark===0xfffe
-  const encode=text=>{
-    const bytes=Buffer.from(text,wide?'utf16le':'ascii')
-    return mark===0xfffe?bytes.swap16():bytes
+  const bytes=Buffer.from(script,wide?'utf16le':'ascii')
+  return Buffer.concat([data,mark===0xfffe?bytes.swap16():bytes])
+}
+// 隔离用的那段得抢在网页自己的脚本前面，会把网页写的编码声明挤到浏览器不看的地方，
+// 所以先按原来的编码读成文字，统一用 UTF-8 发出去。
+function shield(data){
+  const found=decode(data)
+  let text=found?.text
+  if(!found?.bom&&!found?.encoding.startsWith('utf-16')){
+    const top=data.subarray(0,1024).toString('latin1').replace(/<!--[\s\S]*?(?:-->|$)/g,'')
+    const label=/<meta\s[^>]*?charset\s*=\s*["']?\s*([\w-]+)/i.exec(top)?.[1]
+    if(label&&!/^utf-?16/i.test(label))try{text=new TextDecoder(label).decode(data)}catch{}
   }
-  // 放到末尾，浏览器读到声明和原来的头部时，字节位置都没变。
-  const parts=[data,encode(script)]
-  if(alone){
-    // 这一段得抢在网页自己的脚本前面；又不能放到 <!doctype> 前面，不然排版规则会变。
-    // 前面这几个字都是 ASCII，按字节找就行；编码声明被往后挤，所以下面用响应头另说一遍。
-    const head=wide?(mark===0xfffe?Buffer.from(data.subarray(0,2048)).swap16():data.subarray(0,2048)).toString('utf16le'):data.subarray(0,4096).toString('latin1')
-    const at=/^(?:\ufeff|\xef\xbb\xbf)?(?:\s|<!--[\s\S]*?-->)*<!doctype[^>]*>/i.exec(head)?.[0].length??(wide?1:head.startsWith('\xef\xbb\xbf')?3:0)
-    const cut=wide?at*2:at
-    parts.splice(0,1,data.subarray(0,cut),encode(guard),data.subarray(cut))
+  text??=new TextDecoder().decode(data)
+  // 不能放到 <!doctype> 前面，不然排版规则会变。一段一段往后找，注释再多再长也不会卡。
+  let at=0
+  for(;;){
+    while(at<text.length&&/\s/.test(text[at]))at++
+    if(!text.startsWith('<!--',at))break
+    const end=text.indexOf('-->',at+4)
+    if(end<0)break
+    at=end+3
   }
-  return Buffer.concat(parts)
+  const end=/^<!doctype/i.test(text.slice(at,at+9))?text.indexOf('>',at)+1:0
+  return Buffer.from(text.slice(0,end)+guard+text.slice(end)+script)
 }
 // 隔离着跑：脚本照跑，但读不到文件夹里别的文件，也连不出去（常用的公共组件库除外）
 const isolated="sandbox allow-scripts allow-forms allow-modals; default-src 'none'; script-src 'unsafe-inline' 'unsafe-eval' blob: "+cdn+
@@ -214,9 +224,8 @@ export class Preview{
             if(!bytesRead)break
             pos+=bytesRead
           }
-          // 隔离用的那段塞在最前面，会把网页自己写的编码挤到浏览器不看的地方，所以在响应头里说
-          if(alone)charset=/charset\s*=\s*["']?([\w-]+)/i.exec(bytes.subarray(0,1024).toString('latin1'))?.[1]??(isUtf8(bytes.subarray(0,pos))?'utf-8':'')
-          data=inject(bytes.subarray(0,pos),alone)
+          data=(alone?shield:inject)(bytes.subarray(0,pos))
+          if(alone)charset='utf-8'
           size=data.length
         }
       }

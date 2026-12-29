@@ -2334,9 +2334,9 @@
  "不再联网和读文件夹": "Revocar red y acceso a la carpeta",
  "这个网页想联网，或者想读文件夹里的别的文件，现在显示的可能不全。来路不明的别放开。": "Esta página quiere conectarse a internet o leer otros archivos de la carpeta, por lo que podría verse incompleta. No la permitas si no confías en su origen.",
  "放开": "Permitir",
- "概览": "概览",
- "打开网址": "打开网址",
- "终端还在做": "终端还在做",
- "这里还没有内容。": "这里还没有内容。",
- "本机网址": "本机网址"
+ "概览": "Resumen",
+ "打开网址": "Abrir URL",
+ "终端还在做": "Terminal en desarrollo",
+ "这里还没有内容。": "Aún no hay nada aquí.",
+ "本机网址": "URL locales"
 }

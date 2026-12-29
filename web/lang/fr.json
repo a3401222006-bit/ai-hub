@@ -2328,9 +2328,9 @@
  "不再联网和读文件夹": "Révoquer le réseau et le dossier",
  "这个网页想联网，或者想读文件夹里的别的文件，现在显示的可能不全。来路不明的别放开。": "Cette page veut accéder à Internet ou à d'autres fichiers du dossier ; l'affichage peut être incomplet. N'autorisez pas une source inconnue.",
  "放开": "Autoriser",
- "概览": "概览",
- "打开网址": "打开网址",
- "终端还在做": "终端还在做",
- "这里还没有内容。": "这里还没有内容。",
- "本机网址": "本机网址"
+ "概览": "Aperçu",
+ "打开网址": "Ouvrir l'URL",
+ "终端还在做": "Terminal bientôt disponible",
+ "这里还没有内容。": "Rien ici pour l'instant.",
+ "本机网址": "URL locales"
 }

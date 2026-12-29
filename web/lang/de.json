@@ -2290,9 +2290,9 @@
  "不再联网和读文件夹": "Netzwerk & Ordnerzugriff entziehen",
  "这个网页想联网，或者想读文件夹里的别的文件，现在显示的可能不全。来路不明的别放开。": "Diese Seite möchte auf das Internet oder andere Dateien im Ordner zugreifen und wird evtl. unvollständig angezeigt. Unbekannten Seiten nicht erlauben.",
  "放开": "Erlauben",
- "概览": "概览",
- "打开网址": "打开网址",
- "终端还在做": "终端还在做",
- "这里还没有内容。": "这里还没有内容。",
- "本机网址": "本机网址"
+ "概览": "Übersicht",
+ "打开网址": "URL öffnen",
+ "终端还在做": "Terminal in Arbeit",
+ "这里还没有内容。": "Hier gibt es noch nichts.",
+ "本机网址": "Lokale URLs"
 }

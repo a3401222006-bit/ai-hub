@@ -2340,9 +2340,9 @@
  "不再联网和读文件夹": "Revogar rede e acesso à pasta",
  "这个网页想联网，或者想读文件夹里的别的文件，现在显示的可能不全。来路不明的别放开。": "Esta página quer acessar a internet ou outros arquivos da pasta, então pode aparecer incompleta. Não permita se não confiar na origem.",
  "放开": "Permitir",
- "概览": "概览",
- "打开网址": "打开网址",
- "终端还在做": "终端还在做",
- "这里还没有内容。": "这里还没有内容。",
- "本机网址": "本机网址"
+ "概览": "Visão geral",
+ "打开网址": "Abrir URL",
+ "终端还在做": "Terminal em breve",
+ "这里还没有内容。": "Nada aqui ainda.",
+ "本机网址": "URLs locais"
 }

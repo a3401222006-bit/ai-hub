@@ -1,6 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import path from 'node:path'
+import vm from 'node:vm'
 import {makeEnv,writeFile,writeLines,claudePath,startApp,rawRequest} from './helper.mjs'
 
 async function preview(t){
@@ -22,7 +23,7 @@ async function preview(t){
   const u=new URL((await view('网页.html')).url)
   const prefix=u.pathname.slice(0,u.pathname.lastIndexOf('/')+1)
   const get=(file,opts)=>rawRequest(+u.port,{path:prefix+file,...opts})
-  return {app,u,view,get,html,close:async()=>{await app.close();app=null}}
+  return {app,u,view,get,put,html,close:async()=>{await app.close();app=null}}
 }
 
 test('网页保留开头和编码，注入选取脚本，安全头、令牌、Host 和关服',async t=>{
@@ -96,7 +97,7 @@ test('隔离地址：照跑脚本，断网，只给网页，猜不出放开的�
   assert.match(csp,/^sandbox allow-scripts allow-forms allow-modals;/)
   assert.doesNotMatch(csp,/allow-same-origin|127\.0\.0\.1|'self'/)
   assert.match(csp,/default-src 'none'/)
-  assert.equal(r.headers['content-type'],'text/html; charset=gbk')
+  assert.equal(r.headers['content-type'],'text/html; charset=utf-8')
   // 排版声明还在最前面，我们那段紧跟着它，网页自己的内容一个字不少
   assert.ok(r.text.startsWith('<!doctype html><script>'))
   assert.ok(r.text.includes(html.slice('<!doctype html>'.length)))
@@ -104,4 +105,53 @@ test('隔离地址：照跑脚本，断网，只给网页，猜不出放开的�
   assert.equal((await get(safe,'/'+token(safe)+'/'+encodeURIComponent('中文.mp4'))).status,403)
   assert.equal((await get(safe,'/'+token(safe)+'/.env.local')).status,403)
   assert.equal((await get(full)).headers['content-security-policy'],undefined)
+})
+
+test('隔离地址：各种编码都读对，注释里写的编码不算',{timeout:20000},async t=>{
+  const {view,put}=await preview(t)
+  const utf16=Buffer.from('<!doctype html><p>中文</p>','utf16le')
+  const gbk=(head='')=>Buffer.concat([Buffer.from('<!doctype html>'+head+'<p>'),Buffer.from('d6d0cec4','hex'),Buffer.from('</p>')])
+  const files={
+    '注释.html':'<!doctype html><!-- 旧版 charset=gbk --><meta charset="utf-8"><p>中文</p>','没写.html':'<!doctype html><p>中文</p>',
+    'le.html':utf16,'be.html':Buffer.from(utf16).swap16(),'lebom.html':Buffer.concat([Buffer.from([255,254]),utf16]),
+    'gbk.html':gbk(),'gbk2.html':gbk('<meta http-equiv="Content-Type" content="text/html; charset=gb2312">')
+  }
+  for(const [name,data] of Object.entries(files)){
+    put(name,data)
+    const u=new URL((await view(name)).safe),r=await rawRequest(+u.port,{path:u.pathname})
+    assert.equal(r.headers['content-type'],'text/html; charset=utf-8',name)
+    assert.ok(r.text.startsWith('<!doctype html><script>'),name)
+    assert.ok(r.text.includes('<p>中文</p>'),name)
+  }
+})
+
+test('隔离地址：开头的注释再长再多，也找得到排版声明，不会卡住',{timeout:20000},async t=>{
+  const {view,put}=await preview(t)
+  const get=async(name,data)=>{
+    put(name,data)
+    const u=new URL((await view(name)).safe)
+    return (await rawRequest(+u.port,{path:u.pathname})).text
+  }
+  const long='<!--'+'x'.repeat(9000)+'-->\n<!doctype html>'
+  assert.ok((await get('a.html',long+'<p>a</p>')).startsWith(long+'<script>'))
+  assert.ok((await get('b.html','<!---->'.repeat(500)+'<p>b</p>')).startsWith('<script>'))
+})
+
+test('隔离网页的存储替身：点属性、方法、枚举、defineProperty 看到的是同一份',async t=>{
+  const {view}=await preview(t)
+  const u=new URL((await view('网页.html')).safe)
+  const code=/<script>([\s\S]*?)<\/script>/.exec((await rawRequest(+u.port,{path:u.pathname})).text)[1]
+  const window={},box=vm.createContext({window,document:{},addEventListener(){},parent:{}})
+  vm.runInContext(code,box)
+  const s=window.localStorage
+  s.setItem('a',1); s.b=2
+  Object.defineProperty(s,'c',{value:3})
+  assert.deepEqual([s.a,s.getItem('b'),s.getItem('c'),s.length,s.getItem('没有'),s.missing],['1','2','3',3,null,undefined])
+  assert.deepEqual(Object.keys(s),['a','b','c'])
+  assert.ok('a' in s&&delete s.a&&!('a' in s))
+  assert.equal(s.key(0),'b')
+  s.removeItem('b')
+  s.clear()
+  assert.equal(s.length,0)
+  assert.equal(window.sessionStorage.length,0)
 })
