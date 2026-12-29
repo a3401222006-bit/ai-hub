@@ -253,6 +253,11 @@ test('哈希冲突 409、BOM 和换行保留、混合换行存时统一、二进
   assert.equal((await app.req({ method: 'PATCH', path: `/api/memory/${fMixed.id}`, headers: H, body: { text: dMixed.text + '\n第四行', hash: dMixed.hash } })).status, 200)
   assert.equal(fs.readFileSync(mixedFile, 'utf8'), '第一行\n第二行\n第三行\n第四行', '统一成占多数的换行')
 
+  fs.writeFileSync(mixedFile, '甲\r乙\n丙\n丁')
+  const dCr = (await app.req({ path: `/api/memory/${fMixed.id}` })).json()
+  assert.equal((await app.req({ method: 'PATCH', path: `/api/memory/${fMixed.id}`, headers: H, body: { text: '甲\n乙\n丙\n丁', hash: dCr.hash } })).status, 200)
+  assert.equal(fs.readFileSync(mixedFile, 'utf8'), '甲\n乙\n丙\n丁')
+
   const dBin = (await app.req({ path: `/api/memory/${fBin.id}` })).json()
   assert.equal(dBin.readOnly, true)
   assert.equal(dBin.text, null)
@@ -319,6 +324,10 @@ test('备份与恢复、只留 20 份', async t => {
   const blocked = await app.req({ method: 'POST', path: `/api/memory/${f.id}/restore`, headers: H, body: { at: v10.at, hash: current.hash } })
   assert.equal(blocked.status, 403)
   assert.deepEqual(fs.readFileSync(ruleFile), binary)
+})
+
+test('空标题下的正文不当作记忆标题', () => {
+  assert.equal(parseMeta('#\n正文\n## 真正的标题'), '真正的标题')
 })
 
 test('记忆描述留空时取正文标题', () => {
