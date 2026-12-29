@@ -28,7 +28,31 @@ body:has(#panel:not([inert])) #main,#main:has(#panel-toggle:not([hidden])){trans
 #panel .panel-tree [role=treeitem]:not([aria-expanded]){padding-left:24px}
 #panel .panel-tree button:focus-visible{outline-offset:-2px}
 #panel .panel-area>.panel-column{min-height:0}
-#panel .panel-pane[id=pane-0]>.panel-column{overflow:auto}
+.widget:has(>.widget-panel){position:relative}
+.widget>button.widget-panel{position:absolute;top:5px;right:5px;background:var(--card);color:var(--tx);border:1px solid var(--bd);opacity:0;pointer-events:none}
+.widget:is(:hover,:focus-within)>button.widget-panel{opacity:1;pointer-events:auto}
+@media(hover:none),(any-pointer:coarse){.widget>button.widget-panel{opacity:1;pointer-events:auto}}
+.product-list{min-width:0;overflow:auto;max-height:28%;overscroll-behavior:contain}
+.product-list>.panel-row{flex-wrap:nowrap;border-bottom:1px solid var(--bd)}
+#panel .product-title{display:flex;align-items:center;gap:6px;flex:1;text-align:left;border:0}
+.product-title span:nth-child(2),.product-title small{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.product-title span:nth-child(2){flex:1}
+.product-title small{color:var(--mu);max-width:55%}
+.product-title .ico{display:flex;flex:none}
+.product-preview:has(.panel-strip:empty){display:none}
+.products:has(.panel-strip:empty) .product-list{max-height:none}
+#panel.maximized .products:not([hidden]):has(.panel-strip:not(:empty)){display:grid;grid-template-columns:minmax(0,30%) minmax(0,1fr);grid-template-rows:minmax(0,1fr)}
+#panel.maximized .product-list{max-height:none;border-right:1px solid var(--bd)}
+#panel .product-preview .panel-strip button:not(.ico){max-width:min(14em,50cqi);white-space:nowrap}
+#panel .product-area{overflow:auto}
+#panel .product-area>.widget{margin:0}
+#panel .product-area .widget iframe{min-height:40px}
+#panel .product-area>.panel-bar input{min-width:0;flex:1}
+#panel .product-help{border:0;color:var(--mu);font-size:.88em;text-align:left}
+@container(max-width:650px){
+ #panel.maximized .products:not([hidden]):has(.panel-strip:not(:empty)){display:flex}
+ #panel.maximized .products:has(.panel-strip:not(:empty)) .product-list{max-height:28%}
+}
 .panel-card .panel-row:has(.panel-link){flex-wrap:nowrap}
 .panel-strip:empty,.panel-row:empty{display:none}
 .run-files .panel-link{display:block;max-width:100%;white-space:normal;text-align:left}

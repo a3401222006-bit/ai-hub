@@ -1,18 +1,46 @@
 import { t as trr, lang, sep } from './i18n.js';
-import { tokens, csv, references, locationOf, products, changedWords } from './code.js'
-import { inApp, ask } from './desktop.js'
+import { tokens, csv, references, locationOf, changedWords } from './code.js'
+import { widgetNode } from './widget.js'
+import { inApp, ask as desktopAsk } from './desktop.js'
 
-export function sidePanel({ $, el, api, NAME, markdown, undoRun, readLocal, storeLocal, running, folder, quote }) {
+export function embeddable(value, hub = globalThis.location?.origin) {
+  let url
+  try { url = new URL(value) } catch { return false }
+  const host = url.hostname.replace(/\.$/,'')
+  const local = host === 'localhost' || /^127\.\d+\.\d+\.\d+$/.test(host) || host === '[::1]'
+  if (url.origin === hub || local && url.port === '4777') return false
+  if (local && hub && url.port && url.port === new URL(hub).port) return false
+  if (url.protocol !== 'https:' && !(url.protocol === 'http:' && ['localhost','127.0.0.1'].includes(host))) return false
+  if (host === 'gist.github.com') return true
+  if (/(^|\.)youtube\.com$/.test(host)) return !/^\/watch\/?$/i.test(url.pathname)
+  return !/(^|\.)(claude\.ai|chatgpt\.com|github\.com|google\.com|x\.com|twitter\.com|linkedin\.com|reddit\.com|stackoverflow\.com|microsoft\.com|openai\.com|anthropic\.com)$/.test(host)
+}
+
+export function recentTabs(keys, key) {
+  return [...keys.filter(k => k !== key),key].slice(-6)
+}
+
+function relativePath(p, cwd) {
+  const path = p.path.replaceAll('\\','/'), root = cwd.replaceAll('\\','/').replace(/\/$/,'')+'/'
+  return cwd && path.toLowerCase().startsWith(root.toLowerCase()) ? path.slice(root.length) : path
+}
+
+export function productRequest(p, cwd = '') {
+  if (!p.inside) return 'product?'+new URLSearchParams({item:p.item,n:p.n})
+  return 'file?path='+encodeURIComponent(relativePath(p,cwd))
+}
+
+export function sidePanel({ $, el, api, NAME, markdown, undoRun, readLocal, storeLocal, running, folder, quote, jump }) {
   const root = $('panel'), toggle = $('panel-toggle'), shade = $('panel-shade'), main = $('main')
   const sessions = new Map(), labels = [trr('成品'),trr('改动'),trr('文件'),trr('任务')]
   const button = (name, click, icon) => {
     const b = el('button', icon ? 'ico' : '', name)
     b.type = 'button'
     b.onclick = click
+    b.setAttribute('aria-label',name)
     if (icon) {
       b.dataset.icon = icon
       b.title = name
-      b.setAttribute('aria-label', name)
     }
     return b
   }
@@ -74,6 +102,7 @@ export function sidePanel({ $, el, api, NAME, markdown, undoRun, readLocal, stor
     document.body.style.setProperty('--panel-width',size+'px')
     document.body.classList.toggle('panel-open', opened)
     document.body.classList.toggle('panel-overlay', narrow || large)
+    root.classList.toggle('maximized',large)
     shade.hidden = !opened || !(narrow || large)
     grip.hidden = narrow || large
     root.inert = !opened
@@ -154,7 +183,12 @@ export function sidePanel({ $, el, api, NAME, markdown, undoRun, readLocal, stor
   }
   // 面板收起来，网页和音视频也停下；再打开时重新载入
   function rest(s) {
-    if (s.product.querySelector('iframe,video,audio')) { s.displayed = null; s.product.replaceChildren() }
+    for (const tab of s.opened.values()) {
+      if (!tab.ready || tab.area.querySelector('iframe,video,audio,.widget')) {
+        tab.ready = false
+        tab.area.replaceChildren()
+      }
+    }
     for (const d of s.docs.values()) if (!d.dirty && d.area?.querySelector('iframe,video,audio')) { d.failed = true; d.area.replaceChildren() }
   }
   window.addEventListener('beforeunload', e => {
@@ -183,7 +217,8 @@ export function sidePanel({ $, el, api, NAME, markdown, undoRun, readLocal, stor
       sections[i].setAttribute('aria-controls',pane.id)
       sections[i].tabIndex = i === index ? 0 : -1
     })
-    if (index === 0 && (s.chosen || s.products?.length)) s.openProduct(s.chosen || s.products[0])
+    if (index === 0 && s.chosen) activate(s,s.chosen)
+    else if (index === 0 && s.items && !s.closed) paintProducts(s)
     if (index === 1 && s.diffKey && !s.diff.hidden && !s.diff.lastChild.childElementCount) {
       const params = new URLSearchParams(s.diffKey.split('?')[1])
       showDiff(s,params.get('run'),params.get('path'))
@@ -272,8 +307,8 @@ export function sidePanel({ $, el, api, NAME, markdown, undoRun, readLocal, stor
     return promise
   }
   function refresh(s) {
-    for (const name of ['changes','tasks']) {
-      const box = name === 'changes' ? s.cards : s.panes[3]
+    for (const name of ['changes','tasks','products']) {
+      const box = name === 'changes' ? s.cards : name === 'products' ? s.gallery : s.panes[3]
       request(s,name,box,data => {
         const signature = JSON.stringify(data)
         if (s[name] === signature && !box.dataset.failed) return
@@ -282,8 +317,9 @@ export function sidePanel({ $, el, api, NAME, markdown, undoRun, readLocal, stor
         const y = box.scrollTop
         if (name === 'changes') {
           s.runs = data.changes
-          s.products = products(s.runs)
           paintChanges(s)
+        } else if (name === 'products') {
+          s.items = data.items
           paintProducts(s)
         } else {
           faint(s,3,!data.items.length)
@@ -301,7 +337,6 @@ export function sidePanel({ $, el, api, NAME, markdown, undoRun, readLocal, stor
       current.wasRunning = true
       refresh(current)
     }
-    if (current.tab === 0 && current.chosen && !picking && !current.product.querySelector('iframe,video,audio')) current.openProduct(current.chosen)
     if (current.tab === 2 && current.active) checkFile(current,current.docs.get(current.active))
   },2000)
   function finished(runId, changed) {
@@ -334,14 +369,18 @@ export function sidePanel({ $, el, api, NAME, markdown, undoRun, readLocal, stor
   }
   function link(node) {
     for (const a of node.querySelectorAll?.('a[href]') || []) {
-      try {
-        const url = new URL(a.href)
-        if (['localhost','127.0.0.1'].includes(url.hostname)) current?.urls.add(url.href)
-      } catch {}
-    }
-    for (const a of node.querySelectorAll?.('a[href]') || []) {
-      const url = new URL(a.href)
+      let url
+      try { url = new URL(a.href) } catch { continue }
       if (['localhost','127.0.0.1'].includes(url.hostname)) current?.urls.add(url.href)
+      if (/^https?:$/.test(url.protocol) && url.origin !== location.origin) {
+        a.onclick = e => {
+          if (!current || e.defaultPrevented || e.button || e.ctrlKey || e.metaKey || e.shiftKey || e.altKey || !embeddable(a.href)) return
+          e.preventDefault()
+          const ord = a.closest('[data-ord]')?.dataset.ord
+          openProduct(current,{kind:'link',key:'url:'+a.href,url:a.href,title:a.textContent || url.host,ord})
+        }
+        continue
+      }
       const ref = locationOf(decodePath(url.pathname),folder())
       if (!ref || !/\.(png|jpe?g|gif|webp|svg|avif|bmp)$/i.test(ref.path)) continue
       if (url.origin !== location.origin && !['localhost','127.0.0.1'].includes(url.hostname)) continue
@@ -430,6 +469,19 @@ export function sidePanel({ $, el, api, NAME, markdown, undoRun, readLocal, stor
     return fileMenu(b,path)
   }
   // 对话里的文件链接和文件树共用；open 表示右边能打开
+  function revealFile(path) {
+    if (inApp) {
+      if (menu.matches(':popover-open')) menu.hidePopover()
+      desktopAsk('reveal',{path:/^([a-z]:|[\\/]{2})/i.test(path)?path:[folder(),path].filter(Boolean).join('\\')})
+      return
+    }
+    menu.replaceChildren(hint(trr('在资源管理器地址栏粘贴这个路径：')))
+    const address = field(trr('文件路径'))
+    address.value = [folder(),path].filter(Boolean).join('\\').replaceAll('/','\\')
+    menu.append(address)
+    if (!menu.matches(':popover-open')) menu.showPopover()
+    address.select()
+  }
   function fileMenu(b,path,open) {
     b.oncontextmenu = e => {
       e.preventDefault()
@@ -449,14 +501,7 @@ export function sidePanel({ $, el, api, NAME, markdown, undoRun, readLocal, stor
         try { await navigator.clipboard.writeText(path); menu.hidePopover() }
         catch { copy.textContent = trr('请手动复制：{0}', path) }
       })
-      const reveal = button(trr('在资源管理器里显示'), () => {
-        if (inApp) { menu.hidePopover(); ask('reveal',{path:/^([a-z]:|[\\/]{2})/i.test(path)?path:[folder(),path].filter(Boolean).join('\\')}); return }
-        menu.replaceChildren(hint(trr('在资源管理器地址栏粘贴这个路径：')))
-        const address = field(trr('文件路径'))
-        address.value = [folder(),path].filter(Boolean).join('\\').replaceAll('/','\\')
-        menu.append(address)
-        address.select()
-      })
+      const reveal = button(trr('在资源管理器里显示'), () => revealFile(path))
       actions.splice(open ? 1 : 0,0,copy)
       if (inApp || /Windows/.test(navigator.userAgent)) actions.push(reveal) // 别的系统用「复制路径」就够
       for (const action of actions) action.setAttribute('role','menuitem')
@@ -653,7 +698,7 @@ export function sidePanel({ $, el, api, NAME, markdown, undoRun, readLocal, stor
         d.scroll()
       }
       showCode()
-      if (!f.truncated && !f.mixed) tools.append(button(trr('编辑'), e => {
+      if (!f.readOnly && !f.truncated && !f.mixed) tools.append(button(trr('编辑'), e => {
         const editor = d.editor = el('textarea','panel-editor')
         editor.value = f.text
         editor.wrap = 'off'
@@ -873,45 +918,162 @@ export function sidePanel({ $, el, api, NAME, markdown, undoRun, readLocal, stor
   }
 
   function setupProducts(s) {
-    const cards = s.gallery = el('div','panel-row panel-strip')
-    const area = s.product = el('div','panel-column')
-    s.panes[0].append(cards,area)
-    s.showImage = path => {
-      s.extraImage = path
-      s.chosen = path
-      show(0)
-    }
-    s.openProduct = path => {
-      if (s.chosen !== path) pick(false)
-      s.chosen = path
-      for (const b of cards.children) b.setAttribute('aria-pressed',b.dataset.path === path)
-      request(s,'file?path='+encode(path),area,f => {
-        if (s.chosen !== path || s.displayed?.path === path && s.displayed.hash === f.hash) return
-        s.displayed = f
-        area.replaceChildren()
-        preview(s,area,f)
-      },e => {
-        if (s.chosen === path) { s.displayed = null; area.replaceChildren(hint(e.message)) }
-      })
-    }
+    s.gallery = el('div','product-list')
+    s.stripProducts = el('div','panel-row panel-strip')
+    s.stripProducts.setAttribute('role','group')
+    s.stripProducts.setAttribute('aria-label',trr('打开的'))
+    s.product = el('div','panel-column product-preview')
+    s.product.append(s.stripProducts)
+    s.panes[0].classList.add('products')
+    s.panes[0].append(s.gallery,s.product)
+    s.opened = new Map()
+    s.recent = []
+    s.showImage = path => openProduct(s,s.items?.find(p => p.inside && relativePath(p,folder() || '') === path) ||
+      {kind:'file',inside:true,path,key:'image:'+path,title:path.split(/[\\/]/).at(-1)})
+  }
+  function back(s,p) {
+    return button(trr('回到这句话'), () => {
+      if (narrow || large) hide()
+      jump(s.id,p.ord)
+    },'back')
   }
   function paintProducts(s) {
-    const paths = s.extraImage ? [s.extraImage,...s.products.filter(path => path !== s.extraImage)] : s.products
-    if (s.chosen && !paths.includes(s.chosen) && !s.extraImage) {
-      s.chosen = null
-      s.displayed = null
-      s.product.replaceChildren()
-    }
-    faint(s,0,!paths.length)
-    const x = s.gallery.scrollLeft
-    s.gallery.replaceChildren(...paths.map(path => {
-      const b = button(path.split('/').at(-1), () => s.openProduct(path))
-      b.dataset.path = path; b.title = path
-      return b
+    faint(s,0,!s.items.length && !s.opened.size)
+    s.gallery.replaceChildren(...s.items.map(p => {
+      const b = button(p.title,() => openProduct(s,p))
+      b.className = 'product-title'
+      b.title = p.note || p.path || p.title
+      const icon = el('span','ico')
+      icon.dataset.icon = {file:'file',link:'screen',widget:'play'}[p.kind]
+      const meta = el('small','', (NAME[p.provider] || p.provider)+' · '+new Date(p.at).toLocaleString(lang,{dateStyle:'short',timeStyle:'short'}))
+      b.replaceChildren(icon,el('span','',p.title),meta)
+      b.dataset.key = p.key
+      b.setAttribute('aria-pressed',p.key === s.chosen)
+      return row(b,back(s,p))
     }))
-    s.gallery.scrollLeft = x
-    if (!paths.length && !s.chosen) s.product.replaceChildren(hint(trr('还没有网页、图片或文档。')))
-    else if (s.tab === 0 && !s.chosen && paths.length) s.openProduct(paths[0])
+    if (!s.items.length) s.gallery.append(hint(trr('还没有网页、图片或文档。')))
+    if (opened && s.tab === 0 && !s.chosen && !s.closed) {
+      const first = s.items.find(p => p.path || !p.url || embeddable(p.url))
+      if (first) openProduct(s,first)
+    }
+  }
+  function closeProduct(s,key) {
+    const tab = s.opened.get(key)
+    tab.bar.remove()
+    tab.box.remove()
+    s.opened.delete(key)
+    s.recent = s.recent.filter(k => k !== key)
+    if (s.chosen === key) {
+      s.chosen = s.recent.at(-1)
+      if (s.chosen) activate(s,s.chosen)
+      else {
+        pick(false)
+        s.closed = true
+        s.gallery.querySelector('[aria-pressed=true]')?.setAttribute('aria-pressed',false)
+        faint(s,0,!s.items?.length)
+      }
+    }
+  }
+  function openProduct(s,p) {
+    if (!p.path && p.url && !embeddable(p.url)) {
+      window.open(p.url,'_blank','noopener,noreferrer')
+      return
+    }
+    if (!s.opened.has(p.key)) {
+      const tab = button(p.title,() => activate(s,p.key))
+      tab.title = p.title
+      const close = button(trr('关闭 {0}',p.title),() => {
+        closeProduct(s,p.key)
+        const next = s.opened.get(s.chosen)?.tab || s.gallery.querySelector('button')
+        next?.focus()
+      },'close')
+      const bar = row(tab,close), box = el('div','panel-column'), area = el('div','panel-column product-area')
+      const tools = row()
+      if (p.ord != null) tools.append(back(s,p))
+      if (p.path) {
+        const copy = button(trr('复制路径'),async () => {
+          try { await navigator.clipboard.writeText(p.path); copy.title = trr('已复制') }
+          catch { window.prompt(trr('复制路径'),p.path) }
+        },'copy')
+        tools.append(copy)
+        if (p.inside) {
+          const path = relativePath(p,folder() || '')
+          const reveal = fileMenu(button(trr('在资源管理器里显示'),() => revealFile(path),'folder'),path)
+          tools.append(reveal)
+          if (p.item != null) tools.append(button(trr('在文件中打开'),() => go(path),'edit'))
+        }
+        if (p.url) tools.append(button(trr('打开线上版'),() => window.open(p.url,'_blank','noopener,noreferrer')))
+      }
+      box.append(tools,area)
+      s.stripProducts.append(bar)
+      s.product.append(box)
+      s.opened.set(p.key,{p,tab,bar,box,area})
+    }
+    if (current !== s) return
+    if (!opened || s.tab !== 0) {
+      s.chosen = p.key
+      show(0)
+    } else activate(s,p.key)
+  }
+  function activate(s,key) {
+    if (s.chosen !== key) pick(false)
+    s.chosen = key
+    const recent = recentTabs(s.recent,key)
+    for (const old of s.recent) if (!recent.includes(old)) closeProduct(s,old)
+    s.recent = recent
+    for (const [k,t] of s.opened) {
+      t.box.hidden = k !== key
+      t.tab.setAttribute('aria-pressed',k === key)
+      if (t.box.hidden) for (const media of t.area.querySelectorAll('audio,video')) media.pause()
+    }
+    for (const b of s.gallery.querySelectorAll('[data-key]')) b.setAttribute('aria-pressed',b.dataset.key === key)
+    faint(s,0,false)
+    const tab = s.opened.get(key)
+    tab.bar.scrollIntoView({block:'nearest',inline:'nearest'})
+    if (tab.ready || tab.loading === epoch) return
+    const {p,area} = tab
+    area.replaceChildren()
+    if (p.kind === 'widget') {
+      area.append(widgetNode('/api/items/'+encode(p.item)+'/widget?n='+p.n,{title:p.title,key:p.item+':'+p.n}))
+    } else if (!p.path) website(area,p)
+    else {
+      const version = epoch
+      tab.loading = version
+      request(s,productRequest(p,folder() || ''),area,f => {
+        if (!area.isConnected) return
+        area.replaceChildren()
+        preview(s,area,f)
+        tab.ready = true
+      },e => area.replaceChildren(hint(e.message))).finally(() => {
+        if (tab.loading === version) tab.loading = null
+      })
+      return
+    }
+    tab.ready = true
+  }
+  function website(area,p) {
+    const address = field(trr('输入网址'),'url'), frame = el('iframe')
+    address.required = true
+    const external = button(trr('在浏览器里打开'),() => window.open(frame.src,'_blank','noopener,noreferrer'),'outside')
+    const form = el('form','panel-row panel-bar')
+    address.value = p.url
+    form.onsubmit = e => {
+      e.preventDefault()
+      let url
+      try { url = new URL(address.value) }
+      catch { address.setCustomValidity(trr('请填本机地址或 HTTPS 网址。')); address.reportValidity(); return }
+      if (embeddable(url)) frame.src = url.href
+      else if (['https:','http:'].includes(url.protocol)) window.open(url.href,'_blank','noopener,noreferrer')
+    }
+    address.oninput = () => address.setCustomValidity('')
+    form.append(address,external)
+    frame.title = p.title
+    frame.referrerPolicy = 'no-referrer'
+    frame.setAttribute('sandbox','allow-scripts allow-forms allow-same-origin')
+    frame.src = p.url
+    const help = button(trr('有些网站不许放进来，空白就点这里在浏览器里开'),external.onclick)
+    help.className = 'product-help'
+    area.append(form,help,frame)
   }
   function image(url,name) {
     const img = el('img')
@@ -927,7 +1089,11 @@ export function sidePanel({ $, el, api, NAME, markdown, undoRun, readLocal, stor
       area.append(article)
     } else if (f.kind === 'csv') table(area,f.text)
     else if (f.kind === 'html' && f.url) browser(s,area,f)
-    else if (!f.url) area.append(hint(trr('这个文件没法预览。')))
+    else if (!f.url && f.text != null) {
+      const code = codeView(f.text,f.path)
+      area.append(code)
+      code.paint()
+    } else if (!f.url) area.append(hint(trr('这个文件没法预览。')))
     else if (f.kind === 'image') {
       const canvas = el('div','panel-canvas'), img = image(f.url,f.path)
       let scale = 1, drag
@@ -1009,7 +1175,7 @@ export function sidePanel({ $, el, api, NAME, markdown, undoRun, readLocal, stor
     choices.id = 'panel-urls-'+crypto.randomUUID()
     for (const url of s.urls) choices.append(new Option(url,url))
     address.setAttribute('list',choices.id)
-    const kept = s.view?.path === f.path ? s.view : s.view = { path:f.path, address:f.path, size:0 }
+    const kept = area.view ??= { address:f.path, size:0 }
     address.value = kept.address // 真地址带一长串随机字，只在里面用
     // 不许弹窗、不许把整个总管带走
     const box = () => frame.setAttribute('sandbox','allow-same-origin'+(run || !own ? ' allow-scripts allow-forms allow-modals' : ''))
@@ -1021,7 +1187,11 @@ export function sidePanel({ $, el, api, NAME, markdown, undoRun, readLocal, stor
       try {
         const text = address.value.trim()
         const url = new URL(text === f.path ? f.url : text.includes('://') ? text : (/^(localhost|127\.0\.0\.1)(:|\/|$)/.test(text) ? 'http://' : 'https://')+text)
-        if (url.protocol !== 'https:' && !(url.protocol === 'http:' && ['localhost','127.0.0.1'].includes(url.hostname))) throw new Error()
+        if (url.origin !== origin && !embeddable(url)) {
+          if (!['https:','http:'].includes(url.protocol)) throw new Error()
+          window.open(url.href,'_blank','noopener,noreferrer')
+          return
+        }
         pick(false)
         own = url.origin === origin
         loads = 0
@@ -1098,5 +1268,8 @@ export function sidePanel({ $, el, api, NAME, markdown, undoRun, readLocal, stor
     insert(trr('{0} 中的 <{1}> {2}\n选择器：{3}', path, tag, text, selector))
   })
   layout()
-  return { session, keydown, finished, link, fileButton }
+  function openWidget(p) {
+    if (current) openProduct(current,{...p,kind:'widget',key:p.item+':'+p.n})
+  }
+  return { session, keydown, finished, link, fileButton, openWidget }
 }
