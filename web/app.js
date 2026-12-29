@@ -1747,7 +1747,10 @@ function renderSuggestion() {
   if (sug) {
     $('suggest-help').textContent = tr('按 Tab 填入建议，按 Esc 不用它');
     input.setAttribute('aria-describedby', 'suggest-help');
-  } else input.removeAttribute('aria-describedby');
+  } else {
+    $('suggest-help').textContent = '';
+    input.removeAttribute('aria-describedby');
+  }
   if (!btn) return;
   if (btn.hidden !== !sug) btn.hidden = !sug;
   if (sug) {
