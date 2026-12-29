@@ -2181,5 +2181,6 @@
  "很久没动静了。可能在跑很慢的命令，也可能卡住了。": "Aucune activité depuis un moment. Une commande lente est peut-être en cours, ou c’est bloqué.",
  "{0} 已经 {1} 分钟没动静了。可能在跑很慢的命令，也可能卡住了；不想等就点停止。": "{0} n’a rien envoyé depuis {1} min. Une commande lente est peut-être en cours, ou c’est bloqué ; cliquez sur Arrêter si vous ne voulez pas attendre.",
  "{0} 分钟没动静了": "Rien depuis {0} min",
- "告诉了它：改动已撤回": "Informé : modifications annulées"
+ "告诉了它：改动已撤回": "Informé : modifications annulées",
+ "这个会话在别处还有一轮没答完。两边同时聊会把记录弄乱，确定别处已经停了再继续。": "Cette conversation a encore une réponse en cours ailleurs. Discuter à deux endroits en même temps risque d'altérer l'historique : assurez-vous qu'elle est arrêtée ailleurs avant de continuer."
 }

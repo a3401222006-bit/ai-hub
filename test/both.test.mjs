@@ -8,7 +8,7 @@ import {setTimeout as sleep} from 'node:timers/promises'
 import {makeEnv,writeFile,writeLines,waitUntil} from './helper.mjs'
 import {open} from '../server/db.mjs'
 import {Chat} from '../server/chat.mjs'
-import {busy,missing} from '../server/both.mjs'
+import {busy,missing,ours} from '../server/both.mjs'
 import {strip,repair} from '../server/card.mjs'
 import * as codex from '../server/runners/codex.mjs'
 
@@ -122,7 +122,17 @@ test('Claude 用户刚问时拦，答完就放行，补话只发给命令行',as
   const id=await create('claude','总管说过')
   const at=db.prepare('SELECT started_at FROM runs WHERE thread_id=?').get(id).started_at
   const rows=[msg('a',null,at-1000,'最早'),msg('b','a',at,'总管说过'),msg('c','b',at),msg('d','a',at+1,'桌面')]
+  const calls=[]
+  chat.warmUp=o=>{calls.push(o.nativeId)}
   writeLines(file,rows)
+  await chat.warm(id,{})
+  assert.equal(calls.length,0)
+  writeLines(file,[...rows,{...msg('h','d',at+2),entrypoint:'sdk-cli'}])
+  await chat.warm(id,{})
+  assert.equal(calls.length,1)
+  db.prepare('UPDATE runs SET ended_at=? WHERE thread_id=?').run(Date.now()-3600000,id)
+  db.prepare('UPDATE threads SET updated_at=? WHERE id=?').run(Date.now()-1800000,id)
+  writeLines(file,[...rows,{type:'assistant',message:{model:'<synthetic>',content:[]}}])
   await assert.rejects(chat.send(id,{text:'新问题'}),{code:'recently_active'})
   await chat.send(id,{text:'强制',force:true})
   await chat.active.get(id).finished
@@ -179,4 +189,19 @@ test('分叉后不管 Claude 接哪条线都补齐，桌面版说过的也算，
   assert.deepEqual(await texts([...forked,desk('u5','u3',now+50,'五五')],now+40),['四四'])
   // 桌面版里改掉重说：旧的那句不再捡回来
   assert.deepEqual(await texts([...forked,desk('u5','a4',now+50,'五五'),desk('a5','u5',now+51),desk('u6','a1',now+60,'改了'),desk('a6','u6',now+61),desk('u7','a6',now+70,'七七')],now+40),['三三'])
+})
+
+test('正忙只看真人的话；没有文件的会话算总管自己开的',async t=>{
+  const env=makeEnv(),file=path.join(env.root,'one.jsonl'),say=(content,more)=>({type:'user',uuid:'u',message:{content},...more})
+  t.after(env.cleanup)
+  const done={type:'assistant',message:{stop_reason:'end_turn',content:[]}}
+  writeLines(file,[done,say('<task-notification>好了</task-notification>')])
+  assert.equal(await busy(file),false)
+  writeLines(file,[done,say('提醒',{origin:{kind:'task-notification'}})])
+  assert.equal(await busy(file),false)
+  writeLines(file,[done,say('下一句')])
+  assert.equal(await busy(file),true)
+  assert.equal(await ours(file),false)
+  assert.equal(await ours(file+'.none'),true)
+  assert.equal(await ours(null),true)
 })

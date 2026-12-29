@@ -1,4 +1,5 @@
 import {open} from 'node:fs/promises'
+import {existsSync} from 'node:fs'
 import {strip} from './card.mjs'
 
 // 从后往前拼完整行，再解码，免得切在汉字中间
@@ -90,11 +91,24 @@ export async function missing(file,runs,since=Infinity){
   }catch{return []}
 }
 
+// 最后一句是不是总管写的。在桌面版里开着的会话不能提前 --resume，会往记录里塞假的一轮
+export async function ours(file){
+  if(!file||!existsSync(file))return true // 总管刚开的，还没读进来
+  try{
+    for await(const r of backwards(file)){
+      if(!r.isSidechain&&(r.type==='user'||r.type==='assistant'))return r.entrypoint==='sdk-cli'
+    }
+  }catch{}
+  return false
+}
+
+const notified=r=>{const c=r.message?.content;return (typeof c==='string'?c:c?.[0]?.text??'').startsWith('<task-notification>')}
 export async function busy(file){
   try{
     for await(const r of backwards(file)){
       if(r.isSidechain)continue
-      if(r.type==='user'&&!r.isMeta)return true
+      if(r.type==='user'&&!r.isMeta&&(r.origin?.kind?r.origin.kind==='human':!notified(r)))return true
+      if(r.type==='assistant'&&r.message?.model==='<synthetic>')continue
       if(r.type==='assistant')return r.message?.stop_reason==='tool_use'||!!r.message?.content?.some?.(b=>b.type==='tool_use')
     }
   }catch{}

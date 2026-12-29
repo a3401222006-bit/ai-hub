@@ -3,7 +3,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { open } from '../server/db.mjs'
 import { mask } from '../server/mask.mjs'
-import { makeEnv, writeLines, claudePath, startApp, openSse } from './helper.mjs'
+import { makeEnv, writeLines, claudePath, codexPath, startApp, openSse } from './helper.mjs'
 
 test('搜索：中文 2 字与 3 字可命中，含 " % * 的查询返回 200', async () => {
   const env = makeEnv('ai-hub-search-')
@@ -377,5 +377,41 @@ test('超过 4000 字的 Claude 工具输出：items 截断，/full 取回全文
   } finally {
     await app?.close()
     env.cleanup()
+  }
+})
+
+test('工具截图按顺序取，全文不塞图，通知不算提问', async t => {
+  const env = makeEnv()
+  const image = media_type => ({type:'image',source:{type:'base64',media_type,data:'YWJj'}})
+  writeLines(claudePath(env.sourceHome,'pics','pics.jsonl'), [
+    {type:'user',uuid:'u',message:{content:'看图'}},
+    {type:'assistant',uuid:'a',message:{content:[{type:'tool_use',name:'Read',id:'r',input:{}}]}},
+    {type:'user',uuid:'b',message:{content:[{type:'tool_result',tool_use_id:'r',content:[{type:'text',text:'x'.repeat(5000)},image('image/png'),image('image/jpeg'),image('image/svg+xml')]}]}},
+    {type:'user',uuid:'c',origin:{kind:'task-notification'},message:{content:'提醒'}},
+    {type:'assistant',uuid:'d',message:{model:'<synthetic>',content:[{type:'text',text:'No response requested.'}]}}
+  ])
+  writeLines(codexPath(env.sourceHome,'2026','01','01','rollout-2026-01-01T00-00-00-00000000-0000-4000-8000-000000000001.jsonl'),[
+    {type:'session_meta',payload:{id:'00000000-0000-4000-8000-000000000001'}},
+    {type:'event_msg',payload:{type:'item_completed',item:{type:'UserMessage',text:'看图',id:'m'}}},
+    {type:'event_msg',payload:{type:'item_completed',item:{type:'McpToolCall',id:'r',tool:'截屏',result:'没成',status:'failed'}}},
+    {type:'response_item',payload:{type:'custom_tool_call_output',call_id:'r',output:[{type:'input_image',image_url:'data:image/png;base64,YWJj'}]}}
+  ])
+  const app = await startApp(env)
+  t.after(async () => { await app.close(); env.cleanup() })
+  const threads = (await app.req({path:'/api/threads'})).json().threads
+  assert.equal(threads.length,2)
+  for (const thread of threads) {
+    const {items} = (await app.req({path:'/api/threads/'+thread.id+'/items'})).json()
+    const tool = items.find(i=>i.toolOutput?.startsWith('[')), path='/api/items/'+tool.id
+    assert.equal((await app.req({path:path+'/image?n=0'})).status,200)
+    assert.ok(!(await app.req({path:path+'/full'})).text.includes('YWJj'))
+    const mcp = items.find(i=>i.toolName==='McpToolCall')
+    if (mcp) assert.deepEqual([mcp.toolStatus,mcp.toolOutput],['failed','没成'])
+    if (tool.toolName==='Read') {
+      assert.equal(items.length,3)
+      assert.equal(items.at(-1).kind,'notice')
+      assert.ok(tool.toolOutput.startsWith('['+Array(3).fill('{"type":"image"}').join(',')))
+      for (const n of [1,2,3]) assert.equal((await app.req({path:path+'/image?n='+n})).status,n===1?200:404)
+    }
   }
 })

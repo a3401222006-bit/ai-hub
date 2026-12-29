@@ -3,7 +3,7 @@ import { popup, closeMenu } from '/menu.js';
 import { families, mergedPrefs, projectOrder, reorder, rangeIds, groupSections, moveThread, deleteSection, restoreSection, shiftSection, projectRows, visibleThread, changeProject } from '/sidebar.js';
 import { projectName as originalName, legacyProjectName, setProjectNames, flowProjects, flowSections, flowHighlights, foldedGroups, flowGroups, hiddenSteps, noticeDelay } from '/ui.js';
 import { otherTool, states, canStop, clean, decodeDrafts, mergeDraft, mergeRunning, afterSend, recent, canResume, rowIndex } from '/ui.js';
-import { relativeTime, speechText, quoteText, undoMatch } from '/ui.js';
+import { toolPics, toolText, relativeTime, speechText, quoteText, undoMatch } from '/ui.js';
 import { NAME, PROVIDERS, BUILTINS, updateRoster, canRead } from '/roster.js';
 import { settings, initSettings, roleConfig, roleTitles, styles, visibleRole } from '/settings.js';
 import { whereAmI, comeBack, uncover } from '/relang.js';
@@ -945,7 +945,7 @@ function toolNode(i) {
     if (!d.open || d.dataset.done) return; d.dataset.done = 1;
     const fill = x => {
       d.querySelectorAll('pre').forEach(p => p.remove());
-      for (const v of i.kind === 'thinking' ? [x.text] : [x.toolInput, x.toolOutput]) if (v) {
+      for (const v of i.kind === 'thinking' ? [x.text] : [x.toolInput, toolText(x.toolOutput)]) if (v) {
         const pre = el('pre', '', v);
         if (i.kind === 'tool') panel.link(pre);
         d.append(pre);
@@ -1186,6 +1186,16 @@ function updateTools() {
   updateTimes();
 }
 // 一段过程一条胶囊：合着时说人话，点开是时间轴；old 是重画前的，用户展开着的别合上
+function picButton(id, n, message) {
+  const b = el('button'), img = el('img');
+  b.type = 'button'; b.title = tr('点一下放大或缩小'); b.setAttribute('aria-label', tr('图片，点一下放大或缩小'));
+  img.loading = 'lazy'; img.alt = tr('图片');
+  img.onerror = () => message ? b.replaceWith('[图片]') : b.remove();
+  img.src = '/api/items/' + encodeURIComponent(id) + '/image?n=' + n;
+  b.onclick = () => b.classList.toggle('big');
+  b.append(img);
+  return b;
+}
 function toolGroup(items, old, now = '') {
   const g = el('details', 'act'), { text, bad } = steps.summary(items), top = el('summary');
   if (items[0].ord) g.dataset.ord = items[0].ord;
@@ -1203,9 +1213,24 @@ function toolGroup(items, old, now = '') {
     const was = old.querySelectorAll('.steps > details');
     [...line.children].forEach((d, k) => { if (was[k]?.open) d.open = true });
   }
-  if (!why) return g;
+  const pics = [];
+  for (const i of items) if (i.id) {
+    const count = toolPics(i.toolOutput);
+    for (let n = Math.max(0, count - 6); n < count; n++) pics.push([i.id, n]);
+  }
+  if (!why && !pics.length) return g;
   const box = el('div', 'act-box');
-  box.append(g, el('p', 'act-why', why));
+  box.append(g);
+  if (pics.length) {
+    const row = el('div', 'msg-pics');
+    for (const [id, n] of pics.slice(-6)) {
+      const key = id + ':' + n, button = [...(old?.closest('.act-box')?.querySelectorAll('.msg-pics button') || [])].find(b => b.dataset.pic === key) || picButton(id, n);
+      button.dataset.pic = key;
+      row.append(button);
+    }
+    box.append(row);
+  }
+  if (why) box.append(el('p', 'act-why', why));
   return box;
 }
 // 谁在说：脸 + 名字 + 型号
@@ -1234,14 +1259,7 @@ function pictures(i, text) {
   const ns = [...Array(count(head)).keys(), ...[...Array(count(tail)).keys()].map(n => n + count(head) + count(mid))];
   if (!i.id || !ns.length) return { text };
   const box = el('div', 'msg-pics');
-  for (const n of ns) {
-    const b = el('button'), img = el('img');
-    b.type = 'button'; b.title = tr('点一下放大或缩小'); b.setAttribute('aria-label', tr('图片，点一下放大或缩小'));
-    img.loading = 'lazy'; img.alt = tr('图片'); img.src = `/api/items/${encodeURIComponent(i.id)}/image?n=${n}`;
-    img.onerror = () => b.replaceWith('[图片]');
-    b.onclick = () => b.classList.toggle('big');
-    b.append(img); box.append(b);
-  }
+  for (const n of ns) box.append(picButton(i.id, n, true));
   return { text: mid.trim(), box };
 }
 const idOf = name => PROVIDERS.find(p => NAME[p] === name);
@@ -1287,7 +1305,7 @@ function renderItems() {
   const entries = []; let group = null, prev = null;
   const flush = () => {
     if (!group) return; const items = group; group = null;
-    entries.push({ key: 'g' + items[0].id, sig: items.map(i => [i.ord, i.kind, i.toolName, i.toolStatus, i.truncated, i.text?.length, i.toolInput?.length, i.toolOutput?.length].join(':')).join('|'), make: old => ({ node: toolGroup(items, openAct(old)) }) });
+    entries.push({ key: 'g' + items[0].id, sig: items.map(i => [i.ord, i.kind, i.toolName, i.toolStatus, i.truncated, i.text?.length, i.toolInput?.length, i.toolOutput?.length, toolPics(i.toolOutput)].join(':')).join('|'), make: old => ({ node: toolGroup(items, openAct(old)) }) });
   };
   // 一家开始说话（或开始动手）时挂一次头
   const head = i => { if (steps.needHead(prev, i)) entries.push({ key: 'h' + i.id, sig: i.author + i.model, make: () => ({ node: headNode(i.author, i.model, 'idle', i.id) }) }); prev = i };

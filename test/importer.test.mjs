@@ -269,3 +269,22 @@ test('扫描后列表带父级，重复扫描不发事件', async () => {
     env.cleanup()
   }
 })
+
+test('转换规则升级后重导，消息编号不变', () => {
+  const env = makeEnv('ai-hub-ids-')
+  let db
+  try {
+    writeLines(claudePath(env.sourceHome,'p','ids.jsonl'), [{type:'user',uuid:'a',message:{content:'一'}},{type:'user',uuid:'b',message:{content:'二'}}])
+    db = open(env.home)
+    scan(db, env.sourceHome)
+    const rows = () => db.prepare('SELECT id,text FROM items ORDER BY ord').all()
+    const before = rows()
+    assert.equal(before.length, 2)
+    db.exec('UPDATE natives SET adapter_version=0')
+    scan(db, env.sourceHome)
+    assert.deepEqual(rows(), before)
+  } finally {
+    db?.close()
+    env.cleanup()
+  }
+})

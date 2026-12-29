@@ -13,7 +13,8 @@ import {backfill} from './usage.mjs'
 import {titles,retitle,claudeNest} from './names.mjs'
 
 const adapters={claude,codex,antigravity}
-const VERSIONS={claude:2,codex:3,antigravity:2} // 转换规则改了就加 1，那一家的旧数据会自动重导
+import {preview} from './output.mjs'
+const VERSIONS={claude:3,codex:4,antigravity:2} // 转换规则改了就加 1，那一家的旧数据会自动重导
 const machine=hostname()
 const cut=value=>{
   const s=value==null?null:typeof value==='string'?value:JSON.stringify(value)
@@ -73,7 +74,7 @@ function ingest(db,{file,provider,origin,size},fd,name){
   if(fresh)n={provider,id:uid(),thread_id:uid(),read_offset:0,cursor_state:'{}'}
   const reset=!fresh&&(size<n.read_offset||hash!==n.head_hash||n.adapter_version!==VERSION)
   if(reset){n.read_offset=0;n.cursor_state='{}'}
-  let S=JSON.parse(n.cursor_state),ord=0
+  let S=JSON.parse(n.cursor_state),ord=0,ids=new Map() // 重导时同一条沿用旧编号，收藏的决策才找得到原文
   const has=P('SELECT 1 FROM items WHERE native_ref=? AND native_key=?'),
     ins=P('INSERT INTO items(id,thread_id,native_ref,native_key,turn_id,kind,author,text,tool_name,tool_status,tool_input,truncated,raw_offset,created_at,ord) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)'),
     upd=P('UPDATE items SET tool_output=?,tool_status=?,output_offset=?,truncated=max(truncated,?) WHERE native_ref=? AND native_key=?'),
@@ -82,7 +83,7 @@ function ingest(db,{file,provider,origin,size},fd,name){
     quota=P('INSERT INTO quotas VALUES(?,?,?,?,?,?,?) ON CONFLICT DO NOTHING');
   const turn=(k,t)=>{turnIn.run(uid(),n.id,k,t);S.turn=turnGet.get(n.id,k).id};
   const add=(key,kind,author,text,off,at,tool={})=>{if(has.get(n.id,key))return;const[ti,a]=cut(tool.input);
-    ins.run(uid(),n.thread_id,n.id,key,S.turn??null,kind,author,text??null,tool.name??null,tool.name?'running':null,ti,a,off,at,++ord);if(kind==='message'&&author==='user'&&!S.first){
+    ins.run(ids.get(key)??uid(),n.thread_id,n.id,key,S.turn??null,kind,author,text??null,tool.name??null,tool.name?'running':null,ti,a,off,at,++ord);if(kind==='message'&&author==='user'&&!S.first){
       const raw=String(text??'').trim()
       // 定时任务和派给 Gemini 的活，默认都不进主列表
       if(origin==='app'&&raw.startsWith('<scheduled-task'))S.origin='scheduled'
@@ -91,7 +92,7 @@ function ingest(db,{file,provider,origin,size},fd,name){
       if(title&&!title.startsWith('<'))S.first=Array.from(title.slice(0,100)).slice(0,40).join('')
     }
     if(at!=null)S.latest=Math.max(S.latest??at,at)};
-  const res=(key,o,s,off)=>{const[v,a]=cut(o);if(!upd.run(v,s,off,a,n.id,key).changes)S.errors++};
+  const res=(key,o,s,off)=>{const[v,a]=cut(preview(o));if(!upd.run(v,s,off,a,n.id,key).changes)S.errors++};
   const ign=()=>{},unk=(k,off)=>{S.unknown++;add('@'+off,'unknown','system',k,off,null)};
   
 
@@ -108,6 +109,7 @@ function ingest(db,{file,provider,origin,size},fd,name){
           P('INSERT INTO natives(id,thread_id,provider,origin,native_id,machine,parent_native_id,path,adapter_version) VALUES(?,?,?,?,?,?,?,?,?)').run(n.id,n.thread_id,provider,origin,nid,machine,parent,file,VERSION)
         }
         if(reset){
+          ids=new Map(P('SELECT native_key,id FROM items WHERE native_ref=?').all(n.id).map(x=>[x.native_key,x.id]))
           P('DELETE FROM items WHERE native_ref=?').run(n.id)
           P('DELETE FROM turns WHERE native_ref=?').run(n.id)
           P('UPDATE natives SET usage_offset=0,usage_state=NULL WHERE id=?').run(n.id) // 文件换过了，用量也从头读
