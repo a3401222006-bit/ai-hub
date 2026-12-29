@@ -70,6 +70,14 @@ const list=async p=>(await git(p,'worktree','list','--porcelain','-z')).split('\
   return {path:path.resolve(fields[0].slice(9)),branch:fields.find(f=>f.startsWith('branch refs/heads/'))?.slice(18),locked:fields.some(f=>/^locked( |$)/.test(f))}
 })
 const lines=s=>s.split('\0').filter(Boolean)
+function changedFiles(status){
+  const changes=lines(status),files=[]
+  for(let i=0;i<changes.length;i++){
+    files.push(changes[i].slice(3))
+    if(/[RC]/.test(changes[i].slice(0,2)))i++ // 改名、复制后面还跟着原名
+  }
+  return files
+}
 const reason={
   dirty:'还有没存档的改动或新文件。',hidden:'有文件被设置成跳过检查。',busy_git:'仓库里还有操作没做完。',
   unmerged:'还有改动没合进主线。',running:'有会话正在运行或复核。',schedule:'有定时任务使用这个文件夹。',
@@ -86,8 +94,8 @@ async function files(p,dir,result,block){
   if(index.some(s=>/^[a-zS]/.test(s)))block('hidden')
   if(index.some(s=>/^..160000 /.test(s)))block('submodule')
   if(markers.some(f=>exists(path.join(dir,f))))block('busy_git')
-  const dirty=lines(changed)
-  if(dirty.length)block('dirty',dirty.slice(0,20).map(x=>x.slice(3)))
+  const dirty=changedFiles(changed)
+  if(dirty.length)block('dirty',dirty.slice(0,20))
   const ignored=lines(others).map(f=>f.replace(/\/$/,''))
   const bad=[],links=[],allowed=new Set(),tracked=index.map(s=>s.slice(s.indexOf('\t')+1).toLowerCase()).filter(f=>[...caches].some(c=>f.includes(c+'/')))
   for(const f of ignored){
@@ -176,12 +184,7 @@ export class Worktrees{
       const sub=path.relative(root,fs.realpathSync.native(cwd)).split(path.sep).join('/')
       if(sub&&(sub.startsWith('../')||(await git(root,'cat-file','-t',head+':'+sub)).trim()!=='tree'))throw Error()
       const branch=(await git(root,'rev-parse','--abbrev-ref','HEAD')).trim()
-      const changes=lines(await status(root))
-      let dirty=0
-      for(let i=0;i<changes.length;i++){
-        dirty++
-        if(/[RC]/.test(changes[i].slice(0,2)))i++
-      }
+      const dirty=changedFiles(await status(root)).length
       return {ok:true,branch:branch==='HEAD'?null:branch,dirty,root,head,sub}
     }catch{return {ok:false,message:'请选择已有存档的项目文件夹。',branch:null,dirty:0}}
   }
