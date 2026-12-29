@@ -44,6 +44,15 @@ function rig(t){
 }
 
 const sample={id:'c_1234abcz',name:'看稿',provider:'',model:'',effort:'',prompt:'只看这一篇',readOnly:true,off:false}
+
+test('删除还在排队时点撤销，恢复删除前另一窗口写入的说明',()=>{
+  const removal={id:sample.id,remove:true}
+  const undo={id:sample.id,undo:sample,removal}
+  const latest={...sample,prompt:'另一窗口刚保存的说明'}
+  removal.previous=latest
+  const deleted=mergeCustom([latest],removal)
+  assert.deepEqual(preview(deleted,[{customChange:undo}],{}).customRoles,[latest])
+})
 const {id:role}=sample
 test('角色字段、名称、数量和默认值',t=>{
   const env=makeEnv()

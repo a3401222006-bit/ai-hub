@@ -40,7 +40,7 @@ export function roleError(value, list, id) {
   return '';
 }
 
-export function mergeCustom(list, { id, change, add, undo, remove }) {
+export function mergeCustom(list, { id, change, add, undo, remove, removal }) {
   const next = list.slice(), index = next.findIndex(r => r.id === id);
   if (add && index < 0) {
     if (next.filter(r => !r.off).length >= 30) return { customRoles: next };
@@ -53,7 +53,8 @@ export function mergeCustom(list, { id, change, add, undo, remove }) {
     next.splice(index, 1);
     next.push({ id, name: list[index].name, provider: '', model: '', effort: '', prompt: '', readOnly: false, off: true });
   } else if (undo && next[index]?.off) {
-    next[index] = undo;
+    // 点撤销时删除可能还在排队，合并时再取删除前的值。
+    next[index] = removal?.previous || undo;
   } else if (change && next[index] && !next[index].off) next[index] = { ...next[index], ...change };
   return { customRoles: next };
 }
@@ -524,7 +525,7 @@ export function initSettings(api, $, el, changed, show, providers, openMemory, s
       undoBox.append(line);
       const removal = { id: key, remove: true };
       save({ customChange: removal });
-      undo.onclick = () => { line.remove(); save({ customChange: { id: key, undo: removal.previous || previous } }) };
+      undo.onclick = () => { line.remove(); save({ customChange: { id: key, undo: previous, removal } }) };
       setTimeout(() => line.remove(), 8000);
       undo.focus();
     };
