@@ -52,7 +52,11 @@ test('GPT 两分钟内也能发送，桌面版分两次写进一个汉字，界�
   const i=data.indexOf('桌面回答')+1
   fs.appendFileSync(file,data.subarray(0,i))
   await waitUntil(()=>chat.view(id).active?.live.some(b=>b.text.includes('shell')))
-  fs.appendFileSync(file,data.subarray(i))
+  const at=r.proc.at
+  await new Promise(ok=>setTimeout(ok,50))
+  fs.appendFileSync(file,data.subarray(i,i+4))
+  await waitUntil(()=>r.proc.at>at) // 进程放掉了，动静要从文件里看
+  fs.appendFileSync(file,data.subarray(i+4))
   await r.finished
   assert.equal(chat.view(id).runs[0].status,'done')
   assert.deepEqual(r.live.filter(b=>b.kind==='text').map(b=>b.text),['桌面回答'])

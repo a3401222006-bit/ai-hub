@@ -67,6 +67,7 @@ export class Chat{
   }
   listen(f,watched){
     this.emit=f
+    this.quietTick=Date.now()
     this.quietTimer=setInterval(()=>this.checkQuiet(),30000).unref()
     this.agents.timer=setInterval(()=>this.agents.scan(),1500).unref()
     this.schedules.start()
@@ -84,7 +85,9 @@ export class Chat{
     if(now-(this.quietTick??now)>120000)this.wokeAt=now // 电脑睡过一觉，睡着的时间不算
     this.quietTick=now
     for(const run of this.active.values()){
-      const at=Math.max(run.startedAt,run.proc?.at??now,this.wokeAt??0) // 没有进程的（直连 API）自己有超时
+      const last=Math.max(run.startedAt,run.proc?.at??now) // 没有进程的（直连 API）自己有超时
+      if(run.quietAt&&run.status==='running'&&last<=run.quietAt)continue // 提醒过了，睡醒也不再响一次
+      const at=Math.max(last,this.wokeAt??0)
       const quiet=run.status==='running'&&now-at>=QUIET_MS?at:null
       if(quiet===(run.quietAt??null))continue
       run.quietAt=quiet
@@ -562,9 +565,12 @@ export class Chat{
       const key=o.reviewId&&o.nativeId?had||null:run.canAsk?'help:'+hash:hash||null
       const off=!run.canAsk&&!o.reviewId&&had?.startsWith('help:')?'之前互相请教的说明不再适用。\n':''
       const intro=key===(had||null)?'':key?rolePrefix(name,off+instructions):roleOff()
-      run.handle=await runner.run({...o,text:intro+(o.card??'')+(o.nativeId||o.card?undoneText(this.db,o.threadId,o.provider):'')+(o.decisions??'')+(o.scheduleIntro??'')+o.text,readOnly,live,onProc,onNative:id=>{o.fresh(id);if(!saved)save()}})
+      const undone=o.nativeId||o.card?undoneText(this.db,o.threadId,o.provider):''
+      if(undone)run.told='undone:'+o.threadId+':'+o.provider
+      run.handle=await runner.run({...o,text:intro+(o.card??'')+undone+(o.decisions??'')+(o.scheduleIntro??'')+o.text,readOnly,live,onProc,onNative:id=>{o.fresh(id);if(!saved)save()}})
       tx(this.db,()=>{
         this.remember(run)
+        if(run.told)P('INSERT OR REPLACE INTO meta VALUES(?,?)').run(run.told,String(run.startedAt)) // 一个字没答就被打断，也算说过了
         if(o.grp){o.relay.given=true;P('UPDATE runs SET relay=? WHERE id=?').run(JSON.stringify(o.relay),run.id)} // 真送到了，没答完也要让别家知道说过这句
         if(!o.scheduleId&&!o.reviewId&&!o.compare)P("UPDATE natives SET origin='app' WHERE thread_id=? AND origin='scheduled'").run(o.threadId)
         const id=this.other(o.threadId,o.provider)?.id
@@ -627,6 +633,7 @@ export class Chat{
     const holding=o.grp&&run.queue.length?missed(run,note).json:initial.json
     const status=run.stopped&&!run.handle.desktop?'interrupted':r.status
     this.db.prepare('UPDATE runs SET status=?,error=?,after_ref=?,changed_files=?,ended_at=?,text=?,answer=?,sent=?,unsent=?,relay=? WHERE id=?').run(status,initial.error,after,JSON.stringify(files),Date.now(),mask(o.text||'[图片]'),answer,+said,holding,o.relay?JSON.stringify(o.relay):null,run.id)
+    if(run.told&&!said&&(r.status==='error'||r.sent===false))this.db.prepare('DELETE FROM meta WHERE key=?').run(run.told) // 其实没送到，下一句再说
     if(!said&&o.back&&(o.grp||r.status==='error'||!run.queue.length))this.back({...o,joined:o.joined??o.prior?.joined})
     if(o.readOnly&&o.job)this.reviews.changed(run,after,files)
     unlock()

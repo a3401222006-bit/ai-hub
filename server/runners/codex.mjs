@@ -136,6 +136,7 @@ async function queued(e,t,{want:threadId,nativePath,text,images,live,queueMs=900
         if(stopping)return {status:'error',error:'这一轮是 ChatGPT 应用在跑，请到那边点停止'}
         const {bytesRead}=await f.read(buf,0,buf.length,pos)
         pos+=bytesRead
+        if(bytesRead)t.at=Date.now() // 桌面版在答时进程已经放掉了，动静只在文件里
         if(!bytesRead){await sleep(300,null,{signal:abort.signal}).catch(()=>{});continue}
         const lines=(tail+decoder.write(buf.subarray(0,bytesRead))).split('\n')
         tail=lines.pop()

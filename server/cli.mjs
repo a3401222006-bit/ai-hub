@@ -86,8 +86,8 @@ export async function launch(cmd,args,cwd,env){
   p.stdin.on('error',()=>{})
   const lines=[]
   let at=Date.now() // 最后一次有输出的时间：太久没动静要提醒用户
+  for(const s of [p.stdout,p.stderr])s.on('data',()=>{at=Date.now()})
   readline.createInterface({input:p.stdout}).on('line',l=>{
-    at=Date.now()
     let m
     try{m=JSON.parse(l)}catch{return}
     if(m&&typeof m==='object')for(const f of lines)f(m)

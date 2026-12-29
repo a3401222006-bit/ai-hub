@@ -28,7 +28,8 @@ export function roleOff(){
 // 用户撤回了几轮改动，而这家 AI 从那以后还没收到过话：告诉它一次，不然它以为改动还在
 export function undoneText(db,threadId,provider){
   const rows=db.prepare(`SELECT changed_files f FROM runs WHERE thread_id=? AND undone_at>
-    coalesce((SELECT max(started_at) FROM runs WHERE thread_id=? AND provider=? AND sent=1),0) ORDER BY started_at`).all(threadId,threadId,provider)
+    max(coalesce((SELECT max(started_at) FROM runs WHERE thread_id=? AND provider=? AND sent=1),0),
+      coalesce((SELECT CAST(value AS INTEGER) FROM meta WHERE key=?),0)) ORDER BY started_at`).all(threadId,threadId,provider,'undone:'+threadId+':'+provider)
   if(!rows.length)return ''
   const files=[...new Set(rows.flatMap(r=>JSON.parse(r.f)).map(f=>line(safe(typeof f==='string'?f:f.path))))]
   return `【已撤回 · ${rows.length} 轮】\n用户把前面 ${rows.length} 轮对文件的改动撤回了，这些文件已经退回到改之前：\n${files.slice(0,30).map(f=>'- '+f).join('\n')}${files.length>30?`\n还有 ${files.length-30} 个。`:''}\n别当那些改动还在。要用到这些文件，先重新读。\n【已撤回到此】\n\n`

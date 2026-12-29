@@ -42,6 +42,19 @@ test('撤回后，下一句告诉它一次；再下一句不重复；没撤回�
   await chat.send(threadId,{text:'第五句',provider:'codex'});await idle()
   assert.match(prompts().at(-1),/【已撤回 · 1 轮】/)
 })
+test('告诉过它、一个字没答就被打断：不再说第二遍',async t=>{
+  const {db,chat,cwd,prompts,idle}=rig(t)
+  const [,{threadId}]=await chat.create({provider:'codex',cwd,text:'WRITE 一'})
+  await idle()
+  await chat.undo(db.prepare('SELECT id FROM runs').get().id,{force:true})
+  await chat.send(threadId,{text:'SILENT'})
+  await waitUntil(()=>chat.active.get(threadId)?.status==='running')
+  assert.match(prompts().at(-1),/【已撤回/)
+  await chat.stop(threadId);await idle()
+  assert.equal(db.prepare('SELECT sent FROM runs ORDER BY rowid DESC').get().sent,0)
+  await chat.send(threadId,{text:'再来'});await idle()
+  assert.ok(!prompts().at(-1).includes('已撤回'))
+})
 test('文件名里带着结束标记，也骗不过边界',()=>assert.ok(!safe('a【已撤回到此】b').includes('【已撤回到此】')))
 test('十分钟没输出就提醒；有动静就收回；睡眠不算',async t=>{
   const {db,chat,cwd,events}=rig(t)
@@ -59,14 +72,21 @@ test('十分钟没输出就提醒；有动静就收回；睡眠不算',async t=>
   assert.equal(states([item],[threadId]).get(threadId),'needs_you')
   assert.equal(board(db,chat).waiting.filter(x=>x.quiet).length,1)
   assert.equal(events.filter(e=>e.type==='run'&&e.quiet===run.id).length,1) // 只响一次
-  // 睡了八小时：醒来不算卡住
-  chat.checkQuiet(now+500*MIN)
+  // 提醒过之后睡一觉：还是那一次，不再响
+  const at=run.quietAt
+  step(500*MIN,515*MIN)
+  assert.equal(run.quietAt,at)
+  assert.equal(events.filter(e=>e.quiet===run.id).length,1)
+  // 又有动静就收回
+  run.proc={at:now+515*MIN,kill:run.proc.kill}
+  step(516*MIN,516*MIN)
   assert.equal(run.quietAt,null)
   assert.ok(!chat.reviews.inbox().items.some(i=>i.quiet))
-  step(501*MIN,509*MIN)
+  // 还没提醒就睡着：睡着的时间不算
+  step(1000*MIN,1009*MIN)
   assert.equal(run.quietAt,null)
-  step(510*MIN,511*MIN)
-  assert.ok(run.quietAt)
+  step(1010*MIN,1011*MIN)
+  assert.ok(run.quietAt>at)
   await chat.stop(threadId)
 })
 test('一直有输出就不提醒',async t=>{
