@@ -628,3 +628,13 @@ nextAt 四种规则（跨月、跨年、周几、夏令时两头；用注入的�
 - 查漏：网址加 `?lang=pseudo`，走词表的字会包上 ⟦⟧，没包住的中文就是漏网的。
 
 - **线路图**（状态台底部）：`server/lanes.mjs` 只读 git，列出 7 天内有会话的仓库的分支和工作文件夹；`GET /api/lanes`、`GET /api/lanes/<仓库>/files?branch=`。只有一条线的仓库不显示，绝不写仓库。
+
+## 桌面水滴（2026-12-29 并入）
+- 只有 Windows 的窗口版有：`launcher/drops.exe`（`overlay.cs card.cs fish.cs face.cs lang.cs`，用 `launcher/drops.ps1` 编译，`build.ps1` 和 `pack.ps1` 都会带上）。默认关；设置「软件 → 桌面水滴」和托盘菜单里能开，记在 `shell.json` 的 `Drops`。
+- 单独一个进程，由窗口拉起，参数 `--url --home --parent --stop`。窗口全部退出、窗口进程没了，水滴都跟着退；水滴意外退出两秒后重开，十分钟内最多三次；在水滴菜单里关（退出码 5）等于把开关关掉。
+- 它自己再开一个只读助手 `server/overlay.mjs`，每秒要一次状态；位置和外观存在数据文件夹的 `overlay.json`。
+- 文字和窗口共用 `launcher/lang.cs`，跟着软件语言走，每次弹菜单、卡片时看设置有没有变。画法和历次规格在 `reference/drops/`。
+
+## 读会话的线程（2026-12-29）
+- 一轮读取出错（比如数据库被别的程序占着）不让线程退出：3 秒后再来，再不行就等每 30 秒那一轮。
+- 线程真退出了由 `server/keep.mjs` 重开，等 1、2、4 秒各一次，十分钟内第四次就停手。`/api/state` 带 `stuck`：`retry` 或 `stopped`，界面在左下写明。

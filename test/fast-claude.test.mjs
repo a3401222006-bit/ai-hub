@@ -255,6 +255,13 @@ test('warm：提前 --resume 起好，不发话；随后复用；启动后 touch
   await (await turn({text:'再问',nativeId:id})).handle.done
   assert.equal(starts().length,1)
 })
+test('warm：备好的进程没了，再点开会重新备',async()=>{
+  const id=randomUUID();fs.writeFileSync(fileOf(id),'{"s":1}\n')
+  await claude.warm({cmd,cwd:work,nativeId:id})
+  await claude.release({nativeId:id})
+  await claude.warm({cmd,cwd:work,nativeId:id})
+  assert.ok(await until(()=>starts().length===2))
+})
 test('release 放开占用；close 返回时进程都退了',async()=>{
   const a=await turn({text:'一'});await a.handle.done
   const pid=starts()[0].pid

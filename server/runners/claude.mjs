@@ -81,7 +81,7 @@ let gen=0
 export async function warm(o){
   try{
     if(!o.nativeId||[...idle].some(e=>same(e,o,o.nativeId)&&e.model===o.model)||spawning.has(o.nativeId))return
-    const g=gen,p=spawnEntry(o,o.nativeId,true).then(e=>g!==gen||o.signal?.aborted?e.p.kill():park(e),()=>{}) // 备的时候总管要关或用户点了停止，就不留.finally(()=>spawning.delete(o.nativeId))
+    const g=gen,p=spawnEntry(o,o.nativeId,true).then(e=>g!==gen||o.signal?.aborted?e.p.kill():park(e),()=>{}).finally(()=>spawning.delete(o.nativeId)) // 备的时候总管要关或用户点了停止，就不留
     spawning.set(o.nativeId,p);await p
   }catch{}
 }
