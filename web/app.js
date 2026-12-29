@@ -2199,11 +2199,15 @@ async function reloadItems() {
   latest();
 }
 // 正在看的会话有新内容：在底部就跟着走，往上翻着就只提示
+let refreshSeq = 0, appliedRefresh = 0;
 async function refresh() {
   if (!S.cur || S.newChat || S.newer) { latest(); return }
+  const seq = ++refreshSeq;
   const token = S.token, version = itemsVersion, end = atEnd(), y = $('msgs').scrollTop, opened = $('msgs').querySelector('details[open]');
   const from = S.items.length ? S.items[Math.max(0, S.items.length - 60)].ord - 1 : -1; // 最近几条的工具结果可能刚补上，一起重取
   const r = await api(`/api/threads/${S.cur}/items?limit=300&after=${from}`); if (token !== S.token || version !== itemsVersion) return;
+  if (seq < appliedRefresh) return;
+  appliedRefresh = seq;
   const before = S.items.at(-1)?.ord ?? -1, grew = r.items.some(i => i.ord > before);
   const hasNewTool = r.items.some(i => i.ord > before && i.kind === 'tool');
   S.items = [...S.items.filter(i => i.ord <= from), ...r.items]; S.newer = r.hasNewer; setThread(r.thread);
