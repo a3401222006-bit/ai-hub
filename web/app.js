@@ -1234,6 +1234,12 @@ function toolGroup(items, old, now = '') {
   g.append(top, line);
   const fill = () => { if (!line.firstChild) line.append(...items.map(toolNode)) }; // 点开才画，长会话不用先造几千个节点
   g.ontoggle = () => g.open && fill();
+  g.stepAt = ord => {
+    const index = items.findIndex(i => i.ord === ord);
+    if (index < 0) return;
+    fill(); g.open = true;
+    return line.children[index];
+  };
   const why = !now && steps.lastError(items);
   if (old?.open) {
     fill(); g.open = true;
@@ -1327,6 +1333,13 @@ function messageNode(i) {
 function itemWidget(i, { n = 0, title, wide } = {}) {
   const node = widgetNode('/api/items/' + encodeURIComponent(i.id) + '/widget?n=' + n, { wide, title, key: i.id + ':' + n });
   node.dataset.ord = i.ord;
+  const expand = el('button', 'ico widget-panel');
+  expand.type = 'button';
+  expand.dataset.icon = 'panel';
+  expand.title = tr('在右侧打开');
+  expand.setAttribute('aria-label', expand.title);
+  expand.onclick = () => panel.openWidget({ item: i.id, n, title: title || tr('互动演示'), ord: +node.dataset.ord });
+  node.append(expand);
   return node;
 }
 const moreButton = (text, dir) => () => { const b = el('button', '', text); b.type = 'button'; b.onclick = () => more(dir); return { node: b } };
@@ -2855,6 +2868,21 @@ const schedules = schedulesFeature({ shown, $, el, api, NAME, PROVIDERS, enter: 
 const memory = memoryPage({ $, el, api, NAME, markdown, enter: () => enterFlows('memory', null),
   notify, storeLocal, openSettings: () => openSettingsPage() });
 const panel = sidePanel({ $, el, api, NAME, markdown, undoRun, readLocal, storeLocal,
+  jump: async (id, ord) => {
+    ord = Number(ord);
+    if (!S.items.some(i => i.ord === ord)) await open(id, ord);
+    if (S.cur !== id) return;
+    const msgs = $('msgs');
+    let hit = msgs.querySelector(`[data-ord="${ord}"]`);
+    for (const group of msgs.querySelectorAll('details.act')) {
+      const step = group.stepAt?.(ord);
+      if (step) { hit = step; break }
+    }
+    if (!hit) return;
+    msgs.querySelector('.hit')?.classList.remove('hit');
+    hit.classList.add('hit');
+    hit.scrollIntoView({ block: 'center' });
+  },
   running: () => S.running.has(S.cur),
   folder: currentProject,
   quote: text => putBack(draftKey(), text) });

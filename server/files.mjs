@@ -10,6 +10,7 @@ import {HubError,folderKey,repoName} from './snapshot.mjs'
 import {mask} from './mask.mjs'
 import {widgetText} from '../web/widget-markers.js'
 import {Preview,media} from './preview.mjs'
+import {products} from './products.mjs'
 
 const limit=2*1024*1024
 const quiet=/^(node_modules|\.git|\.venv|__pycache__|dist|build|\.next|\.cache|target|coverage|vendor|venv)$/i
@@ -283,7 +284,43 @@ async function save(chat,box,file,body){
   }finally{unlock()}
 }
 
-export function panel(db,chat,home,sockets){
+async function productView(full,dirs,preview){
+  if(!full)throw missing()
+  const file=path.basename(full)
+  const scratch=path.join(os.tmpdir(),'claude')
+  function check(name){
+    if(win?!/^[a-z]:[\\/]/i.test(name):!name.startsWith('/')||name.startsWith('//'))throw forbidden()
+    const parts=relative(name.slice(path.parse(name).root.length))
+    const tmp=path.relative(scratch,name)
+    const draft=!path.isAbsolute(tmp)&&!tmp.startsWith('..')&&tmp.split(path.sep).slice(1,-1).includes('scratchpad')
+    if(hidden(draft?tmp.split(path.sep).join('/'):parts)||parts.split('/').includes('.hub-blob'))throw forbidden()
+    const lower=name.toLowerCase()
+    if(dirs.some(d=>lower===d||lower.startsWith(d+path.sep)))throw forbidden()
+  }
+  const targets=await Promise.all(dirs.map(d=>fs.realpath(d).catch(()=>path.resolve(d))))
+  dirs=[...dirs,...targets].map(d=>path.resolve(d).toLowerCase())
+  check(full)
+  const real=await fs.realpath(full)
+  check(real)
+  const info=await stat(real)
+  if(!info.isFile()||info.nlink!==1n||path.extname(real).toLowerCase()!==path.extname(file).toLowerCase())throw forbidden()
+  // 单独的预览端口只认这一份文件，视频仍能按范围读。
+  const box={root:'product:'+full,async open(name){
+    if(name!==file)throw forbidden()
+    const fd=await fs.open(real,constants.O_RDONLY|(constants.O_NOFOLLOW||0)|(constants.O_NONBLOCK||0))
+    try{
+      const actual=await fd.stat({bigint:true})
+      if(!same(actual,info)||actual.nlink!==1n||await fs.realpath(full)!==real||!same(actual,await stat(real)))throw forbidden()
+      return {fd,info:actual,full:real}
+    }catch(e){await fd.close();throw e}
+  }}
+  if(!/\.(html?|md|pdf|png|jpe?g|gif|webp|svg|mp4|webm|mp3|wav|csv|docx|xlsx|pptx|txt|json|[cm]?js|jsx|tsx?|log|py|c|h|cpp|css|ya?ml|toml)$/i.test(file))
+    return {path:mask(full),kind:'binary',size:Number(info.size),readOnly:true}
+  const {view}=await read(box,file,preview)
+  return {...view,path:mask(full),root:mask(view.root),text:mask(view.text),readOnly:true}
+}
+
+export function panel(db,chat,home,sockets,full){
   const previews=new Preview(relative,hidden,sockets),recent=new Map()
   const protectedDirs=[home,...['.claude/projects','.codex/sessions','.claude/codex-gpt/sessions','.gemini/antigravity/brain','.gemini/antigravity-cli/brain'].map(d=>path.join(chat.sourceHome,d))].filter(Boolean)
   return {
@@ -293,6 +330,11 @@ export function panel(db,chat,home,sockets){
       const preview={url:(box,file,load)=>previews.url(box,file,load,hub)}
       try{
         const n=db.prepare('SELECT v.cwd FROM threads t JOIN natives v ON v.id=t.current_ref WHERE t.id=?').get(id)
+        if(action==='products'||action==='product'){
+          if(!n)throw missing()
+          return send(200,await products(db,id,n.cwd,action,q,input,full,
+            file=>productView(file,protectedDirs,preview)))
+        }
         const box=await folder(n?.cwd,protectedDirs)
         if(action==='file'){
           const file=relative(body?body.path:q.get('path'))
@@ -382,6 +424,10 @@ async function input(i){
     const o=JSON.parse(Buffer.concat(chunks))
     const item=o.payload?.item
     if(item)return item.changes??item.arguments
+    if(Array.isArray(o.tool_calls)){
+      const call=o.tool_calls[Number(i.native_key.split(':c')[1])]
+      return call?.args??call?.arguments
+    }
     return o.message.content.find(b=>b.id===i.native_key)?.input
   }finally{await fd.close()}
 }

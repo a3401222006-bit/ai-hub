@@ -124,7 +124,7 @@ function localOnly(route,method,body){
 }
 export function api(db,chat,home,{remotes,gate,socket,parents:parentFile=socket&&path.join(path.dirname(socket),'parents'),version}={}){
   const usage=usageApi(db)
-  const files=chat&&panel(db,chat,home,socket&&(process.platform==='win32'?socket+'-p':path.dirname(socket)))
+  const files=chat&&panel(db,chat,home,socket&&(process.platform==='win32'?socket+'-p':path.dirname(socket)),full)
   const claims=new Map() // 哪个窗口领走了哪批没发出的话
   const P=sql=>db.prepare(sql)
   const clients=new Map(),windows=new Set(),flow=flows(db)
@@ -233,7 +233,7 @@ export function api(db,chat,home,{remotes,gate,socket,parents:parentFile=socket&
     const reviewStop=route==='threads'&&id&&action==='review'&&extra==='stop'&&pathname.split('/').length===6
     const clear=route==='runs'&&id&&action==='unsent'&&extra==='clear'&&pathname.split('/').length===6
     if(extra!==undefined&&!reviewStop&&!clear)return send(404)
-    if(files&&route==='threads'&&id&&['files','find','file','changes','tasks','diff'].includes(action)){
+    if(files&&route==='threads'&&id&&['files','find','file','changes','tasks','diff','products','product'].includes(action)){
       if(get)return files.handle(id,action,q,null,send,hub)
       if(action!=='file'||req.method!=='POST')return send(405)
       const chunks=[]
