@@ -2255,5 +2255,6 @@
  "有些网站不许放进来，空白就点这里在浏览器里开": "Some sites block embedding. If this is blank, click here to open in your browser.",
  "按 Tab 填入建议，按 Esc 不用它": "Press Tab to insert suggestion, or Esc to dismiss.",
  "在线文档": "Online Document",
- "发布的网页": "Published Web Page"
+ "发布的网页": "Published Web Page",
+ "有新版，点这里刷新": "New version, click to refresh"
 }

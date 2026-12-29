@@ -37,13 +37,16 @@ test('成品跨轮次收集、去重，外部文件只能按本会话记录只�
   tool('Write',{file_path:path.join(cwd,'a.md')})
   tool('Write',{file_path:'failed.md'},'failure',true)
   tool('SendUserFile',{padding:'x'.repeat(5000),files:[png,...bad,html].map(path=>({path,caption:'y'.repeat(250)}))},'未送达')
-  const url='https://claude.ai/public/artifacts/'
+  const url='https://claude.ai/public/artifacts/example-'
+  tool('Bash',{},JSON.stringify({artifactUrl:url+'bash'}))
+  tool('mcp__docs__create',{},JSON.stringify({artifactUrl:'https://claude.ai/…'}))
+  tool('mcp__docs__create',{},JSON.stringify({artifactUrl:'https://claude.ai/artifact/short'}))
   tool('Artifact',{action:'publish',file_path:html,title:'发布'},url+'1')
   tool('Artifact',{action:'publish',asset:true},url+'skip')
   tool('mcp__claude-artifacts__publish_files',{files:[{as:'index.html',path:sibling}]},url+'2')
   tool('mcp__claude-artifacts__publish_version',{url:url+'3'})
   tool('mcp__claude-artifacts__edit_version',{title:'更新'},url+'3')
-  tool('mcp__docs__create',{},JSON.stringify({padding:'x'.repeat(4100),artifactUrl:'https://claude.ai/docs/4'}))
+  tool('mcp__docs__create',{},JSON.stringify({padding:'x'.repeat(4100),artifactUrl:'https://claude.ai/artifact/abcd1234'}))
   tool('mcp__visualize__show_widget',{title:'互动',widget_code:'x'.repeat(5000)})
   writeLines(claudePath(env.sourceHome,'p','one.jsonl'),lines)
   const uuid='00000000-0000-4000-8000-000000000001'

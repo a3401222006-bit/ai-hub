@@ -16,6 +16,35 @@ export function embeddable(value, hub = globalThis.location?.origin) {
   return !/(^|\.)(claude\.ai|chatgpt\.com|github\.com|google\.com|x\.com|twitter\.com|linkedin\.com|reddit\.com|stackoverflow\.com|microsoft\.com|openai\.com|anthropic\.com)$/.test(host)
 }
 
+export function downloadLink(url, download) {
+  return download || /\.(zip|exe|msi|dmg|7z|rar|gz|tar|apk|iso|deb|rpm|docx|xlsx|pptx)$/i.test(url.pathname)
+}
+
+export function productKey(p,cwd = '') {
+  if (!p.path) return p.key
+  const path = relativePath(p,cwd)
+  return 'file:'+(/^[a-z]:/i.test(p.path) || /^[a-z]:/i.test(cwd) ? path.toLowerCase() : path)
+}
+
+export function productTitle(p) {
+  return p.kind === 'widget' && /^[a-z0-9_-]+$/i.test(p.title) ? p.title.replaceAll('_',' ') : p.title
+}
+
+export function productTime(at,now = new Date(),locale = lang) {
+  const d = new Date(at)
+  if (d.toDateString() === now.toDateString()) return d.toLocaleTimeString(locale,{hour:'2-digit',minute:'2-digit'})
+  return d.toLocaleDateString(locale,{year:d.getFullYear() === now.getFullYear() ? undefined : 'numeric',month:'numeric',day:'numeric'})
+}
+
+export function focusTarget(buttons,key,icon) {
+  const title = buttons.find(b => b.dataset.key === key)
+  return icon === 'back' ? title?.nextElementSibling : title
+}
+
+export function autoRefresh(kind,busy) {
+  return !busy && ['text','markdown','csv','image'].includes(kind)
+}
+
 export function recentTabs(keys, key) {
   return [...keys.filter(k => k !== key),key].slice(-6)
 }
@@ -371,6 +400,7 @@ export function sidePanel({ $, el, api, NAME, markdown, undoRun, readLocal, stor
     for (const a of node.querySelectorAll?.('a[href]') || []) {
       let url
       try { url = new URL(a.href) } catch { continue }
+      if (downloadLink(url,a.hasAttribute('download'))) continue
       if (['localhost','127.0.0.1'].includes(url.hostname)) current?.urls.add(url.href)
       if (/^https?:$/.test(url.protocol) && url.origin !== location.origin) {
         a.onclick = e => {
@@ -939,18 +969,30 @@ export function sidePanel({ $, el, api, NAME, markdown, undoRun, readLocal, stor
   }
   function paintProducts(s) {
     faint(s,0,!s.items.length && !s.opened.size)
+    const active = document.activeElement
+    const focusKey = s.gallery.contains(active) && active.parentElement.querySelector('[data-key]')?.dataset.key
+    const now = new Date()
     s.gallery.replaceChildren(...s.items.map(p => {
+      const key = productKey(p,folder() || '')
+      const tab = s.opened.get(key)
+      if (tab && p.path && tab.p.key !== p.key) updateProduct(s,tab,p)
+      p.title = productTitle(p)
       const b = button(p.title,() => openProduct(s,p))
       b.className = 'product-title'
       b.title = p.note || p.path || p.title
       const icon = el('span','ico')
       icon.dataset.icon = {file:'file',link:'screen',widget:'play'}[p.kind]
-      const meta = el('small','', (NAME[p.provider] || p.provider)+' · '+new Date(p.at).toLocaleString(lang,{dateStyle:'short',timeStyle:'short'}))
+      const meta = el('small','', (NAME[p.provider] || p.provider)+' · '+productTime(p.at,now))
+      meta.title = new Date(p.at).toLocaleString(lang)
       b.replaceChildren(icon,el('span','',p.title),meta)
-      b.dataset.key = p.key
-      b.setAttribute('aria-pressed',p.key === s.chosen)
+      b.dataset.key = key
+      b.setAttribute('aria-pressed',key === s.chosen)
       return row(b,back(s,p))
     }))
+    if (focusKey) {
+      const target = focusTarget([...s.gallery.querySelectorAll('[data-key]')],focusKey,active.dataset.icon)
+      target?.focus({preventScroll:true})
+    }
     if (!s.items.length) s.gallery.append(hint(trr('还没有网页、图片或文档。')))
     if (opened && s.tab === 0 && !s.chosen && !s.closed) {
       const first = s.items.find(p => p.path || !p.url || embeddable(p.url))
@@ -974,16 +1016,44 @@ export function sidePanel({ $, el, api, NAME, markdown, undoRun, readLocal, stor
       }
     }
   }
+  function updateProduct(s,t,p) {
+    const changed = p.path && t.p.key !== p.key
+    t.p = p
+    t.tab.textContent = t.tab.title = p.title
+    t.tab.setAttribute('aria-label',p.title)
+    t.tools.querySelector('[data-icon=back]')?.remove()
+    if (p.ord != null) t.tools.prepend(back(s,p))
+    if (!changed) return
+    const selection = document.getSelection()
+    const busy = t.area.contains(document.activeElement) || t.area.matches(':active') ||
+      (!selection.isCollapsed && (t.area.contains(selection.anchorNode) || t.area.contains(selection.focusNode)))
+    if (!t.ready || autoRefresh(t.kind,busy)) reloadProduct(s,t)
+    else if (!t.tools.querySelector('.product-refresh')) {
+      const refresh = button(trr('有新版，点这里刷新'),() => reloadProduct(s,t))
+      refresh.className = 'product-refresh'
+      t.tools.append(refresh)
+    }
+  }
+  function reloadProduct(s,t) {
+    t.tools.querySelector('.product-refresh')?.remove()
+    t.ready = false
+    t.loading = null
+    t.kind = null
+    if (opened && current === s && s.tab === 0 && !t.box.hidden) loadProduct(s,t)
+  }
   function openProduct(s,p) {
     if (!p.path && p.url && !embeddable(p.url)) {
       window.open(p.url,'_blank','noopener,noreferrer')
       return
     }
-    if (!s.opened.has(p.key)) {
-      const tab = button(p.title,() => activate(s,p.key))
+    const key = productKey(p,folder() || '')
+    p = {...p,title:productTitle(p)}
+    if (s.opened.has(key)) updateProduct(s,s.opened.get(key),p)
+    else {
+      const tab = button(p.title,() => activate(s,key))
       tab.title = p.title
       const close = button(trr('关闭 {0}',p.title),() => {
-        closeProduct(s,p.key)
+        closeProduct(s,key)
         const next = s.opened.get(s.chosen)?.tab || s.gallery.querySelector('button')
         next?.focus()
       },'close')
@@ -1007,13 +1077,13 @@ export function sidePanel({ $, el, api, NAME, markdown, undoRun, readLocal, stor
       box.append(tools,area)
       s.stripProducts.append(bar)
       s.product.append(box)
-      s.opened.set(p.key,{p,tab,bar,box,area})
+      s.opened.set(key,{p,tab,bar,box,area,tools})
     }
     if (current !== s) return
     if (!opened || s.tab !== 0) {
-      s.chosen = p.key
+      s.chosen = key
       show(0)
-    } else activate(s,p.key)
+    } else activate(s,key)
   }
   function activate(s,key) {
     if (s.chosen !== key) pick(false)
@@ -1030,21 +1100,25 @@ export function sidePanel({ $, el, api, NAME, markdown, undoRun, readLocal, stor
     faint(s,0,false)
     const tab = s.opened.get(key)
     tab.bar.scrollIntoView({block:'nearest',inline:'nearest'})
-    if (tab.ready || tab.loading === epoch) return
+    loadProduct(s,tab)
+  }
+  function loadProduct(s,tab) {
+    if (tab.ready || tab.loading?.epoch === epoch) return
     const {p,area} = tab
     area.replaceChildren()
     if (p.kind === 'widget') {
       area.append(widgetNode('/api/items/'+encode(p.item)+'/widget?n='+p.n,{title:p.title,key:p.item+':'+p.n}))
     } else if (!p.path) website(area,p)
     else {
-      const version = epoch
+      const version = {epoch}
       tab.loading = version
       request(s,productRequest(p,folder() || ''),area,f => {
-        if (!area.isConnected) return
+        if (!area.isConnected || tab.loading !== version) return
         area.replaceChildren()
+        tab.kind = f.text != null && !f.url ? 'text' : f.kind
         preview(s,area,f)
         tab.ready = true
-      },e => area.replaceChildren(hint(e.message))).finally(() => {
+      },e => { if (tab.loading === version) area.replaceChildren(hint(e.message)) }).finally(() => {
         if (tab.loading === version) tab.loading = null
       })
       return

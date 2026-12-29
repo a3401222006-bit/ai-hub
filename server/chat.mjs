@@ -817,7 +817,7 @@ export class Chat{
     return [202,{}]
   }
   cancelGuesses(id){
-    for(const task of this.guesses)if(!id||task.id===id)task.controller.abort()
+    for(const task of this.guesses??[])if(!id||task.id===id)task.controller.abort()
   }
   canSuggest(o){return !!this.settings.values.suggest&&!o.compare&&!o.scheduleId&&!o.job&&!o.grp}
   // 猜到的下一句：只留在内存里，新的一轮开始就作废
@@ -933,7 +933,7 @@ export class Chat{
     clearInterval(this.quietTimer)
     for(const r of this.active.values())if(r.handle)r.handle.kill();else{r.cancel=true;r.proc?.kill()}
     for(const p of this.asking)p.kill()
-    await Promise.allSettled([...this.starts,...[...this.asking].map(p=>p.exited),...[...this.guesses].map(t=>t.done)]) // 还在启动的也等它退干净
+    await Promise.allSettled([...this.starts,...[...this.asking].map(p=>p.exited),...[...this.guesses??[]].map(t=>t.done)]) // 还在启动的也等它退干净
     const all=[...this.active.values()]
     for(const r of all)r.handle.kill()
     const down=Promise.allSettled([...new Set([...Object.values(this.runners),...(this.loaded?.values()??[])])].map(x=>x.close?.())) // 常驻进程也要退干净

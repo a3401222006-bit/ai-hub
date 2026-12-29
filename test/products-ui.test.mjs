@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { embeddable, recentTabs, productRequest } from '../web/panel.js'
+import { focusTarget, downloadLink, productKey, productTitle, productTime, autoRefresh, embeddable, recentTabs, productRequest } from '../web/panel.js'
 
 test('按完整域名判断网站，保留 gist、Pages 和非观看页', () => {
   for (const host of ['claude.ai','chatgpt.com','github.com','google.com','x.com','twitter.com',
@@ -38,4 +38,42 @@ test('项目内用相对文件路径，外部成品只传条目和序号', () =>
   assert.equal(productRequest({...file,inside:true},'c:/work/'),'file?path=a%20b%2Fdemo.html')
   assert.equal(productRequest({...file,inside:false}),'product?item=a%26b&n=2')
   assert.equal(productRequest({inside:true,path:'a.png'}),'file?path=a.png')
+})
+
+test('成品按路径认身份，正在操作时不自动重载', () => {
+  assert.equal(productKey({key:'a',path:'C:\\Work\\A.md'},'C:/Work'),productKey({key:'b',path:'a.md'},'C:/Work'))
+  assert.notEqual(productKey({path:'/A'}),productKey({path:'/a'}))
+  for (const kind of ['text','markdown','csv','image']) {
+    assert.equal(autoRefresh(kind,false),true)
+    assert.equal(autoRefresh(kind,true),false)
+  }
+  for (const kind of ['widget','html','audio','video']) assert.equal(autoRefresh(kind,false),false)
+})
+
+test('下载链接照浏览器默认处理', () => {
+  for (const ext of 'zip exe msi dmg 7z rar gz tar apk iso deb rpm docx xlsx pptx'.split(' ')) {
+    assert.equal(downloadLink(new URL('https://example.org/a.'+ext.toUpperCase()+'?q=1#b'),false),true)
+  }
+  const page = new URL('https://example.org/a.zip/page?q=.zip')
+  assert.equal(downloadLink(page,false),false)
+  assert.equal(downloadLink(page,true),true)
+})
+
+test('演示代号换空格，时间按今天、今年、往年显示', () => {
+  const title = 'ai_hub_sidebar_redesign'
+  assert.equal(productTitle({kind:'widget',title}),'ai hub sidebar redesign')
+  assert.equal(productTitle({kind:'file',title}),title)
+  for (const value of ['a b_c','\u4e2d_a']) assert.equal(productTitle({kind:'widget',title:value}),value)
+  const now = new Date(2026,0,2,15,30)
+  assert.equal(productTime(now,now,'en-GB'),'15:30')
+  assert.equal(productTime(new Date(2026,0,1),now,'en-US'),'1/1')
+  assert.equal(productTime(new Date(2025,11,31),now,'en-US'),'12/31/2025')
+})
+
+test('列表重排后焦点回到同一个按钮', () => {
+  const back = {}, title = {dataset:{key:'b'},nextElementSibling:back}
+  const buttons = [{dataset:{key:'a'}},title]
+  assert.equal(focusTarget(buttons,'b','back'),back)
+  assert.equal(focusTarget(buttons,'b'),title)
+  assert.equal(focusTarget(buttons,'gone','back'),undefined)
 })

@@ -4,7 +4,7 @@ import {showWidget,splitWidgets} from '../web/widget-markers.js'
 
 const deliverable=/\.(html?|md|pdf|png|jpe?g|gif|webp|svg|mp4|webm|mp3|wav|csv|docx|xlsx|pptx)$/i
 const publish=/^(?:mcp__claude-artifacts__)?(?:publish_files|publish_version|edit_version)$/
-const artifact=/https:\/\/claude\.ai\/(?:[^\s"'<>\\]*\/)?artifacts?\/[^\s"'<>\\)\]}]+/i
+const artifact=/https:\/\/claude\.ai\/(?:[^\s"'<>\\]*\/)?artifacts?\/[a-z0-9-]{8,}(?=[/?#\s"'<>\\)\]}]|$)[^\s"'<>\\)\]}]*/i
 const titleOf=s=>s?.match(/"title"\s*:\s*"([^"]+)"/)?.[1]
 const fold=s=>process.platform==='win32'?s.toLowerCase():s
 
@@ -20,8 +20,9 @@ async function* extract(i,cwd,input,full){
     try{out=full({...i,path:i.log}).toolOutput??out}catch{}
   }
   if(!page&&name!=='SendUserFile'&&!showWidget(name)&&!['Write','write_file','FileChange'].includes(name)){
+    if(!name.startsWith('mcp__')&&name!=='McpToolCall')return
     const url=out.replaceAll('\\"','"').match(/"artifactUrl"\s*:\s*"(https:\/\/claude\.ai\/[^"\s]+)"/)?.[1]
-    if(url)yield {kind:'link',n:0,url,title:titleOf(out)||titleOf(i.tool_input)||'在线文档'}
+    if(url&&url.match(artifact)?.[0]===url)yield {kind:'link',n:0,url,title:titleOf(out)||titleOf(i.tool_input)||'在线文档'}
     return
   }
   let x=await input(i).catch(()=>null)

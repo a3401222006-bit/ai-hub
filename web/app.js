@@ -1760,7 +1760,9 @@ function askGuess() { // GPT 的要另外请它猜：只在正看着这个会话
   const r = S.run?.runs?.[0];
   if (settings.suggest === false || hasNextCard || document.hidden || !canShowNext() || r?.provider !== 'codex' || r.status !== 'done' || guessed === r.id || Date.now() - r.endedAt > 60000) return;
   guessed = r.id;
-  api(`/api/threads/${S.cur}/guess`, { runId: r.id }, 'POST').catch(() => { });
+  api(`/api/threads/${S.cur}/guess`, { runId: r.id }, 'POST').catch(() => {
+    if (guessed === r.id) guessed = '';
+  });
 }
 function acceptSuggestion() {
   const sug = currentSuggestion();
@@ -4022,10 +4024,11 @@ $('stop-all').onclick = async () => {
 };
 window.addEventListener('focus', markSeen);
 document.addEventListener('visibilitychange', markSeen);
+document.addEventListener('visibilitychange', () => { if (!document.hidden) askGuess() });
 const devices = desktop.embedded ? null : devicesUi({ api, el });
 const machines = desktop.embedded ? null : hostsUi({ api, el, $ });
 const { openRoles, openAgents, refreshAgents, reload: reloadSettings, optionsChanged, save: saveSetting, open: openSettingsPage, place: settingsPlace, restore: restoreSettings } = initSettings(api, $, el, () => {
-  renderSuggestion();
+  renderSuggestion(); askGuess();
   if (S.newChat) { S.newProvider = curProvider(); renderNewChat() }
   if (draftKey()) { renderModels(); renderRunControls(); autoGrow() }
   if ($('branch').open && !branch.saving) {

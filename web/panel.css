@@ -46,7 +46,11 @@ body:has(#panel:not([inert])) #main,#main:has(#panel-toggle:not([hidden])){trans
 #panel .product-preview .panel-strip button:not(.ico){max-width:min(14em,50cqi);white-space:nowrap}
 #panel .product-area{overflow:auto}
 #panel .product-area>.widget{margin:0}
-#panel .product-area .widget iframe{min-height:40px}
+#panel .product-area .widget iframe{min-height:40px;background:transparent}
+#panel .product-preview .panel-strip button[data-icon=close]{max-width:none;min-width:28px;min-height:28px}
+@media(pointer:coarse){
+ #panel .product-preview .panel-strip button[data-icon=close]{min-width:40px;min-height:40px}
+}
 #panel .product-area>.panel-bar input{min-width:0;flex:1}
 #panel .product-help{border:0;color:var(--mu);font-size:.88em;text-align:left}
 @container(max-width:650px){
