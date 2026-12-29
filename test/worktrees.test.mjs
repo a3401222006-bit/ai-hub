@@ -6,7 +6,7 @@ import {execFileSync} from 'node:child_process'
 import {Worktrees} from '../server/worktrees.mjs'
 import {Chat} from '../server/chat.mjs'
 import {open,uid} from '../server/db.mjs'
-import {makeEnv} from './helper.mjs'
+import {makeEnv,waitUntil} from './helper.mjs'
 import {folderKey} from '../server/snapshot.mjs'
 
 const run=(cwd,...args)=>execFileSync('git',['-c','user.name=test','-c','user.email=test@example.org','-c','core.hooksPath='+path.join(cwd,'no-hooks'),...args],{cwd,stdio:'pipe',encoding:'utf8'}).trim()
@@ -69,6 +69,9 @@ test('单独开一份、清理保护和恢复',async t=>{
   fs.mkdirSync(path.join(nested,'.git'),{recursive:true})
   assert.equal((await trees.check(extra)).reasons[0].code,'submodule')
   fs.rmSync(nested,{recursive:true})
+  git('init','--bare',path.join(extra.path,'node_modules','bare'))
+  assert.equal((await trees.check(extra)).reasons[0].code,'submodule')
+  fs.rmSync(path.join(extra.path,'node_modules','bare'),{recursive:true})
   await assert.rejects(trees.remove(extra)) // 确认时没列出缓存
   assert.ok(fs.existsSync(extra.path))
   await trees.remove({...extra,caches:['node_modules']})
@@ -157,6 +160,22 @@ test('单独开一份、清理保护和恢复',async t=>{
   new Worktrees({home})
   assert.ok(fs.existsSync(both))
   trees.save({checking:[]})
+  // 删到一半被关掉：不放回残缺的，下次启动接着删完，分支还在
+  const half=await trees.create(root),part=half.path+'.checking-2'
+  fs.renameSync(half.path,part)
+  fs.unlinkSync(path.join(part,'.git'))
+  trees.save({checking:[{from:half.path,to:part,root}]})
+  const later=new Worktrees({home})
+  await waitUntil(async()=>!later.data.checking.length,{label:'接着删完'})
+  assert.ok(!fs.existsSync(part)&&!fs.existsSync(half.path))
+  await trees.remove({...half,path:null,fresh:true})
+  // 动手前登记写不进去，要放回原处
+  const safe=await trees.create(root),save=trees.save
+  trees.save=function(x){if(x.trees)throw Error('disk');save.call(this,x)}
+  await assert.rejects(trees.remove({...safe,fresh:true}),/disk/)
+  delete trees.save
+  assert.ok(fs.existsSync(path.join(safe.path,'sub','f')))
+  assert.deepEqual(trees.data.checking,[])
   // 登记坏了：当空的，留底
   const book=path.join(home,'worktrees.json'),good=fs.readFileSync(book)
   fs.writeFileSync(book,'{')

@@ -28,7 +28,7 @@ function registry(home){
     const data=JSON.parse(text)
     if(data.version!==1||!data.trees.every(t=>path.isAbsolute(t.path)&&path.isAbsolute(t.root)&&typeof t.branch==='string'&&typeof t.byApp==='boolean'&&Number.isFinite(t.createdAt))||
       !data.removed.every(r=>path.isAbsolute(r.root)&&typeof r.id==='string'&&typeof r.branch==='string'&&hash(r.head)&&Number.isFinite(r.at))||
-      !data.checking.every(c=>path.isAbsolute(c.from)&&c.to.startsWith(c.from+'.checking-')&&path.dirname(c.to)===path.dirname(c.from)))throw Error()
+      !data.checking.every(c=>path.isAbsolute(c.from)&&c.to.startsWith(c.from+'.checking-')&&path.dirname(c.to)===path.dirname(c.from)&&(c.root===undefined||path.isAbsolute(c.root))))throw Error()
     cache.set(file,{time,data})
     return data
   }catch{
@@ -107,10 +107,12 @@ async function files(p,dir,result,block){
     if(!ok)bad.push(f)
   }
   async function walk(d,cached){
-    for(const item of await fs.promises.readdir(path.join(p,d),{withFileTypes:true})){
+    const items=await fs.promises.readdir(path.join(p,d),{withFileTypes:true}),names=new Set(items.map(x=>x.name.toLowerCase()))
+    if(['head','objects','refs'].every(x=>names.has(x)))block('submodule') // 没有 .git 的裸仓库，里面可能有只此一份的提交
+    for(const item of items){
       const name=d?d+'/'+item.name:item.name
       if(name==='.git')continue
-      if(item.name==='.git')block('submodule')
+      if(item.name.toLowerCase()==='.git')block('submodule')
       else if(item.isSymbolicLink()){if(!cached)links.push(name)}
       else if(item.isDirectory())await walk(name,cached||allowed.has(name))
     }
@@ -130,7 +132,8 @@ export class Worktrees{
     this.queues=new Map()
     this.cleaning=new Set()
     try{ // 不能因为登记读不了、改不回来就让总管起不来
-      for(const c of this.data.checking)try{this.recover(c)}catch(e){console.error('单独开的那份没能改回原名：'+c.to+' '+(e.code??''))}
+      for(const c of this.data.checking)if(c.root)this.finish(c).catch(()=>{}) // 已经确认过、删到一半的，接着删完
+      else try{this.recover(c)}catch(e){console.error('单独开的那份没能改回原名：'+c.to+' '+(e.code??''))}
     }catch(e){console.error('单独开的那份没能改回原名：'+(e.code??''))}
   }
   get data(){return registry(this.home)}
@@ -148,6 +151,12 @@ export class Worktrees{
       if(exists(from))throw failure('没能改回原来的名字，文件都在：'+to)
       try{fs.renameSync(to,from)}catch{throw failure('没能改回原来的名字，文件都在：'+to)}
     }
+    this.save({checking:this.data.checking.filter(c=>c.to!==to)})
+  }
+  // 记了 root 的是已经查过、正在删的：只剩一部分，不能再改回原名
+  async finish({from,to,root}){
+    await fs.promises.rm(to,{recursive:true,force:true,maxRetries:3})
+    if(!exists(from)&&(await list(root)).some(t=>key(t.path)===key(from)))await git(root,'worktree','remove',from) // 文件夹已经不在，只去掉 git 的登记
     this.save({checking:this.data.checking.filter(c=>c.to!==to)})
   }
   treeOf(cwd){return treeOf(this.home,cwd)}
@@ -195,10 +204,11 @@ export class Worktrees{
       return seen.get(cwd)
     }
     const rows=c.db.prepare('SELECT thread_id,provider,native_id,cwd FROM natives WHERE cwd IS NOT NULL').all().filter(n=>here(n.cwd))
-    const ids=new Set(rows.map(n=>n.thread_id))
+    const ids=new Set(rows.map(n=>n.thread_id)),now=board(c.db,c)
     if([...c.active.values()].some(r=>here(r.o.cwd))||
       [...ids].some(id=>c.reviews.jobs.has(id)||c.reviews.waiting.has(id))||
-      board(c.db,c).running.some(r=>(r.members??[r.threadId]).some(id=>ids.has(id))))block('running')
+      now.running.some(r=>(r.members??[r.threadId]).some(id=>ids.has(id)))||
+      now.waiting.some(r=>r.outside&&ids.has(r.threadId)))block('running')
     if(c.db.prepare('SELECT cwd FROM schedules').all().some(r=>here(r.cwd)))block('schedule')
     return rows
   }
@@ -283,9 +293,9 @@ export class Worktrees{
         const rows=this.users(p,code=>{throw failure(reason[code])})
         await Promise.allSettled(rows.map(n=>(this.chat.runners[n.provider]??this.chat.byProvider?.get(n.provider))?.release?.({nativeId:n.native_id,cwd:n.cwd})))
       }
+      if(p)for(const c of this.data.checking.filter(c=>!c.root&&key(c.from)===key(p)))this.recover(c)
       let last=await verify()
       if(p){
-        for(const c of this.data.checking.filter(c=>key(c.from)===key(p)))this.recover(c)
         // 整个挪到只有这里知道的名字再查一遍：查完到删完之间，别人按原路径写不进来
         const moved={from:p,to:p+'.checking-'+randomUUID()}
         this.save({checking:[...this.data.checking,moved]})
@@ -297,18 +307,17 @@ export class Worktrees{
         try{
           last=await verify(moved.to)
           this.users(p,code=>{throw failure(reason[code])},held)
+          if(await status(moved.to))throw failure(reason.dirty) // 上面走遍缓存要一会儿，最后再看一眼
+          // 先登记再动手，中途断了也认得回原项目
+          const known=this.data.trees.some(same)
+          this.save({checking:this.data.checking.map(c=>c.to===moved.to?{...c,root}:c),trees:[...!known?[{path:p,root,branch,createdAt:entry.at,byApp:false,goneAt:entry.at}]:[],...this.data.trees.map(t=>same(t)?{...t,goneAt:entry.at}:t)]})
         }catch(e){
           this.recover(moved)
           throw e
         }
-        // 先登记再动手，中途断了也认得回原项目
-        const known=this.data.trees.some(same)
-        this.save({trees:[...!known?[{path:p,root,branch,createdAt:entry.at,byApp:false,goneAt:entry.at}]:[],...this.data.trees.map(t=>same(t)?{...t,goneAt:entry.at}:t)]})
         // 不让 git 删：里面有目录联接时它会留下半个文件夹还报成功；node 只断开联接，不碰外面
-        try{await fs.promises.rm(moved.to,{recursive:true,force:true,maxRetries:3})}
-        catch{throw failure('没删干净，分支还在，剩下的文件在：'+moved.to)}
-        await git(root,'worktree','remove',p) // 文件夹已经不在，只去掉 git 的登记
-        this.save({checking:this.data.checking.filter(c=>c.to!==moved.to)})
+        try{await this.finish({...moved,root})}
+        catch{throw failure('没删干净，分支还在，下次启动会接着删，剩下的文件在：'+moved.to)}
       }
       if((await list(root)).some(t=>t.branch===branch))throw failure(reason.in_use)
       if(!fresh)this.save({removed:[entry,...this.data.removed]})

@@ -2237,9 +2237,9 @@
  "分支或文件夹变了，请重新确认。": "La rama o la carpeta cambió. Vuelve a confirmarlo.",
  "没法确认仓库状态，请稍后再试。": "No se pudo comprobar el estado del repositorio. Inténtalo más tarde.",
  "请选择已有存档的项目文件夹。": "Elige una carpeta de proyecto que ya tenga confirmaciones.",
- "没删干净，分支还在，剩下的文件在：{0}": "No se eliminó por completo; la rama sigue ahí y los archivos restantes están en: {0}",
  "找不到这条分支。": "No se encontró esta rama.",
  "没能单独开一份，请检查文件夹和分支。": "No se pudo crear una copia aparte. Revisa la carpeta y la rama.",
  "没找到可用的名字。": "No se encontró un nombre disponible.",
- "没能改回原来的名字，文件都在：{0}": "No se pudo recuperar el nombre original de la carpeta. Todos los archivos están en: {0}"
+ "没能改回原来的名字，文件都在：{0}": "No se pudo recuperar el nombre original de la carpeta. Todos los archivos están en: {0}",
+ "没删干净，分支还在，下次启动会接着删，剩下的文件在：{0}": "No se eliminó por completo. La rama sigue ahí y la eliminación continuará en el próximo inicio. Archivos restantes en: {0}"
 }

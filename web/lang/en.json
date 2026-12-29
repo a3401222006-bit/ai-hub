@@ -2223,9 +2223,9 @@
  "分支或文件夹变了，请重新确认。": "The branch or folder changed. Please confirm again.",
  "没法确认仓库状态，请稍后再试。": "Couldn't verify repository status. Try again later.",
  "请选择已有存档的项目文件夹。": "Choose a project folder with existing commits.",
- "没删干净，分支还在，剩下的文件在：{0}": "Couldn't delete everything; the branch is still there. Remaining files are at: {0}",
  "找不到这条分支。": "Branch not found.",
  "没能单独开一份，请检查文件夹和分支。": "Couldn't create a separate copy. Check the folder and branch.",
  "没找到可用的名字。": "Couldn't find an available name.",
- "没能改回原来的名字，文件都在：{0}": "Couldn't restore the original folder name. All files are at: {0}"
+ "没能改回原来的名字，文件都在：{0}": "Couldn't restore the original folder name. All files are at: {0}",
+ "没删干净，分支还在，下次启动会接着删，剩下的文件在：{0}": "Couldn't delete everything. The branch is still there, and deletion resumes at the next start. Remaining files are at: {0}"
 }

@@ -214,7 +214,8 @@ export class Chat{
   available(cwd){
     if(this.trees?.treeOf(cwd)?.gone)throw new HubError(409,'tree_gone','这个会话单独开的那份已经清掉了，可以在原项目里另开会话接着聊。')
     if(!cwd||!this.trees?.cleaning.size)return
-    const k=folderKey(cwd)
+    let k
+    try{k=folderKey(cwd)}catch{return} // 文件夹不在，由后面的检查去说
     for(const p of this.trees.cleaning)if(inside(p,k)||inside(k,p))throw new HubError(409,'folder_busy','正在清理这个文件夹。')
   }
   dir(cwd){

@@ -670,7 +670,7 @@ nextAt 四种规则（跨月、跨年、周几、夏令时两头；用注入的�
 4. `main` 主文件夹或主线分支；`locked` 被 `git worktree lock`；`submodule` 有子模块；`link` 缓存文件夹以外有符号链接或目录联接；`missing` 文件夹不见了。
 5. `ignored` 被 git 忽略的文件：名单内的缓存（node_modules、.venv、__pycache__、.pytest_cache、.mypy_cache、.ruff_cache、.next、.nuxt、.turbo、.parcel-cache、.gradle，必须是真文件夹不是链接，里面没有存了档的文件和别的 git 仓库；Thumbs.db、.DS_Store）可以一起删，列在 caches；其余一律挡住，files 列出前 20 个名字。
 - remove 的顺序：同一仓库排队 → 占住文件夹（新会话、对比、定时任务这时都进不来）→ 放开这个文件夹里会话占着的常驻进程（同撤回）→ check，并且 head、文件夹、缓存都和用户确认时的一样（多出一样就不删）→ 整个文件夹改成 `<原名>.checking-<uuid>`，改不动就是有程序占着（`in_use`），原样不动 → 在新位置再 check 一遍，不过就改回来 → 登记 goneAt → 用 `fs.rm` 删掉它（有目录联接时 git 会留下半个文件夹还报成功，`fs.rm` 只断开联接）→ `git worktree remove` 去掉登记（文件夹已经不在）→ 登记 removed → `git update-ref --stdin` 一次核对主线和分支都没动过，再删分支。
-- 改名前把 from、to 加进 `checking`（几个仓库可以同时清，各记各的）；启动时发现 from 不在、to 在，就改回来。
+- 改名前把 from、to 加进 `checking`（几个仓库可以同时清，各记各的）；启动时发现 from 不在、to 在，就改回来。复查通过、开始删时给这条记上 root：从这时起只剩一部分，启动时不改回，接着删完。
 - 只有分支、没有文件夹的，只做 1–4 里适用的几条，再确认没有别的工作树正用着它。
 - 不带 `--force`、不用 `git branch -D/-d`、不用全局 `git worktree prune`、不碰远端。
 - `restore(id)`：`git update-ref refs/heads/<分支> <head> 0000…`（已有同名就报错不盖）。

@@ -2193,9 +2193,9 @@
  "分支或文件夹变了，请重新确认。": "Zweig oder Ordner haben sich geändert. Bitte erneut bestätigen.",
  "没法确认仓库状态，请稍后再试。": "Repository-Status konnte nicht geprüft werden. Versuche es später erneut.",
  "请选择已有存档的项目文件夹。": "Bitte wähle einen Projektordner mit vorhandenen Commits.",
- "没删干净，分支还在，剩下的文件在：{0}": "Nicht vollständig gelöscht, der Zweig ist noch da. Übrige Dateien liegen hier: {0}",
  "找不到这条分支。": "Dieser Zweig wurde nicht gefunden.",
  "没能单独开一份，请检查文件夹和分支。": "Eigene Kopie konnte nicht erstellt werden. Prüfe Ordner und Zweig.",
  "没找到可用的名字。": "Kein verfügbarer Name gefunden.",
- "没能改回原来的名字，文件都在：{0}": "Der ursprüngliche Ordnername konnte nicht wiederhergestellt werden. Alle Dateien liegen hier: {0}"
+ "没能改回原来的名字，文件都在：{0}": "Der ursprüngliche Ordnername konnte nicht wiederhergestellt werden. Alle Dateien liegen hier: {0}",
+ "没删干净，分支还在，下次启动会接着删，剩下的文件在：{0}": "Nicht vollständig gelöscht. Der Zweig ist noch da; beim nächsten Start wird weiter gelöscht. Übrige Dateien liegen hier: {0}"
 }

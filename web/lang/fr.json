@@ -2231,9 +2231,9 @@
  "分支或文件夹变了，请重新确认。": "La branche ou le dossier a changé. Veuillez confirmer à nouveau.",
  "没法确认仓库状态，请稍后再试。": "Impossible de vérifier l'état du dépôt. Réessayez plus tard.",
  "请选择已有存档的项目文件夹。": "Veuillez choisir un dossier de projet contenant déjà des validations.",
- "没删干净，分支还在，剩下的文件在：{0}": "Suppression incomplète, la branche est toujours là. Les fichiers restants se trouvent ici : {0}",
  "找不到这条分支。": "Branche introuvable.",
  "没能单独开一份，请检查文件夹和分支。": "Impossible de créer une copie séparée. Vérifiez le dossier et la branche.",
  "没找到可用的名字。": "Aucun nom disponible trouvé.",
- "没能改回原来的名字，文件都在：{0}": "Impossible de rétablir le nom d'origine du dossier. Tous les fichiers se trouvent ici : {0}"
+ "没能改回原来的名字，文件都在：{0}": "Impossible de rétablir le nom d'origine du dossier. Tous les fichiers se trouvent ici : {0}",
+ "没删干净，分支还在，下次启动会接着删，剩下的文件在：{0}": "Suppression incomplète. La branche est toujours là et la suppression reprendra au prochain démarrage. Fichiers restants : {0}"
 }

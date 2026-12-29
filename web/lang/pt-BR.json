@@ -2246,9 +2246,9 @@
  "分支或文件夹变了，请重新确认。": "O ramo ou a pasta mudou. Confirme novamente.",
  "没法确认仓库状态，请稍后再试。": "Não foi possível verificar o estado do repositório. Tente novamente mais tarde.",
  "请选择已有存档的项目文件夹。": "Escolha uma pasta de projeto que já tenha confirmações.",
- "没删干净，分支还在，剩下的文件在：{0}": "Não foi possível excluir tudo; o ramo continua lá e os arquivos restantes estão em: {0}",
  "找不到这条分支。": "Este ramo não foi encontrado.",
  "没能单独开一份，请检查文件夹和分支。": "Não foi possível criar uma cópia separada. Verifique a pasta e o ramo.",
  "没找到可用的名字。": "Nenhum nome disponível encontrado.",
- "没能改回原来的名字，文件都在：{0}": "Não foi possível restaurar o nome original da pasta. Todos os arquivos estão em: {0}"
+ "没能改回原来的名字，文件都在：{0}": "Não foi possível restaurar o nome original da pasta. Todos os arquivos estão em: {0}",
+ "没删干净，分支还在，下次启动会接着删，剩下的文件在：{0}": "Não foi possível excluir tudo. O ramo continua lá e a exclusão será retomada na próxima inicialização. Arquivos restantes em: {0}"
 }
