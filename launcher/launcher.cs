@@ -48,39 +48,6 @@ static class Native {
   public static void Round(IntPtr h) { Set(h, 33, 2); }
 }
 
-// 界面语言：和网页用同一份设置、同一份词表，没有译文就显示中文
-static class L {
-  static Dictionary<string, object> dict = new Dictionary<string, object>();
-  static string root, home;
-  public static void Load(string r, string h) { root = r; home = h; Load(); }
-  public static void Load() {
-    dict = new Dictionary<string, object>();
-    try {
-      string code = "auto", file = Path.Combine(home, "settings.json"); object v;
-      if (File.Exists(file) && Read(file).TryGetValue("language", out v)) code = v as string ?? code;
-      if (code == "auto") code = Pick(System.Globalization.CultureInfo.CurrentUICulture.Name);
-      if (code != "zh-CN") dict = Read(Path.Combine(root, "web", "lang", Path.GetFileName(code) + ".json"));
-    } catch { }
-  }
-  static Dictionary<string, object> Read(string f) { return new JavaScriptSerializer { MaxJsonLength = int.MaxValue }.Deserialize<Dictionary<string, object>>(File.ReadAllText(f, Encoding.UTF8)); }
-  // 和 web/i18n.js 的 pick 一致
-  static string Pick(string c) {
-    if (System.Text.RegularExpressions.Regex.IsMatch(c, "^zh-(tw|hk|mo|hant)", System.Text.RegularExpressions.RegexOptions.IgnoreCase)) return "zh-TW";
-    string two = c.Split('-')[0].ToLowerInvariant();
-    return two == "zh" ? "zh-CN" : two == "pt" ? "pt-BR" : Array.IndexOf(new[] { "ja", "ko", "es", "fr", "de", "ru" }, two) >= 0 ? two : "en";
-  }
-  public static string T(string key, params object[] args) {
-    object v; string s = null;
-    if (dict.TryGetValue(key, out v)) {
-      var forms = v as Dictionary<string, object>; object one;
-      if (forms != null) s = (args.Length > 0 && args[0] is int && (int)args[0] == 1 && forms.TryGetValue("one", out one) ? one : forms["other"]) as string;
-      else s = v as string;
-    }
-    s = s ?? key;
-    return System.Text.RegularExpressions.Regex.Replace(s, "\\{(\\d)\\}", m => { int i = m.Groups[1].Value[0] - '0'; return i < args.Length ? Convert.ToString(args[i]) : ""; });
-  }
-}
-
 class Backend {
   readonly string url, root, log, key;
   public Backend(string url, string root, string home) { this.url = url; key = Path.Combine(home, "shell.key"); this.root = root; log = Path.Combine(home, "server.log"); }
@@ -127,7 +94,7 @@ class Backend {
 
 // 记在 ~/.ai-hub/shell.json：窗口位置、标题栏颜色、关窗口怎么办
 class Prefs {
-  public int X, Y, W = 1280, H = 860; public bool Placed, Max, CloseExits, Hinted, Moved; public double Zoom = 1; public string Bg = "#1f1e1d";
+  public int X, Y, W = 1280, H = 860; public bool Placed, Max, CloseExits, Hinted, Moved, Drops; public double Zoom = 1; public string Bg = "#1f1e1d";
   static readonly JavaScriptSerializer json = new JavaScriptSerializer();
   static string At(string home) { return Path.Combine(home, "shell.json"); }
   public static Prefs Load(string home) { try { return json.Deserialize<Prefs>(File.ReadAllText(At(home))) ?? new Prefs(); } catch { return new Prefs(); } }
@@ -164,7 +131,7 @@ class Shell : Form {
   readonly System.Windows.Forms.Timer watch = new System.Windows.Forms.Timer();
   readonly Queue<DateTime> crashes = new Queue<DateTime>();
   WebView2 web; CoreWebView2Environment env; CoreWebView2Notification last; Label note; Action afterTip;
-  bool quitting, startHidden, picking, checking, ready; int misses, revived; ToolStripMenuItem state, auto, closeExits;
+  bool quitting, startHidden, picking, checking, ready; int misses, revived; ToolStripMenuItem state, auto, closeExits, dropsItem;
 
   public Shell(string url, string home, string root, bool hidden) {
     this.url = url; this.home = home; this.root = root; startHidden = hidden;
@@ -210,7 +177,7 @@ class Shell : Form {
       if (await Task.WhenAny(server, Task.Delay(1500)) != server) note.Text = L.T("正在准备…");
       await server;
       web.CoreWebView2.Navigate(url);
-      misses = 0; watch.Start();
+      misses = 0; watch.Start(); up = true; Drops();
     } catch (Exception e) {
       note.Text = L.T("{0}\n\n日志在 {1}\n点这里再试一次", e.Message, back.Log);
       note.Cursor = Cursors.Hand; note.Click -= Again; note.Click += Again;
@@ -315,10 +282,11 @@ class Shell : Form {
       case "prefs":
         object v; if (m.TryGetValue("autostart", out v) && v is bool) AutoStart((bool)v);
         if (m.TryGetValue("closeExits", out v) && v is bool) { prefs.CloseExits = (bool)v; prefs.Save(home); }
+        if (m.TryGetValue("drops", out v) && v is bool) SetDrops((bool)v);
         Tell(); break;
     }
   }
-  void Tell() { Say(new { @event = "prefs", autostart = AutoStarts(), closeExits = prefs.CloseExits }); }
+  void Tell() { Say(new { @event = "prefs", autostart = AutoStarts(), closeExits = prefs.CloseExits, drops = prefs.Drops }); }
   void Theme(string bg) {
     if (!System.Text.RegularExpressions.Regex.IsMatch(bg, "^#[0-9a-fA-F]{6}$")) return;
     prefs.Bg = bg; BackColor = Back(); if (web != null) web.DefaultBackgroundColor = BackColor; Native.Paint(Handle, BackColor); menu.Renderer = new MenuLook(BackColor); prefs.Save(home);
@@ -338,6 +306,30 @@ class Shell : Form {
       try { Process.Start(new ProcessStartInfo(t[0], t[1]) { WorkingDirectory = cwd, UseShellExecute = true }); return; } catch { }
   }
 
+  /* ---- 桌面水滴：单独一个进程，崩了不影响窗口；跟着窗口一起开关 ---- */
+  Process drops; EventWaitHandle dropsStop; bool up; readonly Queue<DateTime> falls = new Queue<DateTime>();
+  void SetDrops(bool on) { prefs.Drops = on; prefs.Save(home); falls.Clear(); Drops(); }
+  void Drops() {
+    if (quitting || !prefs.Drops) { if (dropsStop != null) { dropsStop.Set(); dropsStop.Dispose(); dropsStop = null; } drops = null; return; }
+    string exe = Path.Combine(root, "launcher", "drops.exe");
+    if (!up || drops != null || !File.Exists(exe)) return;
+    string stop = "Local\\AIHubDrops." + Guid.NewGuid().ToString("N");
+    dropsStop = new EventWaitHandle(false, EventResetMode.ManualReset, stop);
+    var p = new Process { EnableRaisingEvents = true, StartInfo = new ProcessStartInfo(exe, "--url " + url + " --home \"" + home.TrimEnd('\\') + "\" --parent " + Process.GetCurrentProcess().Id + " --stop " + stop) { UseShellExecute = false, WorkingDirectory = root } };
+    p.Exited += delegate { try { BeginInvoke((Action)delegate { DropsGone(p); }); } catch (InvalidOperationException) { } };
+    drops = p;
+    try { p.Start(); } catch (System.ComponentModel.Win32Exception) { drops = null; }
+  }
+  // 退出码 5 = 在水滴自己的菜单里关的；别的都算意外，两秒后重开，十分钟内最多三次
+  async void DropsGone(Process p) {
+    if (drops != p) return;
+    drops = null; if (dropsStop != null) { dropsStop.Dispose(); dropsStop = null; }
+    if (p.ExitCode == 5) { SetDrops(false); Tell(); return; }
+    while (falls.Count > 0 && DateTime.Now - falls.Peek() > TimeSpan.FromMinutes(10)) falls.Dequeue();
+    if (falls.Count >= 3) return;
+    falls.Enqueue(DateTime.Now); await Task.Delay(2000); if (!IsDisposed) Drops();
+  }
+
   /* ---- 托盘 ---- */
   void BuildTray() {
     tray.Icon = Icon == null ? SystemIcons.Application : new Icon(Icon, SystemInformation.SmallIconSize); tray.Text = Text;
@@ -347,10 +339,11 @@ class Shell : Form {
     menu.Items.Add(new ToolStripSeparator());
     auto = Item("开机时自动开（先藏在这里）", delegate { AutoStart(!AutoStarts()); Tell(); });
     closeExits = Item("点关闭就退出窗口", delegate { prefs.CloseExits = !prefs.CloseExits; prefs.Save(home); Tell(); });
+    dropsItem = Item("桌面水滴", delegate { SetDrops(!prefs.Drops); Tell(); });
     Item("重新载入界面", delegate { if (web != null && web.CoreWebView2 != null) web.CoreWebView2.Reload(); });
     menu.Items.Add(new ToolStripSeparator());
     Item("全部退出", delegate { Quit(); });
-    menu.Opening += (o, e) => { L.Load(); foreach (ToolStripItem i in menu.Items) if (i.Tag != null) i.Text = L.T((string)i.Tag); auto.Checked = AutoStarts(); closeExits.Checked = prefs.CloseExits; Native.Round(menu.Handle); Count(); };
+    menu.Opening += (o, e) => { L.Load(); foreach (ToolStripItem i in menu.Items) if (i.Tag != null) i.Text = L.T((string)i.Tag); auto.Checked = AutoStarts(); closeExits.Checked = prefs.CloseExits; dropsItem.Checked = prefs.Drops; Native.Round(menu.Handle); Count(); };
     tray.ContextMenuStrip = menu; tray.MouseClick += (o, e) => { if (e.Button == MouseButtons.Left) Up(); };
     tray.BalloonTipClicked += delegate { Up(); if (afterTip != null) afterTip(); afterTip = null; };
     tray.Visible = true;
@@ -380,7 +373,7 @@ class Shell : Form {
       if (!prefs.Hinted) { prefs.Hinted = true; prefs.Save(home); Tip(L.T("AI 总管收到托盘里了"), L.T("活和定时照常跑。右键这个图标可以改，或者全部退出。"), null); }
       return;
     }
-    tray.Visible = false; SystemEvents.PowerModeChanged -= Power; base.OnFormClosing(e);
+    quitting = true; Drops(); tray.Visible = false; SystemEvents.PowerModeChanged -= Power; base.OnFormClosing(e);
   }
   // 连后台一起停；有活在干先问
   async void Quit() {
@@ -388,7 +381,7 @@ class Shell : Form {
     int n = await Task.Run((Func<int>)back.Busy);
     if (n < 0 && !await Task.Run((Func<bool>)back.Taken)) n = 0; // 后台本来就没开
     if (n != 0) { Up(); if (MessageBox.Show(this, (n > 0 ? L.T("还有 {0} 件活在干，退出会让它们停下。", n) : L.T("问不到后台在忙什么，可能有活在干，退出会让它停下。")) + "\n" + L.T("定时任务也要等下次打开才会跑。"), L.T("全部退出？"), MessageBoxButtons.OKCancel, MessageBoxIcon.Warning, MessageBoxDefaultButton.Button2) != DialogResult.OK) return; }
-    if (quitting) return; watch.Stop(); quitting = true; Hide();
+    if (quitting) return; watch.Stop(); quitting = true; Drops(); Hide();
     while (checking) await Task.Delay(100); // 看护正拉到一半的话等它完，免得刚关又起来
     bool still = await Task.Run((Func<bool>)delegate {
       bool told = false;
@@ -400,7 +393,7 @@ class Shell : Form {
     });
     if (still) {
       Up();
-      if (MessageBox.Show(this, L.T("后台没停下来，正在干的活和定时任务可能还在跑。\n\n点「重试」回到窗口，过一会儿再退；点「取消」只关掉窗口。"), L.T("AI 总管"), MessageBoxButtons.RetryCancel, MessageBoxIcon.Warning) == DialogResult.Retry) { quitting = false; watch.Start(); return; }
+      if (MessageBox.Show(this, L.T("后台没停下来，正在干的活和定时任务可能还在跑。\n\n点「重试」回到窗口，过一会儿再退；点「取消」只关掉窗口。"), L.T("AI 总管"), MessageBoxButtons.RetryCancel, MessageBoxIcon.Warning) == DialogResult.Retry) { quitting = false; watch.Start(); Drops(); return; }
     }
     Close();
   }

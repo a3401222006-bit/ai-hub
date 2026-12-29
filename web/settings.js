@@ -413,11 +413,12 @@ export function initSettings(api, $, el, changed, show, providers, openMemory, s
   const shortcuts = el('div', 'preference');
   shortcuts.append(keys);
   chat.append(shortcuts);
-  // 自己的窗口才有的两项；存在这台电脑上，不跟别的设置一起
+  // 自己的窗口才有的几项；存在这台电脑上，不跟别的设置一起
   if (inApp) {
     const app = section(t('软件'));
     for (const [key, title, note] of [['autostart', t('开机时自动开'), t('开机后先藏在右下角托盘里，定时任务就不会漏跑。')],
-      ['closeExits', t('点关闭就关掉窗口'), t('不留托盘图标。正在干的活和定时任务照常跑。')]]) {
+      ['closeExits', t('点关闭就关掉窗口'), t('不留托盘图标。正在干的活和定时任务照常跑。')],
+      ['drops', t('桌面水滴'), t('屏幕上放几颗小球，看得到谁在干活、额度剩多少，点一下能直接说一句。')]]) {
       const row = el('div', 'preference'), copy = el('div'), right = el('div', 'choice'), sw = el('input');
       row.dataset.title = title;
       copy.append(el('strong', '', title), el('div', 'explain', note));

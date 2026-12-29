@@ -194,9 +194,13 @@ else if (cmd === 'list') {
     } else if (han.test(m[0])) add('html',m[0].trim(),'web/index.html:' + html.slice(0,m.index + m[0].search(/\S/)).split('\n').length)
   }
   for (const key of IN_SQL) add('server',key,'server')
-  fs.readFileSync('launcher/launcher.cs','utf8').split('\n').forEach((l,i) => {
-    for (const m of l.matchAll(/\b(?:L\.T|Item)\("((?:[^"\\]|\\.)*)"/g)) if (han.test(m[1])) add('shell',JSON.parse('"' + m[1] + '"'),'launcher/launcher.cs:' + (i+1))
+  for (const f of ['launcher','overlay','card']) fs.readFileSync('launcher/' + f + '.cs','utf8').split('\n').forEach((l,i) => {
+    // L.T("…")、Item("…")、Item(menu,"…")，和水滴菜单里先选好再翻的 label
+    for (const m of l.matchAll(/\b(?:L\.T|Item)\((?:menu,)?"((?:[^"\\]|\\.)*)"/g)) if (han.test(m[1])) add('shell',JSON.parse('"' + m[1] + '"'),'launcher/' + f + '.cs:' + (i+1))
+    if (/string label=mode/.test(l)) for (const m of l.matchAll(/"([^"]*)"/g)) if (han.test(m[1])) add('shell',m[1],'launcher/' + f + '.cs:' + (i+1))
   })
+  // 小鱼的名字
+  for (const m of fs.readFileSync('launcher/fish.cs','utf8').matchAll(/"(\p{Script=Han}+)"/gu)) add('shell',m[1],'launcher/fish.cs')
   report.server = report.server.filter(r => !r.at.every(a => NOT_UI.test(a.split(':')[0])) && !NOT_UI_TEXT.test(r.key))
   report.web = report.web.filter(r => !ZH_ONLY.test(r.key))
   console.log(JSON.stringify(report))

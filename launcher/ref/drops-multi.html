@@ -1,0 +1,102 @@
+<!doctype html><html lang="zh"><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>多家相融演示</title><style>:root{--text-secondary:#a3a29c}body{margin:0;background:#262624;color:#eee;font:15px/1.6 system-ui,'Microsoft YaHei UI',sans-serif;display:grid;place-items:center;min-height:100vh}main{width:min(680px,94vw)}button{color:inherit;background:none;border:1px solid #5a5953;border-radius:8px;padding:6px 14px;font:inherit;cursor:pointer}button[aria-pressed=true]{background:#45443f}.sr-only{position:absolute;clip-path:inset(50%)}</style><main><h2 class="sr-only">四滴水的互相提问动画：两家、三家、四家围成一个水池，以及一家同时问两家</h2>
+<div style="background:#1f1f1d;border-radius:12px"><canvas id="c" role="img" aria-label="四滴水：Claude、GPT、Gemini、DeepSeek" style="width:100%;display:block;aspect-ratio:340/180"></canvas></div>
+<div id="bt" style="display:flex;gap:8px;flex-wrap:wrap;justify-content:center;margin-top:12px"></div>
+<p id="cap" aria-live="polite" aria-atomic="true" style="text-align:center;font-size:14px;color:var(--text-secondary);margin:8px 0 0"></p>
+<script>
+(()=>{
+const cv=document.getElementById('c'),G=cv.getContext('2d'),W=340,HH=180,N=24,R=26,Y=92,PI=Math.PI,rnd=(a,b)=>a+Math.random()*(b-a),clamp=(x,a,b)=>Math.max(a,Math.min(b,x)),ez=x=>x*x*(3-2*x);
+const mk=()=>document.createElement('canvas'),Mc=mk(),Wc=mk(),M=Mc.getContext('2d'),A=Wc.getContext('2d');
+const D=[['Claude',.53,[217,119,87],[60,42,35]],['GPT',.65,[111,191,159],[34,54,46]],['Gemini',.9,[120,170,248],[34,45,64]],['DeepSeek',.42,[176,146,240],[48,41,64]]].map(([n,q,c,k],i)=>({n,q,c,k,i,hx:50+80*i,hy:Y,x:50+80*i,y:Y,vx:0,vy:0,m2:0,v2:0,m3:0,v3:0,h:new Float32Array(N),v:new Float32Array(N),b:[],next:0,stir:0,talk:0,touch:0}));
+const rgb=(c,a=1)=>`rgba(${c.map(Math.round)},${a})`;
+let st='four',t=0,ph=0,joined=0,pool=0,flow=[],links=[],mem=[];
+const s=R*.92,LAY={two:{m:[0,1],p:[[-s,0],[s,0]],l:[[0,1]]},three:{m:[0,1,2],p:[[-s,s*.8],[0,-s*.8],[s,s*.8]],l:[[0,1],[1,2],[0,2]]},four:{m:[0,1,2,3],p:[[-s,s],[-s,-s],[s,-s],[s,s]],l:[[0,1],[1,2],[2,3],[3,0]]},hub:{m:[1,0,2],p:[[-s*1.55,s*.62],[0,-s*.62],[s*1.55,s*.62]],l:[[0,1],[1,2]],turn:[1,0,1,2]}};
+const own=d=>d.y+R-2*R*(.08+d.q*.84);
+const at=(d,x)=>{const i=clamp((x-d.x+R)/(2*R),0,.9999)*(N-1),a=i|0;return d.h[a]+(d.h[a+1]-d.h[a])*(i-a)};
+let lev=0;
+const glob=x=>{let w=1e-4,z=0;for(const d of mem){const k=Math.exp(-(((x-d.x)/(R*.7))**2))*Math.exp(-(((lev-d.y)/R)**2));w+=k;z+=k*at(d,x)}return lev+z/w};
+const surf=(d,x)=>{const e=mem.includes(d)?pool:0;return (own(d)+at(d,x))*(1-e)+(e?glob(x)*e:0)};
+const push=(d,x,p)=>{const i=(x-d.x+R)/(2*R)*(N-1);for(let j=0;j<N;j++)d.v[j]+=p*Math.exp(-((j-i)**2)/5)};
+function step(dt){
+ t+=dt;const L=LAY[st];
+ if(L){ph+=dt;const seq=L.turn||L.m.map((_,i)=>i),end=1+seq.length*1.9;
+  if(!joined&&ph>.4&&ph<1){joined=1;mem=L.m.map(i=>D[i]);links=L.l.map(([a,b])=>[mem[a],mem[b]]);mem.forEach(d=>d.touch=0)}
+  if(joined&&ph>end+.4){joined=0;mem.forEach(d=>{d.v2-=.9})}
+  if(ph>end+2.6)ph=0;
+  const k=joined&&ph>1?Math.floor((ph-1)/1.9):-1,who=k>=0&&k<seq.length?mem[seq[k]]:null;
+  D.forEach(d=>d.talk+=((d===who?1:0)-d.talk)*dt*3);
+  if(who&&pool>.6&&(ph-1)%1.9<1.35&&Math.random()<dt*(st==='hub'?9:11)){
+   let to=mem.filter(d=>d!==who&&(st!=='hub'||links.some(l=>l.includes(d)&&l.includes(who))));to=to[Math.random()*to.length|0];
+   flow.push({a:who,b:to,u:0,s:rnd(.55,.85),r:rnd(2.6,5.6),o:rnd(-7,7),p:rnd(0,6)})}
+ }else{joined=0;D.forEach(d=>d.talk+=-d.talk*dt*3)}
+ const cx=mem.length?mem.reduce((z,d)=>z+d.hx,0)/mem.length:0;
+ D.forEach(d=>{
+  const hop=st==='hub'&&d.i===0?R*1.15:0,j=joined?mem.indexOf(d):-1,busy=st==='work'?d.i===0:joined&&j>=0,tx=j<0?d.hx:cx+LAY[st].p[j][0],ty=j<0?d.hy:Y+LAY[st].p[j][1],K=joined?30:40,C=joined?8.2:9;
+  d.vx+=((tx-d.x)*K-d.vx*C)*dt;d.vy+=((ty-hop*clamp((Math.abs(tx-d.x)-4)/18,0,1)-d.y)*K*(hop?2:1)-d.vy*C*(hop?1.4:1))*dt;d.x+=d.vx*dt;d.y+=d.vy*dt;
+  d.stir+=((busy?1:0)-d.stir)*dt*2;
+  d.v2+=(-d.m2*190-d.v2*3.4)*dt;d.m2+=d.v2*dt;d.v3+=(-d.m3*420-d.v3*4.6)*dt;d.m3+=d.v3*dt;
+  let sum=0;for(let q=0;q<N;q++){const l=d.h[q?q-1:1],r=d.h[q<N-1?q+1:N-2],u=q/(N-1)-.5;d.v[q]+=((l+r-2*d.h[q])*800-d.h[q]*26-d.v[q]*2.6-u*d.vx*1.2+u*Math.sin(t*2.1+d.i*1.7)*(4+15*d.stir))*dt}
+  for(let q=0;q<N;q++){d.h[q]+=d.v[q]*dt;sum+=d.h[q]}sum/=N;for(let q=0;q<N;q++)d.h[q]-=sum;
+  d.next-=dt;const S0=surf(d,d.x);
+  if(d.stir>.3&&d.next<0){const x=d.x+rnd(-11,11),y=d.y+Math.sqrt(R*R-(x-d.x)**2)-3;
+   if(y-S0>10)for(let k=0,n=Math.random()<.3?3:1;k<n;k++)d.b.push({x:x+rnd(-3,3),y:y+k*4,r:.2,R:Math.random()<.18?rnd(2.6,3.8):rnd(.8,2.1),v:0,p:rnd(0,6),w:rnd(5,8),top:0});
+   d.next=rnd(.18,.8)*(st==='work'?1:1.9)}
+  for(const b of d.b){const top=surf(d,b.x)+b.r*.5;
+   if(!b.top){b.r+=(b.R-b.r)*dt*3.5;b.v+=((13+12*Math.sqrt(b.r))-b.v)*dt*2.6;b.y+=(d.vy-b.v)*dt;b.p+=b.w*dt;b.x+=(Math.cos(b.p)*b.r*2.4+d.vx)*dt;if(b.y<=top){b.top=1e-6;b.life=.06+b.R*.09;push(d,b.x,-b.R*3)}}
+   else{b.top+=dt;b.y=top;b.x+=d.vx*dt;if(b.top>b.life){b.dead=1;push(d,b.x,b.R*10)}}}
+  d.b=d.b.filter(b=>!b.dead);
+ });
+ for(const l of links){const [a,b]=l,q=Math.hypot(a.x-b.x,a.y-b.y);if(joined&&q<2.05*R&&!l.hit){l.hit=1;for(const d of l){d.v2+=.9;d.v3+=rnd(-.9,.9);push(d,(a.x+b.x)/2,-18)}}}
+ const near=joined&&links.length&&links.every(l=>l.hit);
+ pool+=((near?1:0)-pool)*dt*(near?4.5:5);
+ if(mem.length){const ys=mem.map(d=>d.y),lo=Math.max(...ys)+R,hi=Math.min(...ys)-R,avg=mem.reduce((z,d)=>z+d.q,0)/mem.length;lev=lo-(lo-hi)*(.08+avg*.84)}
+ if(!joined&&pool<.02){pool=0;const far=mem.every(d=>Math.hypot(d.x-d.hx,d.y-d.hy)<4);if(far){mem=[];links=[]}}
+ for(const f of flow)f.u+=f.s*dt;flow=flow.filter(f=>f.u<1&&joined);
+}
+function outline(d){const p=new Path2D();for(let i=0;i<=56;i++){const a=i/56*2*PI,r=R*(1+d.m2*Math.cos(2*a)+d.m3*Math.cos(3*a));p.lineTo(d.x+Math.cos(a)*r,d.y+Math.sin(a)*r)}p.closePath();return p}
+function neck(a,b){
+ const dx=b.x-a.x,dy=b.y-a.y,d=Math.hypot(dx,dy),r=R*.985;if(d>R*2.7||d<1)return null;
+ const an=Math.atan2(dy,dx),u=d<2*r?Math.acos(d/(2*r)):0,k=.5*(1-Math.max(0,(d-2*r)/(R*.72))**1.4),w=PI/2,q=u+(w-u)*k,h=Math.min(1.2,2*r&&(d-2*r*Math.cos(q))/(2*r))*Math.min(1,d/r)*r*.9;
+ const T=(x,y)=>[a.x+x*Math.cos(an)-y*Math.sin(an),a.y+x*Math.sin(an)+y*Math.cos(an)],s=Math.sin(q),c=Math.cos(q),x1=r*c,y1=r*s,x2=d-r*c,P=new Path2D();
+ P.moveTo(...T(x1,-y1));P.bezierCurveTo(...T(x1+s*h,-y1+c*h),...T(x2-s*h,-y1+c*h),...T(x2,-y1));P.lineTo(...T(x2,y1));P.bezierCurveTo(...T(x2-s*h,y1-c*h),...T(x1+s*h,y1-c*h),...T(x1,y1));P.closePath();return P}
+function below(g,f,x0,x1,lift){g.beginPath();g.moveTo(x0,HH+20);for(let i=0;i<=26;i++){const x=x0+(x1-x0)*i/26;g.lineTo(x,f(x)-lift)}g.lineTo(x1,HH+20);g.closePath();g.fill()}
+function paint(g,key,mm){ // 每家的颜色从自己那滴往外晕开；说话的那家晕得更远
+ g.globalCompositeOperation='source-atop';
+ for(const d of [...mm].sort((a,b)=>a.talk-b.talk)){const r=R*(1.5+1.5*d.talk),m=g.createRadialGradient(d.x,d.y,R*.35,d.x,d.y,r);m.addColorStop(0,rgb(d[key]));m.addColorStop(.42,rgb(d[key],.82));m.addColorStop(1,rgb(d[key],0));g.fillStyle=m;g.fillRect(0,0,W,HH)}
+}
+const avg=(mm,k)=>[0,1,2].map(i=>mm.reduce((z,d)=>z+d[k][i],0)/mm.length);
+function group(mm,ls){
+ const z=cv.width/W;for(const g of [M,A]){g.setTransform(1,0,0,1,0,0);g.globalCompositeOperation='source-over';g.clearRect(0,0,cv.width,cv.height);g.setTransform(z,0,0,z,0,0)}
+ const sh=mm.map(outline),nk=ls.map(l=>[neck(...l),l]).filter(x=>x[0]);let core=null;
+ if(mm.length>2&&ls.length>=mm.length&&nk.length===ls.length){core=new Path2D();const o=[...mm];o.forEach((d,i)=>i?core.lineTo(d.x,d.y):core.moveTo(d.x,d.y));core.closePath()}
+ M.fillStyle=rgb(avg(mm,'k'));sh.forEach(p=>M.fill(p));nk.forEach(([p])=>M.fill(p));if(core)M.fill(core);paint(M,'k',mm);
+ const parts=[...mm.map((d,i)=>[sh[i],x=>surf(d,x)]),...nk.map(([p,[a,b]])=>[p,x=>{const u=ez(clamp(Math.abs(b.x-a.x)<8?.5:(x-a.x)/(b.x-a.x),0,1));const A1=surf(a,x),B1=surf(b,x),q=(1-pool)*clamp(Math.abs(b.y-a.y)/R*1.4-.3,0,1);return (A1*(1-u)+B1*u)*(1-q)+Math.max(A1,B1)*q}])];
+ if(core)parts.push([core,x=>{const l=mm.map(d=>surf(d,x));return Math.max(...l)*(1-pool)+Math.min(...l)*pool}]);
+ const x0=Math.min(...mm.map(d=>d.x))-R*1.3,x1=Math.max(...mm.map(d=>d.x))+R*1.3;
+ for(const lift of [2.4,0]){A.fillStyle='#fff';for(const [p,f] of parts){A.save();A.clip(p);below(A,f,x0,x1,lift);A.restore()}
+  if(lift){A.globalCompositeOperation='destination-in';A.fillStyle='rgba(0,0,0,.4)';A.fillRect(0,0,W,HH);A.globalCompositeOperation='source-over'}}
+ const dim=.6+.4*Math.max(...mm.map(d=>d.stir));
+ A.globalCompositeOperation='source-atop';A.fillStyle=rgb(avg(mm,'c'));A.fillRect(0,0,W,HH);paint(A,'c',mm);
+ const mx=mm.reduce((q,d)=>q+d.x,0)/mm.length,my=mm.reduce((q,d)=>q+d.y,0)/mm.length;
+ if(mm.length>1)for(const f of flow){const e=ez(f.u),v=1-e,qx=st==='hub'?(f.a.x+f.b.x)/2:mx,qy=st==='hub'?(f.a.y+f.b.y)/2:my,x=v*v*f.a.x+2*v*e*(qx+f.o)+e*e*f.b.x,y=v*v*f.a.y+2*v*e*(qy+f.o)+e*e*f.b.y+Math.sin(f.p+f.u*6)*1.5,al=Math.sin(PI*f.u);
+  A.beginPath();A.arc(x,y,f.r,0,7);A.fillStyle=rgb(f.a.c,al*.95);A.fill()}
+ for(const d of mm)for(const b of d.b){const pop=b.top?Math.min(1,b.top/b.life):0,w=.12*Math.sin(b.p*1.7);A.beginPath();A.ellipse(b.x,b.y,b.r*(1+w+pop*.25),b.r*(1-w),0,0,7);A.fillStyle='rgba(255,255,255,.14)';A.fill();A.lineWidth=.6;A.strokeStyle=`rgba(255,255,255,${.6*(1-pop*.5)})`;A.stroke();if(b.r>1.3){A.beginPath();A.arc(b.x-b.r*.35,b.y-b.r*.38,b.r*.2,0,7);A.fillStyle='rgba(255,255,255,.85)';A.fill()}}
+ G.setTransform(1,0,0,1,0,0);G.drawImage(Mc,0,0);G.globalAlpha=dim;G.drawImage(Wc,0,0);G.globalAlpha=1;G.setTransform(z,0,0,z,0,0);
+}
+function draw(){
+ const w=cv.clientWidth,q=Math.min(2,devicePixelRatio||1),pw=Math.round(w*q);if(cv.width!==pw)for(const c of [cv,Mc,Wc]){c.width=pw;c.height=Math.round(pw*HH/W)}
+ G.setTransform(1,0,0,1,0,0);G.clearRect(0,0,cv.width,cv.height);
+ const linked=mem.length&&links.some(l=>neck(...l));
+ if(linked)group(mem,links);
+ for(const d of D)if(!linked||!mem.includes(d))group([d],[]);
+ G.textAlign='center';G.textBaseline='middle';
+ for(const d of D){G.beginPath();G.ellipse(d.x-R*.42,d.y-R*.55,R*.2,R*.09,-.6,0,7);G.fillStyle=`rgba(255,255,255,${.28*(mem.includes(d)&&d.y-R*.55>lev?1-pool:1)})`;G.fill();G.font='500 '+(8.2+1.2*d.talk)+'px system-ui,sans-serif';G.fillStyle=`rgba(255,255,255,${.62+.38*d.talk})`;G.fillText(d.n,d.x,d.y+1)}
+}
+const S={work:['在干活','Claude 在干活，其余三家安静等着'],two:['两家','Claude 和 GPT 互相问：两滴连成一体'],three:['三家','三家围成三角，中间汇成一个水池，谁说话谁的颜色就铺开'],four:['四家','四家围成一团，轮流说话；名字变亮的就是正在说的那家'],hub:['一家问两家','Claude 居中，左右各连一家。那两家互不相连，说明它们没在对话']};
+const still=document.documentElement.hasAttribute('data-reduce-motion')||matchMedia('(prefers-reduced-motion: reduce)').matches,bt=document.getElementById('bt');
+function pick(k){st=k;ph=0;joined=0;pool=0;flow=[];mem=[];links=[];document.getElementById('cap').textContent=S[k][1];[...bt.children].forEach(b=>b.setAttribute('aria-pressed',b.dataset.k===k));if(still){for(let i=0;i<360;i++)step(1/120);draw()}}
+for(const k in S){const b=document.createElement('button');b.textContent=S[k][0];b.dataset.k=k;b.onclick=()=>pick(k);bt.append(b)}
+let last=0,acc=0;function loop(m){acc+=Math.min(.05,(m-last)/1000);last=m;while(acc>1/120){step(1/120);acc-=1/120}draw();requestAnimationFrame(loop)}
+pick('four');if(!still)requestAnimationFrame(m=>{last=m;loop(m)});
+})();
+</script>
+</main></html>
