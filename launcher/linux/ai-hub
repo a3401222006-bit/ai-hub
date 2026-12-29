@@ -45,8 +45,86 @@ ours() {
   mapfile -d '' -t args <"/proc/$1/cmdline" || return 1
   [[ ${args[1]:-} == --no-warnings && ${args[2]:-} == "$main" ]]
 }
+version_of() { "$node" -p 'try{String(require(process.argv[1]).version)}catch{""}' "$(realpath -m -- "$1")/package.json"; }
+# 后台把新版下好、核对过放在 .update/stage；没有后台在跑时才换。每一步先记进 swap.json，中途断了下次接着退回
+up=$root/.update
+ready() {
+  [[ -f $up/ready.json && ! -e $up/swap.json && -f $up/stage/package.json ]] || return 1
+  local v; v=$(version_of "$up/stage")
+  [[ -n $v && $v != "$(version_of "$root")" ]] && grep -Fq "\"version\":\"$v\"" "$up/ready.json"
+}
+restore() { # 旧的搬回来，新的放回 stage；重来几遍结果都一样
+  local n kept=$data/backups/before-update.db phase
+  phase=$(cat "$up/swap.json")
+  mkdir -p "$up/stage" "$up/old"
+  while IFS= read -r n; do
+    [[ -n $n ]] || continue
+    if [[ -e $up/old/$n ]]; then
+      if [[ -e $root/$n ]]; then rm -rf -- "$up/stage/$n"; mv -- "$root/$n" "$up/stage/$n"; fi
+      mv -- "$up/old/$n" "$root/$n"
+    elif [[ ! -e $up/stage/$n && -e $root/$n ]] && grep -Fxq -- "$n" "$up/fresh"; then
+      mv -- "$root/$n" "$up/stage/$n"
+    fi
+  done <"$up/items"
+  if [[ $phase == verify && -f $kept ]]; then
+    cp -- "$kept" "$data/hub.db.back"
+    rm -f -- "$data/hub.db-wal" "$data/hub.db-shm"
+    if [[ -f $kept-wal ]]; then cp -- "$kept-wal" "$data/hub.db-wal"; fi
+    mv -f -- "$data/hub.db.back" "$data/hub.db"
+  fi
+  "$node" -e 'const fs=require("fs"),[f,s]=process.argv.slice(1);let v={},t="";try{v=JSON.parse(fs.readFileSync(f))}catch{}try{t=String(JSON.parse(fs.readFileSync(s+"/package.json")).version)}catch{}if(t)v.failed=t;fs.writeFileSync(f,JSON.stringify(v))' "$up/state.json" "$up/stage"
+  rm -f -- "$up/swap.json"
+  rm -rf -- "$up/ready.json" "$up/stage" "$up/old"
+}
+swap() {
+  local n kept=$data/backups/before-update.db size
+  mkdir -p "$data/backups"
+  rm -f -- "$kept" "$kept-wal"
+  if [[ -f $data/hub.db ]]; then
+    size=$(($(stat -c %s "$data/hub.db") / 1024 + 102400))
+    if (($(df -Pk "$data" | awk 'NR==2{print $4}') < size)); then echo '硬盘空间不够，这次没有换。' >&2; return 1; fi
+    if [[ -f $data/hub.db-wal ]]; then cp -- "$data/hub.db-wal" "$kept-wal" || return 1; fi
+    cp -- "$data/hub.db" "$kept.tmp" && mv -- "$kept.tmp" "$kept" || return 1
+  fi
+  rm -rf -- "$up/old"; mkdir -p "$up/old"
+  # 启动脚本放最后换：前面断了，还能靠旧的退回
+  (cd "$up/stage" && ls -A | grep -Fxv ai-hub; echo ai-hub) >"$up/items"
+  while IFS= read -r n; do [[ -e $root/$n ]] || printf '%s\n' "$n"; done <"$up/items" >"$up/fresh"
+  echo swap >"$up/swap.json"; sync "$up" 2>/dev/null || true
+  while IFS= read -r n; do
+    if [[ -e $root/$n ]]; then mv -- "$root/$n" "$up/old/$n" || return 2; fi
+    mv -- "$up/stage/$n" "$root/$n" || return 2
+  done <"$up/items"
+  echo verify >"$up/swap.json"
+}
 start() {
-  local deadline=$((SECONDS+15)) pid
+  if probe; then return; fi
+  [[ -d $up ]] || { launch 15; return; }
+  mkdir -p "$data"
+  exec 9>"$up/lock"
+  flock -w 400 9 || die '正在换新版，请等一会儿再试。'
+  if probe; then exec 9>&-; return; fi
+  if [[ -f $up/swap.json ]]; then restore; echo '上次换新版没换完，已经退回原来的版本。' >&2; fi
+  if ready; then
+    local code=0
+    swap || code=$?
+    if [[ $code == 0 ]] && (launch 300); then
+      rm -f -- "$up/swap.json"
+      rm -rf -- "$up/ready.json" "$up/stage" "$up/old"
+      exec 9>&-
+      return
+    fi
+    if [[ -f $up/swap.json ]]; then
+      (stop) >/dev/null 2>&1 || true
+      restore
+      echo '新版没打开成功，已经退回原来的版本，聊天记录没动。' >&2
+    else rm -f -- "$up/ready.json"; fi
+  fi
+  exec 9>&-
+  launch 15
+}
+launch() {
+  local deadline=$((SECONDS+$1)) pid
   if probe; then return; fi
   # 有的程序占着端口却不回 HTTP。
   if (exec 3<>"/dev/tcp/127.0.0.1/$port") 2>/dev/null; then
@@ -64,11 +142,13 @@ start() {
     systemctl --user start ai-hub
   else
     if [[ -f $log && $(stat -c %s "$log") -gt 1048576 ]]; then mv -f "$log" "$log.1"; fi
-    setsid nohup "$node" --no-warnings "$main" </dev/null >>"$log" 2>&1 &
+    setsid nohup "$node" --no-warnings "$main" </dev/null >>"$log" 2>&1 9>&- &
     echo "$!" >"$pidfile"
   fi
   while ((SECONDS < deadline)); do
     probe && return
+    pid=$(cat "$pidfile" 2>/dev/null || true)
+    if [[ -n $pid ]] && ! owned "$unit" && ! kill -0 "$pid" 2>/dev/null; then break; fi # 已经退了，不用干等
     sleep .2
   done
   die "后台没能及时启动，请看日志：$log"
@@ -148,7 +228,7 @@ EOF
   systemctl --user enable ai-hub
   if owned "$auto"; then rm -f "$auto"; fi
 }
-usage() { echo '用法：ai-hub [open（打开）|start（启动）|stop（停止）|status（查看状态）|autostart on/off（开关自启）|install（安装）|uninstall（卸载）|help（帮助）]'; }
+usage() { echo '用法：ai-hub [open（打开）|start（启动）|stop（停止）|update（换上下好的新版）|status（查看状态）|autostart on/off（开关自启）|install（安装）|uninstall（卸载）|help（帮助）]'; }
 [[ $# -le 1 || ( $# == 2 && $1 == autostart ) ]] || { usage >&2; exit 1; }
 case ${1-open} in
   open)
@@ -165,6 +245,10 @@ case ${1-open} in
     ;;
   start) start ;;
   stop) stop ;;
+  update)
+    ready || die '没有下好的新版。先打开软件，在设置里下载。'
+    stop
+    start ;;
   status)
     echo "网址：$url"
     echo "数据位置：$data"

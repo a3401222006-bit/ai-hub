@@ -233,7 +233,7 @@ test('浏览器 Cookie、Origin 和跨站检查，Bearer 拒绝 Origin，禁止�
   assert.equal((await req('/api/state',{Cookie:'ai_hub='+hub.headers.Authorization.slice(7)})).status,401)
   assert.equal((await req('/api/agents',{...hub.headers,...write})).status,200)
   for(const method of ['PATCH','PUT','DELETE'])assert.equal((await req('/api/agents',{...hub.headers,...write},method)).status,403)
-  for(const route of ['quit','hello','devices','devices/x/approve','hosts','hosts/x/remove','open','agents','agents/x/key']){
+  for(const route of ['quit','hello','update','update/apply','devices','devices/x/approve','hosts','hosts/x/remove','open','agents','agents/x/key']){
     for(const path of ['/api/'+route,'//api//'+route,'/x/../api/'+route,'/api/%2e/'+route,'/%61pi%2F'+route,'/API/'+route.toUpperCase(),'/api\\'+route,'/api/%5C'+route]){
       const r=await req(path+'?x=1',{...hub.headers,...write},'POST')
       assert.equal(r.status,403,path)

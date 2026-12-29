@@ -32,6 +32,7 @@ import { arrivals } from '/arrivals.js';
 import * as desktop from '/desktop.js';
 import { devicesUi } from '/devices.js';
 import { hostsUi } from '/hosts.js';
+import { updateUi } from '/update.js';
 const $ = id => document.getElementById(id);
 const JEV = { pass: tr('Jev 放行'), check: tr('Jev 要人看'), fail: tr('Jev 判没交出结果'), none: tr('Jev 没跑') };
 const FROM = { review: tr('复核'), app: '', ask_gpt: tr('派活'), ask_gemini: tr('派活'), scheduled: tr('定时'), subagent: tr('子 agent'), hub: tr('总管') };
@@ -3422,13 +3423,14 @@ function connect() {
   });
   es.addEventListener('compare', e => { const { id, ended } = JSON.parse(e.data); compare.schedule(); board.schedule(); lazyThreads(); lazyInbox(); if (ended) notifyEnd(id) });
   if (devices) es.addEventListener('devices', e => devices.update(JSON.parse(e.data)));
+  if (updates) es.addEventListener('update', e => updates.update(JSON.parse(e.data)));
   if (machines) es.addEventListener('hosts', e => machines.update(JSON.parse(e.data)));
   es.addEventListener('decisions', () => decisions.onUpdate());
   es.addEventListener('memory', () => memory.onUpdate());
   es.addEventListener('schedules', () => { schedules.onUpdate(); board.schedule(); lazyInbox(); lazyThreads() });
   es.addEventListener('thread.updated', e => { lazyThreads(); lazyStatus(); board.schedule(); const id = JSON.parse(e.data).threadId; if (resuming?.id === id) resuming.changed = true; if (id === S.cur) lazyRefresh(); if (S.flowId) scheduleFlowRefresh() });
   es.addEventListener('progress', () => { lazyStatus(); lazyThreads(); board.schedule() });
-  es.addEventListener('resync', () => { machines?.refresh(); devices?.refresh(); compare.schedule(); board.schedule(); schedules.onUpdate(); reloadItems(); reloadSettings(); lazyThreads(); lazyStatus(); lazyRefresh(); if (S.cur) loadRun(S.cur, S.token); if (S.flowId) scheduleFlowRefresh() });
+  es.addEventListener('resync', () => { updates?.refresh(); machines?.refresh(); devices?.refresh(); compare.schedule(); board.schedule(); schedules.onUpdate(); reloadItems(); reloadSettings(); lazyThreads(); lazyStatus(); lazyRefresh(); if (S.cur) loadRun(S.cur, S.token); if (S.flowId) scheduleFlowRefresh() });
   es.addEventListener('settings', reloadSettings);
   es.addEventListener('lanes', () => {
     board.lanesChanged(); lazyThreads();
@@ -4194,6 +4196,7 @@ window.addEventListener('focus', markSeen);
 document.addEventListener('visibilitychange', markSeen);
 document.addEventListener('visibilitychange', () => { if (!document.hidden) askGuess() });
 const devices = desktop.embedded ? null : devicesUi({ api, el });
+const updates = desktop.embedded ? null : updateUi({ api, el, $ });
 const machines = desktop.embedded ? null : hostsUi({ api, el, $ });
 const { openRoles, openAgents, refreshAgents, reload: reloadSettings, optionsChanged, save: saveSetting, open: openSettingsPage, place: settingsPlace, restore: restoreSettings } = initSettings(api, $, el, () => {
   renderSuggestion(); askGuess();
@@ -4220,7 +4223,7 @@ const { openRoles, openAgents, refreshAgents, reload: reloadSettings, optionsCha
   if (!id) return;
   if (!providerInfo(id)?.ok) throw new Error(tr('现在还不能聊天，请重新检查。'));
   await startWith(id, '');
-}, machines, devices);
+}, machines, devices, updates);
 const arrive = arrivals({ el, api, NAME, PROVIDERS: BUILTINS, onReady: () => loadOptions(true), start: p => { storeLocal('arrived', '1'); if (p) startWith(p, ''); else openNewChat() } });
 const palette = commandPalette({ $, el, api, NAME, enabled: availableMembers, startWith, scope: () => S.filter, inLens,
   projectName, threads: () => [...S.threads, ...comparisons].sort((a, b) => b.updatedAt - a.updatedAt),

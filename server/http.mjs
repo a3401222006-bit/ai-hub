@@ -124,7 +124,7 @@ function localOnly(route,method,body){
   if(route==='settings')return !body||Object.keys(body).some(k=>!looks.includes(k))
   return ['schedules','memory','bark'].includes(route)
 }
-export function api(db,chat,home,{remotes,gate,socket,parents:parentFile=socket&&path.join(path.dirname(socket),'parents'),version}={}){
+export function api(db,chat,home,{remotes,gate,socket,update,parents:parentFile=socket&&path.join(path.dirname(socket),'parents'),version}={}){
   const usage=usageApi(db)
   const files=chat&&panel(db,chat,home,socket&&(process.platform==='win32'?socket+'-p':path.dirname(socket)),full)
   const claims=new Map() // 哪个窗口领走了哪批没发出的话
@@ -189,6 +189,7 @@ export function api(db,chat,home,{remotes,gate,socket,parents:parentFile=socket&
     }
   }
   chat?.listen(emit,()=>clients.size>0)
+  if(update)update.emit=view=>emit('update',view)
   if(remotes)remotes.emit=view=>emit('hosts',view)
   if(gate){
     gate.emit=view=>emit('devices',view)
@@ -266,8 +267,9 @@ export function api(db,chat,home,{remotes,gate,socket,parents:parentFile=socket&
       const cardWrite=chat&&req.method==='POST'&&route==='quotas'&&id==='reset'&&!action
       const hostWrite=remotes&&req.method==='POST'&&route==='hosts'&&(!id&&!action||id&&['connect','disconnect','stop','remove','poke'].includes(action))
       const deviceWrite=gate&&req.method==='POST'&&route==='devices'&&(!id&&!action||id&&['approve','deny','remove'].includes(action))
+      const updateWrite=update&&req.method==='POST'&&route==='update'&&['check','download','apply'].includes(id)&&!action
       const settings=route==='settings'&&!id&&chat
-      if(!treeWrite&&!agentWrite&&!cardWrite&&!hostWrite&&!deviceWrite&&!openPost&&!decisionWrite&&!scheduleWrite&&!memoryWrite&&!phone&&!post&&(req.method!=='PATCH'||!settings&&(route!=='threads'||!id||action)))return send(405)
+      if(!updateWrite&&!treeWrite&&!agentWrite&&!cardWrite&&!hostWrite&&!deviceWrite&&!openPost&&!decisionWrite&&!scheduleWrite&&!memoryWrite&&!phone&&!post&&(req.method!=='PATCH'||!settings&&(route!=='threads'||!id||action)))return send(405)
       const chunks=[]
       let size=0
       for await(const chunk of req){
@@ -276,7 +278,7 @@ export function api(db,chat,home,{remotes,gate,socket,parents:parentFile=socket&
         chunks.push(chunk)
       }
       let body
-      try{body=!size&&(hostWrite&&action==='poke'||deviceWrite||phone||comparePost||reviewPost||post==='warm'||post==='guess'||decisionWrite&&action==='delete'||scheduleWrite&&['run','pause','resume','delete'].includes(action))?{}:JSON.parse(Buffer.concat(chunks).toString())}catch(e){
+      try{body=!size&&(updateWrite||hostWrite&&action==='poke'||deviceWrite||phone||comparePost||reviewPost||post==='warm'||post==='guess'||decisionWrite&&action==='delete'||scheduleWrite&&['run','pause','resume','delete'].includes(action))?{}:JSON.parse(Buffer.concat(chunks).toString())}catch(e){
         if(agentWrite||cardWrite||hostWrite)return send(400,{message:'请提交 JSON 对象。'})
         if(settings)return send(400,{error:'bad_request',message:'设置内容的格式不对。'})
         throw e
@@ -310,6 +312,7 @@ export function api(db,chat,home,{remotes,gate,socket,parents:parentFile=socket&
         try{return send(200,{outcome:await chat.useReset(body.creditId)})}
         catch(e){return send(e.status??500,{error:e.status?e.code:'reset_error',message:e.status?e.message:'没办成，请再试一次。'})}
       }
+      if(updateWrite)return send(...update.request(id))
       if(deviceWrite)return send(...gate.request(id,action,body))
       if(hostWrite){
         try{return send(...await remotes.request(id,action,body))}
@@ -637,6 +640,7 @@ export function api(db,chat,home,{remotes,gate,socket,parents:parentFile=socket&
       if(fresh)chat.members(true)
       return send(200,result)
     }
+    if(route==='update'&&!id&&update)return send(200,update.view())
     if(route==='devices'&&!id&&gate)return send(200,gate.view())
     if(route==='hosts'&&!id&&remotes)return send(200,remotes.view())
     if(route==='dirs'&&!id&&socket)return send(200,{dirs:dirs(String(q.get('path')??'').slice(0,4000))})

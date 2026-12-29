@@ -66,7 +66,7 @@ class Backend {
     } catch { return false; }
   }
   public bool Taken() { try { using (var c = new System.Net.Sockets.TcpClient()) { var u = new Uri(url); c.Connect(u.Host, u.Port); return true; } } catch { return false; } }
-  public void Start() {
+  public Process Start() {
     string main = Path.Combine(root, "server", "main.mjs"), own = Path.Combine(root, "runtime", "node.exe");
     if (!File.Exists(main)) throw new Exception(L.T("找不到 server\\main.mjs。这个程序要留在它自己的文件夹里，桌面上放快捷方式。"));
     Directory.CreateDirectory(Path.GetDirectoryName(log));
@@ -74,12 +74,12 @@ class Backend {
     var p = new ProcessStartInfo("cmd.exe", "/d /s /c \"" + node + " --no-warnings \"" + main + "\" > \"" + log + "\" 2>&1\"");
     p.UseShellExecute = false; p.CreateNoWindow = true; p.WorkingDirectory = root;
     p.EnvironmentVariables["AI_HUB_HOME"] = Path.GetFullPath(Path.GetDirectoryName(log)); p.EnvironmentVariables["AI_HUB_PORT"] = new Uri(url).Port.ToString(); // 窗口指着哪份数据，后台就用哪份
-    Process.Start(p).Dispose();
+    return Process.Start(p);
   }
   // 没开就拉起来，最多等 20 秒
   public void Ensure() {
     if (Up()) return;
-    Start();
+    Start().Dispose();
     for (int i = 0; i < 100; i++) { Thread.Sleep(200); if (Up()) return; }
     throw new Exception(Taken() ? L.T("后台没有启动成功：{0} 端口被占着，可能是别的程序，也可能是旧版还没退干净。", new Uri(url).Port) : L.T("后台没有启动成功。"));
   }
@@ -264,7 +264,8 @@ class Shell : Form {
     Dictionary<string, object> m; try { m = json.Deserialize<Dictionary<string, object>>(e.WebMessageAsJson); } catch { return; }
     if (m == null) return;
     switch (Str(m, "cmd")) {
-      case "ready": ready = true; Tell(); break;
+      case "update": BeginInvoke((Action)delegate { Quit(true); }); break;
+      case "ready": ready = true; Updater.Shown(root); Tell(); break;
       case "theme": Theme(Str(m, "bg")); break;
       case "folder": var at = Str(m, "path"); BeginInvoke((Action)delegate { Pick(at); }); break;
       case "terminal": Terminal(Str(m, "cwd")); break;
@@ -351,7 +352,7 @@ class Shell : Form {
     dropsItem = Item("桌面水滴", delegate { SetDrops(!prefs.Drops); Tell(); });
     Item("重新载入界面", delegate { if (web != null && web.CoreWebView2 != null) web.CoreWebView2.Reload(); });
     menu.Items.Add(new ToolStripSeparator());
-    Item("全部退出", delegate { Quit(); });
+    Item("全部退出", delegate { Quit(false); });
     menu.Opening += (o, e) => { L.Load(); foreach (ToolStripItem i in menu.Items) if (i.Tag != null) i.Text = L.T((string)i.Tag); auto.Checked = AutoStarts(); closeExits.Checked = prefs.CloseExits; dropsItem.Checked = prefs.Drops; Native.Round(menu.Handle); Count(); };
     tray.ContextMenuStrip = menu; tray.MouseClick += (o, e) => { if (e.Button == MouseButtons.Left) Up(); };
     tray.BalloonTipClicked += delegate { Up(); if (afterTip != null) afterTip(); afterTip = null; };
@@ -385,13 +386,17 @@ class Shell : Form {
     quitting = true; Drops(); tray.Visible = false; SystemEvents.PowerModeChanged -= Power; base.OnFormClosing(e);
   }
   // 连后台一起停；有活在干先问
-  async void Quit() {
-    if (quitting) return;
+  async void Quit(bool swap) {
+    if (quitting || swap && !Updater.Ready(root)) return;
     int n = await Task.Run((Func<int>)back.Busy);
     if (n < 0 && !await Task.Run((Func<bool>)back.Taken)) n = 0; // 后台本来就没开
-    if (n != 0) { Up(); if (MessageBox.Show(this, (n > 0 ? L.T("还有 {0} 件活在干，退出会让它们停下。", n) : L.T("问不到后台在忙什么，可能有活在干，退出会让它停下。")) + "\n" + L.T("定时任务也要等下次打开才会跑。"), L.T("全部退出？"), MessageBoxButtons.OKCancel, MessageBoxIcon.Warning, MessageBoxDefaultButton.Button2) != DialogResult.OK) return; }
+    if (n != 0) { Up(); if (MessageBox.Show(this, (n > 0 ? L.T("还有 {0} 件活在干，退出会让它们停下。", n) : L.T("问不到后台在忙什么，可能有活在干，退出会让它停下。")) + (swap ? "" : "\n" + L.T("定时任务也要等下次打开才会跑。")), swap ? L.T("现在换上新版？") : L.T("全部退出？"), MessageBoxButtons.OKCancel, MessageBoxIcon.Warning, MessageBoxDefaultButton.Button2) != DialogResult.OK) return; }
     if (quitting) return; watch.Stop(); quitting = true; Drops(); Hide();
     while (checking) await Task.Delay(100); // 看护正拉到一半的话等它完，免得刚关又起来
+    if (swap) { // 停后台也交给换包器，它有个小窗口告诉用户在换
+      if (Updater.Launch(root, home, url, false)) { Close(); return; }
+      quitting = false; watch.Start(); Drops(); Up(); return;
+    }
     bool still = await Task.Run((Func<bool>)delegate {
       bool told = false;
       for (var until = DateTime.Now.AddSeconds(15); DateTime.Now < until; Thread.Sleep(100)) { // 端口真空出来了才算停了，一时没回应的不算
@@ -447,6 +452,8 @@ static class Launcher {
   static void Fail(string m) { MessageBox.Show(m, L.T("AI 总管"), MessageBoxButtons.OK, MessageBoxIcon.Error); }
   static string Arg(string[] a, string name, string other) { int i = Array.IndexOf(a, name); return i >= 0 && i + 1 < a.Length ? a[i + 1] : other; }
 
+  static string Key(string home) { using (var h = SHA256.Create()) return "AIHub." + BitConverter.ToString(h.ComputeHash(Encoding.UTF8.GetBytes(home.TrimEnd('\\').ToLowerInvariant())), 0, 6).Replace("-", ""); }
+
   [STAThread]
   static int Main(string[] args) {
     AppDomain.CurrentDomain.AssemblyResolve += (o, e) => {
@@ -455,13 +462,16 @@ static class Launcher {
     };
     string url = Arg(args, "--url", "http://127.0.0.1:4777/");
     string home = Arg(args, "--home", Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), ".ai-hub"));
+    if (Array.IndexOf(args, "--swap") >= 0) { int pid; int.TryParse(Arg(args, "--parent", ""), out pid); L.Load(Arg(args, "--root", ""), home); return Updater.Run(Arg(args, "--root", ""), Arg(args, "--exe", ""), home, url, pid, Array.IndexOf(args, "--tray") >= 0, "Local\\" + Key(home)); }
     L.Load(root, home);
     if (Array.IndexOf(args, "--no-window") >= 0) {
       try { new Backend(url, root, home).Ensure(); return 0; } catch (Exception e) { Fail(e.Message); return 1; }
     }
-    string key; using (var h = SHA256.Create()) key = "AIHub." + BitConverter.ToString(h.ComputeHash(Encoding.UTF8.GetBytes(home.ToLowerInvariant())), 0, 6).Replace("-", "");
+    string key = Key(home);
     bool first; using (var one = new Mutex(true, "Local\\" + key, out first)) using (var call = new EventWaitHandle(false, EventResetMode.AutoReset, "Local\\" + key + ".show")) {
       if (!first) { Native.AllowSetForegroundWindow(-1); call.Set(); return 0; } // 已经开着，叫它出来
+      // 上次换新版换到一半，或者新版已经下好、后台又没在跑：先换，换完它会再把窗口打开
+      if (Array.IndexOf(args, "--updated") < 0 && (Updater.Interrupted(root) || Updater.Ready(root) && !new Backend(url, root, home).Taken()) && Updater.Launch(root, home, url, Array.IndexOf(args, "--tray") >= 0)) return 0;
       Application.EnableVisualStyles(); Application.SetCompatibleTextRenderingDefault(false);
       string v = null; try { v = Runtime(); } catch { }
       if (v == null) return Plain(url, home);

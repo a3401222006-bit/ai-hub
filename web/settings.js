@@ -23,7 +23,7 @@ export const settings = {
   style: Object.hasOwn(styles, root.style) ? root.style : 'claude-dark',
   fontSize: root.fontSize || 'normal', density: root.density || 'comfy',
   sendKey: 'enter', busyMode: 'steer', claudePick: 'fixed', autoPick: false, // 没读到设置前不自动选：自动选会把话发给 Jev
-  lowQuota: 70, snapshotDays: 30, decisionHint: true, suggest: true, roles: defaults, customRoles: []
+  lowQuota: 70, snapshotDays: 30, decisionHint: true, suggest: true, autoUpdate: true, roles: defaults, customRoles: []
 };
 
 export function mergeRole(roles, { key, change }) {
@@ -138,7 +138,7 @@ export function optionalInstalls(items, ids) {
   const ai = items.filter(i => ids.includes(i.id));
   return new Set(ai.some(i => i.state === 'ok') ? ai.filter(i => i.state === 'bad' && !i.version) : []);
 }
-export function initSettings(api, $, el, changed, show, providers, openMemory, shown, recheck, hosts, devices) {
+export function initSettings(api, $, el, changed, show, providers, openMemory, shown, recheck, hosts, devices, updates) {
   const page = $('settings'), error = el('div', 'alert'), controls = [];
   error.setAttribute('role', 'alert');
   error.hidden = true;
@@ -416,8 +416,12 @@ export function initSettings(api, $, el, changed, show, providers, openMemory, s
   shortcuts.append(keys);
   chat.append(shortcuts);
   // 自己的窗口才有的几项；存在这台电脑上，不跟别的设置一起
+  const app = inApp || updates ? section(t('软件')) : null;
+  if (updates) {
+    app.append(updates.box);
+    field(app, 'autoUpdate', t('自动更新'), t('每天去 GitHub 查一次，有新版先在后台下好，等你重启或下次打开时换上。只对下载包有效。'));
+  }
   if (inApp) {
-    const app = section(t('软件'));
     for (const [key, title, note] of [['autostart', t('开机时自动开'), t('开机后先藏在右下角托盘里，定时任务就不会漏跑。')],
       ['closeExits', t('点关闭就关掉窗口'), t('不留托盘图标。正在干的活和定时任务照常跑。')],
       ['drops', t('桌面水滴'), t('屏幕上放几颗小球，看得到谁在干活、额度剩多少，点一下能直接说一句。')]]) {

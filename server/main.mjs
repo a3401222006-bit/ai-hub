@@ -14,12 +14,14 @@ import {Gate} from './gate.mjs'
 import {keep} from './keep.mjs'
 import {schedule} from './backup.mjs'
 import {refreshPath} from './cli.mjs'
+import {Update,versionOf} from './update.mjs'
 
 export async function start({
   port=Number(process.env.AI_HUB_PORT??4777),
   home=process.env.AI_HUB_HOME||path.join(os.homedir(),'.ai-hub'),
   sourceHome=process.env.AI_HUB_SOURCE_HOME||os.homedir(),
   ssh,parents,gate:options,link,socket=process.env.AI_HUB_SOCKET, // 在远程机器上：不开端口，只听这个文件，由 SSH 接回去
+  update:updating, // 测试用
   classify,cli,now,minuteMs,lockMs=8000,backupDelayMs,backupIntervalMs // 测试用：{claude:[程序,...参数],…}
 }={}){
   // 同一份数据只许一个后台：第二个会把第一个正在干的活记成失败，定时任务也会跑两遍。进程没了锁自动放开
@@ -30,15 +32,17 @@ export async function start({
   try{db=open(home)}catch(e){lock.close();throw e}
   const chat=new Chat(db,{home,sourceHome,cli,classify,now,minuteMs})
   let server
-  const remotes=socket?null:new Remotes({home,ssh,...link,root:path.dirname(import.meta.dirname),port:()=>server.address()?.port})
-  const gate=socket?null:new Gate({home,hub:()=>server.address()?.port,version:process.env.AI_HUB_VERSION,...options})
-  const app=api(db,chat,home,{remotes,gate,socket,parents,version:process.env.AI_HUB_VERSION})
+  const root=path.dirname(import.meta.dirname),version=socket?process.env.AI_HUB_VERSION:versionOf(root)
+  const remotes=socket?null:new Remotes({home,ssh,...link,root,port:()=>server.address()?.port})
+  const gate=socket?null:new Gate({home,hub:()=>server.address()?.port,version,...options})
+  const update=socket?null:new Update({root,home,auto:()=>chat.settings.values.autoUpdate,...updating})
+  const app=api(db,chat,home,{remotes,gate,socket,parents,update,version})
   server=createServer(app.handle)
   if(socket){
     if(process.platform!=='win32')fs.rmSync(socket,{force:true}) // 上次没退干净留下的；锁在手里，不会删到别人的
     server.listen(socket)
   }else server.listen(port,'127.0.0.1')
-  try{await once(server,'listening')}catch(e){gate?.close();app.stop();await remotes?.close();await chat.close();db.close();lock.close();throw e}
+  try{await once(server,'listening')}catch(e){gate?.close();update?.close();app.stop();await remotes?.close();await chat.close();db.close();lock.close();throw e}
   const stopImport=keep(()=>new Worker(new URL('./importer.mjs',import.meta.url),{workerData:{home,sourceHome}}),{
     onMessage:data=>data.claudeFile?chat.checkDesktop(data.claudeFile):app.update(data),
     onLost:again=>app.update({scanning:false,filesDone:0,filesTotal:0,stuck:again?'retry':'stopped'})
@@ -49,6 +53,7 @@ export async function start({
     async close(){
       const importing=stopImport(),saving=stopBackup() // 先说停，免得关到一半又把线程拉起来
       gate?.close()
+      update?.close()
       await remotes?.close()
       await chat.close()
       await Promise.all([importing,saving])

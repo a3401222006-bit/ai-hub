@@ -124,7 +124,10 @@ button.fold:hover{background:transparent;color:var(--tx)}
 #side-foot .q-pop button{white-space:nowrap}
 #side-foot .q-pop{max-height:calc(100dvh - 64px);overflow:auto}
 #side-foot #health-link{padding-inline:2px}
-#side-foot #settings-btn{padding:0 4px;gap:5px}
+#side-foot #settings-btn{padding:0 4px;gap:5px;position:relative;overflow:visible}
+#settings-btn.has-new::after{content:"";position:absolute;left:18px;top:7px;width:7px;height:7px;border-radius:50%;background:var(--accent)}
+#update-btn{display:flex;align-items:center;gap:5px;font-size:12.5px;padding:3px 9px;border-radius:8px;white-space:nowrap}
+#update-btn[hidden]{display:none}
 /* 收成 56 宽的图标条 */
 @media(min-width:760px){
  body.rail{grid-template-columns:56px minmax(0,1fr)}

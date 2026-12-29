@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 set -euo pipefail
-archive=${1:?请给出压缩包路径}
+archive=$(readlink -f -- "${1:?请给出压缩包路径}")
 tmp=$(mktemp -d)/'中文 测试 %'
 base=$(dirname "$tmp")
 other=
@@ -60,6 +60,44 @@ done
 if ./ai-hub start; then exit 1; fi
 kill -0 "$other"
 [[ $(curl --noproxy '*' -fsS "$url/") == other ]]
+kill "$other"; wait "$other" 2>/dev/null || true; other=
+# 换新版：下好的那份放进 .update/stage，下次启动就换上；新版起不来就全部退回，聊天记录也退回
+up=$PWD/.update data=$HOME/.ai-hub
+ver() { "$node" -p 'JSON.parse(require("fs").readFileSync(process.argv[1]+"/package.json")).version' "$1"; }
+sql() { "$node" --no-warnings -e 'const d=new (require("node:sqlite").DatabaseSync)(process.argv[1]);const s=process.argv[2];if(/^select/i.test(s))console.log(d.prepare(s).all().map(r=>r.x).join());else d.exec(s);d.close()' "$data/hub.db" "$1"; }
+stage() {
+  rm -rf "$up/stage"; mkdir -p "$up/stage"
+  tar -xzf "$archive" -C "$up/stage" --strip-components=1
+  sed -i "s/\"version\": \"[^\"]*\"/\"version\": \"$1\"/" "$up/stage/package.json"
+  echo x >"$up/stage/新版才有.txt"
+  echo "{\"version\":\"$1\",\"at\":1}" >"$up/ready.json"
+}
+was=$(ver .)
+sql 'CREATE TABLE note(x); INSERT INTO note VALUES(1)'
+stage 90.0.0
+sed -i '1i if(1){const {DatabaseSync}=await import("node:sqlite");const d=new DatabaseSync(process.env.AI_HUB_HOME+"/hub.db");d.exec("INSERT INTO note VALUES(2)");process.exit(1)}' "$up/stage/server/main.mjs"
+./ai-hub start
+./ai-hub status
+[[ $(ver .) == "$was" && ! -e 新版才有.txt && ! -e $up/stage && ! -e $up/old && ! -e $up/swap.json ]]
+grep -Fq 90.0.0 "$up/state.json"
+[[ $(sql 'SELECT x FROM note') == 1 ]]
+./ai-hub stop
+# 换到一半断了：旧的搬走一样、新的还没放回来
+stage 90.0.1
+mkdir -p "$up/old"; mv server "$up/old/server"
+printf 'server\nweb\nai-hub\n新版才有.txt\n' >"$up/items"; echo 新版才有.txt >"$up/fresh"; echo swap >"$up/swap.json"
+./ai-hub start
+[[ $(ver .) == "$was" && -d server && ! -e $up/swap.json ]]
+# 好的新版：后台在跑时不动它，update 才换
+stage 90.0.2
+./ai-hub start
+[[ $(ver .) == "$was" ]]
+./ai-hub update
+./ai-hub status
+[[ $(ver .) == 90.0.2 && -e 新版才有.txt && ! -e $up/stage && ! -e $up/old && ! -e $up/swap.json ]]
+[[ $(curl --noproxy '*' -fsS "$url/api/update") == *'"version":"90.0.2"'* ]]
+[[ $(sql 'SELECT x FROM note') == 1 ]]
+if ./ai-hub update; then exit 1; fi
 ./ai-hub uninstall
 [[ ! -e $menu && ! -e $icon && ! -L $link && -d $HOME/.ai-hub ]]
 echo '冒烟测试通过'
