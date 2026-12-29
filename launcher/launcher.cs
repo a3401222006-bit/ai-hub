@@ -49,7 +49,7 @@ static class Native {
 }
 
 class Backend {
-  readonly string url, root, log, key;
+  readonly string url, root, key; string log;
   public Backend(string url, string root, string home) { this.url = url; key = Path.Combine(home, "shell.key"); this.root = root; log = Path.Combine(home, "server.log"); }
   public string Log { get { return log; } }
   public string Ask(string path, string method, int timeout) {
@@ -65,11 +65,16 @@ class Backend {
         return got == BitConverter.ToString(h.ComputeHash(Encoding.UTF8.GetBytes(n))).Replace("-", "").ToLowerInvariant();
     } catch { return false; }
   }
+  static bool Free(string f) { try { using (new FileStream(f, FileMode.OpenOrCreate, FileAccess.Write, FileShare.None)) return true; } catch (IOException) { return false; } catch (UnauthorizedAccessException) { return false; } }
   public bool Taken() { try { using (var c = new System.Net.Sockets.TcpClient()) { var u = new Uri(url); c.Connect(u.Host, u.Port); return true; } } catch { return false; } }
   public Process Start() {
     string main = Path.Combine(root, "server", "main.mjs"), own = Path.Combine(root, "runtime", "node.exe");
     if (!File.Exists(main)) throw new Exception(L.T("找不到 server\\main.mjs。这个程序要留在它自己的文件夹里，桌面上放快捷方式。"));
     Directory.CreateDirectory(Path.GetDirectoryName(log));
+    // 刚退的那个后台可能还占着日志，cmd 打不开就直接退了：等一等，还不行就写到另一个文件
+    string usual = Path.Combine(Path.GetDirectoryName(log), "server.log"); log = usual;
+    for (int i = 0; i < 25 && !Free(log); i++) Thread.Sleep(200);
+    if (!Free(log)) log = Path.ChangeExtension(usual, "2.log");
     string node = File.Exists(own) ? "\"" + own + "\"" : "node";
     var p = new ProcessStartInfo("cmd.exe", "/d /s /c \"" + node + " --no-warnings \"" + main + "\" > \"" + log + "\" 2>&1\"");
     p.UseShellExecute = false; p.CreateNoWindow = true; p.WorkingDirectory = root;

@@ -64,12 +64,12 @@ static class Updater {
     try { job.Do(); } finally { try { f.Invoke((Action)f.Close); } catch { } }
   }
 
-  // 换的时候和换完要说话时用的小卡片：配色跟软件走，没有标题栏；忙着时四根彩条（图标里那四根）轮流起伏
+  // 换的时候和换完要说话时用的小卡片：配色跟软件走，没有标题栏；忙着时四根彩条（图标里那四根）像波浪一样推过去
   class Card : Form {
     static readonly Color[] hues = { Color.FromArgb(224, 139, 107), Color.FromArgb(77, 184, 146), Color.FromArgb(74, 134, 255), Color.FromArgb(217, 138, 230) };
     static readonly int[] tall = { 16, 28, 22, 12 };
     readonly string text; readonly bool busy; readonly Color fg; readonly float k = Native.GetDpiForSystem() / 96f;
-    readonly System.Windows.Forms.Timer tick = new System.Windows.Forms.Timer { Interval = 33 }; readonly Stopwatch clock = Stopwatch.StartNew();
+    readonly System.Windows.Forms.Timer tick = new System.Windows.Forms.Timer { Interval = 16 }; readonly Stopwatch clock = Stopwatch.StartNew();
     const TextFormatFlags Fit = TextFormatFlags.HorizontalCenter | TextFormatFlags.WordBreak | TextFormatFlags.NoPrefix;
     int S(double n) { return (int)Math.Round(n * k); }
     public Card(string home, string text, bool busy) {
@@ -93,10 +93,11 @@ static class Updater {
     protected override void WndProc(ref System.Windows.Forms.Message m) { base.WndProc(ref m); if (m.Msg == 0x84 && (int)m.Result == 1) m.Result = (IntPtr)2; }
     protected override void OnPaint(PaintEventArgs e) {
       var g = e.Graphics; g.SmoothingMode = System.Drawing.Drawing2D.SmoothingMode.AntiAlias;
-      float w = S(6), gap = S(6), x = (ClientSize.Width - 4 * w - 3 * gap) / 2, mid = S(46);
+      float w = S(6), gap = S(6), x = (ClientSize.Width - 4 * w - 3 * gap) / 2;
       for (int i = 0; i < 4; i++, x += w + gap) {
-        double p = busy ? (1 + Math.Sin(clock.Elapsed.TotalSeconds * 4 - i * .9)) / 2 : 0;
-        float h = (float)(busy ? k * (10 + 20 * p) : k * tall[i]);
+        // 波浪从左推到右：每根比左边那根晚一点，边伸长边往上浮
+        double p = busy ? Math.Pow((1 + Math.Sin(clock.Elapsed.TotalSeconds * 5.2 - i * 1.05)) / 2, 1.4) : 0;
+        float h = (float)(busy ? k * (9 + 19 * p) : k * tall[i]), mid = (float)(S(46) + (busy ? k * (5 - 10 * p) : 0));
         using (var path = new System.Drawing.Drawing2D.GraphicsPath()) using (var b = new SolidBrush(hues[i])) {
           path.AddArc(x, mid - h / 2, w, w, 180, 180); path.AddArc(x, mid + h / 2 - w, w, w, 0, 180); path.CloseFigure(); g.FillPath(b, path);
         }
@@ -121,20 +122,28 @@ static class Updater {
     public void Free() { if (one != null) { one.ReleaseMutex(); one.Dispose(); one = null; } }
 
     public void Do() {
+      try { File.Delete(Path.Combine(home, "updater.log")); } catch { }
+      Log("开始");
       try {
         if (!Quiet()) { message = L.T("后台没停下来，这次没有换。"); Open(); return; }
+        Log("后台停了");
         if (Interrupted(root)) { Recover(); return; }
         if (!Ready(root)) { Open(); return; }
         Swap();
-      } catch (Exception e) { bad = true; message = L.T("换新版时出错了，再打开一次软件会接着退回原来的版本。\n\n{0}", e.Message); }
+      } catch (Exception e) { Log("出错：" + e); bad = true; message = L.T("换新版时出错了，再打开一次软件会接着退回原来的版本。\n\n{0}", e.Message); }
     }
     bool Quiet() {
       bool told = false;
       for (var until = DateTime.Now.AddSeconds(40); DateTime.Now < until; Thread.Sleep(200)) {
-        if (!back.Taken()) return true;
+        if (!back.Taken()) { if (Closed()) return true; continue; }
         if (!told && back.Up()) try { back.Ask("api/quit", "POST", 5000); told = true; } catch { }
       }
       return false;
+    }
+    // 端口先空出来，聊天记录后关好；要等后台真的放手，抄早了是半份，新后台也会撞上旧的
+    bool Closed() {
+      foreach (var f in new[] { Path.Combine(home, "lock.db"), Db }) if (File.Exists(f)) try { using (File.Open(f, FileMode.Open, FileAccess.ReadWrite, FileShare.None)) { } } catch (IOException) { return false; }
+      return true;
     }
     void Swap() {
       string stage = Dir("stage"), old = Dir("old"), from = VersionOf(root), to = VersionOf(stage);
@@ -154,21 +163,22 @@ static class Updater {
           if (Has(now)) Move(now, was);
           Move(next, now);
         }
-        Mark(from, to, "verify", items, fresh);
+        Mark(from, to, "verify", items, fresh); Log("文件换好了 " + from + " → " + to);
         if (Starts()) { Done(); return; }
-      } catch (Exception) { } // 不管哪一步没成，都退回
+      } catch (Exception e) { Log("没换成：" + e); } // 不管哪一步没成，都退回
       Back(to, items, fresh, server != null);
     }
     void Mark(string from, string to, string phase, string[] items, string[] fresh) { Write(Dir("swap.json"), new { fresh = fresh, from = from, to = to, phase = phase, items = items, at = DateTime.UtcNow.ToString("o") }); }
     bool Starts() {
       server = back.Start();
       var until = DateTime.Now.AddMinutes(5); // 聊天记录多的时候，新版头一次打开要改表结构
-      while (!back.Up()) { if (server.HasExited || DateTime.Now > until) return false; Thread.Sleep(300); }
+      while (!back.Up()) { if (server.HasExited || DateTime.Now > until) { Log("新版后台没起来 " + (server.HasExited ? server.ExitCode.ToString() : "超时") + "：" + Tail()); return false; } Thread.Sleep(300); }
+      Log("新版后台起来了");
       Free(); hide();
       using (var p = Process.Start(new ProcessStartInfo(exe, Args()) { UseShellExecute = false, WorkingDirectory = root })) {
         for (until = DateTime.Now.AddSeconds(60); DateTime.Now < until; Thread.Sleep(200)) {
           if (File.Exists(Dir("ok"))) return true;
-          if (p.HasExited) return p.ExitCode == 0; // 没有 WebView2 的电脑：叫浏览器打开后自己就退了
+          if (p.HasExited) { Log("新窗口退了 " + p.ExitCode); return p.ExitCode == 0; } // 没有 WebView2 的电脑：叫浏览器打开后自己就退了
         }
         return true; // 窗口还开着，只是慢
       }
@@ -176,10 +186,12 @@ static class Updater {
     string Args() { return "--home \"" + home.TrimEnd('\\') + "\" --url " + url + (tray ? " --tray" : "") + " --updated"; }
     void Open() { Free(); hide(); try { Process.Start(new ProcessStartInfo(exe, Args()) { UseShellExecute = false, WorkingDirectory = root }).Dispose(); } catch (Exception e) { bad = true; message = message ?? e.Message; } }
     void Done() {
+      Log("换成了");
       File.Delete(Dir("swap.json")); // 先删它：剩下的删不干净也只是占地方
       foreach (var n in new[] { "ready.json", "ok" }) try { File.Delete(Dir(n)); } catch { }
       foreach (var n in new[] { "stage", "old" }) try { Clear(Dir(n)); } catch { }
     }
+    string Tail() { try { using (var s = new StreamReader(new FileStream(back.Log, FileMode.Open, FileAccess.Read, FileShare.ReadWrite))) { string t = s.ReadToEnd(); return t.Substring(Math.Max(0, t.Length - 1500)); } } catch { return ""; } }
     static string[] Names(Dictionary<string, object> d, string k) {
       object raw; var list = d != null && d.TryGetValue(k, out raw) ? raw as System.Collections.IEnumerable : null;
       return list == null ? new string[0] : list.Cast<object>().Select(Convert.ToString).Where(n => n != "" && n == Path.GetFileName(n)).ToArray();
@@ -240,6 +252,8 @@ static class Updater {
     bool Is(string n) { return n.Equals(Path.GetFileName(exe), StringComparison.OrdinalIgnoreCase); }
     [System.Runtime.InteropServices.DllImport("kernel32.dll", CharSet = System.Runtime.InteropServices.CharSet.Unicode, SetLastError = true)] static extern bool MoveFileEx(string from, string to, int flags);
     static void Over(string from, string to) { for (int i = 0; !MoveFileEx(from, to, 1 | 8); i++) { if (i >= 50) throw new IOException(new System.ComponentModel.Win32Exception().Message); Thread.Sleep(200); } }
+    // 只记步骤和文件名，在 ~/.ai-hub/updater.log，每次换都重写
+    void Log(string what) { try { File.AppendAllText(Path.Combine(home, "updater.log"), DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss.f ") + what + Environment.NewLine); } catch { } }
     static bool Has(string p) { return File.Exists(p) || Directory.Exists(p); }
     // 杀毒软件、资源管理器会临时占着，等一等再试
     static void Move(string from, string to) {

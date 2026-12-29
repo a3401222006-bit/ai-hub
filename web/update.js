@@ -40,6 +40,12 @@ export function updateUi({ api, el, $ }) {
     const row = el('div', 'preference'), copy = el('div'), acts = el('div', 'choice');
     copy.append(el('strong', '', t('现在是 {0}', v.version)), el('div', 'explain', words()));
     copy.lastChild.setAttribute('role', 'status');
+    if (v.state === 'checking' || v.state === 'downloading') {
+      const wave = el('span', 'up-wave');
+      wave.setAttribute('aria-hidden', 'true');
+      wave.append(el('i'), el('i'), el('i'), el('i'));
+      copy.lastChild.prepend(wave);
+    }
     if (v.error) copy.append(el('div', 'explain bad', ts(v.error)));
     if (v.state === 'idle') acts.append(button(t('检查更新'), b => post('check', b)));
     if (v.state === 'available' && v.mode === 'package') acts.append(button(v.failed ? t('再试一次') : t('下载'), b => post('download', b)));

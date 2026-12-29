@@ -137,16 +137,18 @@ export class Agents{
   }
   changed(id){this.emit('agents',{id})}
   scan(){
-    let time,names
+    let time,names,fresh
     try{
-      time=stamp(fs.statSync(this.dir,{bigint:true,throwIfNoEntry:false}))
+      const stat=fs.statSync(this.dir,{bigint:true,throwIfNoEntry:false})
+      time=stamp(stat)
+      fresh=stat&&Date.now()-Number(stat.mtimeMs)<1000 // 刚动过的不缓存：同一瞬间加两家，文件夹的时间可能不变
       if(time!==this.time)names=time?fs.readdirSync(this.dir).filter(n=>n.endsWith('.json')):[]
     }catch{time='unreadable';names=[]} // 文件夹读不了：先当一家都没有，下次再试
     if(time!==this.time){
       const next=new Map(names.map(n=>[n.slice(0,-5),this.files.get(n.slice(0,-5))]))
       for(const id of this.files.keys())if(!next.has(id))this.changed(id)
       this.files=next
-      this.time=time
+      this.time=fresh?undefined:time
     }
     for(const [id,old] of this.files){
       const src=path.join(this.dir,id+'.json')
