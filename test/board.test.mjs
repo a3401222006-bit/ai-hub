@@ -12,29 +12,47 @@ import { makeEnv, writeFile, writeLines, claudePath, antigravityPath, startApp, 
 const fakeCliPath = fileURLToPath(new URL('./fake-cli.mjs', import.meta.url))
 const H = { 'x-ai-hub': '1' }
 
-test('都看过了：部分失败时刷新列表并提示', async t => {
+async function showBoard(t, api, notify) {
   const old = globalThis.document
   globalThis.document = { addEventListener() {} }
   t.after(() => { globalThis.document = old })
-  let button, message, loads = 0
+  let button
   const el = (_, cls) => {
-    const node = { append() {}, replaceChildren() {}, setAttribute() {}, removeAttribute() {},
+    const node = { contains: () => false, querySelector() {}, append() {}, replaceChildren() {}, setAttribute() {}, removeAttribute() {},
       focus() {}, matches: () => false, dataset: {}, style: { setProperty() {} } }
     if (cls === 'b-seen-all') button = node
     return node
   }
-  const done = [{ threadId: 'a', at: 1 }, { compareId: 'b', at: 2 }]
   const page = boardPage({ $: el, el, shown: () => [], PROVIDERS: [], settings: {},
     recent: () => null, enabled: () => [], enter() {}, storeLocal() {}, reconcile() {},
-    notify: msg => { message = msg }, reloadInbox() {},
-    async api(url) {
-      if (url === '/api/board') return { waiting: [], running: [], failed: [], done: ++loads === 1 ? done : done.slice(1) }
-      if (url === '/api/compares/b/seen') throw new Error('写入失败')
-      return { repos: [] }
-    } })
+    api, notify, reloadInbox() {} })
   t.after(() => page.leave())
   page.show()
   await new Promise(resolve => setImmediate(resolve))
+  return { page, button }
+}
+
+test('线路图读取中收到变更，读完后再取一次', async t => {
+  let finish, reads = 0
+  const { page } = await showBoard(t, async url => {
+    if (url === '/api/board') return { waiting: [], running: [], failed: [], done: [] }
+    if (++reads === 1) return new Promise(resolve => { finish = resolve })
+    return { repos: [] }
+  })
+  page.lanesChanged()
+  finish({ repos: [] })
+  await new Promise(resolve => setImmediate(resolve))
+  assert.equal(reads, 2)
+})
+
+test('都看过了：部分失败时刷新列表并提示', async t => {
+  let message, loads = 0
+  const done = [{ threadId: 'a', at: 1 }, { compareId: 'b', at: 2 }]
+  const { button } = await showBoard(t, async url => {
+    if (url === '/api/board') return { waiting: [], running: [], failed: [], done: ++loads === 1 ? done : done.slice(1) }
+    if (url === '/api/compares/b/seen') throw new Error('写入失败')
+    return { repos: [] }
+  }, msg => { message = msg })
   await button.onclick()
   assert.equal(loads, 2)
   assert.equal(message, '写入失败')
