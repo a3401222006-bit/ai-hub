@@ -2246,5 +2246,14 @@
  "在界面里实际验证一遍": "Verify it in the UI",
  "猜我下一句想说什么": "Suggest my next message",
  "Claude 和 GPT 答完后，在空的输入框里显示，按 Tab 填入。每轮会多花一点它自己的额度。": "Shown in an empty input box after Claude or GPT replies—press Tab to insert. Uses a bit of that AI's quota each turn.",
- "填入": "Insert"
+ "填入": "Insert",
+ "在右侧打开": "Open on right",
+ "打开的": "Open tabs",
+ "回到这句话": "Go to message",
+ "在文件中打开": "Open in Files",
+ "打开线上版": "Open live page",
+ "有些网站不许放进来，空白就点这里在浏览器里开": "Some sites block embedding. If this is blank, click here to open in your browser.",
+ "按 Tab 填入建议，按 Esc 不用它": "Press Tab to insert suggestion, or Esc to dismiss.",
+ "在线文档": "Online Document",
+ "发布的网页": "Published Web Page"
 }

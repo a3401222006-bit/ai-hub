@@ -2269,5 +2269,14 @@
  "在界面里实际验证一遍": "Verificar na interface",
  "猜我下一句想说什么": "Sugerir minha próxima mensagem",
  "Claude 和 GPT 答完后，在空的输入框里显示，按 Tab 填入。每轮会多花一点它自己的额度。": "Aparece no campo de entrada vazio depois que o Claude ou o GPT responde; aperte Tab para inserir. Consome um pouco da cota dessa IA a cada rodada.",
- "填入": "Inserir"
+ "填入": "Inserir",
+ "在右侧打开": "Abrir à direita",
+ "打开的": "Abas abertas",
+ "回到这句话": "Ir para a mensagem",
+ "在文件中打开": "Abrir em Arquivos",
+ "打开线上版": "Abrir online",
+ "有些网站不许放进来，空白就点这里在浏览器里开": "Alguns sites não permitem incorporação. Se ficar em branco, clique aqui para abrir no navegador.",
+ "按 Tab 填入建议，按 Esc 不用它": "Pressione Tab para inserir a sugestão ou Esc para dispensar.",
+ "在线文档": "Documento online",
+ "发布的网页": "Página web publicada"
 }
