@@ -660,7 +660,8 @@ export function api(db,chat,home,{platform=process.platform,launch=spawn,backupN
         r.title=widgetText(r.title)
         const safe=mask(widgetText(r.text))
         const pos=Math.max(0,safe.toLowerCase().indexOf(term.toLowerCase())-60)
-        r.snippet=safe.slice(pos,pos+200)
+        // 两端别留下半个表情。
+        r.snippet=safe.slice(pos,pos+200).replace(/^[\uDC00-\uDFFF]|[\uD800-\uDBFF]$/g,'')
         delete r.text
       }
       return send(200,{results:results.filter(r=>!hidden.has(r.threadId))})
