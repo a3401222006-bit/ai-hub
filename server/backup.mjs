@@ -6,7 +6,11 @@ import {Worker,parentPort,workerData} from 'node:worker_threads'
 const daily=/^hub-\d{4}-\d{2}-\d{2}(?:-\d{13})?\.db$/
 const before=/^before-v[1-9]\d*\.db$/
 const owned=file=>daily.test(file)||before.test(file)
-const directory=home=>path.join(home,'backups')
+export function summary(home){
+  const files=list(directory(home),owned)
+  return {at:files[0]?.at??null,count:files.length,bytes:files.reduce((sum,f)=>sum+f.size,0)}
+}
+export const directory=home=>path.join(home,'backups')
 const report=e=>console.error('backup',e.code??e.name)
 
 function list(dir,pattern){
@@ -56,11 +60,11 @@ export function beforeUpgrade(home,v){
 function discard({tmp}){
   try{fs.rmSync(tmp,{force:true})}catch(e){report(e)}
 }
-export async function check(home,stopped=()=>false,statfs=fs.statfsSync){
+export async function check(home,stopped=()=>false,statfs=fs.statfsSync,manual=false){
   let job
   try{
     const now=Date.now(),last=list(directory(home),file=>daily.test(file))[0]
-    if(last&&now-last.at<=86400000)return
+    if(!manual&&last&&now-last.at<=86400000)return
     job=prepare(home,`hub-${new Date(now).toISOString().slice(0,10)}-${now}.db`,statfs)
     const db=new DatabaseSync(job.source,{readOnly:true})
     try{
@@ -72,6 +76,7 @@ export async function check(home,stopped=()=>false,statfs=fs.statfsSync){
     }finally{db.close()}
     if(stopped())return
     publish(job,daily,3)
+    return true
   }catch(e){if(e.code!=='stopped')report(e)}
   finally{if(job)discard(job)}
 }
@@ -82,18 +87,40 @@ export function schedule(home,delay=180000,interval=3600000){
     worker=new Worker(new URL('./backup.mjs',import.meta.url),{workerData:{backupHome:home,delay,interval}})
     worker.on('error',report)
   }catch(e){report(e)}
-  return async()=>{
+  let pending
+  worker?.on('message',ok=>{
+    pending?.resolve(ok)
+    pending=null
+  })
+  worker?.once('exit',()=>pending?.resolve(false))
+  const stop=async()=>{
     if(!worker||worker.threadId<0)return
     const gone=new Promise(resolve=>worker.once('exit',resolve))
     worker.postMessage('stop')
     await gone
   }
+  stop.now=()=>{
+    if(!worker||worker.threadId<0)return false
+    if(!pending){
+      pending=Promise.withResolvers()
+      worker.postMessage("now")
+    }
+    return pending.promise
+  }
+  return stop
 }
 
 if(parentPort&&workerData?.backupHome){
   const {backupHome:home,delay,interval}=workerData
   let stopped=false,timer
-  parentPort.once('message',()=>{
+  let requested=false,running=false
+  parentPort.on('message',message=>{
+    if(message==='now'){
+      requested=true
+      clearTimeout(timer)
+      if(!running)run()
+      return
+    }
     stopped=true
     clearTimeout(timer)
     parentPort.close()
@@ -104,7 +131,14 @@ if(parentPort&&workerData?.backupHome){
       discard({tmp:path.join(dir,file)})
   }catch(e){report(e)}
   async function run(){
-    await check(home,()=>stopped)
+    running=true
+    do{
+      const manual=requested
+      requested=false
+      const ok=await check(home,()=>stopped,fs.statfsSync,manual)
+      if(manual)parentPort.postMessage(!!ok)
+    }while(requested&&!stopped)
+    running=false
     if(!stopped)timer=setTimeout(run,interval)
   }
   timer=setTimeout(run,delay)
