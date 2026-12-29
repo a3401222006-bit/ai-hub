@@ -1,4 +1,6 @@
 import { t as tr, lang, ts, sep } from './i18n.js';
+import { widgetNode, initWidgets, appendWidgetPrompt } from './widget.js';
+import { showWidget, splitWidgets, widgetText } from './widget-markers.js';
 import { popup, closeMenu } from '/menu.js';
 import { families, mergedPrefs, projectOrder, reorder, rangeIds, groupSections, moveThread, deleteSection, restoreSection, shiftSection, projectRows, visibleThread, changeProject } from '/sidebar.js';
 import { projectName as originalName, legacyProjectName, setProjectNames, flowProjects, flowSections, flowHighlights, foldedGroups, flowGroups, hiddenSteps, noticeDelay } from '/ui.js';
@@ -32,6 +34,7 @@ const FROM = { review: tr('复核'), app: '', ask_gpt: tr('派活'), ask_gemini:
 const FORCEABLE = new Set(['no_snapshot', 'recently_active', 'desktop_session', 'changed_since']);
 const FILE_ST = { A: tr('新增'), M: tr('修改'), D: tr('删除') };
 const stripReq = s => (s || '').replace(/^<USER_REQUEST>\n?(?:\/plan )?|\n?<\/USER_REQUEST>[\s\S]*$/g, '');
+const readable = s => s?.includes('\ue200visualize') ? widgetText(s, tr('互动演示')) : s;
 const cachedMembers = readLocal('members').split(',');
 const S = {
   members: PROVIDERS.filter(p => cachedMembers.includes(p)),
@@ -1104,7 +1107,7 @@ function pins() {
 }
 function togglePin(i) {
   const list = pins(), index = list.findIndex(p => p.id === i.id);
-  if (index < 0) list.push({ id: i.id, ord: i.ord, text: Array.from(i.author === 'user' ? userMessage(i.text) : stripReq(i.text)).slice(0, 60).join('') });
+  if (index < 0) list.push({ id: i.id, ord: i.ord, text: Array.from(readable(i.author === 'user' ? userMessage(i.text) : stripReq(i.text))).slice(0, 60).join('') });
   else list.splice(index, 1);
   storeLocal('pins:' + S.cur, JSON.stringify(list));
   renderPins();
@@ -1278,7 +1281,13 @@ function messageNode(i) {
   }
   const pics = user && !feedback ? pictures(i, text) : { text: user ? text : stripReq(text) };
   if (pics.box) m.append(pics.box);
-  if (pics.text || !pics.box) { b.append(markdown(pics.text)); panel.link(b); m.append(b) }
+  if (i.author === 'codex' && i.id && pics.text.includes('\ue200visualize')) {
+    for (const part of splitWidgets(pics.text)) {
+      if (typeof part === 'string') { if (part.trim()) b.append(markdown(part)); continue }
+      b.append(itemWidget(i, part));
+    }
+    panel.link(b); m.append(b);
+  } else if (pics.text || !pics.box) { b.append(markdown(pics.text)); panel.link(b); m.append(b) }
   if (user && !feedback && (text.length > 900 || text.split('\n').length > 18)) { // 贴进来的长文先收着
     b.classList.add('fold');
     const more = el('button', 'fold-btn', tr('展开全文')); more.type = 'button';
@@ -1287,9 +1296,14 @@ function messageNode(i) {
   }
   if (user && after.childNodes.length) m.append(after);
   if (user || PROVIDERS.includes(i.author)) {
-    messageTools(m, i, user ? text : stripReq(text), user, feedback);
+    messageTools(m, i, readable(user ? text : pics.text), user, feedback);
   }
   return m;
+}
+function itemWidget(i, { n = 0, title, wide } = {}) {
+  const node = widgetNode('/api/items/' + encodeURIComponent(i.id) + '/widget?n=' + n, { wide, title, key: i.id + ':' + n });
+  node.dataset.ord = i.ord;
+  return node;
 }
 const moreButton = (text, dir) => () => { const b = el('button', '', text); b.type = 'button'; b.onclick = () => more(dir); return { node: b } };
 const openAct = old => old && (old.node.matches('.act') ? old.node : old.node.querySelector('.act'));
@@ -1311,6 +1325,15 @@ function renderItems() {
   const head = i => { if (steps.needHead(prev, i)) entries.push({ key: 'h' + i.id, sig: i.author + i.model, make: () => ({ node: headNode(i.author, i.model, 'idle', i.id) }) }); prev = i };
   if (S.older) entries.push({ key: 'older', sig: '', make: moreButton(tr('更早的内容'), 'older') });
   for (const i of S.items) {
+    if (i.kind === 'tool' && i.id && i.author === 'claude' && showWidget(i.toolName) && !steps.failed(i)) {
+      flush(); head(i);
+      entries.push({ key: 'w' + i.id, sig: '', make: () => {
+        let title;
+        try { title = JSON.parse(i.toolInput)?.title } catch { }
+        return { node: itemWidget(i, { title }) };
+      } });
+      continue;
+    }
     if (i.kind === 'tool' || i.kind === 'thinking') { if (!group && i.author !== 'user') head(i); else if (group) prev = i; (group ??= []).push(i); continue }
     flush();
     if (i.kind === 'message') {
@@ -1325,7 +1348,8 @@ function renderItems() {
         if (/^\s*(?:<USER_REQUEST>\s*)?(?:【角色 · [^】]*】[\s\S]*?【角色说明到此】\s*)?【交接卡 · 多人续答 · /.test(i.text)) continue;
       }
       if (i.author === 'user') prev = null; else head(i);
-      entries.push({ key: 'm' + i.id, sig: [i.ord, i.author, i.createdAt, i.text].join('\0'), make: () => ({ node: messageNode(i) }) });
+      const sig = [i.author === 'codex' && i.text?.includes('\ue200visualize') ? '' : i.ord, i.author, i.createdAt, i.text].join('\0');
+      entries.push({ key: 'm' + i.id, sig, make: () => ({ node: messageNode(i) }) });
     } else {
       entries.push({ key: 'o' + i.id, sig: [i.ord, i.kind, i.text].join('\0'), make: () => {
         const d = el('details', 'act'); d.dataset.ord = i.ord; d.append(el('summary', '', i.kind === 'unknown' ? tr('不认识的记录：{0}', i.text) : tr('系统提示')));
@@ -1476,10 +1500,11 @@ function renderLive() {
       hasText = true;
       if (seen.has(prov + '\0' + norm)) { for (let k = entries.length; k--;) if (entries[k].key[0] === 'l') entries.splice(k, 1); return } // 这句已经进了记录，它前面的步骤也在记录里
       head();
-      entries.push({ key: 't' + i, sig: b.text, update: r => setMd(r, b.text), make: () => {
+      const liveText = readable(b.text);
+      entries.push({ key: 't' + i, sig: b.text, update: r => setMd(r, liveText), make: () => {
         const a = el('article', `msg ${prov} p-${prov}`), bd = el('div', 'body');
         a.append(bd);
-        const r = { node: a, body: bd, segs: [] }; setMd(r, b.text); return r;
+        const r = { node: a, body: bd, segs: [] }; setMd(r, liveText); return r;
       } });
     } else if (b.kind === 'tool') (group ??= { at: i, list: [] }).list.push(b);
   });
@@ -1705,7 +1730,7 @@ function renderHead() {
   if (!t) return;
   $('back-flow').hidden = !S.fromFlow && !S.fromTalk; $('back-flow').textContent = S.fromTalk ? tr('回到原对话') : tr('回到流程图'); $('open-flow').hidden = !!S.fromFlow;
   $('pin').hidden = $('rename').hidden = $('archive').hidden = false;
-  $('title').textContent = cleanTitle(t.title); $('title').title = t.title || ''; document.title = tr('{0} · AI 总管', cleanTitle(t.title));
+  $('title').textContent = cleanTitle(t.title); $('title').title = readable(t.title) || ''; document.title = tr('{0} · AI 总管', cleanTitle(t.title));
   $('meta').textContent = projectName(t.project); $('meta').title = [NAME[t.provider], FROM[t.origin], projectName(t.project)].filter(Boolean).join(' · ');
   $('pin').textContent = t.pinned ? tr('取消置顶') : tr('置顶#act'); $('pin').dataset.icon = t.pinned ? 'pinned' : 'pin'; $('archive').textContent = t.archived ? tr('取消归档') : tr('归档');
 }
@@ -2827,7 +2852,7 @@ function checkClamps() {
 function qaBlock(key, tag, who, text) {
   const wrap = el('div', 'f-qa' + (who ? ' p-' + who : '')), body = el('div', 'body'), open = S.flowExpanded.has(key);
   if (!open) body.classList.add('f-clamp');
-  body.append(markdown(stripReq(text)));
+  body.append(markdown(readable(stripReq(text))));
   const btn = el('button', 'f-more', open ? tr('收起') : tr('展开'));
   btn.type = 'button'; btn.hidden = !open; btn.setAttribute('aria-expanded', String(open));
   btn.onclick = () => {
@@ -3304,6 +3329,12 @@ $('providers').onpointerout = e => {
   if (seat && !seat.contains(e.relatedTarget)) { seat.style.removeProperty('--lx'); seat.style.removeProperty('--ly') }
 };
 $('input').oninput = () => { mentionMenu(); autoGrow(); saveDraft(); setErr(''); if ($('input').value) warm() };
+initWidgets(() => S.newChat ? null : S.cur, prompt => {
+  const input = $('input');
+  input.value = appendWidgetPrompt(input.value, prompt);
+  saveDraft(); autoGrow(); input.focus();
+  notify(tr('已放进输入框，看过再发。'));
+});
 $('input').onkeydown = e => {
   if (e.defaultPrevented || e.isComposing || e.keyCode === 229 || mentionKey(e)) return;
   if (e.key === 'Enter' && !e.shiftKey) {
@@ -3550,7 +3581,7 @@ async function copyPart(t, part) {
       } while (!text && before);
     }
     if (!text) return notify(tr('没有可复制的内容。'));
-    await navigator.clipboard.writeText(text); notify(tr('已复制'));
+    await navigator.clipboard.writeText(readable(text)); notify(tr('已复制'));
   } catch { notify(tr('复制失败，请再试一次。')) }
 }
 $('list').oncontextmenu = e => {

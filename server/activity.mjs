@@ -2,6 +2,7 @@ import {kept} from './db.mjs'
 // 工作状态台：统计三家现在在忙什么、谁在等谁、谁在等你，以及刚做完和没做成的事。
 import path from 'node:path'
 import {mask} from './mask.mjs'
+import {widgetText} from '../web/widget-markers.js'
 import {strip} from './card.mjs'
 
 const ASK={mcp__gpt__ask_gpt:'codex',mcp__gemini__ask_gemini:'antigravity'}
@@ -112,7 +113,7 @@ function firstSent(s){
 
 // 回答最后一段里的第一句（去 Markdown，≤80 字；末尾代码块等导致最后一段为空时退回前面第一句）
 export function summary(text){
-  const raw=mask(String(text??'')).trim()
+  const raw=mask(widgetText(String(text??''))).trim()
   if(!raw)return ''
   const noCode=raw.replace(/^ *(`{3,}|~{3,})[^\n]*\n[\s\S]*?(?:^ *\1[ \t]*$|(?![\s\S]))/gm,'')
   const paras=noCode.split(/\r?\n[ \t]*\r?\n/)

@@ -1,10 +1,11 @@
 import { t as tr, sep } from './i18n.js';
+import { widgetText } from './widget-markers.js';
 import { canRead } from './roster.js';
 import { face, setMood } from './faces.js';
 import { modelName, plainError } from './steps.js';
 export const quietMinutes = at => Math.max(10, Math.floor((Date.now() - at) / 60000));
 export const busy = m => ['starting', 'running'].includes(m.status);
-export const answerOf = m => m.answer || (m.live?.live || []).filter(b => b.kind === 'text').map(b => b.text).join('\n\n');
+export const answerOf = m => widgetText(m.answer || (m.live?.live || []).filter(b => b.kind === 'text').map(b => b.text).join('\n\n'), tr('互动演示'));
 export function otherAnswers(members, provider, names) {
   const others = members.filter(m => m.provider !== provider && m.status === 'done' && m.answer.trim());
   if (!others.length) return '';

@@ -2,6 +2,7 @@ import {setImmediate} from 'node:timers/promises'
 import {pipeline} from 'node:stream/promises'
 import {DatabaseSync} from 'node:sqlite'
 import {mask} from './mask.mjs'
+import {widgetText} from '../web/widget-markers.js'
 
 export function readItems(db,id,start,end){
   const items=db.prepare(`SELECT id,ord,kind,author,text,tool_name toolName,tool_status toolStatus,
@@ -19,7 +20,7 @@ export function readItems(db,id,start,end){
 
 const names={claude:'Claude',codex:'GPT',antigravity:'Gemini',user:'你',peer:'其他会话'}
 const date=ms=>ms==null?'':new Date(ms).toLocaleString('zh-CN')
-const json=value=>JSON.stringify(value,(_,v)=>mask(v))
+const json=value=>JSON.stringify(value,(_,v)=>mask(widgetText(v)))
 function markdown(i){
   if(i.kind==='message')return `## ${names[i.author]??mask(i.author)} · ${date(i.createdAt)}\n\n${mask(i.text)??''}\n\n`
   if(i.kind!=='tool')return ''
@@ -39,6 +40,7 @@ export async function exportThread(main,res,t,format){
     let start=1
     while(start<=max&&!res.destroyed){
       const rows=readItems(db,t.id,start,max+1)
+      if(md)for(const i of rows)i.text=widgetText(i.text)
       if(!rows.length)break
       yield md?rows.map(markdown).join(''):(start===1?'':',')+rows.map(json).join(',')
       start=rows.at(-1).ord+1

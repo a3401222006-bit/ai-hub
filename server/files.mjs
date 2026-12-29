@@ -8,6 +8,7 @@ import {execFile} from 'node:child_process'
 import {promisify} from 'node:util'
 import {HubError,folderKey,repoName} from './snapshot.mjs'
 import {mask} from './mask.mjs'
+import {widgetText} from '../web/widget-markers.js'
 import {Preview,media} from './preview.mjs'
 
 const limit=2*1024*1024
@@ -333,7 +334,7 @@ export function panel(db,chat,home,sockets){
 // 从影子仓库和工具记录里找每轮的改动和任务。
 const runGit=promisify(execFile)
 const absent=()=>new HubError(404,'not_found','没找到这次改动。')
-const summary=s=>(s??'').trim().split(/\r?\n\s*\r?\n/,1)[0].slice(0,4096)
+const summary=s=>widgetText(s??'').trim().split(/\r?\n\s*\r?\n/,1)[0].slice(0,4096)
   .replace(/!?\[([^\]]*)\]\([^)]*\)/g,'$1').replace(/<[^>]*>/g,'').replace(/[*_~#>\x60]/g,'').replace(/\s+/g,' ').trim().slice(0,160)
 const rows=s=>s?s.replace(/\n$/,'').split('\n'):[]
 function delta(file){

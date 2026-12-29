@@ -1,9 +1,10 @@
 import {createHash} from 'node:crypto'
 import {mask} from './mask.mjs'
+import {widgetText} from '../web/widget-markers.js'
 
 import {BUILTIN} from './agents.mjs'
 const defaults=Object.fromEntries(Object.entries(BUILTIN).map(([id,b])=>[id,b.name]))
-export const safe=s=>mask(s).replace(/【(交接卡到此|角色说明到此|帮忙结果到此|材料到此|交代到此|已定下的事到此|定时任务到此|已撤回到此)】/g,'〔$1〕')
+export const safe=s=>mask(widgetText(s)).replace(/【(交接卡到此|角色说明到此|帮忙结果到此|材料到此|交代到此|已定下的事到此|定时任务到此|已撤回到此)】/g,'〔$1〕')
 const feedback=text=>text.startsWith('【帮忙结果 · ')?'帮忙结果':text.startsWith('【复核意见 · ')?'复核意见':null
 const words=s=>s.replace(/^(\s*\[图片\])+\s*|(\s*\[图片\])+\s*$/g,'').trim()||s // 有字就不留「[图片]」，免得和发送时记的原话对不上
 // 只认系统自己加在最前面的那段，用户正文里提到的不算

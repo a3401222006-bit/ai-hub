@@ -1,6 +1,10 @@
 /* 聊天页：谁在说一眼分得出，过程收成一条，正文留得最宽。 */
 #msgs{padding:24px max(18px,calc((100% - 760px)/2)) 40px}
 .msg{margin:0 0 22px}
+.widget{margin:14px 0;max-width:100%;min-width:0}
+.widget iframe{display:block;box-sizing:content-box;width:calc(100% - 2px);height:120px;border:1px solid var(--bd);border-radius:var(--radius)}
+.widget .act-why{color:var(--mu);padding:0}
+@container (min-width:840px){.widget.wide{width:min(920px,100cqi - 48px);max-width:none;margin-inline:calc((100% - min(920px,100cqi - 48px))/2)}}
 .head{display:flex;align-items:center;gap:9px;margin:26px 0 8px;font-size:14px;color:var(--who,var(--tx))}
 .items>.head:first-child{margin-top:4px}
 .head b{font-weight:600}

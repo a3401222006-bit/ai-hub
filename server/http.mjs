@@ -20,6 +20,8 @@ import {createLanes} from './lanes.mjs'
 import {board} from './activity.mjs'
 import {memoryApi} from './memory.mjs'
 import os from 'node:os'
+import {widget,widgetPolicy} from './widget.mjs'
+import {widgetText} from '../web/widget-markers.js'
 
 const web=fileURLToPath(new URL('../web/',import.meta.url))
 const types={'.json':'application/json','.html':'text/html','.js':'text/javascript','.mjs':'text/javascript','.css':'text/css','.svg':'image/svg+xml','.png':'image/png','.ico':'image/x-icon'}
@@ -35,7 +37,8 @@ function tags(value){
 }
 function boolThread(t){
   const {parentId,parentTitle}=t
-  t.parent=parentId?{id:parentId,title:parentTitle}:null
+  t.title=widgetText(t.title)
+  t.parent=parentId?{id:parentId,title:widgetText(parentTitle)}:null
   delete t.parentId
   delete t.parentTitle
   if(t.grp)t.grp=JSON.parse(t.grp)
@@ -214,7 +217,7 @@ export function api(db,chat,home,{remotes,gate,socket,parents:parentFile=socket&
         if(!file.startsWith(fs.realpathSync(web)+path.sep))return send(404)
         const data=fs.readFileSync(file)
         res.writeHead(200,{'Content-Type':types[path.extname(file)]||'application/octet-stream',
-          'Content-Security-Policy':"default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: http://127.0.0.1:*; media-src 'self' http://127.0.0.1:*; frame-src http://127.0.0.1:* http://localhost:* https:; frame-ancestors "+parents()+"",
+          'Content-Security-Policy':"default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: http://127.0.0.1:*; media-src 'self' http://127.0.0.1:*; frame-src http://127.0.0.1:* http://localhost:* https: 'self'; frame-ancestors "+parents()+"",
           'X-Content-Type-Options':'nosniff'})
         return res.end(data)
       }catch{return send(404)}
@@ -522,6 +525,15 @@ export function api(db,chat,home,{remotes,gate,socket,parents:parentFile=socket&
       if(!i)return send(404)
       try{return send(200,full(i))}catch{return send(410)}
     }
+    if(get&&route==='items'&&action==='widget'){
+      const i=P('SELECT i.*,v.provider,v.path,v.cwd FROM items i JOIN natives v ON v.id=i.native_ref WHERE i.id=?').get(id)
+      let html
+      try{html=widget(i,Number(q.get('n')??0),q.get('dark')==='1',line)}catch{}
+      if(!html)return send(404)
+      res.writeHead(200,{'Content-Type':'text/html; charset=utf-8','X-Content-Type-Options':'nosniff',
+        'Referrer-Policy':'no-referrer','Cache-Control':'no-store','Content-Security-Policy':widgetPolicy(parents())})
+      return res.end(html)
+    }
     if(route==='items'&&action==='image'){
       const i=P("SELECT i.*,v.provider,v.path FROM items i JOIN natives v ON v.id=i.native_ref WHERE i.id=? AND i.kind IN ('message','tool')").get(id)
       let pic
@@ -550,7 +562,8 @@ export function api(db,chat,home,{remotes,gate,socket,parents:parentFile=socket&
         ${one?'AND i.thread_id=?':grouped?'':'GROUP BY i.thread_id'} ORDER BY createdAt DESC LIMIT 50`).all(...one?[param,one]:[param])
       const hidden=q.get('mine')==='1'?flow.dispatched():new Set()
       for(const r of results){
-        const safe=mask(r.text)
+        r.title=widgetText(r.title)
+        const safe=mask(widgetText(r.text))
         const pos=Math.max(0,safe.toLowerCase().indexOf(term.toLowerCase())-60)
         r.snippet=safe.slice(pos,pos+200)
         delete r.text

@@ -1,6 +1,7 @@
 import {changed,searchTerm} from './changed.mjs'
 import {strip} from './card.mjs'
 import {mask} from './mask.mjs'
+import {widgetText} from '../web/widget-markers.js'
 // 「AI 之间」：从会话记录里现算谁派给了谁。规则见 SPEC.md。
 const GPT='mcp__gpt__ask_gpt',GEM='mcp__gemini__ask_gemini',JEV='mcp__jev__ask_jev'
 const TOOLS=[GPT,GEM,JEV,'Agent','Task']
@@ -259,7 +260,7 @@ export function flows(db){
     const matches=r=>project===null||(r.project??'')===project
     const results=[],seen=new Map(),needle=term.toLowerCase()
     function add(entry,text,author,createdAt,itemId=null,ord=null){
-      const safe=mask(text??''),lower=safe.toLowerCase()
+      const safe=mask(widgetText(text??'')),lower=safe.toLowerCase()
       let pos=lower.indexOf(needle)
       if(pos<0)return
       const start=Math.max(0,pos-60)

@@ -2174,5 +2174,9 @@
  "{0} 已经 {1} 分钟没动静了。可能在跑很慢的命令，也可能卡住了；不想等就点停止。": "{0} has been quiet for {1} minutes. It may be running a slow command, or it may be stuck—click Stop if you don't want to wait.",
  "{0} 分钟没动静了": "Quiet {0}m",
  "告诉了它：改动已撤回": "Told it: changes undone",
- "这个会话在别处还有一轮没答完。两边同时聊会把记录弄乱，确定别处已经停了再继续。": "This session still has a reply in progress elsewhere. Chatting in two places at once can corrupt the history—make sure it's stopped there before continuing."
+ "这个会话在别处还有一轮没答完。两边同时聊会把记录弄乱，确定别处已经停了再继续。": "This session still has a reply in progress elsewhere. Chatting in two places at once can corrupt the history—make sure it's stopped there before continuing.",
+ "互动演示": "Interactive demo",
+ "演示显示不了，原文件可能已经删了。": "Can't display the demo—the original file may have been deleted.",
+ "演示想打开这个网址，要打开吗？": "The demo wants to open this link. Open it?",
+ "已放进输入框，看过再发。": "Added to the input box—review before sending."
 }

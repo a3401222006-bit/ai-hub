@@ -1,7 +1,10 @@
 import { t, lang } from './i18n.js';
+import { widgetText } from './widget-markers.js';
 // 会话标题和时间怎么显示：去掉各家自己塞进去的前缀，时间写短
 export function cleanTitle(raw) {
-  let s = (raw || '').replace(/\s+/g, ' ').trim();
+  let s = raw || '';
+  if (s.includes('\ue200visualize')) s = widgetText(s, t('互动演示'));
+  s = s.replace(/\s+/g, ' ').trim();
   if (/^# Files mentioned by the user:/i.test(s)) {
     const asked = /## My request for Codex:\s*(.+)$/i.exec(s);
     s = asked ? asked[1] : t('{0}（带文件的提问）', /:\s*##\s*([^:]+)/.exec(s)?.[1].trim() || '');
