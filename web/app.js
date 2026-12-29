@@ -123,6 +123,7 @@ const newView = () => ({ box: el('div', 'items'), cache: new Map() });
 let view = newView();
 const mount = () => { const m = $('msgs'); if (m.firstChild !== view.box || m.lastChild !== nextEl) m.replaceChildren(view.box, liveEl, pendEl, runFootEl, reviewEl, nextEl) };
 function saveView() {
+  endWatch?.abort();
   if (!S.cur || S.newChat) return;
   views.delete(S.cur);
   if (S.newer || !S.thread || !S.items.length) return;
@@ -1495,7 +1496,7 @@ function holdLive(id, act) {
 }
 const dropHold = () => { clearTimeout(S.hold?.timer); S.hold = null };
 function renderLive() {
-  const m = $('msgs'), end = atEnd();
+  const m = $('msgs'), end = followEnd();
   let act = !S.newChat && !S.newer && S.run?.active || null, held = false;
   if (!act && S.hold && S.hold.id === S.cur && !S.newChat && !S.newer) { act = S.hold.act; held = true }
   if (!act) { headMoods(null); liveEl.replaceChildren(); lv = { run: null, cache: new Map() }; shownUsers = new Map(); renderPending(); return }
@@ -1669,6 +1670,8 @@ function recovery(box, run) {
 }
 const isMac = /Mac|iPhone|iPad/i.test(navigator.platform || navigator.userAgent || '');
 let nextSig = '', nextPrimary = null, hasNextCard = false;
+const nextDrafts = new Map(), dismissedNext = new Set(), skippedSuggestions = new Set();
+let itemsReady = -1, runReady = -1;
 function clearNext() {
   nextEl.replaceChildren(); nextSig = ''; nextPrimary = null; hasNextCard = false;
 }
@@ -1680,20 +1683,22 @@ function readNextOff() {
 }
 function dismissNext(id) {
   if (!id) return;
+  dismissedNext.add(id);
   const list = readNextOff().filter(x => x !== id);
   list.push(id);
   try { localStorage.setItem('hub-next-off', JSON.stringify(list.slice(-100))) } catch { }
 }
 function canShowNext() {
-  return !S.newChat && !!S.cur && !!S.thread && !S.flowView && !S.newer
+  return itemsReady === S.token && runReady === S.token && !S.newChat && !!S.cur && !!S.thread && !S.flowView && !S.newer
     && !S.run?.active && !S.running.has(S.cur)
-    && S.run?.canSend !== false
+    && S.run?.canSend === true
     && !S.inflight.has(S.cur)
     && !S.pending.some(p => p.key === S.cur)
     && !(S.hold && S.hold.id === S.cur)
     && !S.thread.grp && !S.thread.tree?.gone;
 }
 function runNextAction(text) {
+  if (!canShowNext()) return;
   const input = $('input'), pics = S.drafts.get(draftKey())?.pics || [];
   if (!input.value.trim() && !pics.length) {
     input.value = text;
@@ -1711,13 +1716,11 @@ function canTriggerNextPrimary(focus = document.activeElement) {
   const input = $('input'), pics = S.drafts.get(draftKey())?.pics || [];
   if (input.value.trim() || pics.length) return false;
   if (!$('mentions').hidden || document.querySelector('[popover]:popover-open')) return false;
-  const otherInput = focus && focus !== input && (focus.matches?.('input,textarea,select') || focus.isContentEditable);
-  if (otherInput) return false;
-  return !!focus && (focus === input || focus === document.body || focus === document.documentElement || $('main').contains(focus));
+  return focus === input || focus === document.body || focus === document.documentElement;
 }
 function currentSuggestion() {
   if (settings.suggest === false || hasNextCard || !canShowNext()) return '';
-  if ($('input').value) return '';
+  if ($('input').value || skippedSuggestions.has(S.run.runs?.[0]?.id)) return '';
   return typeof S.run?.suggestion === 'string' ? S.run.suggestion.trim() : '';
 }
 function baseHint() {
@@ -1728,6 +1731,10 @@ function renderSuggestion() {
   const sug = currentSuggestion(), input = $('input'), btn = $('suggest-fill');
   const hint = sug || baseHint();
   if (input.placeholder !== hint) input.placeholder = hint;
+  if (sug) {
+    $('suggest-help').textContent = tr('按 Tab 填入建议，按 Esc 不用它');
+    input.setAttribute('aria-describedby', 'suggest-help');
+  } else input.removeAttribute('aria-describedby');
   if (!btn) return;
   if (btn.hidden !== !sug) btn.hidden = !sug;
   if (sug) {
@@ -1740,7 +1747,7 @@ function askGuess() { // GPT 的要另外请它猜：只在正看着这个会话
   const r = S.run?.runs?.[0];
   if (settings.suggest === false || hasNextCard || document.hidden || !canShowNext() || r?.provider !== 'codex' || r.status !== 'done' || guessed === r.id || Date.now() - r.endedAt > 60000) return;
   guessed = r.id;
-  api(`/api/threads/${S.cur}/guess`, {}, 'POST').catch(() => { });
+  api(`/api/threads/${S.cur}/guess`, { runId: r.id }, 'POST').catch(() => { });
 }
 function acceptSuggestion() {
   const sug = currentSuggestion();
@@ -1756,7 +1763,7 @@ function renderNext(wasAtEnd) {
   let sig = '', data = null;
   if (canShowNext()) {
     const step = nextStep(S.items);
-    if (step?.ask && step.actions.length && !readNextOff().includes(String(step.id))) {
+    if (step?.ask && step.actions.length && !dismissedNext.has(String(step.id)) && !readNextOff().includes(String(step.id))) {
       data = step;
       sig = JSON.stringify(step);
     }
@@ -1773,15 +1780,21 @@ function renderNext(wasAtEnd) {
       close.type = 'button';
       close.setAttribute('aria-label', tr('收起'));
       close.title = tr('收起');
-      close.onclick = () => { dismissNext(String(data.id)); renderNext() };
+      close.onclick = () => { if (canShowNext()) { dismissNext(String(data.id)); renderNext() } };
       card.append(close);
       if (data.recap) card.append(el('p', 'next-recap', data.recap));
       card.append(el('p', 'next-ask', data.ask));
       const row = el('div', 'next-actions');
+      const key = JSON.stringify([S.cur, data.id]);
       data.actions.forEach((a, idx) => {
         const b = el('button', idx === 0 ? 'next-btn next-primary' : 'next-btn', a.label);
         b.type = 'button';
-        b.onclick = () => runNextAction(a.text);
+        b.onclick = () => {
+          if (!canShowNext()) return;
+          if (!line.value) return runNextAction(a.text);
+          line.value += ' ' + a.text;
+          line.oninput(); line.focus(); line.setSelectionRange(line.value.length, line.value.length);
+        };
         if (idx === 0) {
           nextPrimary = b;
           const lead = el('span', 'next-lead');
@@ -1795,10 +1808,19 @@ function renderNext(wasAtEnd) {
       line.type = 'text'; line.maxLength = 2000;
       line.placeholder = tr('都不是？自己写…'); line.setAttribute('aria-label', tr('自己写回答'));
       line.enterKeyHint = 'send';
-      go.type = 'submit'; go.disabled = true;
-      line.oninput = () => { go.disabled = !line.value.trim() };
+      go.type = 'submit';
+      line.value = nextDrafts.get(key) || ''; go.disabled = !line.value.trim();
+      line.oninput = () => {
+        go.disabled = !line.value.trim();
+        if (line.value) nextDrafts.set(key, line.value); else nextDrafts.delete(key);
+      };
       line.onkeydown = e => { if (e.key === 'Enter' && (e.isComposing || e.keyCode === 229)) e.stopPropagation() };
-      own.onsubmit = e => { e.preventDefault(); const text = line.value.trim(); if (text) { line.value = ''; go.disabled = true; runNextAction(text) } };
+      own.onsubmit = e => {
+        e.preventDefault();
+        const text = line.value.trim();
+        if (!text || !canShowNext()) return;
+        line.value = ''; line.oninput(); runNextAction(text);
+      };
       own.append(line, go);
       card.append(row, own);
       nextEl.append(card);
@@ -1809,7 +1831,7 @@ function renderNext(wasAtEnd) {
 }
 function renderRunFoot() {
   updateTools();
-  const m = $('msgs'), end = atEnd();
+  const m = $('msgs'), end = followEnd();
   runFootEl.replaceChildren();
   renderReview();
   if (end) m.scrollTop = m.scrollHeight;
@@ -1922,9 +1944,15 @@ function headFace() {
   box.replaceChildren(...who.filter(p => NAME[p] && p !== 'jev').map(p => face(p, act && t.grp && act.provider !== p ? 'listen' : mood, { size: 26, key: t.id, live: who.length === 1, label: NAME[p] + (stateLabels[marks.get(t.id)] ? sep.comma + stateLabels[marks.get(t.id)] : '') })));
 }
 // 屏幕外的消息先按估计的高度占位，滚过去才排出真高度，一次滚不到底：跟着补几帧，用户一动就松手
-function stickEnd() {
-  const m = $('msgs'), cur = S.cur, until = performance.now() + 1500, stop = new AbortController();
+let endWatch, openingWatch;
+const followEnd = () => !openingWatch?.signal.aborted && atEnd();
+function watchEnd() {
+  const stop = openingWatch = endWatch = new AbortController();
   for (const t of ['wheel', 'touchstart', 'pointerdown', 'keydown']) window.addEventListener(t, () => stop.abort(), { signal: stop.signal, passive: true, capture: true });
+  return stop;
+}
+function stickEnd(stop) {
+  const m = $('msgs'), cur = S.cur, until = performance.now() + 1500;
   const step = () => {
     if (stop.signal.aborted) return;
     if (S.cur !== cur || performance.now() > until) return stop.abort();
@@ -1947,6 +1975,7 @@ async function loadRun(id, token) {
     if (token !== S.token || S.cur !== id || S.newChat) return;
     const was = S.run?.active;
     S.run = r;
+    runReady = token;
     const latestRun = r.runs?.[0];
     if (!r.active && latestRun) panel.finished(latestRun.id, latestRun.changedFiles?.length);
     $('back-compare').hidden = !r.compareId;
@@ -1975,6 +2004,7 @@ async function open(id, ord, fromFlow = null, initial = null, fromTalk = null) {
   leaveFlows(); dropHold();
   silence();
   const token = ++S.token, cached = ord == null && views.get(id);
+  const watch = watchEnd();
   views.delete(id);
   view = cached?.view || newView(); shownUsers = new Map();
   Object.assign(S, { cur: id, fresh: false, newChat: false, run: null, items: cached?.items || [], older: cached?.older || false, newer: false, fromFlow: fromFlow || null, fromTalk, thread: cached?.thread || S.threads.find(t => t.id === id) || null });
@@ -1984,17 +2014,21 @@ async function open(id, ord, fromFlow = null, initial = null, fromTalk = null) {
   mount();
   setErr(''); renderList(); renderHead(); restoreDraft(); renderComposer(); renderPending();
   if (cached) { const m = $('msgs'); m.scrollTop = cached.end ? m.scrollHeight : cached.y } // 先用上次画好的，下面再更新
-  loadRun(id, token);
+  const loading = loadRun(id, token);
   try {
-    const r = initial || await api(`/api/threads/${id}/items?limit=100${ord != null ? '&around=' + ord : ''}`); if (token !== S.token) return; // 期间又点了别的会话
+    const r = initial || await api(`/api/threads/${id}/items?limit=100${ord != null ? '&around=' + ord : ''}`); if (token !== S.token) return watch.abort(); // 期间又点了别的会话
     Object.assign(S, { thread: r.thread, items: r.items, older: r.hasOlder, newer: r.hasNewer });
+    itemsReady = token;
     decisions.onThreadOpen(r.thread, r.items);
     renderHead(); renderItems(); renderModels(); renderComposer(); renderLive(); renderRunFoot();
     markSeen();
     const m = $('msgs'), hit = ord != null && m.querySelector(`[data-ord="${ord}"]`);
-    if (hit) { hit.classList.add('hit'); hit.scrollIntoView({ block: 'center' }) } else if (!cached || cached.end) stickEnd();
+    if (hit) { watch.abort(); hit.classList.add('hit'); hit.scrollIntoView({ block: 'center' }) }
+    else if ((!cached || cached.end) && !watch.signal.aborted) stickEnd(watch);
+    else watch.abort();
+    loading.finally(() => { if (openingWatch === watch) openingWatch = null });
     latest();
-  } catch { if (token === S.token) { S.thread = null; S.run = null; clearNext(); renderHead(); renderComposer(); view = newView(); mount(); view.box.append(el('p', 'empty', tr('没读到这个会话，再点一次试试。'))) } }
+  } catch { watch.abort(); if (token === S.token) { S.thread = null; S.run = null; clearNext(); renderHead(); renderComposer(); view = newView(); mount(); view.box.append(el('p', 'empty', tr('没读到这个会话，再点一次试试。'))) } }
 }
 async function more(dir) {
   if (S.busy || !S.items.length) return; S.busy = true; const token = S.token, version = itemsVersion, m = $('msgs');
@@ -3435,6 +3469,9 @@ document.addEventListener('keydown', e => {
       text: input.value, pictures: S.drafts.get(draftKey())?.pics?.length,
       visible: stop.getClientRects().length > 0, disabled: stop.disabled
     })) { e.preventDefault(); stop.click() }
+    else if (focus === input && currentSuggestion() && !document.querySelector(':popover-open,.q-pop:not([hidden])') && $('mentions').hidden) {
+      e.preventDefault(); skippedSuggestions.add(S.run.runs?.[0]?.id); renderSuggestion();
+    }
     return;
   }
   if (mod || e.shiftKey || !['arrowup', 'arrowdown'].includes(key)) return;

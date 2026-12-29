@@ -374,6 +374,7 @@ export function api(db,chat,home,{remotes,gate,socket,parents:parentFile=socket&
       if(settings){
         const result=chat.settings.patch(body)
         if(!result)return send(400,{error:'bad_request',message:'设置项或选的值不对，请再检查一下。'})
+        if(!result.settings.suggest)chat.cancelGuesses()
         if(bark.enabled!==Boolean(bark.target&&result.settings.bark))bark.reset()
         emit('settings',{})
         return send(200,result)

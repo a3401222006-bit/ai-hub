@@ -24,7 +24,7 @@ import readline from 'node:readline'
 const a=process.argv.slice(2)
 const val=k=>a[a.indexOf(k)+1]
 const id=val('--resume')??val('--session-id')
-const file=process.env.FAKEC_DIR+'/proj/'+id+'.jsonl'
+const file=${JSON.stringify(projDir)}+'/'+id+'.jsonl'
 const L=o=>fs.appendFileSync(process.env.FAKEC_LOG,JSON.stringify({pid:process.pid,...o})+'\\n')
 const out=o=>process.stdout.write(JSON.stringify(o)+'\\n')
 const text=t=>{out({type:'stream_event',event:{type:'content_block_start',content_block:{type:'text'}}});out({type:'stream_event',event:{type:'content_block_delta',delta:{type:'text_delta',text:t}}})}
@@ -65,13 +65,14 @@ rl.on('line',line=>{
   if(t.includes('DIEONCE')&&!fs.existsSync(process.env.FAKEC_DIR+'/died')){fs.writeFileSync(process.env.FAKEC_DIR+'/died','1');process.exit(1)}
   out({type:'system',subtype:'init'})
   if(t.includes('SLOW')||t.includes('HOLD')){text('start');busy={msgs:[t],t:setInterval(()=>text('.'),30)};return}
+  if(t==='SECOND')out({type:'prompt_suggestion',suggestion:'late'})
   text('echo:'+t);bump();res()
+  if(t==='NONE')return
+  if(t==='only'){out({type:'prompt_suggestion',suggestion:'only'});return}
+  if(t==='PAIR'){out({type:'prompt_suggestion',suggestion:'late'});out({type:'prompt_suggestion',suggestion:'new'});return}
   if(suggest)setTimeout(()=>out({type:'prompt_suggestion',suggestion:'接着问 '+t}),30)
 })
 `)
-fs.mkdirSync(path.join(root,'proj'),{recursive:true})
-// 假命令行读写的文件夹要和 runner 找的一致：把 proj 当作 projDir
-fs.rmSync(path.join(root,'proj'),{recursive:true});fs.symlinkSync(projDir,path.join(root,'proj'),'junction')
 const cmd=[process.execPath,fake]
 const starts=()=>fs.existsSync(log)?fs.readFileSync(log,'utf8').trim().split('\n').map(JSON.parse).filter(x=>x.ev==='start'):[]
 const logs=ev=>fs.existsSync(log)?fs.readFileSync(log,'utf8').trim().split('\n').map(JSON.parse).filter(x=>x.ev===ev):[]
@@ -87,6 +88,33 @@ function turn(o){ // 发一轮，返回 {live文字,handle,id}
 }
 test.beforeEach(async()=>{fs.rmSync(path.join(root,'noset'),{force:true});await claude.close();fs.rmSync(log,{force:true});Object.assign(claude.LIMITS,L0);for(const k of Object.keys(process.env))if(k.startsWith('FAKEC_')&&!['FAKEC_LOG','FAKEC_DIR'].includes(k))delete process.env[k]})
 test.after(async()=>{await claude.close();fs.rmSync(root,{recursive:true,force:true,maxRetries:5})})
+
+test('迟到的建议跨轮丢弃，上一轮没出建议也只少一次，仍复用',async()=>{
+  const got=[]
+  let nativeId
+  const send=async text=>{
+    const r=await turn({text,nativeId,suggest:true,onSuggest:t=>got.push([text,t])})
+    nativeId=r.id
+    assert.equal((await r.handle.done).status,'done')
+  }
+  await send('NONE');await send('SECOND')
+  assert.ok(await until(()=>got.length===1))
+  await send('NONE');await send('PAIR')
+  assert.ok(await until(()=>got.length===2))
+  await send('NONE');await send('only');await send('last')
+  assert.ok(await until(()=>got.some(([t])=>t==='last')))
+  assert.deepEqual(got,[['SECOND','接着问 SECOND'],['PAIR','new'],['last','接着问 last']])
+  assert.equal(starts().length,1)
+})
+test('建议开关改变时重新握手，预热与发送复用同一配置',async()=>{
+  const a=await turn({text:'a',suggest:true});await a.handle.done
+  const nativeId=a.id
+  await claude.warm({cmd,cwd:work,nativeId,suggest:false})
+  await (await turn({text:'b',nativeId,suggest:false})).handle.done
+  await (await turn({text:'c',nativeId,suggest:true})).handle.done
+  assert.equal(starts().length,3)
+  assert.equal(logs('ctl').filter(x=>x.s==='initialize').length,2)
+})
 
 test('多轮：第二、三句复用同一个进程，不再启动',async()=>{
   const a=await turn({text:'一'});assert.equal((await a.handle.done).status,'done')

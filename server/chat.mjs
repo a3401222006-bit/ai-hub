@@ -61,6 +61,8 @@ export class Chat{
     this.agents.emit=(type,data)=>this.emit(type,data)
     this.loaded=new Map()
     this.settings=new Settings(home,this.agents)
+    this.guessed=new Map()
+    this.guesses=new Set()
     this.reviews=new Reviews(this)
     this.compares=new Compares(this,check)
     this.schedules=new Schedules(this,{now,minuteMs})
@@ -509,6 +511,7 @@ export class Chat{
     }
     if(o.relay?.hidden)run.live=[]
     this.active.set(o.threadId,run)
+    this.cancelGuesses(o.threadId)
     let saved=false,timer,slow=false
     const onProc=p=>{
       run.proc=p
@@ -594,7 +597,7 @@ export class Chat{
       const undone=o.nativeId||o.card?undoneText(this.db,o.threadId,o.provider):''
       if(undone)run.told='undone:'+o.threadId+':'+o.provider
       run.handle=await runner.run({...o,text:intro+(o.card??'')+undone+(o.decisions??'')+(o.scheduleIntro??'')+o.text,readOnly,live,onProc,onNative:id=>{o.fresh(id);if(!saved)save()},
-        ...this.settings.values.suggest&&!o.compare&&!o.scheduleId&&!o.job&&!o.grp&&{suggest:true,onSuggest:t=>this.suggested(o.threadId,run.id,t)}})
+        ...this.canSuggest(o)&&{suggest:true,onSuggest:t=>this.suggested(o.threadId,run.id,t)}})
       tx(this.db,()=>{
         this.remember(run)
         if(run.told&&!run.handle.desktop)P('INSERT OR REPLACE INTO meta VALUES(?,?)').run(run.told,String(run.startedAt)) // 一个字没答就被打断，也算说过了。桌面版可能还没取走，不算：宁可多说一遍
@@ -794,21 +797,33 @@ export class Chat{
     return {...compareId&&{compareId},...suggestion&&{suggestion},seenAt,review:this.reviews.view(id,latest),...helper&&{quietAt:helper.quietAt},canSend:!reason,reason,active:run?(this.mark(run),this.shape(run)):null,runs}
   }
   // 用户正开着刚答完的 GPT 会话时，界面来叫一声；一轮只猜一次，额度紧就不猜。总是回 202
-  async guess(id){
-    const run=this.db.prepare('SELECT id,provider,status,ended_at,answer FROM runs WHERE thread_id=? ORDER BY started_at DESC,rowid DESC LIMIT 1').get(id)
-    if(this.closing||!this.settings.values.suggest||this.active.has(id)||run?.provider!=='codex'||run.status!=='done'||!run.answer
-      ||Date.now()-run.ended_at>600000||this.suggestions.get(id)?.runId===run.id)return [202,{}]
+  async guess(id,body){
+    const now=Date.now()
+    for(const [key,at] of this.guessed)if(now-at>300000)this.guessed.delete(key)
+    if(!body?.runId||this.closing||this.active.has(id)||this.sending?.has(id)||this.guessed.has(body.runId))return [202,{}]
+    const run=this.db.prepare('SELECT id,provider,status,ended_at,answer,review_id,relay FROM runs WHERE thread_id=? ORDER BY started_at DESC,rowid DESC LIMIT 1').get(id)
+    if(run?.id!==body.runId||run.provider!=='codex'||run.status!=='done'||!run.answer||!run.ended_at||run.ended_at>now||now-run.ended_at>120000)return [202,{}]
+    const n=this.native(id)
+    if(!n||this.reason(n)||this.compares.hidden(id)||this.trees.treeOf(n.cwd)?.gone
+      ||!this.canSuggest({grp:n.grp||run.relay,compare:this.compares.idOf(id),scheduleId:n.origin==='scheduled',job:run.review_id}))return [202,{}]
     const used=this.db.prepare("SELECT used_pct u FROM quotas WHERE provider='codex' AND pool='codex/300m' AND resets_at>? ORDER BY taken_at DESC,rowid DESC LIMIT 1").get(Date.now())?.u
     if(used>=this.settings.values.lowQuota)return [202,{}]
     const q=this.db.prepare("SELECT text FROM items WHERE thread_id=? AND kind='message' AND author='user' ORDER BY ord DESC LIMIT 1").get(id)?.text??''
-    this.suggestions.set(id,{runId:run.id})
-    this.guesser(this.cmd('codex'),mask(q),mask(run.answer)).then(t=>{if(this.suggestions.get(id)?.runId===run.id)this.suggested(id,run.id,t)},()=>{})
+    const cmd=this.cmd('codex'),task={id,controller:new AbortController()}
+    this.guessed.set(run.id,now)
+    this.guesses.add(task)
+    task.done=Promise.resolve().then(()=>this.guesser(cmd,mask(q),mask(run.answer),30000,task.controller.signal))
+      .then(t=>{if(!task.controller.signal.aborted)this.suggested(id,run.id,t)},()=>{}).finally(()=>this.guesses.delete(task))
     return [202,{}]
   }
+  cancelGuesses(id){
+    for(const task of this.guesses)if(!id||task.id===id)task.controller.abort()
+  }
+  canSuggest(o){return !!this.settings.values.suggest&&!o.compare&&!o.scheduleId&&!o.job&&!o.grp}
   // 猜到的下一句：只留在内存里，新的一轮开始就作废
   suggested(threadId,runId,text){
     text=typeof text==='string'?mask(text.replace(/\s+/g,' ').trim()):''
-    if(!text||text.length>200||this.closing)return
+    if(!text||text.length>200||this.closing||!this.settings.values.suggest)return
     this.suggestions.delete(threadId);this.suggestions.set(threadId,{runId,text})
     if(this.suggestions.size>50)this.suggestions.delete(this.suggestions.keys().next().value)
     this.emit('run',{threadId})
@@ -820,7 +835,7 @@ export class Chat{
       if(external(o.provider))return this.runner(o.provider).then(r=>{
         if(!signal?.aborted)return r.warm?.({...this.connection(o.provider,readOnly),cwd:o.cwd,nativeId:o.nativeId,readOnly:!!readOnly,model,effort,signal})
       }).catch(()=>{})
-      return Promise.resolve(this.runners[o.provider].warm?.({cmd:o.cmd,cwd:o.cwd,nativeId:o.nativeId,desktop:o.desktop,readOnly:!!readOnly,model:model??null,effort:effort??null,signal,suggest:this.settings.values.suggest})).catch(()=>{})
+      return Promise.resolve(this.runners[o.provider].warm?.({cmd:o.cmd,cwd:o.cwd,nativeId:o.nativeId,desktop:o.desktop,readOnly:!!readOnly,model:model??null,effort:effort??null,signal,suggest:this.canSuggest(o)})).catch(()=>{})
     }catch{}
   }
   // 用户点开会话时，界面先叫一声；总是回 202，备不备得成都不报错
@@ -836,7 +851,7 @@ export class Chat{
       if(!from.cwd&&from.provider==='antigravity')return [202,{}] // 要先开命令行才查得到文件夹，不为备机去做这件事
       const role=b.role===undefined?now.role:b.role,def=roleOf(this.settings.values,role)
       const ok=x=>typeof x==='string'&&/^[\w.:[\]/@-]{1,80}$/.test(x)?x:null
-      this.warmUp({provider,cwd:await this.cwdOf(from),cmd:this.cmd(provider),nativeId:n?.native_id,desktop:n?this.desktop(n):false},ok(b.model),ok(b.effort),def?.readOnly||external(provider)&&needsRead(role,def))
+      this.warmUp({provider,cwd:await this.cwdOf(from),cmd:this.cmd(provider),nativeId:n?.native_id,desktop:n?this.desktop(n):false,grp:now.grp,compare:this.compares.idOf(id),scheduleId:now.origin==='scheduled'},ok(b.model),ok(b.effort),def?.readOnly||external(provider)&&needsRead(role,def))
     }catch{}
     return [202,{}]
   }
@@ -908,6 +923,7 @@ export class Chat{
   }
   async close(){
     this.closing=true
+    this.cancelGuesses()
     const checks=this.agents?.close()
     this.schedules?.shutdown()
     this.reviews?.shutdown()
@@ -917,7 +933,7 @@ export class Chat{
     clearInterval(this.quietTimer)
     for(const r of this.active.values())if(r.handle)r.handle.kill();else{r.cancel=true;r.proc?.kill()}
     for(const p of this.asking)p.kill()
-    await Promise.allSettled([...this.starts,...[...this.asking].map(p=>p.exited)]) // 还在启动的也等它退干净
+    await Promise.allSettled([...this.starts,...[...this.asking].map(p=>p.exited),...[...this.guesses].map(t=>t.done)]) // 还在启动的也等它退干净
     const all=[...this.active.values()]
     for(const r of all)r.handle.kill()
     const down=Promise.allSettled([...new Set([...Object.values(this.runners),...(this.loaded?.values()??[])])].map(x=>x.close?.())) // 常驻进程也要退干净

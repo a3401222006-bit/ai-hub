@@ -34,12 +34,19 @@ const spawnArgs=(o,id,resume)=>['-p','--input-format','stream-json','--output-fo
 
 async function spawnEntry(o,id,resume){
   const p=await launch(o.cmd,spawnArgs(o,id,resume),o.cwd)
-  const e={p,cmd:JSON.stringify(o.cmd),cwd:o.cwd,readOnly:!!o.readOnly,model:o.model,effort:o.effort,nativeId:id,turned:false,turn:null,sig:'',timer:null,dead:false,pending:new Map()}
+  const e={p,cmd:JSON.stringify(o.cmd),cwd:o.cwd,readOnly:!!o.readOnly,suggest:!!o.suggest,model:o.model,effort:o.effort,nativeId:id,turned:false,turn:null,sig:'',timer:null,dead:false,pending:new Map()}
   all.add(e)
   p.exited.then(()=>{e.dead=true;all.delete(e);idle.delete(e);clearTimeout(e.timer)})
   p.onMessage(m=>{
     if(m.type==='control_response'){const f=e.pending.get(m.response?.request_id);if(f){e.pending.delete(m.response.request_id);f(m.response)}return}
-    if(m.type==='prompt_suggestion')return e.suggest?.(m.suggestion) // 答完后才来，这时可能已经放回空闲池
+    if(m.type==='prompt_suggestion'){
+      // 没有轮次标识，跨轮的第一条宁可丢掉。若只有本轮出了建议，也算收过了。
+      if(e.ambiguous){e.ambiguous=false;e.waiting=false;return}
+      e.onSuggest?.(m.suggestion)
+      e.onSuggest=null
+      e.waiting=false
+      return
+    }
     if(e.turn)return e.turn(m)
     if(['result','assistant','stream_event'].includes(m.type))p.kill() // 空闲时自己开了一轮（比如后台任务通知）：状态不明，不再复用
   })
@@ -54,7 +61,7 @@ function park(e){ // 放进空闲池
   e.timer=setTimeout(()=>e.p.kill(),LIMITS.idleMs);e.timer.unref()
   while(idle.size>LIMITS.max)for(const old of idle){old.p.kill();idle.delete(old);break}
 }
-const same=(e,o,id)=>!e.dead&&e.nativeId===id&&e.cmd===JSON.stringify(o.cmd)&&e.cwd===o.cwd&&e.readOnly===!!o.readOnly&&e.effort===o.effort
+const same=(e,o,id)=>!e.dead&&e.nativeId===id&&e.cmd===JSON.stringify(o.cmd)&&e.cwd===o.cwd&&e.readOnly===!!o.readOnly&&e.effort===o.effort&&e.suggest===!!o.suggest
 // 取一个能用的空闲进程；同一会话有但不能用的，关掉（免得两个进程写同一个文件）
 async function claim(o,id){
   await spawning.get(id) // 正在备的那个等它备好，别再开第二个
@@ -83,6 +90,7 @@ let gen=0
 export async function warm(o){
   try{
     if(!o.nativeId||[...idle].some(e=>same(e,o,o.nativeId)&&e.model===o.model)||spawning.has(o.nativeId))return
+    for(const e of idle)if(e.nativeId===o.nativeId){idle.delete(e);e.p.kill()}
     const g=gen,p=spawnEntry(o,o.nativeId,true).then(e=>g!==gen||o.signal?.aborted?e.p.kill():park(e),()=>{}).finally(()=>spawning.delete(o.nativeId)) // 备的时候总管要关或用户点了停止，就不留
     spawning.set(o.nativeId,p);await p
   }catch{}
@@ -142,13 +150,18 @@ export async function run(o){
     }else if(m.type==='assistant'){
       for(const b of m.message.content)if(b.type==='tool_use')live.tool(b.name,brief(b.input))
     }else if(m.type==='result'){
+      e.waiting=e.suggest&&Date.now()
+      e.onSuggest=o.onSuggest
       result=m
       settle()
     }
   }
   const attach=()=>{
     const pe=e
-    pe.turn=onMsg;pe.suggest=o.onSuggest
+    pe.turn=onMsg
+    pe.ambiguous=!!pe.waiting&&Date.now()-pe.waiting<10000 // 建议一般 1 秒内到，过了 10 秒不会再是上一轮的
+    pe.waiting=false
+    pe.onSuggest=null
     pe.p.exited.then(()=>{
       if(pe.turn!==onMsg)return
       if(reused&&!got&&!stopped){ // 复用的进程在出声前就死了：换新进程重发，不把错误甩给用户

@@ -16,16 +16,21 @@ export function clean(text){
   const s=String(text??'').trim().split('\n').at(-1).trim().replace(/^["'“”「『]+|["'“”」』]+$/g,'').trim()
   return !s||/^none[.。]?$/i.test(s)||[...s].length>80?'':s
 }
-export async function guess(cmd,q,a,ms=30000){
+export async function guess(cmd,q,a,ms=30000,signal){
+  if(signal?.aborted)return ''
   const dir=fs.mkdtempSync(path.join(os.tmpdir(),'ai-hub-guess-'))
   let p,timer,text=''
+  const stop=()=>p.kill()
   try{
     p=await launch(cmd,args,dir)
+    signal?.addEventListener('abort',stop,{once:true})
+    if(signal?.aborted){stop();await p.exited;return ''}
     p.onMessage(m=>{if(m.type==='item.completed'&&m.item?.type==='agent_message')text=m.item.text})
-    timer=setTimeout(()=>p.kill(),ms)
+    timer=setTimeout(stop,ms)
     p.end(ask(q,a))
-    return await p.exited===0?clean(text):''
+    return await p.exited===0&&!signal?.aborted?clean(text):''
   }finally{
+    signal?.removeEventListener('abort',stop)
     clearTimeout(timer)
     fs.rmSync(dir,{recursive:true,force:true,maxRetries:3})
   }
