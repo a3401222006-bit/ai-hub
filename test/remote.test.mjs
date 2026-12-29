@@ -66,6 +66,13 @@ function untar(file){
   }
   return files
 }
+test('端口记录写失败时重启后也没有添加失败的机器',async t=>{
+  const {r,add,file}=await fixture(t)
+  fs.mkdirSync(file('host-ports.json'))
+  await assert.rejects(add)
+  assert.deepEqual(new Remotes({home:r.home}).view().hosts,[])
+})
+
 test('拒绝危险地址和不合法的字段',async t=>{
   const {r}=await fixture(t)
   for(const target of ['-oProxyCommand=evil','a b','a;b','a\nb','a'.repeat(201)]){
