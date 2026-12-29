@@ -308,7 +308,7 @@ export class Schedules{
       if('rule' in body){
         const rule=validateRule(body.rule,now)
         sets.push('rule=?');vals.push(JSON.stringify(rule))
-        if(row.state==='on'){sets.push('next_at=?');vals.push(nextAt(rule,now))}
+        if(row.state==='on'&&row.rule!==JSON.stringify(rule)){sets.push('next_at=?');vals.push(nextAt(rule,now))}
       }
       if('canWrite' in body){
         if(typeof body.canWrite!=='boolean')throw bad('是否允许改文件格式不对。')

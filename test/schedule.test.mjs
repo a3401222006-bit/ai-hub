@@ -306,6 +306,14 @@ test('额度达到提醒线跳过（5 小时与每周），过期或无数据照
   assert.match(latest.note, /GPT 额度到 85% 了/)
 })
 
+test('只改任务名并原样提交间隔，下一次仍按原时间跑', t => {
+  const { chat, cwd, advance } = mockRig(t)
+  const s = chat.schedules.create({ name: '日报', text: '执行', provider: 'claude', cwd, rule: { type: 'every', hours: 1 } })[1]
+  advance(50 * 60000)
+  const updated = chat.schedules.patch(s.id, { name: '简报', rule: s.rule })[1]
+  assert.equal(updated.nextAt, s.nextAt)
+})
+
 test('连败 2 次自动暂停并进收件箱，手动停不算失败，成功清零', async t => {
   const { chat, cwd, calls } = mockRig(t)
   const s = chat.schedules.create({ name: '易错任务', text: '执行', provider: 'claude', cwd, rule: { type: 'daily', time: '08:00' } })[1]
