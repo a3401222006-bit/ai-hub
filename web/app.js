@@ -1699,7 +1699,6 @@ const todo = todoCard({
   el, api, root: todoEl, msgs: () => $('msgs'), atEnd: () => atEnd(),
   canShow: () => !S.newChat && !!S.cur && !S.flowView && !S.newer && (itemsReady === S.token || S.items.length > 0),
   isRunning: () => !S.newChat && !!S.cur && (!!S.run?.active || S.running.has(S.cur)),
-  isHolding: () => !!S.hold && S.hold.id === S.cur,
   lastUserAt
 });
 function clearNext() {

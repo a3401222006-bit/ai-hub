@@ -24,12 +24,12 @@ export function currentStep(items) {
   return items.length;
 }
 
-// 要不要显示步骤卡：清单非空，且正在答，或还有没做完的且清单不早于最近一条用户消息
-export function shouldShowTodo({ items, at, running = false, lastUserAt = null } = {}) {
+// 要不要显示步骤卡：还有没做完的就显示，除非早就扔下了；全做完的只在这一轮里显示
+export function shouldShowTodo({ items, at, running = false, lastUserAt = null, now = Date.now() } = {}) {
   if (!Array.isArray(items) || !items.length) return false;
   const old = Number.isFinite(lastUserAt) && (!Number.isFinite(at) || at < lastUserAt);
   if (!items.some(i => normalizeStatus(i?.status) !== 'done')) return running && !old;
-  return running || !old;
+  return running || !old || now - at < 6 * 3600e3; // 中途插话不算换了件事
 }
 
 function cleanItems(raw) {
@@ -43,7 +43,7 @@ function cleanItems(raw) {
   return out;
 }
 
-export function todoCard({ el, api, root, msgs, atEnd, canShow, isRunning, isHolding, lastUserAt }) {
+export function todoCard({ el, api, root, msgs, atEnd, canShow, isRunning, lastUserAt }) {
   const collapsedMap = new Map(); // 按会话记收起状态
   const inflight = new Set(); // 同一会话同时最多一个请求在飞
   const pendingAfter = new Map();
@@ -105,7 +105,6 @@ export function todoCard({ el, api, root, msgs, atEnd, canShow, isRunning, isHol
 
   function onTool(id) {
     if (!id || id !== activeId) return;
-    if (!isRunning() && !isHolding?.()) return;
     if (timer) return; // 合并 800ms 内的多次
     const scheduledToken = token;
     timer = setTimeout(() => {

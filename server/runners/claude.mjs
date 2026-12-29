@@ -48,6 +48,7 @@ async function spawnEntry(o,id,resume){
       return
     }
     if(e.turn)return e.turn(m)
+    if(o.inspectOnly&&m.type==='result'&&!m.num_turns)return // 恢复会话时报一声「后台任务没做完」，会带出一条空的结束
     if(['result','assistant','stream_event'].includes(m.type))p.kill() // 空闲时自己开了一轮（比如后台任务通知）：状态不明，不再复用
   })
   if(o.suggest)p.send({type:'control_request',request_id:randomUUID(),request:{subtype:'initialize',promptSuggestions:true}}) // 走握手，不加命令行参数：旧版不认识会忽略，加参数会直接起不来

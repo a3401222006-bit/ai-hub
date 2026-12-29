@@ -61,9 +61,14 @@ export function bindContext({api, el, tr, tool}) {
       bar.append(segment);
       row(tr(labels[id]), tokens).prepend(dot);
     });
-    const largest = [...data.top, ...data.files].sort((a,b) => b.tokens - a.tokens).slice(0,5);
+    const named = new Map(); // Bash 和 PowerShell 都叫「跑」，并成一行
+    for (const p of data.top) {
+      const name = tool(p.name), old = named.get(name);
+      named.set(name, { name:old ? old.name + ', ' + p.name : p.name, label:name, tokens:(old?.tokens || 0) + p.tokens });
+    }
+    const largest = [...named.values(), ...data.files].sort((a,b) => b.tokens - a.tokens).slice(0,5);
     if (largest.length) card.append(el('b', '', tr('最占地方的')));
-    for (const p of largest) row(p.path ? p.path.split(/[\\/]/).pop() : tool(p.name), p.tokens, p.path || p.name);
+    for (const p of largest) row(p.path ? p.path.split(/[\\/]/).pop() : p.label, p.tokens, p.path || p.name);
     const tip = el('div', 'ctx-line', tr(percent > 75 ? '快满了，建议换会话' :
       percent >= 50 || used >= 500000 ? '可以考虑换个会话' : '还宽裕，不用换会话'));
     card.append(tip);
