@@ -385,7 +385,7 @@ const rows=s=>s?s.replace(/\n$/,'').split('\n'):[]
 function delta(file){
   return {path:file,status:'edit',hunks:[],binary:false,truncated:false}
 }
-function parsePatch(d,patch){
+function parsePatch(d,patch,maxLines=5000){
   let h,count=0
   for(const line of patch.split('\n')){
     const header=/^@@ -(\d+)(?:,\d+)? \+(\d+)/.exec(line)
@@ -393,7 +393,7 @@ function parsePatch(d,patch){
       h={oldStart:+header[1],newStart:+header[2],lines:[]}
       d.hunks.push(h)
     }else if(h&&' +-'.includes(line[0])){
-      if(++count>5000){d.truncated=true;break}
+      if(++count>maxLines){d.truncated=true;break}
       h.lines.push([line[0],line.slice(1)])
     }else if(/^Binary files |^GIT binary patch/.test(line))d.binary=true
   }
@@ -452,8 +452,9 @@ function tools(map,i,x,{root,given}){
     if(i.tool_name==='Write'||['add','create','new'].includes(type))d.status='new'
     if(['delete','remove','gone'].includes(type))d.status='gone'
     const patch=c.diff??c.unified_diff??c.kind?.unified_diff
-    if(typeof patch==='string'&&/^@@ -\d+(?:,\d+)? \+\d+/m.test(patch))parsePatch(d,patch)
-    else if(typeof patch==='string'&&/^[+-]/m.test(patch))parsePatch(d,'@@ -1 +1 @@\n'+patch)
+    // 清单要统计全部行，对比时再截断
+    if(typeof patch==='string'&&/^@@ -\d+(?:,\d+)? \+\d+/m.test(patch))parsePatch(d,patch,Infinity)
+    else if(typeof patch==='string'&&/^[+-]/m.test(patch))parsePatch(d,'@@ -1 +1 @@\n'+patch,Infinity)
     else for(const e of Array.isArray(c.edits)?c.edits:[c]){
       if(!e)continue
       const content=e.content??e.kind?.content??''
