@@ -132,6 +132,31 @@ test('拒绝越界、设备、短名、数据流、目录联接和硬链接',asy
   })
 })
 
+test('Codex 大改动只截断对比，清单统计全部行',async t=>{
+  const env=makeEnv()
+  const cwd=path.join(env.root,'code')
+  const target=writeFile(path.join(cwd,'a.js'),'新')
+  const event=payload=>({type:'event_msg',timestamp:'2026-01-02T00:00:01Z',payload})
+  writeLines(codexPath(env.sourceHome,'work.jsonl'),[
+    {type:'session_meta',timestamp:'2026-01-02T00:00:00Z',payload:{cwd,source:'cli'}},
+    event({type:'task_started',turn_id:'round'}),
+    event({type:'item_completed',item:{type:'UserMessage',id:'u',text:'修改'}}),
+    event({type:'item_completed',item:{type:'FileChange',id:'f',changes:[
+      {path:target,kind:{type:'update'},diff:'@@ -1 +1,5001 @@\n-旧\n'+'+新\n'.repeat(5001)}
+    ]}})
+  ])
+  let app
+  t.after(async()=>{await app?.close();env.cleanup()})
+  app=await startApp(env)
+  const id=(await app.req({path:'/api/threads'})).json().threads[0].id
+  const get=async action=>(await app.req({path:'/api/threads/'+id+'/'+action})).json()
+  const [r]=(await get('changes')).changes
+  assert.deepEqual(r.files,[{path:'a.js',status:'edit',add:5001,del:1}])
+  const d=await get('diff?run='+r.runId+'&path=a.js')
+  assert.equal(d.truncated,true)
+  assert.equal(d.hunks[0].lines.length,5000)
+})
+
 test('Codex 改动和计划，长记录从原文件只读补齐',async t=>{
   const env=makeEnv()
   const cwd=path.join(env.root,'code')
