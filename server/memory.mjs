@@ -92,7 +92,7 @@ export function parseMeta(text){
     s=s.slice(fm[0].length)
   }
   if(!title){
-    const h=/^#{1,6}\s+(.+?)\s*#*\s*$/m.exec(s)
+    const h=/^#{1,6}[ \t]+(\S.*?)\s*#*\s*$/m.exec(s)
     if(h)title=h[1].trim()
   }
   return title?mask(title):null
@@ -169,8 +169,9 @@ async function readSafe(baseReal,relPath){
     }else{
       encoding=decoded.encoding;bom=decoded.bom;eol=decoded.eol
       const crlf=(decoded.text.match(/\r\n/g)||[]).length,lf=(decoded.text.match(/(?<!\r)\n/g)||[]).length
-      mixed=crlf>0&&lf>0
-      if(mixed)eol=crlf>lf?'\r\n':'\n' // 两种换行混着的，存的时候统一成多的那种
+      const cr=(decoded.text.match(/\r(?!\n)/g)||[]).length
+      mixed=[crlf,lf,cr].filter(Boolean).length>1
+      if(mixed)eol=cr>Math.max(crlf,lf)?'\r':crlf>lf?'\r\n':'\n'
       const masked=mask(decoded.text)
       hasSecret=masked!==decoded.text
       text=masked
