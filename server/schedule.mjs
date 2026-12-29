@@ -442,7 +442,7 @@ export class Schedules{
       if(row)for(const s of this.sql("SELECT id,rule,(SELECT max(due_at) FROM schedule_runs WHERE schedule_id=schedules.id) last FROM schedules WHERE state='on' AND next_at IS NOT NULL").all()){
         const rule=JSON.parse(s.rule)
         // 从十分钟前算起：新地方刚过点的照样补跑，已经跑过的那次不重来
-        if(['daily','weekly'].includes(rule.type))this.sql('UPDATE schedules SET next_at=? WHERE id=?').run(nextAt(rule,Math.max(now-GRACE_MS,s.last??0)),s.id)
+        if(['daily','weekly'].includes(rule.type))this.sql('UPDATE schedules SET next_at=? WHERE id=?').run(nextAt(rule,Math.max(now-GRACE_MS-1,s.last??0)),s.id)
       }
     })
     if(row)this.chat.emit('schedules',{})

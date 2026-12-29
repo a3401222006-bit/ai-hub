@@ -87,6 +87,18 @@ test('换了时区，新地方五分钟前刚到点的照样补跑一次，不�
   assert.equal(started.length,1)
   assert.equal(s.one(id).runs.length,1)
 })
+test('换时区时刚好晚十分钟也补跑',async t=>{
+  const old=process.env.TZ
+  t.after(()=>{if(old===undefined)delete process.env.TZ;else process.env.TZ=old})
+  process.env.TZ='Asia/Shanghai'
+  const {started,make,go}=schedules(t)
+  make('甲',{rule:{type:'daily',time:'01:05'}})
+  go(0)
+  process.env.TZ='Europe/London'
+  go(15*60_000)
+  assert.equal(started.length,1)
+  started[0].end();await settle()
+})
 test('排队时换成额度快用完的那家，轮到时跳过',async t=>{
   const {db,s,started,make,go,now}=schedules(t);make('甲')
   const b=make('乙')
