@@ -2484,7 +2484,8 @@ function attach(e, card) {
         // 上传时可能已经切到别的会话，别把图画到另一份草稿里。
         if (card && list.includes(pic)) showPics(list, card.box);
         if (branch?.pics.includes(pic)) showPics(branch.pics, $('branch-pics'));
-        if (list === S.drafts.get(draftKey())?.pics) showPics(list);
+        const pics = S.drafts.get(draftKey())?.pics;
+        if (pics?.includes(pic)) showPics(pics);
       });
   }
   showPics(list, box);

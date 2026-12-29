@@ -21,3 +21,33 @@ test('同一会话的旧刷新晚到，不能抹掉新消息', async () => {
   await first
   assert.equal(S.items.length, 2)
 })
+
+test('发送失败退回图片后，新贴的图片传完也要刷新预览', async () => {
+  const src = fs.readFileSync(new URL('../web/app.js', import.meta.url), 'utf8')
+  const noop = () => {}, input = {value: '你好'}
+  const S = {cur: 'a', thread: {}, options: {}, items: [], pending: [], inflight: new Set(),
+    drafts: new Map([['a', {pics: [{id: 'old'}]}]])}
+  let fail, upload, preview
+  const ctx = {
+    S, draftKey: () => S.cur, $: id => id === 'input' ? input : {}, desktop: {}, branch: null,
+    withForce: () => new Promise((_, reject) => { fail = reject }),
+    fetch: () => new Promise(resolve => { upload = resolve }),
+    showPics: (list = []) => { preview = list.map(p => p.id) },
+    lostRole: noop, selected: noop, target: () => ({}), groupInfo: noop, structuredClone,
+    comparing: noop, needsRead: noop, providerInfo: () => ({ok: true}), reviewBusy: noop,
+    decisions: {getCarried: () => [], checkPendingAsk: noop}, shownUsers: new Map(),
+    pendId: 0, sendCount: 0, WIN: 'w', flushDrafts: noop, clean: noop, storeLocal: noop,
+    disk: new Map(), autoGrow: noop, renderSwitch: noop, renderPending: noop, setErr: noop,
+    saveDraft: noop, remember: noop, giveBack: noop, dirty: new Set(), removeLocal: noop,
+  }
+  vm.runInNewContext(src.slice(src.indexOf('function attach('), src.indexOf("$('input').onpaste")) +
+    src.slice(src.indexOf('const dropPending ='), src.indexOf('let branch = null')), ctx)
+  const sending = ctx.send({preventDefault: noop})
+  ctx.attach({preventDefault: noop, dataTransfer: {files: [{type: 'image/png'}]}})
+  const pic = S.drafts.get('a').pics[0]
+  fail(new Error('发送失败'))
+  await sending
+  upload({ok: true, json: async () => ({id: 'new'})})
+  await pic.ready
+  assert.deepEqual(Array.from(preview), ['old', 'new'])
+})
