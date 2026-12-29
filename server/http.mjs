@@ -1,3 +1,4 @@
+import {directory,summary} from './backup.mjs'
 import {searchTerm} from './changed.mjs'
 import {kept} from './db.mjs'
 import {projects} from './names.mjs'
@@ -124,7 +125,7 @@ function localOnly(route,method,body){
   if(route==='settings')return !body||Object.keys(body).some(k=>!looks.includes(k))
   return ['schedules','memory','bark'].includes(route)
 }
-export function api(db,chat,home,{remotes,gate,socket,update,parents:parentFile=socket&&path.join(path.dirname(socket),'parents'),version}={}){
+export function api(db,chat,home,{backupNow,remotes,gate,socket,update,parents:parentFile=socket&&path.join(path.dirname(socket),'parents'),version}={}){
   const usage=usageApi(db)
   const files=chat&&panel(db,chat,home,socket&&(process.platform==='win32'?socket+'-p':path.dirname(socket)),full)
   const claims=new Map() // 哪个窗口领走了哪批没发出的话
@@ -251,6 +252,7 @@ export function api(db,chat,home,{remotes,gate,socket,update,parents:parentFile=
       return files.handle(id,action,q,body,send,hub)
     }
     if(!get){
+      const backupPost=backupNow&&req.method==='POST'&&route==='backup'&&!action&&(!id||id==='now'||id==='folder')
       const openPost=req.method==='POST'&&route==='open'&&!id&&!action
       const decisionWrite=route==='decisions'&&(req.method==='POST'&&(!id&&!action||id&&action==='delete')||req.method==='PATCH'&&id&&!action)
       const scheduleWrite=chat&&route==='schedules'&&(req.method==='POST'&&(!id&&!action||id&&['run','pause','resume','delete'].includes(action))||req.method==='PATCH'&&id&&!action)
@@ -269,7 +271,7 @@ export function api(db,chat,home,{remotes,gate,socket,update,parents:parentFile=
       const deviceWrite=gate&&req.method==='POST'&&route==='devices'&&(!id&&!action||id&&['approve','deny','remove'].includes(action))
       const updateWrite=update&&req.method==='POST'&&route==='update'&&['check','download','apply'].includes(id)&&!action
       const settings=route==='settings'&&!id&&chat
-      if(!updateWrite&&!treeWrite&&!agentWrite&&!cardWrite&&!hostWrite&&!deviceWrite&&!openPost&&!decisionWrite&&!scheduleWrite&&!memoryWrite&&!phone&&!post&&(req.method!=='PATCH'||!settings&&(route!=='threads'||!id||action)))return send(405)
+      if(!backupPost&&!updateWrite&&!treeWrite&&!agentWrite&&!cardWrite&&!hostWrite&&!deviceWrite&&!openPost&&!decisionWrite&&!scheduleWrite&&!memoryWrite&&!phone&&!post&&(req.method!=='PATCH'||!settings&&(route!=='threads'||!id||action)))return send(405)
       const chunks=[]
       let size=0
       for await(const chunk of req){
@@ -284,6 +286,17 @@ export function api(db,chat,home,{remotes,gate,socket,update,parents:parentFile=
         throw e
       }
       if(res.remoteHub&&localOnly(route,req.method,body))return send(403,{error:'local_only',message:'这个只能在那台电脑上改'})
+      if(backupPost){
+        if(res.remoteHub)return send(403)
+        if(!body||typeof body!=='object'||Array.isArray(body)||Object.keys(body).length)return send(400)
+        if(id==='folder'){
+          const folder=directory(home)
+          fs.mkdirSync(folder,{recursive:true})
+          return send(200,{folder})
+        }
+        if(id==='now'&&!await backupNow())return send(500,{error:'backup_failed',message:'备份失败，请检查磁盘空间。'})
+        return send(200,summary(home))
+      }
       if(treeWrite){
         if(!body||typeof body!=='object')return send(400)
         try{

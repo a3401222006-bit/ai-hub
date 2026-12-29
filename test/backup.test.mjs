@@ -211,3 +211,26 @@ test('复制期间能响应 HTTP，关闭时中止复制并清理',async t=>{
     assert.deepEqual(env.files(),[])
   }finally{if(!closing)await app.close()}
 })
+
+test('手动备份和目录只接受本机同源请求',async t=>{
+  const env=setup(t)
+  let app
+  app=await start(env)
+  try{
+    const post=(suffix,body={},headers={'x-ai-hub':'1'})=>fetch(app.url+'/api/backup'+suffix,{
+      method:'POST',headers,body:JSON.stringify(body)
+    })
+    assert.equal((await post('/now',{},{})).status,403)
+    assert.equal((await post('/folder',{}, {'x-ai-hub':'1',origin:'http://other'})).status,403)
+    assert.equal((await post('/folder',{path:'other'})).status,400)
+    assert.deepEqual(await (await post('/folder')).json(),{folder:env.dir})
+    assert.deepEqual(await (await post('')).json(),{at:null,count:0,bytes:0})
+    fs.writeFileSync(path.join(env.dir,'other.db'),'x')
+    for(const count of [1,2]){
+      const data=await (await post('/now')).json()
+      assert.equal(data.count,count)
+      assert.equal(data.at,latest(env.home).at)
+      assert.ok(data.bytes>0)
+    }
+  }finally{await app.close()}
+})

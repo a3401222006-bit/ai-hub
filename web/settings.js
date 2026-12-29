@@ -596,6 +596,27 @@ export function initSettings(api, $, el, changed, show, providers, openMemory, s
   const undo = section(t('改动和撤回'));
   undo.append(el('p', 'preference', t('AI 改文件、跑命令不会问你；每轮前后自动存一份，文件改动可以撤回。.gitignore 里排除的文件、文件夹以外的改动和联网操作撤不回；文件夹太大存不了时会提示。')));
   field(advanced(undo), 'snapshotDays', t('撤回能保留几天'));
+  const backups = el('div', 'preference'), backupInfo = el('div'), backupActions = el('div');
+  const backupNow = el('button', '', t('现在备份一份')), backupFolder = el('button', '', t('打开备份文件夹'));
+  backupActions.append(backupNow, backupFolder);
+  backups.append(backupInfo, backupActions);
+  undo.append(backups);
+  async function backup(action = '') {
+    if (backupNow.disabled) return;
+    backupNow.disabled = backupFolder.disabled = true;
+    try {
+      const data = await api('/api/backup' + action, {}, 'POST');
+      if (data.folder) {
+        if (inApp) ask('reveal', { path: data.folder });
+        else backupInfo.textContent = t('在资源管理器地址栏粘贴这个路径：') + data.folder;
+      } else {
+        backupInfo.textContent = data.count ? t('上次备份 {0} · 共 {1} 份 · {2} MB', new Date(data.at).toLocaleString(lang), data.count, (data.bytes / 1048576).toFixed(2)) : t('还没备份过');
+      }
+    } catch (e) { backupInfo.textContent = ts(e.message) }
+    finally { backupNow.disabled = backupFolder.disabled = false; filter() }
+  }
+  backupNow.onclick = () => backup('/now');
+  backupFolder.onclick = () => backup('/folder');
   all.onclick = () => $('reset-settings').showModal();
   $('reset-ok').onclick = () => save(Object.fromEntries(Object.keys(original).filter(key => key !== 'sidebar').map(key => [key, null])));
   all.disabled = true;
@@ -723,6 +744,7 @@ export function initSettings(api, $, el, changed, show, providers, openMemory, s
     page.scrollTop = 0;
     target.focus({ preventScroll: true });
     panel.refresh();
+    backup();
     if (target === health || target === agents || target === roleSection) target.scrollIntoView({ block: 'start' });
   }
   $('settings-btn').onclick = () => open(page);
