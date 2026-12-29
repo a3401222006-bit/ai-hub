@@ -32,7 +32,7 @@ function changes(raw,committed){
   return out
 }
 
-export function createLanes({db,now=Date.now,ttl=15000,days=7,git=read,
+export function createLanes({db,now=Date.now,ttl=15000,days=7,git=read,changed,
   skip=p=>inside(key(os.tmpdir()),key(p))}){
   const rows=db.prepare("SELECT t.id threadId,t.title,n.provider,n.cwd,t.updated_at updatedAt,"+
     " EXISTS(SELECT 1 FROM runs r WHERE r.thread_id=t.id AND r.status='running') running"+
@@ -40,7 +40,7 @@ export function createLanes({db,now=Date.now,ttl=15000,days=7,git=read,
     " AND n.cwd IS NOT NULL AND t.updated_at>=? ORDER BY t.updated_at DESC,n.id=t.current_ref DESC,n.rowid")
   const sessions=()=>rows.all(os.hostname(),now()-days*86400000).filter(r=>r.cwd&&!skip(r.cwd))
   const queue=[]
-  let active=0,cache=[],expires=0,pending,last=new Map()
+  let active=0,cache=null,expires=0,pending,last=new Map(),forks=new Map()
   async function run(cwd,...args){
     if(active<4)active++
     else await new Promise(resolve=>queue.push(resolve))
@@ -73,20 +73,27 @@ export function createLanes({db,now=Date.now,ttl=15000,days=7,git=read,
     if(!main||heads.size<2)return
     main.tag=(await run(cwd,'tag','--points-at',ref(main.branch))).split('\n')[0]||null
     const rest=[]
-    for(const b of heads.values()){
+    await Promise.all([...heads.values()].map(async b=>{
       if(b.path)b.dirty=changes(await status(b.path),false).length
-      if(b===main)continue
+      if(b===main)return
       const pair=[ref(main.branch),ref(b.branch)]
-      const counts=await run(cwd,'rev-list','--left-right','--count',pair.join('...'),'--')
-      const [behind,ahead]=counts.trim().split(/\s+/).map(Number)
-      const forkHash=(await run(cwd,'merge-base',...pair)).trim()
-      const forkAt=Number(await run(cwd,'show','-s','--format=%ct',forkHash,'--'))*1000
-      rest.push({...b,ahead,behind,forkHash,forkAt})
-    }
+      // 两头的提交没变，岔开多少就不会变，不用再问一遍
+      const same=dir+main.head+b.head
+      let fork=forks.get(same)
+      if(!fork){
+        const [counts,base]=await Promise.all([run(cwd,'rev-list','--left-right','--count',pair.join('...'),'--'),run(cwd,'merge-base',...pair)])
+        const [behind,ahead]=counts.trim().split(/\s+/).map(Number),forkHash=base.trim()
+        fork={ahead,behind,forkHash,forkAt:Number(await run(cwd,'show','-s','--format=%ct',forkHash,'--'))*1000}
+        if(forks.size>=500)forks.clear()
+        forks.set(same,fork)
+      }
+      rest.push({...b,...fork})
+    }))
     return {id,name:path.basename(root),root,main,worktrees:trees.length,branches:heads.size,
-      rest:rest.sort((a,b)=>b.at-a.at),trees,cwd,dir}
+      rest:rest.sort((a,b)=>b.at-a.at||(a.branch<b.branch?-1:1)),trees,cwd,dir}
   }
 
+  const newest=r=>Math.max(r.main.at,r.rest[0]?.at??0)
   async function scan(){
     const dirs=new Map(),repos=new Map()
     for(const {cwd} of sessions())dirs.set(key(cwd),cwd)
@@ -97,16 +104,20 @@ export function createLanes({db,now=Date.now,ttl=15000,days=7,git=read,
         if(!repos.has(dir))repos.set(dir,inspect(dir,cwd).catch(()=>null))
       }catch{} // 会话目录可能已经搬走
     }))
-    return (await Promise.all(repos.values())).filter(Boolean)
+    return (await Promise.all(repos.values())).filter(Boolean).sort((a,b)=>newest(b)-newest(a)||(a.id<b.id?-1:1))
   }
 
   async function list(){
-    if(now()>=expires||pending){
+    if(now()>=expires){
+      const old=cache
       pending??=scan().then(result=>{
         cache=result
         expires=now()+ttl
+        if(old&&JSON.stringify(result)!==JSON.stringify(old))changed?.()
       }).finally(()=>{pending=null})
-      await pending
+      // 有上次的就先给上次的，扫完有变化再通知界面；一次都没扫过才等
+      if(old)pending.catch(()=>{})
+      else await pending
     }
     const roots=cache.flatMap(r=>r.trees.map(w=>({dir:key(w.path),items:new Map()})))
       .sort((a,b)=>b.dir.length-a.dir.length)

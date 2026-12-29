@@ -131,7 +131,8 @@ export function api(db,chat,home,{remotes,gate,socket,parents:parentFile=socket&
     }
   }
   const decisions=decisionsApi(db,emit,chat?.agents)
-  const lanes=createLanes({db})
+  const lanes=createLanes({db,changed:()=>emit('lanes',{})})
+  const laneTimer=setTimeout(()=>lanes.list().catch(()=>{}),5000).unref() // 先备好，第一次点开状态台就不用等
   const dataHome=home??(chat&&path.dirname(chat.settings.file))
   const memory=dataHome&&memoryApi(db,{home:dataHome,sourceHome:chat?.sourceHome,emit})
   // 远程界面只许嵌在本机总管的窗口里，端口由 remote-agent 记下来
@@ -593,6 +594,6 @@ export function api(db,chat,home,{remotes,gate,socket,parents:parentFile=socket&
       for(const res of clients.keys())res.write('event: progress\ndata: '+JSON.stringify(p)+'\n\n')
       flush()
     },
-    stop(){clearInterval(timer);clearInterval(phoneTimer);bark?.stop();pendingOpen=null;windows.clear();for(const res of clients.keys())res.end();return Promise.all([usage.stop(),files?.stop()])}
+    stop(){clearTimeout(laneTimer);clearInterval(timer);clearInterval(phoneTimer);bark?.stop();pendingOpen=null;windows.clear();for(const res of clients.keys())res.end();return Promise.all([usage.stop(),files?.stop()])}
   }
 }

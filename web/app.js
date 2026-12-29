@@ -2941,6 +2941,7 @@ function connect() {
   es.addEventListener('progress', () => { lazyStatus(); lazyThreads(); board.schedule() });
   es.addEventListener('resync', () => { machines?.refresh(); devices?.refresh(); compare.schedule(); board.schedule(); schedules.onUpdate(); reloadItems(); reloadSettings(); lazyThreads(); lazyStatus(); lazyRefresh(); if (S.cur) loadRun(S.cur, S.token); if (S.flowId) scheduleFlowRefresh() });
   es.addEventListener('settings', reloadSettings);
+  es.addEventListener('lanes', () => board.lanesChanged());
   desktop.on('resume', () => es.dispatchEvent(new Event('resync'))); // 电脑睡醒，中间可能漏了更新
   es.addEventListener('quota', () => { lazyStatus(); if (S.cur && S.run?.runs?.[0]?.status === 'error') loadRun(S.cur, S.token) }); // 出错后才查到额度满了，那张卡片也要跟着变
   es.addEventListener('live', e => {

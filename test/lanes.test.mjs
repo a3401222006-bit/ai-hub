@@ -64,4 +64,19 @@ test('线路图只读扫描、会话刷新和改名路径',async t=>{
   await assert.rejects(api.files('x','main'),{status:404})
   await assert.rejects(api.files(r.id,'--help'),{status:404})
   assert.equal(hash(),before)
+  // 过期了也先给上次的，不等 git；后台扫完有变化才通知一次
+  let at=Date.now(),slow=0,told=0
+  const lazy=createLanes({db,skip:()=>false,ttl:1000,now:()=>at,changed:()=>told++,git:async(cwd,args)=>{
+    await new Promise(ok=>setTimeout(ok,slow))
+    return execFileSync('git',args,{cwd,encoding:'utf8'})
+  }})
+  await lazy.list()
+  git('commit','--allow-empty','-m','主线又走一步')
+  at+=2000;slow=100
+  const t0=performance.now(),old=await lazy.list()
+  assert.ok(performance.now()-t0<90)
+  assert.equal(old.repos[0].lanes[0].behind,1)
+  for(let i=0;i<200&&!told;i++)await new Promise(ok=>setTimeout(ok,50))
+  assert.equal(told,1)
+  assert.equal((await lazy.list()).repos[0].lanes[0].behind,2)
 })

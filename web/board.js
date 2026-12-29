@@ -177,8 +177,8 @@ export function boardPage({
   lanesHead.append(el('h2', '', tr('线路图')));
   lanesSec.append(lanesHead);
   let lanesText = '', lanesOpen = null, lanesAt = 0, lanesBusy = false;
-  async function loadLanes() {
-    if (lanesBusy || Date.now() - lanesAt < 10000) return;
+  async function loadLanes(now) {
+    if (lanesBusy || !now && Date.now() - lanesAt < 10000) return;
     lanesBusy = true;
     try {
       const next = await api('/api/lanes'), busy = new Set(data.running.map(r => r.threadId));
@@ -682,5 +682,5 @@ export function boardPage({
   }
 
   membersChanged();
-  return { membersChanged, show, leave, schedule, updateButton, setQuotas, onSettings, get isOpen() { return isOpen } };
+  return { membersChanged, show, leave, schedule, updateButton, setQuotas, onSettings, lanesChanged: () => { if (isOpen) loadLanes(true) }, get isOpen() { return isOpen } };
 }
