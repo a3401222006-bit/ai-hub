@@ -1571,7 +1571,7 @@ function renderLive() {
         return;
       }
       shownUsers.set(norm, (shownUsers.get(norm) || 0) + 1);
-      const carried = i === 0 ? act.decisions : '';
+      const carried = i === 0 ? act.decisions : b.decisions || '';
       entries.push({ key: 'u' + i, sig: b.text + '\0' + carried + hint, make: () => ({ node: userBlock(b.text, carried, hint) }) }); headed = false;
     } else if (b.kind === 'text') {
       const norm = (b.text || '').trim();
