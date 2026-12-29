@@ -59,6 +59,26 @@ export function productRequest(p, cwd = '') {
   return 'file?path='+encodeURIComponent(relativePath(p,cwd))
 }
 
+export function productGroups(items,now = new Date()) {
+  const today = new Date(now).setHours(0,0,0,0)
+  const yesterday = new Date(today)
+  yesterday.setDate(yesterday.getDate()-1)
+  const groups = [[],[],[]]
+  for (const p of items) {
+    const at = new Date(p.at)
+    groups[at >= today ? 0 : at >= yesterday ? 1 : 2].push(p)
+  }
+  return groups
+}
+
+export function panelCounts(items,runs) {
+  return [items?.length || '',runs && new Set(runs.flatMap(r => r.files.map(f => f.path))).size || '']
+}
+
+export function collapseTab(open,active,index,mobile) {
+  return open && active === index && !mobile
+}
+
 export function sidePanel({ $, el, api, NAME, markdown, undoRun, readLocal, storeLocal, running, folder, quote, jump }) {
   const root = $('panel'), toggle = $('panel-toggle'), shade = $('panel-shade'), main = $('main')
   const sessions = new Map(), labels = [trr('成品'),trr('改动'),trr('文件'),trr('任务')]
@@ -91,21 +111,35 @@ export function sidePanel({ $, el, api, NAME, markdown, undoRun, readLocal, stor
   const zoom = button(trr('放大'), () => maximize(!large), 'enlarge')
   const close = button(trr('关闭面板'), hide, 'close')
   const sections = labels.map((label,i) => {
-    const tab = button(label, () => select(i))
+    const tab = button(label, () => {
+      if (collapseTab(opened,current?.tab,i,innerWidth <= 600)) hide()
+      else show(i)
+    },['board','compare','folder','check'][i])
+    tab.title = label
+    tab.append(el('small'))
     tab.setAttribute('role','tab')
     tab.id = 'panel-tab-'+i
     tabs.append(tab)
     return tab
   })
   tabs.setAttribute('role','tablist')
+  sections.forEach((b,i) => b.setAttribute('aria-controls','pane-'+i))
   tabs.setAttribute('aria-label',trr('面板内容'))
-  root.append(grip, row(tabs,zoom,close))
+  const heading = el('div','panel-heading')
+  const header = row(heading,zoom,close)
+  tabs.hidden = true
+  root.before(tabs)
+  root.append(grip,header)
   let current, opened = false, large = false, width = Number(readLocal('panel-width')) || 45
   let epoch = 0, narrow = false, picking
   const menu = el('div','panel-menu')
   menu.popover = 'auto'
   menu.setAttribute('role','menu')
   document.body.append(menu)
+  menu.addEventListener('click',e => {
+    if (heading.contains(menu.back) && e.target.closest('button') &&
+        !e.target.closest('[data-icon=close]') && menu.matches(':popover-open')) menu.hidePopover()
+  })
   menu.onkeydown = e => {
     if (e.key === 'Escape') {
       e.preventDefault()
@@ -124,7 +158,11 @@ export function sidePanel({ $, el, api, NAME, markdown, undoRun, readLocal, stor
   root.append(ask)
 
   function layout() {
-    const available = document.body.clientWidth - main.offsetLeft
+    const mobile = innerWidth <= 600
+    if (mobile && tabs.parentNode !== root) root.insertBefore(tabs,header)
+    if (!mobile && tabs.parentNode === root) root.before(tabs)
+    tabs.setAttribute('aria-orientation',mobile ? 'horizontal' : 'vertical')
+    const available = document.body.clientWidth - main.offsetLeft - (mobile ? 0 : tabs.offsetWidth)
     narrow = available < 900
     const size = large || innerWidth <= 600 ? available : narrow ? available * .88 :
       Math.max(340, Math.min(available - 420, available * width / 100))
@@ -135,7 +173,9 @@ export function sidePanel({ $, el, api, NAME, markdown, undoRun, readLocal, stor
     shade.hidden = !opened || !(narrow || large)
     grip.hidden = narrow || large
     root.inert = !opened
+    sections.forEach((b,i) => b.setAttribute('aria-selected',opened && current?.tab === i))
     toggle.setAttribute('aria-expanded',opened)
+    if (opened && current && heading.childElementCount && current.tab === 0 && !current.listing) renderHeading(current)
   }
   function maximize(value) {
     large = value
@@ -151,7 +191,7 @@ export function sidePanel({ $, el, api, NAME, markdown, undoRun, readLocal, stor
   }
   grip.onpointerdown = e => grip.setPointerCapture(e.pointerId)
   grip.onpointermove = e => {
-    if (grip.hasPointerCapture(e.pointerId)) resize(100*(innerWidth-e.clientX)/(innerWidth-main.offsetLeft))
+    if (grip.hasPointerCapture(e.pointerId)) resize(100*(innerWidth-tabs.offsetWidth-e.clientX)/(innerWidth-tabs.offsetWidth-main.offsetLeft))
   }
   grip.ondblclick = () => resize(45)
   window.addEventListener('resize',layout)
@@ -165,7 +205,10 @@ export function sidePanel({ $, el, api, NAME, markdown, undoRun, readLocal, stor
     ask.hidden = true
     if (menu.matches(':popover-open')) menu.hidePopover()
     maximize(false)
-    if (root.contains(document.activeElement) || document.activeElement === document.body) toggle.focus()
+    if (current && (root.contains(document.activeElement) || document.activeElement === document.body)) {
+      const target = innerWidth <= 600 ? toggle : sections[current.tab]
+      target.focus()
+    }
   }
   function session(id) {
     if ((current?.id ?? null) === id) return
@@ -177,15 +220,19 @@ export function sidePanel({ $, el, api, NAME, markdown, undoRun, readLocal, stor
       if (![...current.docs.values()].some(d => d.dirty) && sessions.size > 12) sessions.delete(current.id)
     }
     current = null
-    toggle.hidden = !id
+    tabs.hidden = toggle.hidden = !id
     toggle.classList.remove('has-news','has-draft')
-    if (!id) return
+    if (!id) {
+      heading.replaceChildren()
+      return
+    }
     if (!sessions.has(id)) sessions.set(id, create(id))
     current = sessions.get(id)
     current.wasRunning = running()
     root.append(current.box)
     current.faint.forEach((v,i) => sections[i].classList.toggle('dim',v))
     badge()
+    sections.forEach((b,i) => b.tabIndex = current.tab === i ? 0 : -1)
     if (current.resume) show()
     else layout()
   }
@@ -224,8 +271,11 @@ export function sidePanel({ $, el, api, NAME, markdown, undoRun, readLocal, stor
     if ([...sessions.values()].some(s => [...s.docs.values()].some(d => d.dirty))) e.preventDefault()
   })
   function badge() {
+    panelCounts(current.items,current.runs).forEach((n,i) => sections[i].lastChild.textContent = n)
     toggle.classList.toggle('has-news',!!current.news)
     toggle.classList.toggle('has-draft',[...current.docs.values()].some(d => d.dirty))
+    sections[0].classList.toggle('has-news',!!current.news)
+    sections[2].classList.toggle('has-draft',toggle.classList.contains('has-draft'))
   }
   function show(tab = current?.tab) {
     if (!current) return
@@ -240,14 +290,13 @@ export function sidePanel({ $, el, api, NAME, markdown, undoRun, readLocal, stor
     pick(false)
     ask.hidden = true
     s.tab = index
+    if (index !== 0 || !s.chosen || s.listing) renderHeading(s)
     s.panes.forEach((pane,i) => {
       pane.hidden = i !== index
       sections[i].setAttribute('aria-selected', i === index)
-      sections[i].setAttribute('aria-controls',pane.id)
       sections[i].tabIndex = i === index ? 0 : -1
     })
-    if (index === 0 && s.chosen) activate(s,s.chosen)
-    else if (index === 0 && s.items && !s.closed) paintProducts(s)
+    if (index === 0 && s.chosen && !s.listing) activate(s,s.chosen,false)
     if (index === 1 && s.diffKey && !s.diff.hidden && !s.diff.lastChild.childElementCount) {
       const params = new URLSearchParams(s.diffKey.split('?')[1])
       showDiff(s,params.get('run'),params.get('path'))
@@ -282,12 +331,13 @@ export function sidePanel({ $, el, api, NAME, markdown, undoRun, readLocal, stor
     } else if (picking) pick(false)
     else if (!ask.hidden) ask.hidden = true
     else if (large) maximize(false)
-    else if (narrow) hide()
-    else return root.contains(target)
+    else if (current.tab === 0 && current.chosen && !current.listing) toList(current)
+    else hide()
     e.preventDefault()
     return true
   }
-  root.addEventListener('keydown', e => {
+  document.addEventListener('keydown', e => {
+    if (e.altKey || (!root.contains(e.target) && !tabs.contains(e.target))) return
     const group = e.target.closest('[role=tablist],[role=tree]')
     if (!group || !['ArrowDown','ArrowUp','ArrowLeft','ArrowRight','Home','End'].includes(e.key)) return
     e.preventDefault()
@@ -300,7 +350,7 @@ export function sidePanel({ $, el, api, NAME, markdown, undoRun, readLocal, stor
     }
     const next = e.key === 'Home' ? 0 : e.key === 'End' ? items.length-1 : (i+(/Left|Up/.test(e.key) ? -1 : 1)+items.length)%items.length
     items[next]?.focus()
-    if (group.getAttribute('role') === 'tablist') items[next]?.click()
+    if (group === tabs && next !== i) show(next)
   })
 
   // 同一会话同一地址只保留一个请求，旧一代的响应不能再写回界面。
@@ -346,9 +396,11 @@ export function sidePanel({ $, el, api, NAME, markdown, undoRun, readLocal, stor
         const y = box.scrollTop
         if (name === 'changes') {
           s.runs = data.changes
+          badge()
           paintChanges(s)
         } else if (name === 'products') {
           s.items = data.items
+          badge()
           paintProducts(s)
         } else {
           faint(s,3,!data.items.length)
@@ -950,11 +1002,8 @@ export function sidePanel({ $, el, api, NAME, markdown, undoRun, readLocal, stor
 
   function setupProducts(s) {
     s.gallery = el('div','product-list')
-    s.stripProducts = el('div','panel-row panel-strip')
-    s.stripProducts.setAttribute('role','group')
-    s.stripProducts.setAttribute('aria-label',trr('打开的'))
     s.product = el('div','panel-column product-preview')
-    s.product.append(s.stripProducts)
+    s.product.hidden = true
     s.panes[0].classList.add('products')
     s.panes[0].append(s.gallery,s.product)
     s.opened = new Map()
@@ -973,45 +1022,102 @@ export function sidePanel({ $, el, api, NAME, markdown, undoRun, readLocal, stor
     const active = document.activeElement
     const focusKey = s.gallery.contains(active) && active.parentElement.querySelector('[data-key]')?.dataset.key
     const now = new Date()
-    s.gallery.replaceChildren(...s.items.map(p => {
+    const names = [trr('今天'),trr('昨天'),trr('更早')]
+    function productRow(p) {
       const key = productKey(p,folder() || '')
       const tab = s.opened.get(key)
       if (tab && p.path && tab.p.key !== p.key) updateProduct(s,tab,p)
       p.title = productTitle(p)
       const b = button(p.title,() => openProduct(s,p))
       b.className = 'product-title'
-      b.title = p.note || p.path || p.title
+      b.title = [NAME[p.provider] || p.provider,p.note || p.path || p.title].filter(Boolean).join(' · ')
       const icon = el('span','ico')
       icon.dataset.icon = {file:'file',link:'screen',widget:'play'}[p.kind]
-      const meta = el('small','', (NAME[p.provider] || p.provider)+' · '+productTime(p.at,now))
+      const meta = el('small','',productTime(p.at,now))
       meta.title = new Date(p.at).toLocaleString(lang)
       b.replaceChildren(icon,el('span','',p.title),meta)
       b.dataset.key = key
       b.setAttribute('aria-pressed',key === s.chosen)
       return row(b,back(s,p))
-    }))
+    }
+    const contents = []
+    productGroups(s.items,now).forEach((group,i) => {
+      if (group.length) contents.push(el('div','product-day',names[i]),...group.map(productRow))
+    })
+    s.gallery.replaceChildren(...contents)
     if (focusKey) {
       const target = focusTarget([...s.gallery.querySelectorAll('[data-key]')],focusKey,active.dataset.icon)
       target?.focus({preventScroll:true})
     }
     if (!s.items.length) s.gallery.append(hint(trr('还没有网页、图片或文档。')))
-    if (opened && s.tab === 0 && !s.chosen && !s.closed) {
-      const first = s.items.find(p => p.path || !p.url || embeddable(p.url))
-      if (first) openProduct(s,first)
+  }
+  function toList(s) {
+    pick(false)
+    s.listing = true
+    s.product.hidden = true
+    renderHeading(s)
+    const buttons = [...s.gallery.querySelectorAll('[data-key]')]
+    buttons.find(b => b.dataset.key === s.chosen)?.focus({preventScroll:true})
+  }
+  function popup(anchor,nodes) {
+    menu.back = anchor
+    menu.replaceChildren(...nodes)
+    for (const b of menu.querySelectorAll('button')) b.setAttribute('role','menuitem')
+    menu.showPopover()
+    const rect = anchor.getBoundingClientRect()
+    menu.style.left = Math.max(0,Math.min(innerWidth-menu.offsetWidth,rect.left))+'px'
+    menu.style.top = Math.max(0,Math.min(innerHeight-menu.offsetHeight,rect.bottom))+'px'
+    menu.querySelector('button')?.focus()
+  }
+  function productMenu(s,anchor) {
+    const entries = [...s.opened.values()].map(t => t.bar)
+    for (const p of s.items || []) {
+      if (!s.opened.has(productKey(p,folder() || ''))) entries.push(button(productTitle(p),() => openProduct(s,p)))
+    }
+    popup(anchor,entries)
+  }
+  function renderHeading(s) {
+    const t = s.tab === 0 && !s.listing && s.opened.get(s.chosen)
+    if (!t) {
+      heading.replaceChildren(el('span','',labels[s.tab]))
+      if (s.tab === 0 && s.opened.size) {
+        const list = button(trr('打开的'),() => productMenu(s,list),'chevron')
+        heading.append(list)
+      }
+      return
+    }
+    const title = button(t.p.title,() => productMenu(s,title))
+    title.className = 'product-picker'
+    title.title = t.p.title
+    const arrow = el('span','ico')
+    arrow.dataset.icon = 'chevron'
+    title.replaceChildren(el('span','',t.p.title),arrow)
+    heading.replaceChildren(button(trr('返回'),() => toList(s),'back'),title,t.tools)
+    t.tools.querySelector('[data-icon=dots]')?.remove()
+    const actions = [...t.tools.querySelectorAll('button.ico')]
+    for (const b of actions) b.hidden = false
+    const limit = root.clientWidth < 380 ? 1 : root.clientWidth < 460 ? 2 : 3
+    if (actions.length > limit) {
+      const extra = actions.slice(limit-1)
+      for (const b of extra) b.hidden = true
+      const more = button(trr('更多'),() => {
+        popup(more,extra.map(b => button(b.title,() => b.click())))
+      },'dots')
+      t.tools.append(more)
     }
   }
   function closeProduct(s,key) {
     const tab = s.opened.get(key)
-    tab.bar.remove()
+    if (tab.bar.parentNode === menu) tab.bar.remove()
     tab.box.remove()
     s.opened.delete(key)
     s.recent = s.recent.filter(k => k !== key)
     if (s.chosen === key) {
       s.chosen = s.recent.at(-1)
-      if (s.chosen) activate(s,s.chosen)
+      if (s.chosen && !s.listing) activate(s,s.chosen)
       else {
         pick(false)
-        s.closed = true
+        toList(s)
         s.gallery.querySelector('[aria-pressed=true]')?.setAttribute('aria-pressed',false)
         faint(s,0,!s.items?.length)
       }
@@ -1024,19 +1130,20 @@ export function sidePanel({ $, el, api, NAME, markdown, undoRun, readLocal, stor
     t.tab.setAttribute('aria-label',p.title)
     t.tools.querySelector('[data-icon=back]')?.remove()
     if (p.ord != null) t.tools.prepend(back(s,p))
+    if (s === current && opened && s.opened.get(s.chosen) === t && s.tab === 0 && !s.listing) renderHeading(s)
     if (!changed) return
     const selection = document.getSelection()
     const busy = t.area.contains(document.activeElement) || t.area.matches(':active') ||
       (!selection.isCollapsed && (t.area.contains(selection.anchorNode) || t.area.contains(selection.focusNode)))
     if (!t.ready || autoRefresh(t.kind,busy)) reloadProduct(s,t)
-    else if (!t.tools.querySelector('.product-refresh')) {
+    else if (!t.box.querySelector('.product-refresh')) {
       const refresh = button(trr('有新版，点这里刷新'),() => reloadProduct(s,t))
       refresh.className = 'product-refresh'
-      t.tools.append(refresh)
+      t.box.prepend(refresh)
     }
   }
   function reloadProduct(s,t) {
-    t.tools.querySelector('.product-refresh')?.remove()
+    t.box.querySelector('.product-refresh')?.remove()
     t.ready = false
     t.loading = null
     t.kind = null
@@ -1061,7 +1168,7 @@ export function sidePanel({ $, el, api, NAME, markdown, undoRun, readLocal, stor
       tab.title = p.title
       const close = button(trr('关闭 {0}',p.title),() => {
         closeProduct(s,key)
-        const next = s.opened.get(s.chosen)?.tab || s.gallery.querySelector('button')
+        const next = menu.querySelector('button') || heading.querySelector('button') || s.gallery.querySelector('button')
         next?.focus()
       },'close')
       const bar = row(tab,close), box = el('div','panel-column'), area = el('div','panel-column product-area')
@@ -1079,20 +1186,20 @@ export function sidePanel({ $, el, api, NAME, markdown, undoRun, readLocal, stor
           tools.append(reveal)
           if (p.item != null) tools.append(button(trr('在文件中打开'),() => go(path),'edit'))
         }
-        if (p.url) tools.append(button(trr('打开线上版'),() => window.open(p.url,'_blank','noopener,noreferrer')))
+        if (p.url) tools.append(button(trr('打开线上版'),() => window.open(p.url,'_blank','noopener,noreferrer'),'outside'))
       }
-      box.append(tools,area)
-      s.stripProducts.append(bar)
+      box.append(area)
       s.product.append(box)
       s.opened.set(key,{p,tab,bar,box,area,tools})
     }
     if (current !== s) return
+    s.listing = false
     if (!opened || s.tab !== 0) {
       s.chosen = key
       show(0)
     } else activate(s,key)
   }
-  function activate(s,key) {
+  function activate(s,key,focus = true) {
     if (s.chosen !== key) pick(false)
     s.chosen = key
     const recent = recentTabs(s.recent,key)
@@ -1105,8 +1212,13 @@ export function sidePanel({ $, el, api, NAME, markdown, undoRun, readLocal, stor
     }
     for (const b of s.gallery.querySelectorAll('[data-key]')) b.setAttribute('aria-pressed',b.dataset.key === key)
     faint(s,0,false)
-    const tab = s.opened.get(key)
-    tab.bar.scrollIntoView({block:'nearest',inline:'nearest'})
+    s.listing = false
+    s.product.hidden = false
+    renderHeading(s)
+    if (menu.matches(':popover-open')) menu.hidePopover()
+    if (focus && !tabs.contains(document.activeElement) && !s.opened.get(key).area.contains(document.activeElement)) {
+      heading.querySelector('.product-picker')?.focus({preventScroll:true})
+    }
     loadProduct(s,tab)
   }
   function loadProduct(s,tab) {

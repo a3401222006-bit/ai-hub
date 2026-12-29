@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { focusTarget, downloadLink, productKey, productTitle, productTime, autoRefresh, embeddable, recentTabs, productRequest } from '../web/panel.js'
+import { productGroups, panelCounts, collapseTab, focusTarget, downloadLink, productKey, productTitle, productTime, autoRefresh, embeddable, recentTabs, productRequest } from '../web/panel.js'
 
 test('按完整域名判断网站，保留 gist、Pages 和非观看页', () => {
   for (const host of ['claude.ai','chatgpt.com','github.com','google.com','x.com','twitter.com',
@@ -76,4 +76,22 @@ test('列表重排后焦点回到同一个按钮', () => {
   assert.equal(focusTarget(buttons,'b','back'),back)
   assert.equal(focusTarget(buttons,'b'),title)
   assert.equal(focusTarget(buttons,'gone','back'),undefined)
+})
+
+test('成品按本地零点分组，跨年保留组内顺序', () => {
+  const items = [0,1,1,2].map(days => ({at:new Date(2026,0,1-days,23)}))
+  assert.deepEqual(productGroups(items,new Date(2026,0,1,23,30)),[[items[0]],items.slice(1,3),[items[3]]])
+})
+
+test('角标隐藏未知和零值，跨轮按路径去重', () => {
+  assert.deepEqual(panelCounts(),['',''])
+  assert.deepEqual(panelCounts([],[]),['',''])
+  assert.deepEqual(panelCounts([{}],[{files:[{path:'a'}]},{files:[{path:'a'},{path:'b'}]}]),[1,2])
+})
+
+test('仅宽屏重复点击当前打开页时收起', () => {
+  assert.equal(collapseTab(true,1,1,false),true)
+  assert.equal(collapseTab(false,1,1,false),false)
+  assert.equal(collapseTab(true,1,0,false),false)
+  assert.equal(collapseTab(true,1,1,true),false)
 })
