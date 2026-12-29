@@ -19,7 +19,7 @@ async function snapshot(signal){
     $ErrorActionPreference='Stop'
     [Console]::OutputEncoding=[Text.Encoding]::UTF8
     try { $rows=Get-CimInstance Win32_Process } catch {
-      # 有的环境禁用了 CIM，从进程基本信息读父号。
+      # CIM may be disabled; read parent ids from basic process info.
       Add-Type -TypeDefinition @'
 using System;
 using System.Runtime.InteropServices;
@@ -74,7 +74,7 @@ export async function cleanupChildren(home,log){
   async function clean(){
     const files=(await fs.readdir(dir)).filter(f=>/^\d+\.json$/.test(f))
     if(!files.length)return
-    log('检查遗留进程 '+files.length)
+    log('leftover: check '+files.length)
     let rows
     for(const file of files){
       const full=path.join(dir,file)
@@ -87,24 +87,24 @@ export async function cleanupChildren(home,log){
         Number.isFinite(root.at)&&root.at>0&&typeof root.name==='string'&&root.name&&win){
         rows??=await snapshot(controller.signal)
         const targets=tree(root,rows)
-        if(!targets.length)log('跳过遗留进程 '+root.pid)
+        if(!targets.length)log('leftover: skip '+root.pid)
         let failed=false
         for(const {pid} of targets){
           if(Date.now()>=end||controller.signal.aborted)return
           if(pid<=0||pid===process.pid)continue
-          try{process.kill(pid,'SIGKILL');log('停止遗留进程 '+pid)}
-          catch(e){if(e.code!=='ESRCH'){failed=true;log('停止失败 '+pid+' '+e.code)}}
+          try{process.kill(pid,'SIGKILL');log('leftover: stopped '+pid)}
+          catch(e){if(e.code!=='ESRCH'){failed=true;log('leftover: failed '+pid+' '+e.code)}}
         }
         if(failed)continue
-      }else log('忽略登记 '+file)
+      }else log('leftover: ignored '+file)
       if(controller.signal.aborted)return
       await fs.unlink(full)
     }
   }
   try{
     await Promise.race([clean(),new Promise(done=>{
-      timer=setTimeout(()=>{controller.abort();log('清理遗留进程超时');done()},8000)
+      timer=setTimeout(()=>{controller.abort();log('leftover: timeout');done()},8000)
     })])
-  }catch(e){if(e.code!=='ENOENT')log('清理遗留进程失败 '+e.message)}
+  }catch(e){if(e.code!=='ENOENT')log('leftover: error '+e.message)}
   finally{clearTimeout(timer)}
 }

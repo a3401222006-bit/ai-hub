@@ -2344,5 +2344,8 @@
  "打开网址": "Abrir URL",
  "终端还在做": "Terminal em breve",
  "这里还没有内容。": "Nada aqui ainda.",
- "本机网址": "URLs locais"
+ "本机网址": "URLs locais",
+ "用管理员身份打开": "Abrir como administrador",
+ "没找到终端，请先安装 xterm 或其他终端。": "Nenhum terminal encontrado. Instale o xterm ou outro terminal.",
+ "打不开终端，请检查会话文件夹。": "Não foi possível abrir o terminal. Verifique a pasta da sessão."
 }

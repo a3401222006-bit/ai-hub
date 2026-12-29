@@ -2294,5 +2294,8 @@
  "打开网址": "URL öffnen",
  "终端还在做": "Terminal in Arbeit",
  "这里还没有内容。": "Hier gibt es noch nichts.",
- "本机网址": "Lokale URLs"
+ "本机网址": "Lokale URLs",
+ "用管理员身份打开": "Als Administrator öffnen",
+ "没找到终端，请先安装 xterm 或其他终端。": "Kein Terminal gefunden. Bitte installieren Sie xterm oder ein anderes Terminal.",
+ "打不开终端，请检查会话文件夹。": "Terminal konnte nicht geöffnet werden. Bitte prüfen Sie den Sitzungsordner."
 }

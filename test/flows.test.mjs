@@ -84,3 +84,19 @@ test('AI 之间：按编号、原文、时间和上级编号对上，主页只�
     assert.equal((await get('/api/flows')).flows.length, 2)
   } finally { await app.close(); env.cleanup() }
 })
+
+test('AI 之间：派活前言相同、任务不同，不能串到别的会话', async () => {
+  const env = makeEnv(), H = env.sourceHome, prefix = '项目背景'.repeat(40)
+  writeLines(claudePath(H, 'C--w-proj', 'main.jsonl'), [
+    user(0, '帮我做事'),
+    call(10, 'c1', 'mcp__gpt__ask_gpt', { task: prefix + '检查前端' }),
+    back(20, 'c1', '前端完成'),
+  ])
+  writeLines(claudePath(H, '..', 'codex-gpt', 'sessions', `rollout-2026-12-01T10-00-00-${GPT1}.jsonl`), codex(GPT1, 11, prefix + '检查后端', '后端完成'))
+  const app = await startApp(env)
+  try {
+    const { flows } = await (await app.req({ path: '/api/flows' })).json()
+    const f = await (await app.req({ path: '/api/flows/' + flows[0].threadId })).json()
+    assert.equal(f.steps[0].answer, '前端完成')
+  } finally { await app.close(); env.cleanup() }
+})

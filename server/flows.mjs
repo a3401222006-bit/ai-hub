@@ -123,7 +123,7 @@ export function flows(db){
       const text=c.task
       // 先整段比：几件活常用同一段开头，只比开头会认错。太长被截过的才退回比开头。
       const near=text.length>8?kids.filter(k=>k.origin===want&&!taken.has(k)&&k.started>c.at-60000&&k.started<c.at+3600000):[]
-      const kid=near.find(k=>k.text.includes(text))??(c.input.length>=3900?near.find(k=>k.text.includes(text.slice(0,120))):null)
+      const kid=near.find(k=>k.text.includes(text))??((c.input?.length??0)>=3900?near.find(k=>k.text.includes(text.slice(0,120))):null)
       if(kid)taken.set(kid,c)
       add(c.thread_id,{call:c,out,kid:kid||null})
     }

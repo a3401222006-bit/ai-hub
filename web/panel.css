@@ -156,7 +156,7 @@ code:has(>.panel-page:only-child){background:none;border:0;padding:0}
 @media(prefers-reduced-motion:reduce){#panel .panel-tree{transition:none!important}}
 #panel .panel-tabs{flex:1;min-width:0}
 #panel .panel-tabs>button.ico,#panel>.panel-row>button.ico{flex:none}
-.panel-strip{flex:1;min-width:0;scrollbar-width:thin}
+.panel-strip{flex:1;min-width:0;scrollbar-width:none}
 .panel-strip>.panel-row{gap:0;border-radius:var(--radius)}
 #panel .panel-strip button[role=tab]{max-width:16em}
 .panel-overview{overflow:auto;min-height:0;padding:12px;overscroll-behavior:contain}
@@ -173,7 +173,7 @@ code:has(>.panel-page:only-child){background:none;border:0;padding:0}
 #panel .panel-overview{flex:1}
 #panel .panel-tabs .panel-strip{flex:1;min-width:0}
 #panel .panel-strip .panel-row{min-width:0}
-#panel .panel-strip button[role=tab]{white-space:nowrap}
+#panel .panel-tabs .panel-strip button[role=tab]{white-space:nowrap;background:none}
 #panel .panel-strip button.ico{width:28px}
 #panel .panel-grid .product-title span{min-width:0}
 .panel-grid>.panel-row{align-items:stretch}

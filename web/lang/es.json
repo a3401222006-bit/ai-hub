@@ -2338,5 +2338,8 @@
  "打开网址": "Abrir URL",
  "终端还在做": "Terminal en desarrollo",
  "这里还没有内容。": "Aún no hay nada aquí.",
- "本机网址": "URL locales"
+ "本机网址": "URL locales",
+ "用管理员身份打开": "Abrir como administrador",
+ "没找到终端，请先安装 xterm 或其他终端。": "No se encontró ninguna terminal. Instala xterm u otra terminal.",
+ "打不开终端，请检查会话文件夹。": "No se pudo abrir la terminal. Comprueba la carpeta de sesión."
 }

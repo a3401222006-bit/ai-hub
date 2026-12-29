@@ -104,6 +104,7 @@ export function sidePanel({ $, el, api, NAME, markdown, undoRun, readLocal, stor
   home.setAttribute('role','tab')
   home.id = 'panel-home'
   const strip = el('div','panel-row panel-strip')
+  strip.onwheel = e => { strip.scrollLeft += e.deltaY }
   tabs.append(home,strip)
   tabs.setAttribute('role','tablist')
 
