@@ -395,6 +395,7 @@ export function decisionsFeature({
     if (!modalCtx || modalCtx.saving) return;
     const text = mText.value.trim(), why = mWhy.value.trim();
     if (!text) { mErr.textContent = t('决定内容不能为空。'); mText.focus(); return }
+    const ctx = modalCtx;
     modalCtx.saving = true;
     mSave.disabled = true;
     mErr.textContent = '';
@@ -420,13 +421,16 @@ export function decisionsFeature({
         await api('/api/decisions', body, 'POST');
         notify(repId ? t('已换成新决定') : t('已记成决定'));
       }
-      modal.close();
+      if (modalCtx === ctx) modal.close();
       onUpdate();
     } catch (err) {
+      if (modalCtx !== ctx) return;
       mErr.textContent = err.message || t('没保存成功，再试一次。');
     } finally {
-      if (modalCtx) modalCtx.saving = false;
-      mSave.disabled = false;
+      if (modalCtx === ctx) {
+        ctx.saving = false;
+        mSave.disabled = false;
+      }
     }
   };
 
@@ -604,7 +608,7 @@ export function decisionsFeature({
   // 新会话页和各条会话各自记选中的决定
   let newChatCwd = '', newChatPool = [], newChatChecked = false, newChatPicked = null, newChatReq = 0, cwdTimer = null;
   const threadCarried = new Map(); // threadId -> { ids: string[], pool: item[] }
-  let pickerCtx = null;
+  let pickerCtx = null, pickerReq = 0;
 
   function drawPickerList(items, selectedSet) {
     pList.replaceChildren();
@@ -645,14 +649,17 @@ export function decisionsFeature({
 
   async function loadPickerItems() {
     if (!pickerCtx) return;
+    const token = ++pickerReq;
     pList.replaceChildren(el('p', 'd-why', t('正在读取…')));
     const q = new URLSearchParams();
     if (!pScope.checked && pickerCtx.project) q.set('project', pickerCtx.project);
     try {
       const { items } = await api('/api/decisions?' + q);
+      if (token !== pickerReq) return;
       pickerCtx.items = items || [];
       drawPickerList(pickerCtx.items, pickerCtx.selected);
     } catch (e) {
+      if (token !== pickerReq) return;
       pList.replaceChildren(el('p', 'd-err', e.message || t('没读到决定列表。')));
     }
   }
@@ -719,14 +726,7 @@ export function decisionsFeature({
     carryBox.hidden = false;
   }
 
-  function fetchNewChatDecisions(cwd) {
-    const dir = (cwd || '').trim();
-    if (dir !== newChatCwd) {
-      newChatCwd = dir;
-      newChatChecked = false;
-      newChatPicked = null;
-      newChatPool = [];
-    }
+  function fetchNewChatDecisions(dir) {
     if (!dir) { renderCarry(draftKey()); return }
     const token = ++newChatReq;
     api('/api/decisions?project=' + encodeURIComponent(dir)).then(data => {
@@ -745,8 +745,16 @@ export function decisionsFeature({
 
   function onNewChatCwd(cwd, immediate = false) {
     clearTimeout(cwdTimer);
-    if (immediate) fetchNewChatDecisions(cwd);
-    else cwdTimer = setTimeout(() => fetchNewChatDecisions(cwd), 250);
+    const dir = (cwd || '').trim();
+    if (dir !== newChatCwd) {
+      newChatCwd = dir;
+      newChatChecked = false;
+      newChatPicked = null;
+      newChatPool = [];
+      renderCarry(draftKey());
+    }
+    if (immediate) fetchNewChatDecisions(dir);
+    else cwdTimer = setTimeout(() => fetchNewChatDecisions(dir), 250);
   }
 
   function pickForThread(threadId, project) {
