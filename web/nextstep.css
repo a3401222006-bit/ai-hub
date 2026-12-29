@@ -46,3 +46,6 @@
 .steer-note{display:block;color:var(--mu);font-size:12px;margin-top:4px}
 .desktop-warning{display:flex;align-items:center;gap:8px;flex-wrap:wrap;padding:8px 12px;background:var(--float);color:var(--tx)}
 .desktop-warning button{color:inherit;cursor:pointer}
+.steer-note button{margin-left:8px;min-height:0;padding:3px 10px;font-size:12px;background:var(--btn);border:1px solid var(--line);border-radius:var(--radius);color:var(--tx)}
+.steer-note button:hover:not(:disabled){background:var(--on)}
+@media(pointer:coarse){.steer-note button{min-height:36px}}

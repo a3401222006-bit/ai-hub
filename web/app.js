@@ -1487,7 +1487,7 @@ function userBlock(text, carried, hint) {
   bd.append(markdown(clean)); a.append(bd);
   const extra = carried && carriedNode(carried);
   if (extra) a.append(extra);
-  if (hint) a.append(el('small', 'steer-note', hint));
+  if (hint) a.append(steerNote(hint));
   messageTools(a, null, clean, true);
   return a;
 }
@@ -1517,6 +1517,19 @@ function steerHint(live, index) {
   if (previous?.kind === 'tool' && steps.kindOf(previous.text.split('：')[0]) === 'ask')
     return tr('{0}，等它回来就看', steps.doing(previous.text));
   return tr('等这一步做完就看');
+}
+function steerNote(hint) {
+  const note = el('small', 'steer-note', hint);
+  if (S.run?.active?.provider !== 'claude') return note;
+  const now = el('button', '', tr('立即发送')), id = S.cur;
+  now.type = 'button';
+  now.title = tr('停掉手上这一步，马上看这句');
+  now.onclick = async () => {
+    now.disabled = true;
+    try { await api(`/api/threads/${id}/hurry`, {}, 'POST') } catch (e) { now.disabled = false; setErr(e.message) }
+  };
+  note.append(now);
+  return note;
 }
 function renderLive() {
   const m = $('msgs'), end = followEnd();
@@ -1548,7 +1561,7 @@ function renderLive() {
         if (hint) {
           const saved = S.items.findLast(item => item.kind === 'message' && item.author === 'user' &&
             item.createdAt >= act.startedAt && userMessage(item.text).trim() === norm);
-          if (saved) view.cache.get('m' + saved.id)?.node.append(el('small', 'steer-note', hint));
+          if (saved) view.cache.get('m' + saved.id)?.node.append(steerNote(hint));
         }
         return;
       }

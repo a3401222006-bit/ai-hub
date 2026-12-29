@@ -727,6 +727,11 @@ export class Chat{
     else{run.cancel=true;run.quit.abort();run.proc?.kill()}
     this.push(run)
   }
+  hurry(id){
+    const run=this.active.get(id),last=run?.live.findLastIndex(b=>b.steered)??-1
+    const waiting=last>=0&&!run.live.slice(last+1).some(b=>b.kind==='tool'||b.kind==='text'&&b.text?.trim())
+    return [200,{done:!!(waiting&&run.status==='running'&&run.handle?.hurry?.())}]
+  }
   async stop(id){
     for(const token of this.sending?.get(id)??[])token.cancel=true
     this.reviews.stop(id)

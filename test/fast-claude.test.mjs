@@ -43,7 +43,8 @@ rl.on('line',line=>{
     if(s==='initialize'){suggest=m.request.promptSuggestions;out({type:'control_response',response:{subtype:'success',request_id:m.request_id,response:{}}});return}
     if(s==='interrupt'){
       if(process.env.FAKEC_NOINTR)return
-      if(busy){clearInterval(busy.t);busy=null;bump();res({is_error:true,subtype:'error_during_execution',result:'interrupted'})}
+      if(busy){const b=busy;clearInterval(busy.t);busy=null;bump();res({is_error:true,subtype:'error_during_execution',result:'interrupted'})
+        if(b.msgs.some(x=>x.includes('LATER')))setTimeout(()=>{out({type:'system',subtype:'init'});text('read-now');bump();res()},40)} // 打断后接着读插进来的话
     }else if(s==='set_model'){
       if(fs.existsSync(process.env.FAKEC_DIR+'/noset'))out({type:'control_response',response:{subtype:'error',request_id:m.request_id,error:'no'}})
       else{model=m.request.model;out({type:'control_response',response:{subtype:'success',request_id:m.request_id,response:{model}}})}
@@ -161,6 +162,19 @@ test('插话被 CLI 单独开成第二轮：done 要等到第二个 result，回
   const b=await turn({text:'下一句',nativeId:a.id});await b.handle.done
   assert.deepEqual(b.blocks,['echo:下一句'])
   assert.equal(starts().length,2) // 插过话的进程不留：分不清后面还有没有它的回答
+})
+test('立即发送：打断手上这一步，插进来的话在同一轮里答；没插过话不动',async()=>{
+  const a=await turn({text:'HOLD'})
+  await until(()=>a.blocks.length)
+  assert.equal(a.handle.hurry(),false)
+  a.handle.steer('LATER')
+  assert.equal(a.handle.hurry(),true)
+  assert.equal((await a.handle.done).status,'done')
+  assert.ok(a.blocks.join('').includes('read-now'))
+  const b=await turn({text:'HOLD'})
+  await until(()=>b.blocks.length)
+  b.handle.steer('已经读过了');b.handle.hurry()
+  assert.equal((await b.handle.done).status,'interrupted')
 })
 test('result 之后 steer 返回 false',async()=>{
   const a=await turn({text:'一'});await a.handle.done

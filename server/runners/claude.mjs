@@ -157,7 +157,7 @@ export async function run(o){
     return user(prefix+text,o.images)
   }
   const sent=[await message()]
-  let result,stopped=false,got=false,over,graceT,stopT
+  let result,hurried=false,stopped=false,got=false,over,graceT,stopT
   const done=new Promise(r=>over=r)
   const end=()=>{clearTimeout(graceT);clearTimeout(stopT);e.turn=null;over?.();over=null}
   const settle=()=>{ // result 之后：插话可能让 CLI 紧接着再开一轮，等一小会儿；没有插话就立刻结束
@@ -222,6 +222,12 @@ export async function run(o){
       const msg=user(t,images)
       sent.push(msg);e.p.send(msg);return true
     },
+    hurry(){ // 插过的话不等当前这一步：打断它，命令行会接着读那句，还在这一轮里
+      if(stopped||e.dead||e.turn!==onMsg||result||sent.length<2)return false
+      hurried=true
+      e.p.send({type:'control_request',request_id:randomUUID(),request:{subtype:'interrupt'}})
+      return true
+    },
     stop(){
       if(stopped||over===null||e.turn!==onMsg&&!e.dead)return // 已经停过，或这一轮早完了：别碰后面那一轮
       stopped=true
@@ -230,7 +236,7 @@ export async function run(o){
       stopT=setTimeout(()=>{if(e.turn===onMsg)e.p.kill()},LIMITS.stopMs);stopT.unref()
     },
     kill:()=>e.p.kill(),
-    done:done.then(()=>stopped?{status:'interrupted'}:!result||result.is_error
+    done:done.then(()=>stopped||hurried&&result?.is_error?{status:'interrupted'}:!result||result.is_error
       ?{status:'error',error:result?.result||result?.errors?.join('\n')||e.p.errorText()||'Claude 没有返回结果就退出了'}:{status:'done'})
   }
 }

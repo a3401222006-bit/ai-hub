@@ -8,11 +8,11 @@ export function bindContext({api, el, tr, tool}) {
   button.setAttribute('aria-haspopup', 'dialog');
   button.after(card);
   let thread, language, version = 0;
-  const labels = { system:'系统', mcp:'MCP', agents:'智能体', memory:'记忆文件', skills:'技能', chat:'对话文字', tools:'工具调用和结果', attach:'附件和系统附带', other:'其他' };
+  const labels = { system:tr('系统'), mcp:'MCP', agents:tr('智能体'), memory:tr('记忆文件'), skills:tr('技能'), chat:tr('对话文字'), tools:tr('工具调用和结果'), attach:tr('附件和系统附带'), other:tr('其他') };
   function closed() {
     version++;
     button.setAttribute('aria-expanded', 'false');
-    button.focus({preventScroll:true});
+    if (card.contains(document.activeElement) || document.activeElement === document.body) button.focus({preventScroll:true});
   }
   card.addEventListener('beforetoggle', e => {
     if (e.newState === 'closed') closed();
@@ -59,7 +59,7 @@ export function bindContext({api, el, tr, tool}) {
       segment.style.background = dot.style.background = color;
       segment.style.width = tokens / (limit || used) * 100 + '%';
       bar.append(segment);
-      row(tr(labels[id]), tokens).prepend(dot);
+      row(labels[id], tokens).prepend(dot);
     });
     const named = new Map(); // Bash 和 PowerShell 都叫「跑」，并成一行
     for (const p of data.top) {
@@ -69,8 +69,8 @@ export function bindContext({api, el, tr, tool}) {
     const largest = [...named.values(), ...data.files].sort((a,b) => b.tokens - a.tokens).slice(0,5);
     if (largest.length) card.append(el('b', '', tr('最占地方的')));
     for (const p of largest) row(p.path ? p.path.split(/[\\/]/).pop() : p.label, p.tokens, p.path || p.name);
-    const tip = el('div', 'ctx-line', tr(percent > 75 ? '快满了，建议换会话' :
-      percent >= 50 || used >= 500000 ? '可以考虑换个会话' : '还宽裕，不用换会话'));
+    const tip = el('div', 'ctx-line', percent > 75 ? tr('快满了，建议换会话') :
+      percent >= 50 || used >= 500000 ? tr('可以考虑换个会话') : tr('还宽裕，不用换会话'));
     card.append(tip);
     const another = document.getElementById('another');
     if (percent > 75 && another && !another.hidden) {

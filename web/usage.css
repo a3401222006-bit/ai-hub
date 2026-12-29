@@ -31,7 +31,7 @@
 .u-bars .active{background:color-mix(in srgb,var(--tx) 7%,transparent)}
 .u-bars i{background:var(--who);width:82%;max-width:52px;border-radius:4px;transition:height 200ms}
 .u-scale{height:24px;margin-top:5px}
-.u-scale span{position:absolute;white-space:nowrap}
+.u-scale span{position:absolute;white-space:nowrap;transform:translateX(-50%)}
 .u-detail{display:flex;flex-wrap:wrap;gap:4px 18px;font-size:13px;margin:8px 0}
 .u-rank{display:grid;grid-template-columns:42% minmax(0,1fr) auto;align-items:center;gap:8px;font-size:13px;line-height:2}
 .u-rank span:first-child{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
@@ -41,5 +41,5 @@
 .u-table.expanded{overflow:auto;margin-top:12px}
 .u-table table{width:100%;font-size:13px;border-collapse:collapse}
 .u-table :is(th,td){white-space:nowrap;text-align:right;padding:4px;border-bottom:1px solid var(--bd)}
-@container(max-width:720px){.u-cards,.u-ranks{grid-template-columns:minmax(0,1fr)}.u-detail{display:grid}.u-row{gap:6px}.u-row select{padding:5px}.u-scale span:last-child{transform:translateX(-40%)}}
+@container(max-width:720px){.u-cards,.u-ranks{grid-template-columns:minmax(0,1fr)}.u-detail{display:grid}.u-row{gap:6px}.u-row select{padding:5px}}
 @media(prefers-reduced-motion:reduce){.u-bars i{transition:none}}
