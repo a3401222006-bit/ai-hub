@@ -1,7 +1,24 @@
 import test from 'node:test'
+import fs from 'node:fs'
+import vm from 'node:vm'
 import assert from 'node:assert/strict'
 import { makeEnv, startApp } from './helper.mjs'
 import { tokens, csv, locationOf, references, changedWords, products } from '../web/code.js'
+
+test('首次按行号打开 Markdown，点一次就能切回预览', () => {
+  const src = fs.readFileSync(new URL('../web/panel.js', import.meta.url),'utf8')
+  const noop = () => {}
+  const el = () => ({setAttribute:noop,append:noop,replaceChildren:noop,querySelector:()=>null,paint:noop})
+  const d = {box:el(),path:'a.md',jump:8,data:{kind:'markdown',text:'标题'}}
+  let toggle, rendered = false
+  const ctx = {el,trr:t=>t,codeView:el,preview:()=>{ rendered = true },
+    button:(label,click)=>{ toggle ??= click }}
+  vm.runInNewContext(src.slice(src.indexOf('  function drawFile('),src.indexOf('  function codeView(')),ctx)
+  ctx.drawFile({},d)
+  assert.equal(rendered,false)
+  toggle()
+  assert.equal(rendered,true)
+})
 
 test('着色只分文字，保留原字符和空白', () => {
   for (const ext of 'js ts json css html py c cpp java go rs sh ps1 sql yaml toml m'.split(' ')) {

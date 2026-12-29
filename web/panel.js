@@ -761,11 +761,12 @@ export function sidePanel({ $, el, api, NAME, markdown, undoRun, readLocal, stor
     else if (f.mixed) d.note.textContent = trr('这份文件里有两种换行，改了会弄乱，只能看。')
     if (f.text != null) {
       const rendered = ['markdown','html','csv','image'].includes(f.kind) && (f.url || ['markdown','csv'].includes(f.kind))
+      if (rendered && d.jump) d.raw = true
       if (rendered) tools.append(button(d.raw ? trr('看预览') : trr('看原文'), () => {
         d.raw = !d.raw
         drawFile(s,d)
       }))
-      if (!d.raw && rendered && !d.jump) { preview(s,area,f); return }
+      if (!d.raw && rendered) { preview(s,area,f); return }
       const showCode = () => {
         const code = codeView(f.text,d.path)
         d.scroll = () => {
