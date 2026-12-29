@@ -88,6 +88,20 @@ mkdir -p "$up/old"; mv server "$up/old/server"
 printf 'server\nweb\nai-hub\n新版才有.txt\n' >"$up/items"; echo 新版才有.txt >"$up/fresh"; echo swap >"$up/swap.json"
 ./ai-hub start
 [[ $(ver .) == "$was" && -d server && ! -e $up/swap.json ]]
+# 换成了、后台也起来过，只差收尾时断电：不能拿备份盖掉后来的聊天
+sql 'CREATE TABLE IF NOT EXISTS note(x); INSERT INTO note VALUES(3)'
+./ai-hub stop
+mkdir -p "$up/old"; echo verify >"$up/swap.json"; echo 1 >"$up/ok"
+./ai-hub start
+[[ $(sql 'SELECT x FROM note') == 1,3 && ! -e $up/swap.json && ! -e $up/ok ]]
+./ai-hub stop
+# 退回到一半又断：后台自己不肯起，从入口打开才接着退；自带的 node 和 package.json 都搬走了也行
+stage 90.0.3
+mkdir -p "$up/old"; mv package.json runtime "$up/old/"
+printf 'package.json\nruntime\nai-hub\n' >"$up/items"; : >"$up/fresh"; echo back >"$up/swap.json"
+if "$up/old/runtime/node" --no-warnings server/main.mjs; then exit 1; fi
+PATH=/usr/bin:/bin ./ai-hub start
+[[ $(ver .) == "$was" && ! -e $up/swap.json && $(sql 'SELECT x FROM note') == 1 ]]
 # 好的新版：后台在跑时不动它，update 才换
 stage 90.0.2
 ./ai-hub start

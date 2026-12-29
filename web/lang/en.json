@@ -2322,5 +2322,6 @@
  "聊天记录没备份成，这次没有换。\n\n{0}": "Couldn't back up your chat history, so no update was applied.\n\n{0}",
  "窗口还开着。": "The window is still open.",
  "新版没打开成功，已经退回原来的版本，聊天记录没动。": "The new version failed to start. Rolled back to the previous version; your chat history is untouched.",
- "硬盘空间不够。": "Not enough disk space."
+ "硬盘空间不够。": "Not enough disk space.",
+ "没换成，请在终端里运行 ai-hub update 看看原因。": "Couldn't update. Run ai-hub update in your terminal to see why."
 }

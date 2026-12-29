@@ -47,23 +47,63 @@ static class Updater {
     if (exe != Path.GetFileName(exe) || !Directory.Exists(Path.Combine(root, ".update"))) return 1;
     var job = new Job { root = root, exe = Path.Combine(root, exe), home = home, url = url, tray = tray, mutex = mutex, back = new Backend(url, root, home) };
     try { using (var p = Process.GetProcessById(parent)) p.WaitForExit(60000); } catch { }
-    Application.EnableVisualStyles();
+    Application.EnableVisualStyles(); Application.SetCompatibleTextRenderingDefault(false);
     if (!job.Hold(60000)) return 1; // 窗口没关掉，什么都没动
     if (!tray) Wait(job); else job.Do();
     job.Free();
-    if (job.message != null) MessageBox.Show(job.message, L.T("AI 总管"), MessageBoxButtons.OK, job.bad ? MessageBoxIcon.Error : MessageBoxIcon.Information);
+    if (job.message != null) Application.Run(new Card(home, job.message, false));
     return job.bad ? 1 : 0;
   }
   // 小窗口：告诉用户在换，别去动它。数据库大的时候备份要一会儿
   static void Wait(Job job) {
-    var f = new Form { Text = L.T("AI 总管"), FormBorderStyle = FormBorderStyle.FixedDialog, ControlBox = false, StartPosition = FormStartPosition.CenterScreen, ClientSize = new Size(360, 110), Font = new Font("Microsoft YaHei UI", 10f), TopMost = true };
-    f.Controls.Add(new ProgressBar { Style = ProgressBarStyle.Marquee, Bounds = new Rectangle(24, 66, 312, 12) });
-    f.Controls.Add(new Label { Text = L.T("正在换上新版，马上就好…"), Bounds = new Rectangle(24, 24, 312, 30) });
+    var f = new Card(job.home, L.T("正在换上新版，马上就好…"), true);
     job.hide = delegate { try { f.BeginInvoke((Action)f.Hide); } catch { } };
     // 互斥锁归拿到它的那个线程，所以活都在主线程上排队干，画面靠另一个线程
     var t = new Thread((ThreadStart)delegate { Application.Run(f); }); t.SetApartmentState(ApartmentState.STA); t.IsBackground = true; t.Start();
     for (int i = 0; i < 50 && !f.IsHandleCreated; i++) Thread.Sleep(20);
     try { job.Do(); } finally { try { f.Invoke((Action)f.Close); } catch { } }
+  }
+
+  // 换的时候和换完要说话时用的小卡片：配色跟软件走，没有标题栏；忙着时四根彩条（图标里那四根）轮流起伏
+  class Card : Form {
+    static readonly Color[] hues = { Color.FromArgb(224, 139, 107), Color.FromArgb(77, 184, 146), Color.FromArgb(74, 134, 255), Color.FromArgb(217, 138, 230) };
+    static readonly int[] tall = { 16, 28, 22, 12 };
+    readonly string text; readonly bool busy; readonly Color fg; readonly float k = Native.GetDpiForSystem() / 96f;
+    readonly System.Windows.Forms.Timer tick = new System.Windows.Forms.Timer { Interval = 33 }; readonly Stopwatch clock = Stopwatch.StartNew();
+    const TextFormatFlags Fit = TextFormatFlags.HorizontalCenter | TextFormatFlags.WordBreak | TextFormatFlags.NoPrefix;
+    int S(double n) { return (int)Math.Round(n * k); }
+    public Card(string home, string text, bool busy) {
+      this.text = text; this.busy = busy;
+      Color bg; try { bg = ColorTranslator.FromHtml(Prefs.Load(home).Bg); } catch { bg = Color.FromArgb(31, 30, 29); }
+      fg = Native.Dark(bg) ? Color.FromArgb(236, 235, 230) : Color.FromArgb(34, 33, 30);
+      Text = L.T("AI 总管"); BackColor = bg; Font = new Font("Microsoft YaHei UI", 10.5f); AutoScaleMode = AutoScaleMode.None; DoubleBuffered = true;
+      FormBorderStyle = FormBorderStyle.None; StartPosition = FormStartPosition.CenterScreen; TopMost = true; Icon = Icon.ExtractAssociatedIcon(Application.ExecutablePath);
+      int w = S(busy ? 300 : 380), t = TextRenderer.MeasureText(text, Font, new Size(w - S(56), 0), Fit).Height;
+      ClientSize = new Size(w, S(84) + t + S(busy ? 28 : 74));
+      if (!busy) {
+        var b = new Button { Text = L.T("知道了"), FlatStyle = FlatStyle.Flat, ForeColor = fg, BackColor = Mix(bg, fg, .1), AutoSize = true, Padding = new Padding(S(14), S(3), S(14), S(3)), Cursor = Cursors.Hand };
+        b.FlatAppearance.BorderSize = 0; b.FlatAppearance.MouseOverBackColor = Mix(bg, fg, .18); b.Click += delegate { Close(); };
+        Controls.Add(b); AcceptButton = CancelButton = b; b.Location = new Point((w - b.PreferredSize.Width) / 2, ClientSize.Height - b.PreferredSize.Height - S(20));
+      } else { tick.Tick += delegate { Invalidate(new Rectangle(0, 0, Width, S(72))); }; tick.Start(); }
+    }
+    static Color Mix(Color a, Color b, double p) { return Color.FromArgb((int)(a.R + (b.R - a.R) * p), (int)(a.G + (b.G - a.G) * p), (int)(a.B + (b.B - a.B) * p)); }
+    protected override void OnHandleCreated(EventArgs e) { base.OnHandleCreated(e); Native.Round(Handle); }
+    protected override CreateParams CreateParams { get { var c = base.CreateParams; c.ClassStyle |= 0x20000; return c; } } // 影子
+    // 没有标题栏，按住哪里都能拖开
+    protected override void WndProc(ref System.Windows.Forms.Message m) { base.WndProc(ref m); if (m.Msg == 0x84 && (int)m.Result == 1) m.Result = (IntPtr)2; }
+    protected override void OnPaint(PaintEventArgs e) {
+      var g = e.Graphics; g.SmoothingMode = System.Drawing.Drawing2D.SmoothingMode.AntiAlias;
+      float w = S(6), gap = S(6), x = (ClientSize.Width - 4 * w - 3 * gap) / 2, mid = S(46);
+      for (int i = 0; i < 4; i++, x += w + gap) {
+        double p = busy ? (1 + Math.Sin(clock.Elapsed.TotalSeconds * 4 - i * .9)) / 2 : 0;
+        float h = (float)(busy ? k * (10 + 20 * p) : k * tall[i]);
+        using (var path = new System.Drawing.Drawing2D.GraphicsPath()) using (var b = new SolidBrush(hues[i])) {
+          path.AddArc(x, mid - h / 2, w, w, 180, 180); path.AddArc(x, mid + h / 2 - w, w, w, 0, 180); path.CloseFigure(); g.FillPath(b, path);
+        }
+      }
+      TextRenderer.DrawText(g, text, Font, new Rectangle(S(28), S(80), ClientSize.Width - S(56), ClientSize.Height - S(80)), fg, Fit);
+    }
+    protected override void Dispose(bool on) { if (on) tick.Dispose(); base.Dispose(on); }
   }
 
   class Job {
@@ -109,8 +149,10 @@ static class Updater {
       try {
         foreach (var n in items) {
           string now = Path.Combine(root, n);
-          if (Has(now)) Move(now, Path.Combine(old, n));
-          Move(Path.Combine(stage, n), now);
+          string was = Path.Combine(old, n), next = Path.Combine(stage, n);
+          if (Is(n)) { File.Copy(now, was + ".tmp", true); File.Move(was + ".tmp", was); Over(next, now); continue; } // 入口一刻也不能缺：先抄一份，再一步盖上去
+          if (Has(now)) Move(now, was);
+          Move(next, now);
         }
         Mark(from, to, "verify", items, fresh);
         if (Starts()) { Done(); return; }
@@ -146,10 +188,10 @@ static class Updater {
     void Recover() {
       var d = Read(Dir("swap.json")); var items = Names(d, "items");
       if (items.Length == 0) items = Directory.Exists(Dir("old")) ? Directory.GetFileSystemEntries(Dir("old")).Select(Path.GetFileName).ToArray() : items;
-      bool verify = Get(d, "phase") == "verify"; DateTime at;
+      string phase = Get(d, "phase"); bool verify = phase == "verify"; DateTime at;
       // 界面出来过，或者换上之后已经用了一阵：那就是换成了，不能拿旧的聊天记录盖回去
       if (verify && (File.Exists(Dir("ok")) || DateTime.TryParse(Get(d, "at"), null, System.Globalization.DateTimeStyles.RoundtripKind, out at) && Last() > at.AddMinutes(10))) { Done(); Open(); return; }
-      Back(Get(d, "to"), items, Names(d, "fresh"), verify);
+      Back(Get(d, "to"), items, Names(d, "fresh"), verify || phase == "back");
     }
     DateTime Last() { return new[] { Db, Db + "-wal" }.Where(File.Exists).Select(File.GetLastWriteTimeUtc).DefaultIfEmpty(DateTime.MinValue).Max(); }
     // 全部退回。旧的搬回来，新的放回 stage；做到一半再断，重来一遍结果一样
@@ -160,12 +202,14 @@ static class Updater {
       }
       if (!Hold(60000)) throw new IOException(L.T("窗口还开着。"));
       string stage = Dir("stage"), old = Dir("old"); Directory.CreateDirectory(stage);
+      // 先还原聊天记录再搬文件，并且记下「正在退回」：这时再断电，后台不肯启动（main.mjs），下次打开接着退，不会被当成已经换成
+      if (data) { Mark(VersionOf(root), to, "back", items, fresh); Restore(); }
       foreach (var n in items.Reverse()) {
         string now = Path.Combine(root, n), was = Path.Combine(old, n), next = Path.Combine(stage, n);
+        if (Is(n)) { if (Has(was)) Over(was, now); continue; }
         if (Has(was)) { if (Has(now)) { if (Has(next)) Clear(next); Move(now, next); } Move(was, now); }
         else if (fresh.Contains(n) && !Has(next) && Has(now)) Move(now, next);
       }
-      if (data) Restore();
       Failed(to); File.Delete(Dir("swap.json"));
       foreach (var n in new[] { "ready.json", "ok" }) try { File.Delete(Dir(n)); } catch { }
       foreach (var n in new[] { "stage", "old" }) try { Clear(Dir(n)); } catch { }
@@ -193,6 +237,9 @@ static class Updater {
       if (File.Exists(Db)) File.Replace(Db + ".back", Db, null); else File.Move(Db + ".back", Db);
     }
 
+    bool Is(string n) { return n.Equals(Path.GetFileName(exe), StringComparison.OrdinalIgnoreCase); }
+    [System.Runtime.InteropServices.DllImport("kernel32.dll", CharSet = System.Runtime.InteropServices.CharSet.Unicode, SetLastError = true)] static extern bool MoveFileEx(string from, string to, int flags);
+    static void Over(string from, string to) { for (int i = 0; !MoveFileEx(from, to, 1 | 8); i++) { if (i >= 50) throw new IOException(new System.ComponentModel.Win32Exception().Message); Thread.Sleep(200); } }
     static bool Has(string p) { return File.Exists(p) || Directory.Exists(p); }
     // 杀毒软件、资源管理器会临时占着，等一等再试
     static void Move(string from, string to) {

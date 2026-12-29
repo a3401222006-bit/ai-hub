@@ -6,8 +6,10 @@ if [[ $(id -u) == 0 && ${AI_HUB_ALLOW_ROOT:-} != 1 ]]; then
 fi
 self=$(readlink -f -- "$0")
 root=$(dirname "$self")
-[[ -f $root/package.json ]] || root=$(readlink -f "$root/../..")
+[[ -f $root/package.json || -d $root/.update ]] || root=$(readlink -f "$root/../..")
 node=$root/runtime/node
+# 换新版换到一半断了，自带的 node 可能还在旧的或新的那堆里
+for x in old stage; do [[ -x $node || ! -x $root/.update/$x/runtime/node ]] || node=$root/.update/$x/runtime/node; done
 [[ -x $node ]] || node=$(command -v node || true)
 if [[ -z $node ]] || ! "$node" -e 'process.exit(Number(process.versions.node.split(".")[0]) >= 24 ? 0 : 1)'; then
   die '请安装 Node.js 24 或更新版，把 node 加进 PATH，或者用自带 Node 的 Linux 包。'
@@ -57,21 +59,28 @@ restore() { # 旧的搬回来，新的放回 stage；重来几遍结果都一样
   local n kept=$data/backups/before-update.db phase
   phase=$(cat "$up/swap.json")
   mkdir -p "$up/stage" "$up/old"
+  # 先还原聊天记录再搬文件；记成 back 之后后台不肯启动（main.mjs），再断一次也能接着退
+  if [[ $phase != swap ]]; then
+    echo back >"$up/swap.tmp"; mv -f -- "$up/swap.tmp" "$up/swap.json"
+    if [[ -f $kept ]]; then
+      cp -- "$kept" "$data/hub.db.back"
+      rm -f -- "$data/hub.db-wal" "$data/hub.db-shm"
+      if [[ -f $kept-wal ]]; then cp -- "$kept-wal" "$data/hub.db-wal"; fi
+      mv -f -- "$data/hub.db.back" "$data/hub.db"
+    fi
+  fi
   while IFS= read -r n; do
     [[ -n $n ]] || continue
-    if [[ -e $up/old/$n ]]; then
+    if [[ $n == ai-hub ]]; then # 入口一刻也不能缺，一步盖上去
+      if [[ -e $up/old/$n ]]; then mv -f -- "$up/old/$n" "$root/$n"; fi
+    elif [[ -e $up/old/$n ]]; then
       if [[ -e $root/$n ]]; then rm -rf -- "$up/stage/$n"; mv -- "$root/$n" "$up/stage/$n"; fi
       mv -- "$up/old/$n" "$root/$n"
     elif [[ ! -e $up/stage/$n && -e $root/$n ]] && grep -Fxq -- "$n" "$up/fresh"; then
       mv -- "$root/$n" "$up/stage/$n"
     fi
   done <"$up/items"
-  if [[ $phase == verify && -f $kept ]]; then
-    cp -- "$kept" "$data/hub.db.back"
-    rm -f -- "$data/hub.db-wal" "$data/hub.db-shm"
-    if [[ -f $kept-wal ]]; then cp -- "$kept-wal" "$data/hub.db-wal"; fi
-    mv -f -- "$data/hub.db.back" "$data/hub.db"
-  fi
+  if [[ -x $root/runtime/node ]]; then node=$root/runtime/node; fi
   "$node" -e 'const fs=require("fs"),[f,s]=process.argv.slice(1);let v={},t="";try{v=JSON.parse(fs.readFileSync(f))}catch{}try{t=String(JSON.parse(fs.readFileSync(s+"/package.json")).version)}catch{}if(t)v.failed=t;fs.writeFileSync(f,JSON.stringify(v))' "$up/state.json" "$up/stage"
   rm -f -- "$up/swap.json"
   rm -rf -- "$up/ready.json" "$up/stage" "$up/old"
@@ -86,31 +95,42 @@ swap() {
     if [[ -f $data/hub.db-wal ]]; then cp -- "$data/hub.db-wal" "$kept-wal" || return 1; fi
     cp -- "$data/hub.db" "$kept.tmp" && mv -- "$kept.tmp" "$kept" || return 1
   fi
-  rm -rf -- "$up/old"; mkdir -p "$up/old"
+  rm -rf -- "$up/old" "$up/ok"; mkdir -p "$up/old"
   # 启动脚本放最后换：前面断了，还能靠旧的退回
   (cd "$up/stage" && ls -A | grep -Fxv ai-hub; echo ai-hub) >"$up/items"
   while IFS= read -r n; do [[ -e $root/$n ]] || printf '%s\n' "$n"; done <"$up/items" >"$up/fresh"
   echo swap >"$up/swap.json"; sync "$up" 2>/dev/null || true
   while IFS= read -r n; do
-    if [[ -e $root/$n ]]; then mv -- "$root/$n" "$up/old/$n" || return 2; fi
-    mv -- "$up/stage/$n" "$root/$n" || return 2
+    if [[ $n == ai-hub ]]; then cp -p -- "$root/$n" "$up/old/$n.tmp" && mv -- "$up/old/$n.tmp" "$up/old/$n" || return 2
+    elif [[ -e $root/$n ]]; then mv -- "$root/$n" "$up/old/$n" || return 2; fi
+    mv -f -- "$up/stage/$n" "$root/$n" || return 2
   done <"$up/items"
   echo verify >"$up/swap.json"
 }
+settled() {
+  rm -f -- "$up/swap.json"
+  rm -rf -- "$up/ready.json" "$up/ok" "$up/stage" "$up/old"
+}
 start() {
-  if probe; then return; fi
+  if [[ ${1:-} != update ]] && probe; then return; fi
   [[ -d $up ]] || { launch 15; return; }
   mkdir -p "$data"
   exec 9>"$up/lock"
   flock -w 400 9 || die '正在换新版，请等一会儿再试。'
-  if probe; then exec 9>&-; return; fi
-  if [[ -f $up/swap.json ]]; then restore; echo '上次换新版没换完，已经退回原来的版本。' >&2; fi
+  if probe; then
+    if [[ ${1:-} != update ]] || ! ready; then exec 9>&-; return; fi # 拿锁的工夫别人已经换好了
+    stop
+  fi
+  if [[ -f $up/swap.json ]]; then
+    # 新版的后台起来过，就是换成了，不能再拿旧的聊天记录盖回去
+    if [[ -f $up/ok && $(cat "$up/swap.json") == verify ]]; then settled
+    else restore; echo '上次换新版没换完，已经退回原来的版本。' >&2; fi
+  fi
   if ready; then
     local code=0
     swap || code=$?
     if [[ $code == 0 ]] && (launch 300); then
-      rm -f -- "$up/swap.json"
-      rm -rf -- "$up/ready.json" "$up/stage" "$up/old"
+      settled
       exec 9>&-
       return
     fi
@@ -247,8 +267,7 @@ case ${1-open} in
   stop) stop ;;
   update)
     ready || die '没有下好的新版。先打开软件，在设置里下载。'
-    stop
-    start ;;
+    start update ;;
   status)
     echo "网址：$url"
     echo "数据位置：$data"

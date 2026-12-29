@@ -232,7 +232,8 @@ export class Update{
     if(this.state!=='ready'||this.platform!=='linux')return false
     const script=path.join(this.root,'ai-hub')
     const [cmd,args]=process.env.INVOCATION_ID?['systemd-run',['--user','--collect','--setenv=AI_HUB_HOME='+this.home,'--setenv=AI_HUB_PORT='+(process.env.AI_HUB_PORT??4777),script,'update']]:[script,['update']]
-    spawn(cmd,args,{detached:true,stdio:'ignore',cwd:this.home}).on('error',()=>{}).unref()
+    const bad=()=>{if(!this.closed)this.set({error:'没换成，请在终端里运行 ai-hub update 看看原因。'})}
+    spawn(cmd,args,{detached:true,stdio:'ignore',cwd:this.home}).on('error',bad).on('exit',code=>{if(code)bad()}).unref()
     return true
   }
   request(action){

@@ -8,11 +8,15 @@ export function updateUi({ api, el, $ }) {
   const refresh = () => api('/api/update').then(update).catch(() => update(null));
   const post = (action, b) => {
     if (b) b.disabled = true;
-    return api('/api/update/' + action, {}, 'POST').then(r => { if (r.version) update(r) })
+    return api('/api/update/' + action, {}, 'POST').then(r => { if (r.version) update(r); return true })
       .catch(e => { box.append(el('p', 'explain bad', ts(e.data?.message) || t('没办成，请再试一次。'))) });
   };
   // Windows 的窗口自己停后台、换文件、再打开；忙着的时候它会先问
-  const swap = b => v?.platform === 'win32' ? ask('update') : post('apply', b).then(() => { b.textContent = t('正在换，一会儿刷新就好') });
+  const swap = b => v?.platform === 'win32' ? ask('update') : post('apply', b).then(ok => {
+    if (!ok) { b.disabled = false; return; }
+    b.textContent = t('正在换，一会儿刷新就好');
+    setTimeout(refresh, 60000); // 还是老样子就把按钮放回来
+  });
   const canSwap = () => v.platform === 'linux' || inApp;
   pill.onclick = () => swap(pill);
   function words() {

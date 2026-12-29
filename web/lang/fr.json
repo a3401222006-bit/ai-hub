@@ -2330,5 +2330,6 @@
  "聊天记录没备份成，这次没有换。\n\n{0}": "Impossible de sauvegarder l'historique de conversation ; la mise à jour n'a pas été appliquée.\n\n{0}",
  "窗口还开着。": "La fenêtre est encore ouverte.",
  "新版没打开成功，已经退回原来的版本，聊天记录没动。": "La nouvelle version n'a pas pu s'ouvrir. Retour à la version précédente ; votre historique de conversation est intact.",
- "硬盘空间不够。": "Espace disque insuffisant."
+ "硬盘空间不够。": "Espace disque insuffisant.",
+ "没换成，请在终端里运行 ai-hub update 看看原因。": "Échec de la mise à jour. Exécutez ai-hub update dans le terminal pour voir la cause."
 }

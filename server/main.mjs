@@ -86,10 +86,20 @@ if(import.meta.main){
     console.error(summary)
     process.exit(1)
   })
+  // 换新版换到一半（或正在退回）断过电：文件和聊天记录可能对不上，不能就这么跑起来。从正常入口打开会先收拾好
+  const up=path.join(path.dirname(import.meta.dirname),'.update'),swap=path.join(up,'swap.json')
+  const half=()=>{try{return fs.readFileSync(swap,'utf8')}catch{return ''}}
+  if(fs.existsSync(swap)&&!half().includes('verify')){
+    log('换新版没换完，先不启动')
+    console.error('上次换新版没换完。请从软件图标打开（Linux：ai-hub start），会先收拾好。')
+    process.exit(1)
+  }
   log('启动')
   if(process.platform!=='win32'&&!process.env.AI_HUB_SOCKET)await refreshPath()
   const app=await start({home})
   console.log(app.url)
+  // Linux 以后台起得来算换成；记一笔，免得后面用旧备份盖掉新聊天。Windows 由窗口来记
+  if(process.platform==='linux'&&half().includes('verify'))fs.writeFileSync(path.join(up,'ok'),'1')
   let closing=false
   for(const signal of ['SIGINT','SIGTERM','SIGHUP','SIGBREAK'])process.on(signal,async()=>{
     log('收到 '+signal)

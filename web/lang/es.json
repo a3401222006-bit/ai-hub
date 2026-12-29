@@ -2336,5 +2336,6 @@
  "聊天记录没备份成，这次没有换。\n\n{0}": "No se pudo hacer copia de seguridad del historial de chat, así que no se actualizó.\n\n{0}",
  "窗口还开着。": "La ventana sigue abierta.",
  "新版没打开成功，已经退回原来的版本，聊天记录没动。": "La nueva versión no pudo abrirse. Se volvió a la versión anterior y tu historial de chat sigue intacto.",
- "硬盘空间不够。": "No hay suficiente espacio en disco."
+ "硬盘空间不够。": "No hay suficiente espacio en disco.",
+ "没换成，请在终端里运行 ai-hub update 看看原因。": "No se pudo actualizar. Ejecuta ai-hub update en la terminal para ver el motivo."
 }
