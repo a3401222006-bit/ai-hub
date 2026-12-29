@@ -2719,12 +2719,7 @@ function flowResults(term) {
 }
 function renderFlows(msg) {
   const box = $('flows'), term = flowTerm(), nodes = [];
-  if (!box.contains(flowBar)) {
-    const head = el('div', 'page-top'), back = el('button', 'mob-back', tr('会话'));
-    back.type = 'button'; back.onclick = () => document.body.classList.remove('reading');
-    head.append(back, el('h1', '', tr('AI 之间'))); pageHead(head);
-    box.replaceChildren(flowBar, flowRows);
-  }
+  if (!box.contains(flowBar)) box.replaceChildren(flowBar, flowRows);
   scopeButton.textContent = (scope === null ? tr('全部项目') : projectName(scope)) + ' ▾';
   scopeButton.title = scopeButton.textContent;
   const scoped = (S.flows || []).filter(f => scope === null || (f.project || '') === scope);
@@ -2762,6 +2757,10 @@ async function openFlows() {
   if (!enterFlows('list', null)) return;
   const token = ++S.token;
   document.title = tr('AI 之间 · AI 总管');
+  // 离开这页时顶栏会清空，列表却留着，所以每次进来都要重挂标题
+  const head = el('div', 'page-top'), back = el('button', 'mob-back', tr('会话'));
+  back.type = 'button'; back.onclick = () => document.body.classList.remove('reading');
+  head.append(back, el('h1', '', tr('AI 之间'))); pageHead(head);
   renderFlows(S.flows ? '' : tr('正在读取…'));
   $('flows').scrollTop = flowScroll; $('flows').focus({ preventScroll: true });
   try {
