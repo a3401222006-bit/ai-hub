@@ -318,3 +318,17 @@ export function flowHighlights(text, term) {
   if (start < text.length) parts.push({ text: text.slice(start), hit: false });
   return parts;
 }
+
+export function pageDirection(up, top, max, older, newer) {
+  if (up && older && top <= 600) return 'older';
+  if (!up && newer && max - top <= 600) return 'newer';
+}
+
+export function steerPending(live, index) {
+  return live[index]?.steered && !live.slice(index + 1).some(b =>
+    b.kind === 'tool' || b.kind === 'text' && b.text?.trim());
+}
+
+export function nextCanSend({text, pics}) {
+  return !!text.trim() || pics.length > 0;
+}
