@@ -570,7 +570,7 @@ export class Chat{
       run.handle=await runner.run({...o,text:intro+(o.card??'')+undone+(o.decisions??'')+(o.scheduleIntro??'')+o.text,readOnly,live,onProc,onNative:id=>{o.fresh(id);if(!saved)save()}})
       tx(this.db,()=>{
         this.remember(run)
-        if(run.told)P('INSERT OR REPLACE INTO meta VALUES(?,?)').run(run.told,String(run.startedAt)) // 一个字没答就被打断，也算说过了
+        if(run.told&&!run.handle.desktop)P('INSERT OR REPLACE INTO meta VALUES(?,?)').run(run.told,String(run.startedAt)) // 一个字没答就被打断，也算说过了。桌面版可能还没取走，不算：宁可多说一遍
         if(o.grp){o.relay.given=true;P('UPDATE runs SET relay=? WHERE id=?').run(JSON.stringify(o.relay),run.id)} // 真送到了，没答完也要让别家知道说过这句
         if(!o.scheduleId&&!o.reviewId&&!o.compare)P("UPDATE natives SET origin='app' WHERE thread_id=? AND origin='scheduled'").run(o.threadId)
         const id=this.other(o.threadId,o.provider)?.id
