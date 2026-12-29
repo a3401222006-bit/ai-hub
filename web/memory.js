@@ -743,7 +743,7 @@ export function memoryPage({ $, el, api, NAME, markdown, enter, notify, storeLoc
       if (jumpLine) drawEditor(jumpLine);
       return;
     }
-    if (!force && id !== activeId && dirty && !confirm(tr('还有没保存的改动，确定切到另一份文件吗？'))) return;
+    if (id !== activeId && dirty && !confirm(tr('还有没保存的改动，确定切到另一份文件吗？'))) return;
     const token = ++fileReq;
     activeId = id;
     conflict = null;
@@ -839,12 +839,16 @@ export function memoryPage({ $, el, api, NAME, markdown, enter, notify, storeLoc
   async function restoreHistory(at) {
     if (!doc || saving) return;
     if (dirty && !confirm(tr('当前有未保存的改动，恢复后会被替换掉，确定恢复吗？'))) return;
+    const token = fileReq, text = currentText();
     saving = true;
     updateDirtyUI();
     try {
       const updated = await api('/api/memory/' + doc.id + '/restore', { at, hash: doc.hash }, 'POST');
+      if (token !== fileReq) { if (opened) loadList(); return }
+      const draft = currentText();
       doc = updated;
-      dirty = false;
+      dirty = draft !== text && draft !== updated.text;
+      if (dirty) doc._draft = draft;
       conflict = null;
       showDisk = false;
       justSavedGit = !!updated.git;
@@ -853,7 +857,7 @@ export function memoryPage({ $, el, api, NAME, markdown, enter, notify, storeLoc
       loadHistory();
       loadList();
     } catch (e) {
-      if (e.status === 409 && e.data?.hash) {
+      if (token === fileReq && e.status === 409 && e.data?.hash) {
         conflict = e.data;
         drawEditor();
       } else {
@@ -868,19 +872,20 @@ export function memoryPage({ $, el, api, NAME, markdown, enter, notify, storeLoc
   async function deleteCurrent() {
     if (!doc || doc.group !== 'memory' || saving) return;
     if (!confirm(tr('确定删掉记忆「{0}」？删前会自动留一份备份，8 秒内可以撤销。', doc.title || doc.name))) return;
-    const deletedId = doc.id, deletedHash = doc.hash;
+    const deletedId = doc.id, deletedHash = doc.hash, token = fileReq;
     saving = true;
     updateDirtyUI();
     try {
       const { backupAt } = await api('/api/memory/' + deletedId + '/delete', { hash: deletedHash }, 'POST');
-      activeId = null;
-      doc = null;
-      dirty = false;
-      conflict = null;
-      histOpen = false;
-      root.classList.remove('m-reading');
-      await loadList();
-      drawEmpty();
+      if (token === fileReq) {
+        activeId = null;
+        doc = null;
+        dirty = false;
+        conflict = null;
+        histOpen = false;
+        root.classList.remove('m-reading');
+      }
+      if (opened) loadList();
       notify(tr('已删除这份记忆'), {
         label: tr('撤销'),
         ms: 8000,
@@ -895,7 +900,7 @@ export function memoryPage({ $, el, api, NAME, markdown, enter, notify, storeLoc
         }
       });
     } catch (e) {
-      if (e.status === 409 && e.data?.hash) {
+      if (token === fileReq && e.status === 409 && e.data?.hash) {
         conflict = e.data;
         drawEditor();
       } else {
