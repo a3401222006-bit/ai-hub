@@ -6,7 +6,7 @@ AI Hub réunit dans une seule fenêtre les outils en ligne de commande Claude Co
 
 AI Hub utilise les outils en ligne de commande déjà installés sur votre ordinateur et vos propres comptes. Il fonctionne uniquement en local et n’a pas de serveur à lui. L’outil de chaque fournisseur lui envoie directement vos messages et les fichiers que l’IA doit consulter.
 
-![Comparaison des réponses à une même question](../compare.jpg)
+![Comparaison des réponses à une même question](compare.fr.jpg)
 
 L’interface est disponible en 10 langues, suit la langue du système par défaut et peut être modifiée dans les paramètres. Un seul outil installé suffit. Il faut au moins deux fournisseurs pour les discussions de groupe, les comparaisons, les demandes d’aide à une autre IA et les vérifications.
 
@@ -28,7 +28,7 @@ L’interface est disponible en 10 langues, suit la langue du système par défa
 - **Ctrl + K**. Recherchez une conversation, lancez une commande ou dites simplement ce que vous voulez faire.
 - 10 palettes de couleurs et un visage qui change d’expression pour chaque fournisseur.
 
-![Tableau de suivi](../board.jpg)
+![Tableau de suivi](board.fr.jpg)
 
 ## Installation
 

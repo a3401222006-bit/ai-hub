@@ -521,7 +521,7 @@ export function boardPage({
           const tm = el('time', 'b-time', item.at ? relativeTime(item.at) : '');
           if (item.at) { tm.dataset.at = String(item.at); tm.title = new Date(item.at).toLocaleString(lang) }
           head.append(title, tm);
-          const raw = item.summary || item.text || tr('这一轮出错了'), err = el('p', 'b-err', plainError(raw));
+          const raw = (item.providers ? ts(item.summary || item.text) : item.summary || item.text) || tr('这一轮出错了'), err = el('p', 'b-err', plainError(raw));
           err.title = raw;
           const acts = el('div', 'b-acts');
           const look = el('button', '', tr('看看'));
@@ -557,7 +557,7 @@ export function boardPage({
           if (item.at) { tm.dataset.at = String(item.at); tm.title = new Date(item.at).toLocaleString(lang) }
           head.append(title, tm);
           card.append(head);
-          if (item.summary) card.append(el('p', 'b-sum', item.summary));
+          if (item.summary) card.append(el('p', 'b-sum', item.providers ? ts(item.summary) : item.summary));
           if (item.files > 0) card.append(el('span', 'b-files', tr('改了 {0} 个文件', item.files)));
           return { node: card };
         }

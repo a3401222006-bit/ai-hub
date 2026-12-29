@@ -6,7 +6,7 @@ AI Hub reúne en una ventana las herramientas de línea de comandos de Claude Co
 
 Usa las herramientas de línea de comandos que ya tienes instaladas y tus propias cuentas. AI Hub solo se ejecuta en tu equipo y no tiene servidor propio. La herramienta de cada proveedor le envía directamente tus mensajes y los archivos que la IA necesita consultar.
 
-![Comparación de respuestas a una misma pregunta](../compare.jpg)
+![Comparación de respuestas a una misma pregunta](compare.es.jpg)
 
 La interfaz está disponible en 10 idiomas, sigue el idioma del sistema por defecto y puedes cambiarlo en Ajustes. Basta con instalar una herramienta. Para los chats de grupo, las comparaciones, las consultas a otra IA y las revisiones necesitas al menos dos proveedores.
 
@@ -28,7 +28,7 @@ La interfaz está disponible en 10 idiomas, sigue el idioma del sistema por defe
 - **Ctrl + K**. Busca conversaciones, ejecuta comandos o di directamente qué quieres hacer.
 - 10 combinaciones de colores y una cara que cambia de expresión para cada proveedor.
 
-![Panel de estado](../board.jpg)
+![Panel de estado](board.es.jpg)
 
 ## Instalación
 
