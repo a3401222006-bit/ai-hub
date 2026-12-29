@@ -51,7 +51,8 @@ export function recentTabs(keys, key) {
 
 function relativePath(p, cwd) {
   const path = p.path.replaceAll('\\','/'), root = cwd.replaceAll('\\','/').replace(/\/$/,'')+'/'
-  return cwd && path.toLowerCase().startsWith(root.toLowerCase()) ? path.slice(root.length) : path
+  const inside = /^[a-z]:/i.test(root) ? path.toLowerCase().startsWith(root.toLowerCase()) : path.startsWith(root)
+  return cwd && inside ? path.slice(root.length) : path
 }
 
 export function productRequest(p, cwd = '') {

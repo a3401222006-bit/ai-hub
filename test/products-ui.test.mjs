@@ -40,6 +40,10 @@ test('项目内用相对文件路径，外部成品只传条目和序号', () =>
   assert.equal(productRequest({inside:true,path:'a.png'}),'file?path=a.png')
 })
 
+test('区分大小写的目录下，外部成品不能覆盖项目内的同名页签', () => {
+  assert.notEqual(productKey({path:'/Work/a.md'},'/work'),productKey({path:'/work/a.md'},'/work'))
+})
+
 test('成品按路径认身份，正在操作时不自动重载', () => {
   assert.equal(productKey({key:'a',path:'C:\\Work\\A.md'},'C:/Work'),productKey({key:'b',path:'a.md'},'C:/Work'))
   assert.notEqual(productKey({path:'/A'}),productKey({path:'/a'}))

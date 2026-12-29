@@ -20,6 +20,10 @@ test('CSV 支持引号内的逗号、双引号、换行和末尾空列', () => {
   assert.deepEqual(csv(''),[])
 })
 
+test('消息中大小写不同的绝对目录不能跳到项目内同名文件', () => {
+  assert.deepEqual(references('/Work/a.js:5','/work'),[])
+})
+
 test('识别路径和行号，去掉会话根目录，跳过网址和越界路径', () => {
   assert.deepEqual(locationOf('C:\\项目\\src\\a.ts:17:4','c:\\项目'),{path:'src/a.ts',line:17})
   assert.deepEqual(locationOf('./资料/a.md#L4-L8'),{path:'资料/a.md',line:4})

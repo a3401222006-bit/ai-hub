@@ -43,7 +43,8 @@ export function locationOf(value, cwd = '') {
   if (!match) return null
   let path = match[1].replaceAll('\\','/').replace(/^\.\//,'')
   const root = cwd.replaceAll('\\','/').replace(/\/$/, '')
-  if (root && path.toLowerCase().startsWith(root.toLowerCase()+'/')) path = path.slice(root.length+1)
+  const inside = /^[a-z]:/i.test(root) ? path.toLowerCase().startsWith(root.toLowerCase()+'/') : path.startsWith(root+'/')
+  if (root && inside) path = path.slice(root.length+1)
   if (/^\/|:|(?:^|\/)\.\.(?:\/|$)/.test(path)) return null
   return { path, line: Number(match[2] || match[3] || match[4]) || 0 }
 }
