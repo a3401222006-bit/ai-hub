@@ -378,6 +378,7 @@ export function schedulesFeature({
       draw();
     } catch (e) {
       if (token !== reqSeq || !pageOpen) return;
+      items = [];
       grid.replaceChildren();
       statusBox.hidden = false;
       statusBox.replaceChildren(el('p', '', e.message || tr('没读到定时任务，稍后再试。')));
@@ -728,7 +729,7 @@ export function schedulesFeature({
       mErr.textContent = tr('限时要填 1 到 120 分钟之间的整数。'); mLimit.focus(); return
     }
     const model = mModel.value || null;
-    const effort = !mEffort.hidden && mEffort.value ? mEffort.value : null;
+    const effort = (mEffort.hidden ? modalCtx.effort : mEffort.value) || null;
     const body = {
       name, text, provider: modalCtx.provider, model, effort, cwd, rule,
       canWrite: mWrite.checked, limitMin
