@@ -6,11 +6,39 @@ import assert from 'node:assert/strict'
 import { open } from '../server/db.mjs'
 import { scan } from '../server/importer.mjs'
 import { activity, board, summary } from '../server/activity.mjs'
-import { formatElapsed } from '../web/board.js'
+import { boardPage, formatElapsed } from '../web/board.js'
 import { makeEnv, writeFile, writeLines, claudePath, antigravityPath, startApp, waitUntil } from './helper.mjs'
 
 const fakeCliPath = fileURLToPath(new URL('./fake-cli.mjs', import.meta.url))
 const H = { 'x-ai-hub': '1' }
+
+test('都看过了：部分失败时刷新列表并提示', async t => {
+  const old = globalThis.document
+  globalThis.document = { addEventListener() {} }
+  t.after(() => { globalThis.document = old })
+  let button, message, loads = 0
+  const el = (_, cls) => {
+    const node = { append() {}, replaceChildren() {}, setAttribute() {}, removeAttribute() {},
+      focus() {}, matches: () => false, dataset: {}, style: { setProperty() {} } }
+    if (cls === 'b-seen-all') button = node
+    return node
+  }
+  const done = [{ threadId: 'a', at: 1 }, { compareId: 'b', at: 2 }]
+  const page = boardPage({ $: el, el, shown: () => [], PROVIDERS: [], settings: {},
+    recent: () => null, enabled: () => [], enter() {}, storeLocal() {}, reconcile() {},
+    notify: msg => { message = msg }, reloadInbox() {},
+    async api(url) {
+      if (url === '/api/board') return { waiting: [], running: [], failed: [], done: ++loads === 1 ? done : done.slice(1) }
+      if (url === '/api/compares/b/seen') throw new Error('写入失败')
+      return { repos: [] }
+    } })
+  t.after(() => page.leave())
+  page.show()
+  await new Promise(resolve => setImmediate(resolve))
+  await button.onclick()
+  assert.equal(loads, 2)
+  assert.equal(message, '写入失败')
+})
 
 function makeCli(logFile) {
   const extra = logFile ? ['--log', logFile] : []

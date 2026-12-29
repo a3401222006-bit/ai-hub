@@ -597,9 +597,11 @@ export function boardPage({
     if (!list.length) return;
     seenAllBtn.disabled = true;
     try {
-      await Promise.allSettled(list.map(item => item.compareId
+      const results = await Promise.allSettled(list.map(item => item.compareId
         ? api('/api/compares/' + item.compareId + '/seen', { at: item.at }, 'POST')
         : api('/api/threads/' + item.threadId + '/seen', { at: item.at }, 'POST')));
+      const failed = results.find(r => r.status === 'rejected');
+      if (failed) notify(failed.reason?.message || tr('没标成已看，再试一次。'));
       reloadInbox();
       await load();
     } catch (e) {
