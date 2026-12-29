@@ -13,7 +13,7 @@ const clip=(s,n)=>{
   const arr=Array.from(s||'')
   return arr.length>n?arr.slice(0,Math.max(0,n-1)).join('')+'…':(s||'')
 }
-const flat=s=>strip(s||'').replace(/\s+/g,'')
+const flat=s=>typeof s==='string'?strip(s).replace(/\s+/g,''):''
 
 function parseJson(raw){
   if(!raw||typeof raw!=='string')return null
