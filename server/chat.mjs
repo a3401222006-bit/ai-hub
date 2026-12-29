@@ -407,7 +407,7 @@ export class Chat{
       if(steered){
         if(b.images.length)(run.o.images??=[]).push(...b.images)
         if(run.o.relay?.hidden)run.o.relay.extra=[run.o.relay.extra,mask(b.text||'[图片]')].filter(Boolean).join('\n')
-        run.o.text+='\n'+b.text
+        run.o.text=(run.o.text||'[图片]')+'\n'+(b.text||'[图片]')
         if(run.o.grp)this.db.prepare('UPDATE runs SET text=?,relay=? WHERE id=?').run(mask(run.o.text||'[图片]'),JSON.stringify(run.o.relay),run.id) // 当场记下，中途停了或退出也不丢
         run.live.push({kind:'user',steered:true,...run.o.provider==='claude'&&{read:false},...b.decisions&&{decisions:b.decisions},text:b.text||'[图片]'})
         run.block=null
