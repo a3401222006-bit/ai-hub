@@ -45,3 +45,6 @@
 @media(prefers-reduced-motion:reduce){.u-bars i{transition:none}}
 .u-detail>div{flex-basis:100%}
 .u-detail .dot{background:var(--who)}
+.u-bars>div>span{height:0;line-height:0;transform:translateY(-10px);font-size:12px;color:var(--mu);white-space:nowrap}
+.u-bars .active>span{color:var(--tx)}
+@container(max-width:720px){.u-bars>div>span{font-size:9px}.u-scale span{font-size:10px}}

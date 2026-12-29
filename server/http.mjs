@@ -470,11 +470,12 @@ export function api(db,chat,home,{backupNow,remotes,gate,socket,update,parents:p
       return thread?send(200,threadInfo(thread)):send(404)
     }
     if(route==='usage'&&!action&&(!id||id==='quota')){
-      const quota=id==='quota',days=q.get('days')??'7',who=q.get('who')??'all'
-      const allowed=quota?['7','30']:['1','7','30','90','0']
+      const quota=id==='quota',days=q.get('days')??'7',who=q.get('who')??'all',year=q.get('year')
+      const allowed=quota?['7','30']:['1','7','30','90','365']
       if(!allowed.includes(days)||!['all','me','ai'].includes(who)||
-        [...q.keys()].some(k=>(k!=='days'&&(quota||k!=='who'))||q.getAll(k).length>1))return send(400)
-      return send(200,await usage.query({quota,days:Number(days),who}))
+        [...q.keys()].some(k=>(k!=='days'&&(quota||!['who','year'].includes(k)))||q.getAll(k).length>1)||
+        year!=null&&(days!=='365'||!/^20\d\d$/.test(year)))return send(400)
+      return send(200,await usage.query({quota,days:Number(days),who,year:year==null?undefined:Number(year)}))
     }
     if(route==='inbox'&&!id&&chat)return send(200,chat.reviews.inbox())
     if(route==='board'&&!id&&!action&&chat)return send(200,board(db,chat))

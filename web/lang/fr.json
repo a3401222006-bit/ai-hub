@@ -1481,26 +1481,9 @@
   "other": "{0} autres"
  },
  "这段时间没有记录": "Aucune activité sur cette période",
- "{0} 起的一周": "Semaine du {0}",
- "到现在一共": "Au total",
  "这 {0} 天": {
   "one": "Sur {0} jour",
   "other": "Sur {0} jours"
- },
- "，和昨天差不多": ", à peu près comme hier",
- "，比昨天多 {0}%": ", +{0} % par rapport à hier",
- "，比昨天少 {0}%": ", -{0} % par rapport à hier",
- "，和前 {0} 天差不多": {
-  "one": ", à peu près comme le {0} jour précédent",
-  "other": ", à peu près comme les {0} jours précédents"
- },
- "，比前 {0} 天多 {1}%": {
-  "one": ", +{1} % par rapport au {0} jour précédent",
-  "other": ", +{1} % par rapport aux {0} jours précédents"
- },
- "，比前 {0} 天少 {1}%": {
-  "one": ", -{1} % par rapport au {0} jour précédent",
-  "other": ", -{1} % par rapport aux {0} jours précédents"
  },
  "哪家": "IA",
  "正在整理旧记录 {0}/{1}": "Classement de l’historique {0}/{1}",
@@ -2336,5 +2319,13 @@
  "是其他日子平均的 {0} 倍": "{0} fois la moyenne des autres jours",
  "没有用 AI": "IA non utilisée",
  "{0} 占 {1}：新读 {2}，写出 {3}，重看前文 {4}，走了 {5} 步": "{0} ({1}) : Nouveau lu {2}, Écrit {3}, Relu {4}, {5} étapes",
- "token 是 AI 数字数的单位。新读：第一次看到的内容。写出：AI 写的字和它的思考。重看前文：AI 每走一步都要把前面的对话再看一遍，所以数字特别大；它单价便宜得多，图里没算进去。一步：AI 想一次或动一次手。这些都不是订阅额度，还剩多少看上面。": "Le token est l'unité utilisée par l'IA pour compter le texte. Nouveau lu : texte vu pour la première fois. Écrit : texte et réflexions de l'IA. Relu : à chaque étape, l'IA relit toute la discussion précédente, d'où ce chiffre énorme ; cela coûte bien moins cher et n'est pas inclus dans le graphique. Une étape : une réflexion ou une action de l'IA. Ce ne sont pas vos limites d'abonnement : voyez ci-dessus ce qu'il vous reste."
+ "token 是 AI 数字数的单位。新读：第一次看到的内容。写出：AI 写的字和它的思考。重看前文：AI 每走一步都要把前面的对话再看一遍，所以数字特别大；它单价便宜得多，图里没算进去。一步：AI 想一次或动一次手。这些都不是订阅额度，还剩多少看上面。": "Le token est l'unité utilisée par l'IA pour compter le texte. Nouveau lu : texte vu pour la première fois. Écrit : texte et réflexions de l'IA. Relu : à chaque étape, l'IA relit toute la discussion précédente, d'où ce chiffre énorme ; cela coûte bien moins cher et n'est pas inclus dans le graphique. Une étape : une réflexion ou une action de l'IA. Ce ne sont pas vos limites d'abonnement : voyez ci-dessus ce qu'il vous reste.",
+ "一年": "1 an",
+ "哪一年": "Année",
+ "每小时": "Par heure",
+ "每月": "Par mois",
+ "，昨天到这个时候是 {0}": ", {0} hier à la même heure",
+ "，前一年同期是 {0}": ", {0} à la même période l'année précédente",
+ "，再往前 {1} 天是 {0}": ", {0} les {1} jours précédents",
+ "{0} 才开始有记录": "Enregistré à partir du {0}"
 }

@@ -1,7 +1,7 @@
 import { t, lang, ts, sep, tn } from './i18n.js';
 import { BUILTINS } from './roster.js';
 const emptyDay = { new: 0, out: 0, cache: 0, replies: 0 };
-import { compact, modelName, ticks, linePath, midnights, dayName } from './usage-fmt.js';
+import { compact, modelName, ticks, linePath, midnights, spanName, axisLabels } from './usage-fmt.js';
 import { reading, when, meterOf, meterCard } from './quota.js';
 import { face } from './faces.js';
 
@@ -26,7 +26,11 @@ export function usagePage({ $, el, api, NAME, PROVIDERS, shown = () => PROVIDERS
     field.onchange = () => { storeLocal(key, field.value); change() };
     return field;
   }
-  const days = select(t('时间'), 'usage-days', [['7', t('7 天')], ['1', t('今天')], ['30', t('30 天')], ['90', t('90 天')], ['0', t('全部')]], () => refresh(true));
+  const days = select(t('时间'), 'usage-days', [['7', t('7 天')], ['1', t('今天')], ['30', t('30 天')], ['90', t('90 天')], ['365', t('一年')]], () => refresh(true));
+  const year = el('select'); // 选了「一年」才出现，挑哪一年
+  year.setAttribute('aria-label', t('哪一年')); year.hidden = days.value !== '365';
+  year.onchange = () => refresh(true);
+  const yearName = y => new Date(y, 0).toLocaleDateString(lang, { year: 'numeric' });
   const who = select(t('谁发起的'), 'usage-who', [['all', t('全部')], ['me', t('我聊的')], ['ai', t('AI 自己跑的')]], () => refresh(true));
   const metric = select(t('指标'), 'usage-metric', [['tokens', t('读写量')], ['replies', t('步数')]], paint);
   const value = r => metric.value === 'tokens' ? r.new + r.out : r.replies;
@@ -35,7 +39,7 @@ export function usagePage({ $, el, api, NAME, PROVIDERS, shown = () => PROVIDERS
     span.title = n.toLocaleString(lang);
     return span;
   };
-  filters.append(days, who);
+  filters.append(days, year, who);
   const heading = el('h2', '', t('每天'));
   tools.append(heading, metric);
   let visible = shown();
@@ -130,17 +134,18 @@ export function usagePage({ $, el, api, NAME, PROVIDERS, shown = () => PROVIDERS
     }
     return box;
   }
+  const endOf = i => data.days[i + 1]?.at ?? (data.unit === 'hour' ? data.days[i].at + 3600000 : data.unit === 'month' ? +new Date(data.year + 1, 0) : Date.now());
   function inspect(i) {
     if (!data) return;
     index = Math.max(0, Math.min(i, data.days.length - 1));
     const day = data.days[index];
     bars.querySelector('.active')?.classList.remove('active');
     bars.children[index].classList.add('active');
-    detail.replaceChildren(el('b', '', data.unit === 'week' ? t('{0} 起的一周', dayName(day.day)) : dayName(day.day)));
+    detail.replaceChildren(el('b', '', spanName(data.unit, day.at, endOf(index))));
     const work = d => PROVIDERS.reduce((sum, p) => sum + (d[p] ? d[p].new + d[p].out : 0), 0), all = work(day);
     const others = data.days.filter(d => d !== day && work(d)), usual = others.reduce((sum, d) => sum + work(d), 0) / others.length;
-    // 今天还没过完，不拿来比；一周一栏时也不比
-    if (all && data.unit !== 'week' && others.length > 1 && index < data.days.length - 1) detail.append(el('span', '', t('是其他日子平均的 {0} 倍', (all / usual).toLocaleString(lang, { maximumFractionDigits: 1 }))));
+    // 今天还没过完，不拿来比；不是一天一栏时也不比
+    if (all && data.unit === 'day' && others.length > 1 && index < data.days.length - 1) detail.append(el('span', '', t('是其他日子平均的 {0} 倍', (all / usual).toLocaleString(lang, { maximumFractionDigits: 1 }))));
     const used = visible.filter(p => day[p]?.replies);
     if (!used.length) detail.append(el('span', '', t('没有用 AI')));
     for (const p of used) {
@@ -165,22 +170,22 @@ export function usagePage({ $, el, api, NAME, PROVIDERS, shown = () => PROVIDERS
     visible = PROVIDERS.filter(p => shown().includes(p) || data.days.some(d => Object.values(d[p] || {}).some(Number)));
     drawLegend();
     const { totals, prev, unit } = data, n = data.range; // 按这份数据自己的时间段说，不看下拉框
-    const span = n === '0' ? t('到现在一共') : n === '1' ? t('今天') : t('这 {0} 天', n);
+    const span = unit === 'hour' ? t('今天') : unit === 'month' ? yearName(data.year) : t('这 {0} 天', n);
     summary.replaceChildren(...tn('{0} AI 读写了 {1} token，走了 {2} 步', span, number(totals.new + totals.out), number(totals.replies)));
-    const before = prev && prev.new + prev.out;
-    if (before) {
-      const diff = Math.round(((totals.new + totals.out) / before - 1) * 100);
-      const by = Math.abs(diff);
-      summary.append(n === '1' ? !diff ? t('，和昨天差不多') : diff > 0 ? t('，比昨天多 {0}%', by) : t('，比昨天少 {0}%', by)
-        : !diff ? t('，和前 {0} 天差不多', n) : diff > 0 ? t('，比前 {0} 天多 {1}%', n, by) : t('，比前 {0} 天少 {1}%', n, by));
+    if (prev?.replies) {
+      const before = number(prev.new + prev.out);
+      summary.append(...unit === 'hour' ? tn('，昨天到这个时候是 {0}', before) : unit === 'month' ? tn('，前一年同期是 {0}', before) : tn('，再往前 {1} 天是 {0}', before, n));
     }
     summary.append(sep.stop);
-    heading.textContent = unit === 'week' ? t('每周') : t('每天');
+    if (data.first > data.days[0].at && ['week', 'month'].includes(unit)) summary.append(' ', el('small', '', t('{0} 才开始有记录', new Date(data.first).toLocaleDateString(lang, { month: 'long', day: 'numeric' }))));
+    year.replaceChildren(...data.years.map(y => new Option(yearName(y), y)));
+    if (unit === 'month') year.value = data.year;
+    heading.textContent = { hour: t('每小时'), day: t('每天'), week: t('每周'), month: t('每月') }[unit];
     const sums = data.days.map(d => visible.reduce((sum, p) => sum + value(d[p] || emptyDay), 0));
     const grid = ticks(Math.max(...sums)), limit = grid.at(-1);
     axis.replaceChildren(...grid.map(number));
     while (bars.childElementCount > sums.length) bars.lastChild.remove();
-    const dates = [], rows = [], header = el('tr');
+    const dates = [], names = axisLabels(unit, data.days.map(d => d.at)), few = sums.length <= 13, rows = [], header = el('tr');
     for (const title of [heading.textContent, t('哪家'), t('新读'), t('写出'), t('重看前文'), t('步数')]) header.append(el('th', '', title));
     rows.push(header);
     data.days.forEach((d, i) => {
@@ -191,30 +196,32 @@ export function usagePage({ $, el, api, NAME, PROVIDERS, shown = () => PROVIDERS
       }
       if (bar.dataset.providers !== visible.join()) {
         bar.dataset.providers = visible.join();
-        bar.replaceChildren(...visible.map(p => el('i', 'p-' + p)));
+        bar.replaceChildren(...visible.map(p => el('i', 'p-' + p)), el('span'));
       }
+      bar.lastChild.textContent = few && sums[i] ? compact(sums[i]) : '';
       const gap = Math.max(0, visible.filter(p => value(d[p] || emptyDay)).length - 1) * 2;
       for (const [j, p] of visible.entries()) {
         const r = d[p] || emptyDay, part = bar.children[j], share = value(r) / (sums[i] || 1);
         part.style.height = 'calc(' + value(r) / limit * 100 + '% - ' + gap * share + 'px)';
         part.style.marginTop = value(r) && visible.slice(j + 1).some(k => value(d[k] || emptyDay)) ? '2px' : '0';
         const row = el('tr');
-        for (const v of [d.day, NAME[p], r.new, r.out, r.cache, r.replies]) row.append(el('td', '', v.toLocaleString(lang)));
+        for (const v of [spanName(unit, d.at, endOf(i)), NAME[p], r.new, r.out, r.cache, r.replies]) row.append(el('td', '', v.toLocaleString(lang)));
         rows.push(row);
       }
-      if (i % Math.ceil(sums.length / 5) === 0) {
-        const label = el('span', '', lang === 'zh-CN' ? d.day.slice(5).replace('-', '/') : new Date(d.day + 'T12:00').toLocaleDateString(lang, { month: 'numeric', day: 'numeric' }));
+      if (names[i]) {
+        const label = el('span', '', names[i]);
         label.style.left = (i + .5) / sums.length * 100 + '%'; dates.push(label);
       }
     });
     scale.replaceChildren(...dates);
-    inspect(index ?? sums.length - 1);
+    inspect(index ?? Math.max(sums.findLastIndex(Boolean), 0));
     ranks.replaceChildren(rank(t('项目'), data.projects), rank(t('模型'), data.models));
     const gridTable = el('table'); gridTable.append(...rows); table.replaceChildren(gridTable);
   }
-  const query = () => '/api/usage?days=' + days.value + '&who=' + who.value;
+  const query = () => '/api/usage?days=' + days.value + '&who=' + who.value + (days.value === '365' && year.value ? '&year=' + year.value : '');
   async function refresh(filter = false) {
     const token = ++request;
+    year.hidden = days.value !== '365';
     const url = query(), range = days.value;
     if (url !== loadedUrl) { status.textContent = t('正在读取…'); root.classList.add('u-stale') }
     try {

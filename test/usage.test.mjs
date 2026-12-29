@@ -103,19 +103,27 @@ test('9 升 10 保留消息和轮次，中断后从上次落盘的位置接着�
   assert.deepEqual(original(),before)
 })
 
-test('本机零点两边分属今天和昨天，全部超过 120 天按周显示',t=>{
+test('本机零点两边分属今天和昨天，每一段按自己的栏分，一年可以挑哪一年',t=>{
   const {db,sourceHome,run}=setup(t)
   const zero=+new Date(2026,10,9)
-  writeLines(claudePath(sourceHome,'p','x.jsonl'),[assistant('prev',2,zero-1),assistant('today',5,zero),assistant('far',1,+new Date(2026,0,1))])
+  writeLines(claudePath(sourceHome,'p','x.jsonl'),[assistant('prev',2,zero-1),assistant('today',5,zero),assistant('far',1,+new Date(2026,0,1)),
+    assistant('early',7,+new Date(2026,10,8,8)),assistant('old',9,+new Date(2025,2,3,15,20)),assistant('oldest',1,+new Date(2024,11,1))])
   run()
   const r=summarize(db,1,'all',now)
   assert.equal(r.days[0].day,'2026-11-09')
   assert.equal(r.totals.out,5)
-  assert.equal(r.prev.out,2)
-  const all=summarize(db,0,'all',now)
-  assert.equal(all.unit,'week')
-  assert.equal(all.prev,null)
-  assert.equal(all.days.reduce((sum,d)=>sum+d.claude.replies,0),3)
+  assert.equal(r.prev.out,7) // 昨天只算到同一时刻
+  assert.equal(r.unit,'hour')
+  assert.equal(r.days[0].claude.out,5)
+  const outs=(days,year)=>{const r=summarize(db,days,'all',now,year);assert.equal(r.days.reduce((n,d)=>n+d.claude.out,0),r.totals.out);return r}
+  const week=outs(90)
+  assert.deepEqual([week.unit,week.days.length,week.days.at(-1).day,week.days.at(-1).claude.out],['week',13,'2026-11-03',14])
+  assert.equal(outs(30).days.length,30)
+  const y=outs(365)
+  assert.deepEqual([y.unit,y.days.length,y.year,y.years,y.days[0].claude.out,y.days[10].claude.out],['month',12,2026,[2026,2025,2024],1,14])
+  assert.equal(y.prev.out,9)
+  assert.equal(outs(365,2025).prev,null) // 2024 年只有尾巴，不拿来比
+  assert.equal(outs(365,2025).days[2].claude.out,9) // 记录不在零点也要落进栏里
 })
 
 test('额度跨重置和长空档断开，同一池最多两百点并保留峰值',t=>{
@@ -138,12 +146,13 @@ test('接口校验和缓存更新',async t=>{
   const app=await startApp(env,{cli:{claude:[]}})
   t.after(async()=>{await app.close();env.cleanup()})
   const get=path=>app.req({path:'/api/usage'+path})
-  for(const suffix of ['?days=2','?days=','?who=you','?days=7&days=1','/quota?days=1','/quota?who=all'])
+  for(const suffix of ['?days=2','?days=0','?days=7&year=2026','?days=365&year=abc','?days=','?who=you','?days=7&days=1','/quota?days=1','/quota?who=all'])
     assert.equal((await get(suffix)).status,400)
   const res=await get('?days=7&who=me')
   assert.equal(res.status,200)
   assert.equal(res.json().totals.replies,1)
   assert.deepEqual(res.json().backfill,{done:1,total:1})
+  assert.equal((await get('?days=365&year='+new Date().getFullYear())).json().totals.replies,1)
   fs.appendFileSync(f,JSON.stringify(assistant('b',1,Date.now()))+'\n')
   const db=open(env.home)
   try{scan(db,env.sourceHome)}finally{db.close()}

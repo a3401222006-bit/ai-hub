@@ -115,6 +115,7 @@ export function backfill(db,chunks,budget=1500){
 
 const empty=()=>({new:0,cache:0,out:0,replies:0})
 const pools=()=>({claude:empty(),codex:empty(),antigravity:empty()})
+export const UNIT={1:'hour',7:'day',30:'day',90:'week',365:'month'}
 function add(a,input,cache,out){
   a.new+=input
   a.cache+=cache
@@ -124,19 +125,29 @@ function add(a,input,cache,out){
 function date(d){
   return [d.getFullYear(),String(d.getMonth()+1).padStart(2,'0'),String(d.getDate()).padStart(2,'0')].join('-')
 }
-export function summarize(db,days,who,now=Date.now()){
-  const today=new Date(now)
-  const midnight=i=>+new Date(today.getFullYear(),today.getMonth(),today.getDate()+i)
-  const start=days?midnight(1-days):-Infinity,end=midnight(1)
-  const since=days?midnight(1-2*days):-Infinity
+// days=365 看的是一个自然年，year 说哪一年，不给就是今年
+export function summarize(db,days,who,now=Date.now(),year){
+  const today=new Date(now),unit=UNIT[days],thisYear=today.getFullYear()
+  const midnight=i=>+new Date(thisYear,today.getMonth(),today.getDate()+i)
+  year??=thisYear
+  const [since,start,end]=unit==='month'?[year-1,year,year+1].map(y=>+new Date(y,0)):[midnight(1-2*days),midnight(1-days),midnight(1)]
+  // 还没过完的一段只和上一段走到同样位置时比，不拿半天比一整天
+  const until=now<end?Math.min(start,since+now-start):start
+  // 每一栏从哪一刻开始。都从零点往后排，不能从第一条记录的时刻排，否则和按天归好的数对不上
+  const starts=[]
+  for(let i=0,at=start;at<end;){
+    starts.push(at)
+    i++
+    at=unit==='hour'?start+i*3600000:unit==='month'?+new Date(year,i):midnight(1-days+(unit==='week'?i*7-1:i)) // 90 天 = 6 天 + 12 周，最后一周正好到今天
+  }
+  const result=starts.map(at=>({day:date(new Date(at)),at,...pools()}))
   const natives=db.prepare(`SELECT v.id,v.provider,v.origin,v.cwd,v.parent_native_id parent,v.native_id,
     coalesce(t.created_at,json_extract(v.usage_state,'$.created'),json_extract(v.usage_state,'$.birth')) born
     FROM natives v JOIN threads t ON t.id=v.thread_id ORDER BY born IS NULL,born,v.rowid`).all()
   const parents=new Map(natives.map(n=>[n.provider+'/'+n.native_id,n]))
   for(const n of natives)parents.set(n.native_id,n)
-  const projects=new Map(),models=new Map(),seen=new Set(),byDay=new Map()
-  const totals=empty(),prev=days?empty():null
-  let first=midnight(0)
+  const projects=new Map(),models=new Map(),seen=new Set()
+  const totals=empty(),prev=empty()
   const rows=db.prepare('SELECT key,at,model,tok_new,tok_cache,tok_out FROM usage WHERE native_ref=? AND at>=? AND at<?')
   rows.setReturnArrays(true)
   for(const n of natives){
@@ -150,17 +161,13 @@ export function summarize(db,days,who,now=Date.now()){
     }
     const folder=source.cwd||'',p=n.provider
     let project=projects.get(folder)
-    for(const [key,at,model,input,cache,out] of rows.iterate(n.id,days?since:-8640000000000000,end)){
+    for(const [key,at,model,input,cache,out] of rows.iterate(n.id,since,end)){
       // 先定归属再筛来源，否则分叉里的旧消息会跑到另一边去。
       if(seen.has(key))continue
       seen.add(key)
       if(!include)continue
-      if(at<start){add(prev,input,cache,out);continue}
-      first=Math.min(first,at)
-      const d=new Date(at)
-      d.setHours(0,0,0,0)
-      let day=byDay.get(+d)
-      if(!day)byDay.set(+d,day=pools())
+      if(at<start){if(at<until)add(prev,input,cache,out);continue}
+      const day=result[starts.findLastIndex(s=>s<=at)]
       if(!project){
         project={name:path.win32.basename(folder)||folder||'没有文件夹',path:folder,byProvider:pools(),...empty()}
         projects.set(folder,project)
@@ -175,19 +182,10 @@ export function summarize(db,days,who,now=Date.now()){
       add(totals,input,cache,out)
     }
   }
-  const weekly=!days&&first<midnight(-119)
-  const result=[]
-  let bucket
-  for(const d=new Date(days?start:first);+d<end;d.setDate(d.getDate()+1)){
-    if(!weekly||!bucket||d.getDay()===1){
-      bucket={day:date(d),...pools()}
-      result.push(bucket)
-    }
-    const values=byDay.get(+d)
-    if(values)for(const p of Object.keys(values))for(const k of Object.keys(values[p]))(bucket[p]??=empty())[k]+=values[p][k]
-  }
+  const first=db.prepare('SELECT min(at) at FROM usage').get().at??now,years=[]
+  for(let y=thisYear;y>=new Date(first).getFullYear();y--)years.push(y)
   const sorted=map=>[...map.values()].sort((a,b)=>b.new+b.out-a.new-a.out)
-  return {unit:weekly?'week':'day',days:result,projects:sorted(projects),models:sorted(models),totals,prev}
+  return {unit,year,years,first,days:result,projects:sorted(projects),models:sorted(models),totals,prev:first<=since?prev:null} // 上一段的记录不全就不比
 }
 
 export function quotaHistory(db,days,now=Date.now()){
@@ -232,7 +230,7 @@ export function quotaHistory(db,days,now=Date.now()){
 function reader(db){
   const cache=new Map()
   let revision
-  return ({days,who,quota})=>{
+  return ({days,who,quota,year})=>{
     if(quota)return quotaHistory(db,days)
     // 整次汇总看同一时刻的库，补旧记录时不会读到一半新一半旧
     db.exec('BEGIN')
@@ -243,8 +241,8 @@ function reader(db){
         FROM natives`).get()
       const stamp=version+'/'+date(new Date())
       if(stamp!==revision){cache.clear();revision=stamp}
-      const key=days+'/'+who
-      if(!cache.has(key))cache.set(key,summarize(db,days,who))
+      const key=days+'/'+who+'/'+year
+      if(!cache.has(key))cache.set(key,summarize(db,days,who,Date.now(),year))
       return {...cache.get(key),backfill:{done,total}}
     }finally{db.exec('COMMIT')}
   }

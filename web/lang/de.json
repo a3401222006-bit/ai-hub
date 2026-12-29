@@ -1451,26 +1451,9 @@
   "other": "{0} weitere"
  },
  "这段时间没有记录": "Keine Einträge in diesem Zeitraum",
- "{0} 起的一周": "Woche ab {0}",
- "到现在一共": "Insgesamt",
  "这 {0} 天": {
   "one": "Letzter {0} Tag",
   "other": "Letzte {0} Tage"
- },
- "，和昨天差不多": ", etwa wie gestern",
- "，比昨天多 {0}%": ", {0} % mehr als gestern",
- "，比昨天少 {0}%": ", {0} % weniger als gestern",
- "，和前 {0} 天差不多": {
-  "one": ", etwa wie am {0} Tag davor",
-  "other": ", etwa wie in den {0} Tagen davor"
- },
- "，比前 {0} 天多 {1}%": {
-  "one": ", {1} % mehr als am {0} Tag davor",
-  "other": ", {1} % mehr als in den {0} Tagen davor"
- },
- "，比前 {0} 天少 {1}%": {
-  "one": ", {1} % weniger als am {0} Tag davor",
-  "other": ", {1} % weniger als in den {0} Tagen davor"
  },
  "哪家": "KI",
  "正在整理旧记录 {0}/{1}": "Alte Einträge werden sortiert ({0}/{1})",
@@ -2298,5 +2281,13 @@
  "是其他日子平均的 {0} 倍": "{0}× so viel wie an anderen Tagen im Schnitt",
  "没有用 AI": "Keine KI genutzt",
  "{0} 占 {1}：新读 {2}，写出 {3}，重看前文 {4}，走了 {5} 步": "{0} ({1}): Neu gelesen {2}, Geschrieben {3}, Nochmal gelesen {4}, {5} Schritte",
- "token 是 AI 数字数的单位。新读：第一次看到的内容。写出：AI 写的字和它的思考。重看前文：AI 每走一步都要把前面的对话再看一遍，所以数字特别大；它单价便宜得多，图里没算进去。一步：AI 想一次或动一次手。这些都不是订阅额度，还剩多少看上面。": "Token sind die Einheit, mit der KI Text zählt. Neu gelesen: zum ersten Mal gesehener Text. Geschrieben: Antworten und Gedanken der KI. Nochmal gelesen: Die KI liest bei jedem Schritt den bisherigen Chat erneut, daher ist die Zahl so groß; es ist viel günstiger und nicht im Diagramm enthalten. Ein Schritt: ein Gedanke oder eine Aktion der KI. Das alles ist nicht dein Abo-Limit – was noch übrig ist, steht oben."
+ "token 是 AI 数字数的单位。新读：第一次看到的内容。写出：AI 写的字和它的思考。重看前文：AI 每走一步都要把前面的对话再看一遍，所以数字特别大；它单价便宜得多，图里没算进去。一步：AI 想一次或动一次手。这些都不是订阅额度，还剩多少看上面。": "Token sind die Einheit, mit der KI Text zählt. Neu gelesen: zum ersten Mal gesehener Text. Geschrieben: Antworten und Gedanken der KI. Nochmal gelesen: Die KI liest bei jedem Schritt den bisherigen Chat erneut, daher ist die Zahl so groß; es ist viel günstiger und nicht im Diagramm enthalten. Ein Schritt: ein Gedanke oder eine Aktion der KI. Das alles ist nicht dein Abo-Limit – was noch übrig ist, steht oben.",
+ "一年": "1 Jahr",
+ "哪一年": "Jahr",
+ "每小时": "Stündlich",
+ "每月": "Monatlich",
+ "，昨天到这个时候是 {0}": ", gestern bis jetzt {0}",
+ "，前一年同期是 {0}": ", im Vorjahr zur gleichen Zeit {0}",
+ "，再往前 {1} 天是 {0}": ", in den {1} Tagen davor {0}",
+ "{0} 才开始有记录": "Erst ab {0} aufgezeichnet"
 }

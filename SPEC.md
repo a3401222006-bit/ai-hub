@@ -379,9 +379,9 @@ Claude、Gemini 各出方案后合并（2026-12-26）。群聊就是一条普通
   - codex：有 `token_usage_record` 就用它（key = response_id，`payload.usage`，input_tokens **已包含** cached_input_tokens，new = input − cached，out = output_tokens，已含 reasoning）；老文件没有这种行才用 `event_msg/token_count` 的 `last_token_usage`，key 用会话号加 `total_token_usage.total_tokens`（同一读数会重复发），两种不能都算。模型优先用记录里的，没有就用前面最近的 `turn_context.model / effort`。子 agent 文件开头带父会话历史（`subagent_history_start_ordinal`，规则同 adapters/codex.mjs），要跳过。
   - antigravity：`PLANNER_RESPONSE` 的 input_tokens（不含缓存）、cache_read_tokens、output_tokens，key 用会话号加 step_index。
 - 分叉出来的会话会带着一样的历史（同一个 key 出现在几个会话里）：汇总时同一个 key 只算一次，算给创建最早的那个会话。
-- `GET /api/usage?days=1|7|30|90|0&who=all|me|ai`（0 = 全部；days=1 就是今天，按本机时区从零点算；非法参数 400）：
-  - `days:[{day:'YYYY-MM-DD', claude:{new,cache,out,replies}, codex:…, antigravity:…}]`，没用的日子补零；全部且超过 120 天时按周合并并注明 `unit:'week'`。按本机时区分天（不能用 UTC；夏令时那天也不能错）。
-  - `projects:[{name, path, …同样的数, byProvider}]`、`models:[{provider, model, …}]`，`totals`（这段）和 `prev`（上一段同样长度，全部时为空）。
+- `GET /api/usage?days=1|7|30|90|365&who=all|me|ai&year=2026`（365 = 一个自然年，year 只能和它一起用，不给就是今年；days=1 就是今天，按本机时区从零点算；非法参数 400）：
+  - `days:[{day:'YYYY-MM-DD', claude:{new,cache,out,replies}, codex:…, antigravity:…}]`，没用的栏补零。`unit`：今天 hour，7 / 30 天 day，90 天 week（最后一周到今天），一年 month；每栏带起始时刻 `at`。另给 `year`、`years`（有记录的年份）、`first`（第一条记录的时刻）。按本机时区分天（不能用 UTC；夏令时那天也不能错）。
+  - `projects:[{name, path, …同样的数, byProvider}]`、`models:[{provider, model, …}]`，`totals`（这段）和 `prev`（上一段同样长度；这一段没过完时，只算上一段走到同样位置的部分；上一段的记录不全时为 null）。
   - who：`me` = 用户自己聊的；`ai` = 派活、子 agent、复核、定时任务、对比之外由 AI 发起的。来源以 natives.origin 为准；同题对比是用户发起的，算 me。
   - 子 agent / 派活没有自己的项目时，沿 parent_native_id 归到发起方的文件夹；项目名用文件夹末级名，同名不同路径分开；没有文件夹归「没有文件夹」。
   - 结果按参数缓存，usage 有新写入才失效；正式库（约 6000 轮、十万级响应）冷查询 < 400ms，不能阻塞聊天。
@@ -390,10 +390,10 @@ Claude、Gemini 各出方案后合并（2026-12-26）。群聊就是一条普通
 ### 界面
 - 入口：右上角额度弹层底部加「用量统计」按钮；设置里不放；Ctrl+K 旁的左栏不再加新按钮，避免太挤。路由做法同 AI 之间（enterFlows / leaveFlows），代码放 `web/usage.js` + `web/usage.css`，刷新页面能回到这页，手机宽度有「会话」返回按钮。
 - 从上到下：
-  1. 标题「用量统计」，一行筛选：今天 / 7 天 / 30 天 / 90 天 / 全部（默认 7 天），全部 / 我聊的 / AI 自己跑的。选择记在本机。
+  1. 标题「用量统计」，一行筛选：今天 / 7 天 / 30 天 / 90 天 / 一年（默认 7 天；选了一年旁边才出现选年份的框），全部 / 我聊的 / AI 自己跑的。选择记在本机。
   2. **额度**：三家各一块，5 小时和每周的进度条、重置时间（沿用 quota.js 的读法，过了重置时间按 0 算），下面一条近 7 天的每周额度小折线。某家只有几天记录就写「从 12月24日 开始记」。这块不受上面筛选影响，放在筛选的上面。
-  3. **一句话**：例「这 7 天 AI 读写了 820 万 token，走了 1,234 步，比前 7 天多 12%。」，上一段没有数据就不说比例。
-  4. **每天**：按天堆叠柱，三家三种颜色（用现有 `p-claude` 等颜色变量，图例写名字），指标可切「读写量」（new + out，默认）和「步数」。悬停、键盘左右键、触摸都能看那天的明细，含读缓存。
+  3. **一句话**：例「这 7 天 AI 读写了 820 万 token，走了 1,234 步，再往前 7 天是 780 万。」，上一段没有数据就不说。
+  4. **每小时 / 每天 / 每周 / 每月**：堆叠柱，不超过 13 栏时柱顶写总数，三家三种颜色（用现有 `p-claude` 等颜色变量，图例写名字），指标可切「读写量」（new + out，默认）和「步数」。悬停、键盘左右键、触摸都能看那天的明细，含读缓存。
   5. **花在哪了**：左「项目」前 8 名加「其他」，右「模型」前 8 名加「其他」，横条，条后写数字；同一指标。窄屏上下排。
   6. 底部小字：用大白话解释 token、新读、写出、重看前文、一步各是什么，并说明和订阅额度不是一回事；「看表格」按钮把每天的数字摊成表格，表格里才列缓存。
 - 数字用「万 / 亿」，悬停给完整数。模型名显示成人能看懂的（gpt-6.2-sol → GPT-6.2 Sol，codex-auto-review → 自动审批）。

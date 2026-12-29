@@ -1493,26 +1493,9 @@
   "other": "{0} outros"
  },
  "这段时间没有记录": "Sem registros neste período",
- "{0} 起的一周": "Semana de {0}",
- "到现在一共": "No total",
  "这 {0} 天": {
   "one": "Último {0} dia",
   "other": "Últimos {0} dias"
- },
- "，和昨天差不多": ", quase igual a ontem",
- "，比昨天多 {0}%": ", {0}% a mais que ontem",
- "，比昨天少 {0}%": ", {0}% a menos que ontem",
- "，和前 {0} 天差不多": {
-  "one": ", quase igual ao {0} dia anterior",
-  "other": ", quase igual aos {0} dias anteriores"
- },
- "，比前 {0} 天多 {1}%": {
-  "one": ", {1}% a mais que no {0} dia anterior",
-  "other": ", {1}% a mais que nos {0} dias anteriores"
- },
- "，比前 {0} 天少 {1}%": {
-  "one": ", {1}% a menos que no {0} dia anterior",
-  "other": ", {1}% a menos que nos {0} dias anteriores"
  },
  "哪家": "IA",
  "正在整理旧记录 {0}/{1}": "Organizando registros antigos {0}/{1}",
@@ -2348,5 +2331,13 @@
  "是其他日子平均的 {0} 倍": "{0}× a média dos outros dias",
  "没有用 AI": "Sem uso de IA",
  "{0} 占 {1}：新读 {2}，写出 {3}，重看前文 {4}，走了 {5} 步": "{0} ({1}): Lido novo {2}, Escrito {3}, Relido {4}, {5} passos",
- "token 是 AI 数字数的单位。新读：第一次看到的内容。写出：AI 写的字和它的思考。重看前文：AI 每走一步都要把前面的对话再看一遍，所以数字特别大；它单价便宜得多，图里没算进去。一步：AI 想一次或动一次手。这些都不是订阅额度，还剩多少看上面。": "Tokens são a unidade que a IA usa para contar texto. Lido novo: texto visto pela primeira vez. Escrito: respostas e pensamentos da IA. Relido: a cada passo a IA relê a conversa anterior, por isso o número é tão grande; custa bem menos e não entra no gráfico. Um passo: um pensamento ou ação da IA. Nada disso é o limite do seu plano — veja acima quanto ainda resta."
+ "token 是 AI 数字数的单位。新读：第一次看到的内容。写出：AI 写的字和它的思考。重看前文：AI 每走一步都要把前面的对话再看一遍，所以数字特别大；它单价便宜得多，图里没算进去。一步：AI 想一次或动一次手。这些都不是订阅额度，还剩多少看上面。": "Tokens são a unidade que a IA usa para contar texto. Lido novo: texto visto pela primeira vez. Escrito: respostas e pensamentos da IA. Relido: a cada passo a IA relê a conversa anterior, por isso o número é tão grande; custa bem menos e não entra no gráfico. Um passo: um pensamento ou ação da IA. Nada disso é o limite do seu plano — veja acima quanto ainda resta.",
+ "一年": "1 ano",
+ "哪一年": "Ano",
+ "每小时": "Por hora",
+ "每月": "Por mês",
+ "，昨天到这个时候是 {0}": ", ontem até esta hora foram {0}",
+ "，前一年同期是 {0}": ", no mesmo período do ano anterior foram {0}",
+ "，再往前 {1} 天是 {0}": ", nos {1} dias anteriores foram {0}",
+ "{0} 才开始有记录": "Registros só a partir de {0}"
 }

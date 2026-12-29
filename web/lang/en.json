@@ -1481,26 +1481,9 @@
   "other": "{0} others"
  },
  "这段时间没有记录": "No activity in this period",
- "{0} 起的一周": "Week of {0}",
- "到现在一共": "All time",
  "这 {0} 天": {
   "one": "Last {0} day",
   "other": "Last {0} days"
- },
- "，和昨天差不多": ", about the same as yesterday",
- "，比昨天多 {0}%": ", {0}% more than yesterday",
- "，比昨天少 {0}%": ", {0}% less than yesterday",
- "，和前 {0} 天差不多": {
-  "one": ", about the same as the previous {0} day",
-  "other": ", about the same as the previous {0} days"
- },
- "，比前 {0} 天多 {1}%": {
-  "one": ", {1}% more than the previous {0} day",
-  "other": ", {1}% more than the previous {0} days"
- },
- "，比前 {0} 天少 {1}%": {
-  "one": ", {1}% less than the previous {0} day",
-  "other": ", {1}% less than the previous {0} days"
  },
  "哪家": "AI",
  "正在整理旧记录 {0}/{1}": "Organizing old records {0}/{1}",
@@ -2328,5 +2311,13 @@
  "是其他日子平均的 {0} 倍": "{0}× the average of other days",
  "没有用 AI": "No AI used",
  "{0} 占 {1}：新读 {2}，写出 {3}，重看前文 {4}，走了 {5} 步": "{0} ({1}): New read {2}, Written {3}, Re-read {4}, {5} steps",
- "token 是 AI 数字数的单位。新读：第一次看到的内容。写出：AI 写的字和它的思考。重看前文：AI 每走一步都要把前面的对话再看一遍，所以数字特别大；它单价便宜得多，图里没算进去。一步：AI 想一次或动一次手。这些都不是订阅额度，还剩多少看上面。": "Tokens are how AI counts words. New read: text seen for the first time. Written: AI's replies and thinking. Re-read: AI re-reads past messages at every step, so the number is huge; it costs much less and isn't in the chart. A step: one AI thought or action. None of this is your plan limit—check above for what's left."
+ "token 是 AI 数字数的单位。新读：第一次看到的内容。写出：AI 写的字和它的思考。重看前文：AI 每走一步都要把前面的对话再看一遍，所以数字特别大；它单价便宜得多，图里没算进去。一步：AI 想一次或动一次手。这些都不是订阅额度，还剩多少看上面。": "Tokens are how AI counts words. New read: text seen for the first time. Written: AI's replies and thinking. Re-read: AI re-reads past messages at every step, so the number is huge; it costs much less and isn't in the chart. A step: one AI thought or action. None of this is your plan limit—check above for what's left.",
+ "一年": "1 year",
+ "哪一年": "Year",
+ "每小时": "Hourly",
+ "每月": "Monthly",
+ "，昨天到这个时候是 {0}": ", {0} by this time yesterday",
+ "，前一年同期是 {0}": ", {0} same time the year before",
+ "，再往前 {1} 天是 {0}": ", {0} in the {1} days before",
+ "{0} 才开始有记录": "Records start {0}"
 }

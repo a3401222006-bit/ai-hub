@@ -30,6 +30,24 @@ export function midnights(start, end) {
     out.push({ x: 100 * (at - start) / (end - start), label: lang !== 'zh-CN' ? at.toLocaleDateString(lang, { month: !out.length || at.getDate() === 1 ? 'numeric' : undefined, day: 'numeric' }) : (!out.length || at.getDate() === 1 ? at.getMonth() + 1 + '/' : '') + at.getDate() });
   }
 }
+// 图上一栏的全名：几点到几点、哪天、哪一周、哪个月
+export function spanName(unit, at, end) {
+  const d = new Date(at), show = (x, o) => new Date(x).toLocaleDateString(lang, o);
+  if (unit === 'hour') return [at, end].map(x => new Date(x).toLocaleTimeString(lang, { hour: '2-digit', minute: '2-digit' })).join(' – ');
+  if (unit === 'month') return show(at, { year: 'numeric', month: 'long' });
+  if (unit === 'week') return [at, end - 1].map(x => show(x, { month: 'numeric', day: 'numeric' })).join(' – ');
+  return dayName([d.getFullYear(), d.getMonth() + 1, d.getDate()].join('-'));
+}
+// 横轴上的短名；整段太密时隔几栏写一个，最后一栏一定对得上
+export function axisLabels(unit, starts) {
+  const step = unit === 'hour' ? 3 : unit === 'month' || starts.length <= 7 ? 1 : unit === 'week' ? 2 : 5;
+  const form = unit === 'month' ? { month: 'short' } : starts.length <= 7 ? { month: 'numeric', day: 'numeric', weekday: 'short' } : { month: 'numeric', day: 'numeric' };
+  return starts.map((at, i) => {
+    if (unit === 'hour' ? i % step : (starts.length - 1 - i) % step) return '';
+    const d = new Date(at);
+    return unit === 'hour' ? d.toLocaleTimeString(lang, { hour: '2-digit', minute: '2-digit' }) : d.toLocaleDateString(lang, form).replace(/(\d)(周)/, '$1 $2');
+  });
+}
 export function dayName(day, now = new Date()) {
   const [y, m, d] = day.split('-').map(Number), date = new Date(y, m - 1, d);
   const gap = Math.round((new Date(now.getFullYear(), now.getMonth(), now.getDate()) - date) / 86400000);

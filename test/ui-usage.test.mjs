@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import {compact,modelName,ticks,linePath,midnights,dayName} from '../web/usage-fmt.js'
+import {compact,modelName,ticks,linePath,midnights,dayName,spanName,axisLabels} from '../web/usage-fmt.js'
 
 test('小数字留全，大数字用万和亿',()=>{
   assert.equal(compact(1234),'1,234')
@@ -35,4 +35,16 @@ test('日期说人话',()=>{
   assert.equal(dayName('2026-12-26',now),'12月26日 昨天')
   assert.equal(dayName('2026-12-21',now),'12月21日 周一')
   assert.equal(dayName('2025-12-31',now),'2025年12月31日 周三')
+})
+
+test('各时间段的栏名和横轴：小时、天、周、月，最后一栏一定有名字',()=>{
+  const day=i=>+new Date(2026,11,24+i),seven=Array.from({length:7},(_,i)=>day(i))
+  assert.equal(axisLabels('day',seven)[0],'12/24 周四')
+  assert.equal(spanName('week',day(0),day(7)),'12/24 – 12/30')
+  assert.equal(spanName('month',+new Date(2026,11),+new Date(2027,0)),'2026年12月')
+  assert.equal(spanName('hour',day(0),day(0)+3600000),'00:00 – 01:00')
+  const month=axisLabels('day',Array.from({length:30},(_,i)=>day(i)))
+  assert.equal(month.filter(Boolean).length,6)
+  assert.ok(month.at(-1))
+  assert.equal(axisLabels('month',Array.from({length:12},(_,i)=>+new Date(2026,i))).join(),'1月,2月,3月,4月,5月,6月,7月,8月,9月,10月,11月,12月')
 })
