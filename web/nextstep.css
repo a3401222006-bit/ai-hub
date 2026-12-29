@@ -40,3 +40,9 @@
   .next-close{width:40px;height:40px;top:2px;right:2px}
   .next-recap,.next-ask{padding-right:34px}
 }
+
+.next-card .pics:not(:empty){margin:12px 0}
+.next-own .ico{flex:none;align-self:center}
+.steer-note{display:block;color:var(--mu);font-size:12px;margin-top:4px}
+.desktop-warning{display:flex;align-items:center;gap:8px;flex-wrap:wrap;padding:8px 12px;background:var(--float);color:var(--tx)}
+.desktop-warning button{color:inherit;cursor:pointer}

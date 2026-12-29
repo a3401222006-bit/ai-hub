@@ -8,7 +8,7 @@ import { popup, closeMenu } from '/menu.js';
 import { families, mergedPrefs, projectOrder, reorder, rangeIds, groupSections, moveThread, deleteSection, restoreSection, shiftSection, projectRows, visibleThread, changeProject } from '/sidebar.js';
 import { projectName as originalName, legacyProjectName, setProjectNames, flowProjects, flowSections, flowHighlights, foldedGroups, flowGroups, hiddenSteps, noticeDelay } from '/ui.js';
 import { otherTool, states, canStop, clean, decodeDrafts, mergeDraft, mergeRunning, afterSend, recent, canResume, rowIndex } from '/ui.js';
-import { toolPics, toolText, relativeTime, speechText, quoteText, undoMatch } from '/ui.js';
+import { nextCanSend, pageDirection, steerPending, toolPics, toolText, relativeTime, speechText, quoteText, undoMatch } from '/ui.js';
 import { NAME, PROVIDERS, BUILTINS, updateRoster, canRead } from '/roster.js';
 import { settings, initSettings, roleConfig, roleTitles, styles, visibleRole } from '/settings.js';
 import { whereAmI, comeBack, uncover } from '/relang.js';
@@ -1481,12 +1481,13 @@ function setMd(rec, text) {
   rec.segs = old.slice(0, i);
   for (let j = i; j < segs.length; j++) { const f = markdown(segs[j]); panel.link(f); const nodes = [...f.childNodes]; rec.body.append(f); rec.segs.push({ text: segs[j], nodes }) }
 }
-function userBlock(text, carried) {
+function userBlock(text, carried, hint) {
   const clean = userMessage(text), a = el('article', reviewAuthor(clean) ? 'msg feedback' : 'msg user p-user'), w = el('div', 'who'), bd = el('div', 'body');
   if (reviewAuthor(clean)) { w.append(el('b', '', reviewAuthor(clean))); a.append(w) } else a.append(el('span', 'vh', tr('你说：')));
   bd.append(markdown(clean)); a.append(bd);
   const extra = carried && carriedNode(carried);
   if (extra) a.append(extra);
+  if (hint) a.append(el('small', 'steer-note', hint));
   messageTools(a, null, clean, true);
   return a;
 }
@@ -1511,8 +1512,15 @@ function holdLive(id, act) {
   S.hold = { id, act, timer: setTimeout(() => { if (S.hold?.act === act) { S.hold = null; renderLive() } }, 5000) };
 }
 const dropHold = () => { clearTimeout(S.hold?.timer); S.hold = null };
+function steerHint(live, index) {
+  const previous = live.slice(0, index).findLast(b => b.kind !== 'user');
+  if (previous?.kind === 'tool' && steps.kindOf(previous.text.split('：')[0]) === 'ask')
+    return tr('{0}，等它回来就看', steps.doing(previous.text));
+  return tr('等这一步做完就看');
+}
 function renderLive() {
   const m = $('msgs'), end = followEnd();
+  view.box.querySelectorAll('.steer-note').forEach(n => n.remove());
   let act = !S.newChat && !S.newer && S.run?.active || null, held = false;
   if (!act && S.hold && S.hold.id === S.cur && !S.newChat && !S.newer) { act = S.hold.act; held = true }
   if (!act) { headMoods(null); liveEl.replaceChildren(); lv = { run: null, cache: new Map() }; shownUsers = new Map(); renderPending(); return }
@@ -1534,10 +1542,19 @@ function renderLive() {
     if (b.kind !== 'tool') flush();
     if (b.kind === 'user') {
       const norm = stripReq(b.text).trim();
-      if (!norm || seen.has('user\0' + norm)) return;
+      const hint = !held && steerPending(act.live, i) ? steerHint(act.live, i) : '';
+      if (!norm) return;
+      if (seen.has('user\0' + norm)) {
+        if (hint) {
+          const saved = S.items.findLast(item => item.kind === 'message' && item.author === 'user' &&
+            item.createdAt >= act.startedAt && userMessage(item.text).trim() === norm);
+          if (saved) view.cache.get('m' + saved.id)?.node.append(el('small', 'steer-note', hint));
+        }
+        return;
+      }
       shownUsers.set(norm, (shownUsers.get(norm) || 0) + 1);
       const carried = i === 0 ? act.decisions : '';
-      entries.push({ key: 'u' + i, sig: b.text + '\0' + carried, make: () => ({ node: userBlock(b.text, carried) }) }); headed = false;
+      entries.push({ key: 'u' + i, sig: b.text + '\0' + carried + hint, make: () => ({ node: userBlock(b.text, carried, hint) }) }); headed = false;
     } else if (b.kind === 'text') {
       const norm = (b.text || '').trim();
       if (!norm) return;
@@ -1801,7 +1818,7 @@ function renderNext(wasAtEnd) {
     const step = nextStep(S.items);
     if (step?.ask && step.actions.length && !dismissedNext.has(String(step.id)) && !readNextOff().includes(String(step.id))) {
       data = step;
-      sig = JSON.stringify(step);
+      sig = JSON.stringify([S.cur, step]);
     }
   }
   hasNextCard = !!data;
@@ -1827,7 +1844,7 @@ function renderNext(wasAtEnd) {
         b.type = 'button';
         b.onclick = () => {
           if (!canShowNext()) return;
-          if (!line.value) return runNextAction(a.text);
+          if (!line.value && !draft.pics.length) return runNextAction(a.text);
           line.value += ' ' + a.text;
           line.oninput(); line.focus(); line.setSelectionRange(line.value.length, line.value.length);
         };
@@ -1845,20 +1862,42 @@ function renderNext(wasAtEnd) {
       line.placeholder = tr('都不是？自己写…'); line.setAttribute('aria-label', tr('自己写回答'));
       line.enterKeyHint = 'send';
       go.type = 'submit';
-      line.value = nextDrafts.get(key) || ''; go.disabled = !line.value.trim();
-      line.oninput = () => {
-        go.disabled = !line.value.trim();
-        if (line.value) nextDrafts.set(key, line.value); else nextDrafts.delete(key);
+      const draft = nextDrafts.get(key) || { text: '', pics: [] };
+      const box = el('div', 'pics'), pick = el('button', 'ico', tr('加图片')), file = el('input');
+      draft.box = box;
+      line.value = draft.text;
+      line.oninput = box.changed = () => {
+        draft.text = line.value;
+        go.disabled = !nextCanSend(draft);
+        if (go.disabled && !draft.text) nextDrafts.delete(key);
+        else nextDrafts.set(key, draft);
       };
+      showPics(draft.pics, box);
+      pick.type = 'button'; pick.dataset.icon = 'image'; pick.title = $('add-pic').title; pick.setAttribute('aria-label', $('add-pic').textContent);
+      file.type = 'file'; file.hidden = true; file.multiple = true; file.accept = $('pic-file').accept;
+      pick.onclick = () => file.click();
+      file.onchange = () => {
+        attach({ type: 'pick', currentTarget: own, dataTransfer: file, preventDefault() {} }, draft);
+        file.value = '';
+      };
+      own.onpaste = card.ondrop = e => attach(e, draft);
+      card.ondragover = e => { if (e.dataTransfer.types.includes('Files')) e.preventDefault() };
       line.onkeydown = e => { if (e.key === 'Enter' && (e.isComposing || e.keyCode === 229)) e.stopPropagation() };
       own.onsubmit = e => {
         e.preventDefault();
         const text = line.value.trim();
-        if (!text || !canShowNext()) return;
-        line.value = ''; line.oninput(); runNextAction(text);
+        if (go.disabled || !canShowNext()) return;
+        if ($('input').value || S.drafts.get(draftKey())?.pics?.length) {
+          if (!draft.pics.length) {
+            line.value = ''; line.oninput(); runNextAction(text);
+            return;
+          }
+          return setErr(tr('主输入框有草稿，请先处理草稿再发图。'));
+        }
+        send(e, { draft, key, line });
       };
-      own.append(line, go);
-      card.append(row, own);
+      own.append(pick, file, line, go);
+      card.append(row, box, own);
       nextEl.append(card);
     }
     if (end && sig) m.scrollTop = m.scrollHeight;
@@ -2070,15 +2109,29 @@ async function open(id, ord, fromFlow = null, initial = null, fromTalk = null) {
     latest();
   } catch { watch.abort(); if (token === S.token) { S.thread = null; S.run = null; clearNext(); renderHead(); renderComposer(); view = newView(); mount(); view.box.append(el('p', 'empty', tr('没读到这个会话，再点一次试试。'))) } }
 }
+const pageFailures = new Set();
 async function more(dir) {
-  if (S.busy || !S.items.length) return; S.busy = true; const token = S.token, version = itemsVersion, m = $('msgs');
+  if (S.busy || !S.items.length) return;
+  S.busy = true;
+  const token = S.token, version = itemsVersion, m = $('msgs');
+  const button = view.cache.get(dir)?.node, label = button?.textContent;
+  if (button) { button.disabled = true; button.textContent = tr('正在读…') }
+  const request = token + dir;
+  pageFailures.delete(request);
   try {
     const r = await api(`/api/threads/${S.cur}/items?limit=100&${dir === 'older' ? 'before=' + S.items[0].ord : 'after=' + S.items.at(-1).ord}`); if (token !== S.token || version !== itemsVersion) return;
     const h = m.scrollHeight, y = m.scrollTop;
     if (dir === 'older') { S.items = [...r.items, ...S.items]; S.older = r.hasOlder } else { S.items.push(...r.items); S.newer = r.hasNewer }
     S.thread = r.thread; renderHead(); renderModels(); renderComposer();
     renderItems(); renderLive(); renderRunFoot(); latest(); m.scrollTop = dir === 'older' ? y + m.scrollHeight - h : y;
-  } finally { S.busy = false }
+    if (!r.items.length) pageFailures.add(request);
+  } catch (err) {
+    pageFailures.add(request);
+    if (token === S.token) setErr(err.message);
+  } finally {
+    if (button) { button.disabled = false; button.textContent = label }
+    S.busy = false;
+  }
 }
 // 消息顺序整体变过，手上的旧顺序号作废
 let itemsVersion = 0; // 重排前发出的分页和增量请求，回来就丢掉
@@ -2337,6 +2390,7 @@ function autoGrow() {
   ta.style.overflowY = ta.scrollHeight > max ? 'auto' : 'hidden';
 }
 function showPics(list = [], box = $('pics')) {
+  box.changed?.();
   box.replaceChildren();
   for (const pic of list) {
     const row = el('div');
@@ -2353,18 +2407,18 @@ function showPics(list = [], box = $('pics')) {
     box.append(row);
   }
 }
-function attach(e) {
+function attach(e, card) {
   const data = e.clipboardData || e.dataTransfer, files = [...data.files];
   // 从表格、网页复制时，剪贴板里字和图都有，要的是字
   if (!files.length || e.type === 'paste' && (data.getData('text/plain').trim() || !files.some(f => f.type.startsWith('image/')))) return;
   e.preventDefault();
   const plain = files.filter(f => !f.type.startsWith('image/') && !/\.(png|jpe?g|webp|gif)$/i.test(f.name));
-  if (desktop.inApp && plain.length && e.currentTarget !== $('first')) desktop.drop(plain);
+  if (!card && desktop.inApp && plain.length && e.currentTarget !== $('first')) desktop.drop(plain);
   const other = e.currentTarget === $('first'), key = draftKey();
   if (other && branch.saving || !other && !key) return;
-  if (!other) saveDraft();
-  const owner = other ? branch : S.drafts.get(key), list = owner.pics ??= [];
-  const box = other ? $('branch-pics') : $('pics');
+  if (!other && !card) saveDraft();
+  const owner = card || (other ? branch : S.drafts.get(key)), list = owner.pics ??= [];
+  const box = card?.box || (other ? $('branch-pics') : $('pics'));
   const error = msg => { if (other) $('branch-error').textContent = msg; else setErr(msg) };
   for (const file of files) {
     if (!file.type.startsWith('image/') && !/\.(png|jpe?g|webp|gif)$/i.test(file.name)) continue;
@@ -2379,6 +2433,7 @@ function attach(e) {
         else pic.error = ts(data.message) || tr('上传失败，请删掉再贴。');
       }).catch(() => { pic.error = tr('没传上去，请删掉再贴。') }).finally(() => {
         // 上传时可能已经切到别的会话，别把图画到另一份草稿里。
+        if (card && list.includes(pic)) showPics(list, card.box);
         if (branch?.pics.includes(pic)) showPics(branch.pics, $('branch-pics'));
         if (list === S.drafts.get(draftKey())?.pics) showPics(list);
       });
@@ -2487,7 +2542,23 @@ function renderQuiet() {
   if (at) $('quiet').textContent = tr('{0} 已经 {1} 分钟没动静了。可能在跑很慢的命令，也可能卡住了；不想等就点停止。', NAME[run.active ? run.active.provider || S.thread?.provider : run.review?.reviewer] || 'AI', quietMinutes(at));
 }
 setInterval(renderQuiet, 30000);
+let dismissedRun;
 function renderRunControls() {
+  const oldWarning = $('elsewhere');
+  const active = !S.newChat && S.run?.active;
+  const warn = active?.elsewhere && active.status !== 'finishing' && dismissedRun !== active.runId;
+  if (!warn || oldWarning?.dataset.run !== active.runId) oldWarning?.remove();
+  if (warn && !oldWarning?.isConnected) {
+    const warning = el('div', 'desktop-warning', tr('这个会话在 Claude 桌面版里也在跑，两边各记各的，建议只留一边。'));
+    warning.id = 'elsewhere'; warning.dataset.run = active.runId; warning.setAttribute('role', 'alert');
+    const stopHere = el('button', '', tr('停掉这边')), close = el('button', '', '×');
+    stopHere.type = close.type = 'button';
+    stopHere.onclick = stopRun;
+    close.setAttribute('aria-label', tr('关闭'));
+    close.onclick = () => { dismissedRun = active.runId; warning.remove() };
+    warning.append(stopHere, close);
+    $('compose').before(warning);
+  }
   const run = !S.newChat && S.run?.active || null, act = run?.status === 'finishing' && !run.queued?.length ? null : run, stop = $('stop'), mode = $('mode'), qbox = $('queued');
   stop.hidden = !act && !reviewBusy(S.run?.review); mode.hidden = !act;
   if (!act) { stop.disabled = false; stop.textContent = tr('停止') }
@@ -2591,19 +2662,21 @@ function showCreating() {
   clearNext();
   view = newView(); mount(); liveEl.replaceChildren(); lv = { run: null, cache: new Map() }; shownUsers = new Map();
 }
-async function send(e) {
+async function send(e, card) {
   if (S.thread?.tree?.gone) { e.preventDefault(); return }
   e.preventDefault();
   const key = draftKey();
   if (!key || S.inflight.has(key)) return;
-  const text = $('input').value;
-  const pics = S.drafts.get(key)?.pics || [];
+  const text = card ? card.line.value.trim() : $('input').value;
+  const pics = card?.draft.pics || S.drafts.get(key)?.pics || [];
   if (pics.some(p => p.error)) return setErr(tr('请先删掉没传上去的图。'));
   if (pics.some(p => !p.id)) {
     setErr(tr('图片传好后就发送。'));
     await Promise.all(pics.map(p => p.ready));
     if (key === draftKey()) setErr('');
-    if (key === draftKey() && text === $('input').value && pics === S.drafts.get(key)?.pics) return send(e);
+    if (card) {
+      if (card.line.isConnected && canShowNext() && card.line.value.trim() === text) card.line.form.requestSubmit();
+    } else if (key === draftKey() && text === $('input').value && pics === S.drafts.get(key)?.pics) return send(e);
     return;
   }
   if (!text.trim() && !pics.length) return;
@@ -2635,18 +2708,23 @@ async function send(e) {
   const mode = !isNew && !$('mode').hidden && $('mode').value ? $('mode').value : undefined;
   // 先上屏：画上这句、清空输入框、显示「正在启动…」，不等后台（它要等命令行起来才回）
   const p = { id: 'p' + ++pendId, key, text: text || '[图片]', ord: S.items.at(-1)?.ord ?? 0, base: shownUsers.get((text || '[图片]').trim()) || 0 };
-  flushDrafts();
-  const sending = JSON.stringify({ ...clean(key, sent), text, savedAt: Date.now() }), sendKey = 'sending:' + key + ':' + WIN + '#' + ++sendCount;
-  storeLocal(sendKey, sending);
-  if (disk.get(key) && readLocal('draft:' + key) === disk.get(key) && readLocal(sendKey) === sending) {
-    removeLocal('draft:' + key);
-    disk.delete(key); written.delete(key);
+  const sendKey = 'sending:' + key + ':' + WIN + '#' + ++sendCount;
+  if (!card) {
+    flushDrafts();
+    const sending = JSON.stringify({ ...clean(key, sent), text, savedAt: Date.now() });
+    storeLocal(sendKey, sending);
+    if (disk.get(key) && readLocal('draft:' + key) === disk.get(key) && readLocal(sendKey) === sending) {
+      removeLocal('draft:' + key);
+      disk.delete(key); written.delete(key);
+    }
   }
   S.inflight.add(key); S.pending.push(p);
   $('mentions').hidden = true;
-  $('input').value = ''; autoGrow();
-  const d0 = S.drafts.get(key); if (d0) { d0.text = ''; d0.pics = [] }
-  showPics();
+  if (!card) {
+    $('input').value = ''; autoGrow();
+    const d0 = S.drafts.get(key); if (d0) { d0.text = ''; d0.pics = [] }
+    showPics();
+  }
   if (isNew) showCreating();
   renderSwitch(); renderPending();
   $('msgs').scrollTop = $('msgs').scrollHeight;
@@ -2670,9 +2748,9 @@ async function send(e) {
       const draft = S.drafts.get(key);
       // 打字只改原对象，重新选择 AI 或模型时会换成新对象。
       const sameGroup = !isNew || !grp || grp.host === S.newGroup?.host && grp.members.join() === S.newGroup?.members.join();
-      if (draft) S.drafts.set(key, afterSend(draft, sent, isNew, draft === original && sameGroup));
-      finishDraft(key);
-      removeLocal(sendKey);
+      if (card) nextDrafts.delete(card.key);
+      else if (draft) S.drafts.set(key, afterSend(draft, sent, isNew, draft === original && sameGroup));
+      if (!card) { finishDraft(key); removeLocal(sendKey) }
     }
     if (res == null) failed = { silent: true }; // 确认框里点了取消
     else if (providers) {
@@ -2703,6 +2781,12 @@ async function send(e) {
   S.inflight.delete(key);
   if (failed) {
     dropPending(p);
+    if (card && !failed.given) {
+      renderSwitch();
+      if (draftKey() === key) { setErr(failed.message || ''); renderNext() }
+      return;
+    }
+    if (card) nextDrafts.delete(card.key);
     if (!failed.given && pics.length) {
       const d = S.drafts.get(key) || {};
       d.pics = pics.concat(d.pics || []);
@@ -3960,6 +4044,36 @@ function latest(changed = false) {
   button.textContent = S.newer || S.fresh ? tr('有新内容') : tr('回到底部');
 }
 $('msgs').addEventListener('scroll', latest);
+const historyPane = $('msgs');
+function pageIntent(up) {
+  if (S.newChat || S.flowView || itemsReady !== S.token || S.busy) return;
+  const token = S.token, before = historyPane.scrollTop;
+  const check = () => {
+    const dir = pageDirection(up, historyPane.scrollTop, historyPane.scrollHeight - historyPane.clientHeight, S.older, S.newer);
+    if (dir && !pageFailures.has(token + dir)) more(dir);
+    return dir;
+  };
+  // PageUp 等单次输入可能直接跨过阈值。仅在这次输入后的首帧补看一次。
+  if (!check()) requestAnimationFrame(() => {
+    if (token === S.token && !S.busy && (up ? historyPane.scrollTop < before : historyPane.scrollTop > before)) check();
+  });
+}
+historyPane.addEventListener('wheel', e => {
+  if (!e.ctrlKey && e.deltaY && !e.defaultPrevented) pageIntent(e.deltaY < 0);
+}, { passive: true });
+let touchY;
+historyPane.addEventListener('touchstart', e => { touchY = e.touches[0].clientY }, { passive: true });
+historyPane.addEventListener('touchmove', e => {
+  const y = e.touches[0].clientY;
+  if (y !== touchY && e.touches.length === 1) pageIntent(y > touchY);
+  touchY = y;
+}, { passive: true });
+document.addEventListener('keydown', e => {
+  if (e.defaultPrevented || e.altKey || e.metaKey || e.ctrlKey || e.target.closest('input,textarea,select,button,[contenteditable]')) return;
+  if (e.target !== document.body && !historyPane.contains(e.target)) return;
+  if (['ArrowUp','PageUp','Home','ArrowDown','PageDown','End',' '].includes(e.key))
+    pageIntent(['ArrowUp','PageUp','Home'].includes(e.key) || e.key === ' ' && e.shiftKey);
+});
 new ResizeObserver(latest).observe($('msgs'));
 $('latest').onclick = () => {
   if (S.newer) return open(S.cur, null, S.fromFlow);

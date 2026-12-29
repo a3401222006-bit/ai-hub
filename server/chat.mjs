@@ -5,7 +5,7 @@ import {Compares} from './compare.mjs'
 import {Schedules} from './schedule.mjs'
 import {Reviews,lastAnswer} from './review.mjs'
 import {mask} from './mask.mjs'
-import {busy,missing,ours} from './both.mjs'
+import {busy,missing,ours,desktopTail} from './both.mjs'
 import {Settings,roleOf,roleName,roleNames,needsRead,effectiveRole} from './settings.mjs'
 import {card,repair,undoneText,rolePrefix,roleOff,roleKey,sinceFor} from './card.mjs'
 import {validate,route,rules,relay} from './group.mjs'
@@ -409,7 +409,7 @@ export class Chat{
         if(run.o.relay?.hidden)run.o.relay.extra=[run.o.relay.extra,mask(b.text||'[图片]')].filter(Boolean).join('\n')
         run.o.text+='\n'+b.text
         if(run.o.grp)this.db.prepare('UPDATE runs SET text=?,relay=? WHERE id=?').run(mask(run.o.text||'[图片]'),JSON.stringify(run.o.relay),run.id) // 当场记下，中途停了或退出也不丢
-        run.live.push({kind:'user',text:b.text||'[图片]'})
+        run.live.push({kind:'user',steered:true,text:b.text||'[图片]'})
         run.block=null
         this.push(run)
         return [202,{runId:run.id,steered:true}]
@@ -596,7 +596,10 @@ export class Chat{
       const intro=key===(had||null)?'':key?rolePrefix(name,off+instructions):roleOff()
       const undone=o.nativeId||o.card?undoneText(this.db,o.threadId,o.provider):''
       if(undone)run.told='undone:'+o.threadId+':'+o.provider
-      run.handle=await runner.run({...o,text:intro+(o.card??'')+undone+(o.decisions??'')+(o.scheduleIntro??'')+o.text,readOnly,live,onProc,onNative:id=>{o.fresh(id);if(!saved)save()},
+      if(o.provider==='claude'&&o.nativePath){
+        try{run.tail={offset:fs.statSync(o.nativePath).size}}catch{}
+      }
+      run.handle=await runner.run({...o,text:intro+(o.card??'')+undone+(o.decisions??'')+(o.scheduleIntro??'')+o.text,readOnly,live,onProc,onNative:id=>{if(o.provider==='claude')run.sessionId=id;o.fresh(id);if(!saved)save()},
         ...this.canSuggest(o)&&{suggest:true,onSuggest:t=>this.suggested(o.threadId,run.id,t)}})
       tx(this.db,()=>{
         this.remember(run)
@@ -735,7 +738,29 @@ export class Chat{
     } // 答完存快照时 halt 只记一笔，不改状态
     return [200,{}]
   }
-  shape(run){return {provider:run.o.provider,role:run.o.role,runId:run.id,startedAt:run.startedAt,status:run.status,model:run.o.model,effort:run.o.effort,pick:run.o.pick,auto:!!run.o.auto,...run.quietAt&&{quietAt:run.quietAt},...(run.o.decisions&&{decisions:run.o.decisions}),live:this.shown(run),relay:run.o.relay,queued:run.queue.filter(q=>!q.relay?.hidden).map(q=>({id:q.id,text:q.text||'[图片]',editable:!q.reviewId&&!run.o.reviewId}))}}
+  async checkDesktop(file){
+    for(const run of this.active.values()){
+      const o=run.o
+      if(o.provider!=='claude'||run.elsewhere||run.handle?.desktop||run.status==='finishing')continue
+      const session=run.sessionId??o.nativeId
+      if(!session||path.basename(file)!==session+'.jsonl')continue
+      const tail=run.tail??={offset:0}
+      if(tail.reading){tail.again=true;continue}
+      tail.reading=true
+      try{
+        do{
+          tail.again=false
+          if(await desktopTail(o.nativePath||file,tail,run.startedAt)){
+            if(this.active.get(run.threadId)!==run||run.status==='finishing')break
+            run.elsewhere=true
+            this.pushNow(run)
+            break
+          }
+        }while(tail.again&&this.active.get(run.threadId)===run)
+      }catch{}finally{tail.reading=false}
+    }
+  }
+  shape(run){return {...run.elsewhere&&{elsewhere:true},provider:run.o.provider,role:run.o.role,runId:run.id,startedAt:run.startedAt,status:run.status,model:run.o.model,effort:run.o.effort,pick:run.o.pick,auto:!!run.o.auto,...run.quietAt&&{quietAt:run.quietAt},...(run.o.decisions&&{decisions:run.o.decisions}),live:this.shown(run),relay:run.o.relay,queued:run.queue.filter(q=>!q.relay?.hidden).map(q=>({id:q.id,text:q.text||'[图片]',editable:!q.reviewId&&!run.o.reviewId}))}}
   // 记下客户端手里有的是什么（遮盖后的字），之后的 delta 才接得上
   mark(run){const b=run.block,l=run.live;run.sent=b&&l[l.length-1]===b?{i:l.length-1,m:mask(b.text.slice(0,this.safe(run,b.text)))}:null}
   shown(run){

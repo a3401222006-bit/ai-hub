@@ -40,7 +40,7 @@ export async function start({
   }else server.listen(port,'127.0.0.1')
   try{await once(server,'listening')}catch(e){gate?.close();app.stop();await remotes?.close();await chat.close();db.close();lock.close();throw e}
   const stopImport=keep(()=>new Worker(new URL('./importer.mjs',import.meta.url),{workerData:{home,sourceHome}}),{
-    onMessage:app.update,
+    onMessage:data=>data.claudeFile?chat.checkDesktop(data.claudeFile):app.update(data),
     onLost:again=>app.update({scanning:false,filesDone:0,filesTotal:0,stuck:again?'retry':'stopped'})
   })
   const stopBackup=schedule(home,backupDelayMs,backupIntervalMs)

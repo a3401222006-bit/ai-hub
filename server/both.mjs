@@ -114,3 +114,35 @@ export async function busy(file){
   }catch{}
   return false
 }
+
+// 只推进到完整行，下一次从半行开头接着读。
+export async function desktopTail(file, cursor, since) {
+  const fd = await open(file, 'r')
+  try {
+    const {size} = await fd.stat()
+    if (size < cursor.offset) cursor.offset = 0
+    const chunk = Buffer.alloc(65536)
+    let pos = cursor.offset, parts = []
+    while (pos < size) {
+      const {bytesRead} = await fd.read(chunk, 0, Math.min(chunk.length, size-pos), pos)
+      if (!bytesRead) break
+      let start = 0
+      for (let i=0; i<bytesRead; i++) {
+        if (chunk[i] !== 10) continue
+        cursor.offset = pos+i+1
+        parts.push(chunk.subarray(start,i))
+        const line = Buffer.concat(parts).toString()
+        parts = []
+        start = i+1
+        if (!line.includes('claude-desktop')) continue
+        let row
+        try { row = JSON.parse(line) } catch { continue }
+        if (!row.isSidechain && ['user','assistant'].includes(row.type) &&
+            row.entrypoint === 'claude-desktop' && when(row) > since) return true
+      }
+      parts.push(Buffer.from(chunk.subarray(start,bytesRead)))
+      pos += bytesRead
+    }
+    return false
+  } finally { await fd.close() }
+}
