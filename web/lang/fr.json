@@ -2327,5 +2327,10 @@
  "，昨天到这个时候是 {0}": ", {0} hier à la même heure",
  "，前一年同期是 {0}": ", {0} à la même période l'année précédente",
  "，再往前 {1} 天是 {0}": ", {0} les {1} jours précédents",
- "{0} 才开始有记录": "Enregistré à partir du {0}"
+ "{0} 才开始有记录": "Enregistré à partir du {0}",
+ "少": "Moins",
+ "多": "Plus",
+ "最近 7 天 {0}": "7 derniers jours : {0}",
+ "现在": "Maintenant",
+ "平均每天 {0}": "Moy. {0}/jour"
 }

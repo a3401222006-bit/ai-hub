@@ -1,9 +1,10 @@
 import { t, lang, ts, sep, tn } from './i18n.js';
 import { BUILTINS } from './roster.js';
 const emptyDay = { new: 0, out: 0, cache: 0, replies: 0 };
-import { compact, modelName, ticks, linePath, midnights, spanName, axisLabels } from './usage-fmt.js';
+import { compact, modelName, linePath, midnights, spanName, monthSums } from './usage-fmt.js';
 import { reading, when, meterOf, meterCard } from './quota.js';
 import { face } from './faces.js';
+import { drawPlot } from './usage-plot.js';
 
 export function usagePage({ $, el, api, NAME, PROVIDERS, shown = () => PROVIDERS, readLocal, storeLocal, enter }) {
   const root = $('usage'), head = el('div', 'page-top'), back = el('button', 'mob-back', t('会话'));
@@ -12,8 +13,8 @@ export function usagePage({ $, el, api, NAME, PROVIDERS, shown = () => PROVIDERS
   const title = el('h1', '', t('用量统计')); title.tabIndex = -1;
   status.setAttribute('role', 'status');
   head.append(back, title, status);
-  const summary = el('p'), tools = el('div', 'u-row'), legend = el('div', 'u-row');
-  const plot = el('div', 'u-plot'), axis = el('div', 'u-axis'), bars = el('div', 'u-bars');
+  const summary = el('p'), tools = el('div', 'u-row'), legend = el('div', 'u-legend');
+  const plot = el('div', 'u-plot'), note = el('div', 'u-plot-note'), bars = el('div', 'u-bars'), foot = el('div', 'u-month-sums');
   const detail = el('div', 'u-detail'), scale = el('div', 'u-scale'), ranks = el('div', 'u-ranks');
   const toggle = el('button', '', t('看表格')), table = el('div', 'u-table');
   let data, timer, request = 0, quotaRequest = 0, last = 0, index, previous = '', loadedUrl;
@@ -34,6 +35,7 @@ export function usagePage({ $, el, api, NAME, PROVIDERS, shown = () => PROVIDERS
   const who = select(t('谁发起的'), 'usage-who', [['all', t('全部')], ['me', t('我聊的')], ['ai', t('AI 自己跑的')]], () => refresh(true));
   const metric = select(t('指标'), 'usage-metric', [['tokens', t('读写量')], ['replies', t('步数')]], paint);
   const value = r => metric.value === 'tokens' ? r.new + r.out : r.replies;
+  const percent = n => n && n < 1 ? '<1%' : Math.round(n) + '%';
   const number = n => {
     const span = el('span', '', compact(n));
     span.title = n.toLocaleString(lang);
@@ -41,27 +43,30 @@ export function usagePage({ $, el, api, NAME, PROVIDERS, shown = () => PROVIDERS
   };
   filters.append(days, year, who);
   const heading = el('h2', '', t('每天'));
-  tools.append(heading, metric);
+  tools.append(heading, metric, legend);
   let visible = shown();
   function drawLegend() {
+    const all = data.days.reduce((sum, d) => sum + visible.reduce((n, p) => n + value(d[p] || emptyDay), 0), 0);
     legend.replaceChildren();
     for (const p of visible) {
+      const n = data.days.reduce((sum, d) => sum + value(d[p] || emptyDay), 0);
+      if (!n) continue;
       const name = el('span', 'p-' + p);
-      name.append(el('i', 'dot'), NAME[p]); legend.append(name);
+      name.append(el('i', 'dot'), NAME[p] + ' ' + percent(n / all * 100)); legend.append(name);
     }
   }
   bars.tabIndex = 0;
   bars.setAttribute('role', 'group');
   bars.setAttribute('aria-label', t('用左右键看每一栏的数字'));
   detail.setAttribute('aria-live', 'polite');
-  plot.append(axis, bars);
+  plot.append(bars);
   toggle.setAttribute('aria-expanded', 'false');
   toggle.onclick = () => {
     const open = table.classList.toggle('expanded');
     toggle.textContent = open ? t('收起表格') : t('看表格');
     toggle.setAttribute('aria-expanded', String(open));
   };
-  root.append(head, el('h2', '', t('额度')), cards, filters, summary, tools, legend, plot, scale, detail,
+  root.append(head, el('h2', '', t('额度')), cards, filters, summary, tools, note, plot, scale, foot, detail,
     el('h2', '', t('花在哪了')), ranks, el('p', 'u-note', t('token 是 AI 数字数的单位。新读：第一次看到的内容。写出：AI 写的字和它的思考。重看前文：AI 每走一步都要把前面的对话再看一遍，所以数字特别大；它单价便宜得多，图里没算进去。一步：AI 想一次或动一次手。这些都不是订阅额度，还剩多少看上面。')), toggle, table);
 
   let quotaSignature = '';
@@ -134,13 +139,13 @@ export function usagePage({ $, el, api, NAME, PROVIDERS, shown = () => PROVIDERS
     }
     return box;
   }
-  const endOf = i => data.days[i + 1]?.at ?? (data.unit === 'hour' ? data.days[i].at + 3600000 : data.unit === 'month' ? +new Date(data.year + 1, 0) : Date.now());
+  const endOf = i => data.days[i + 1]?.at ?? (data.unit === 'hour' ? data.days[i].at + 3600000 : Date.now());
   function inspect(i) {
     if (!data) return;
     index = Math.max(0, Math.min(i, data.days.length - 1));
     const day = data.days[index];
-    bars.querySelector('.active')?.classList.remove('active');
-    bars.children[index].classList.add('active');
+    for (const c of bars.querySelectorAll('.active')) c.classList.remove('active');
+    for (const c of bars.querySelectorAll('[data-i="' + index + '"]')) c.classList.add('active');
     detail.replaceChildren(el('b', '', spanName(data.unit, day.at, endOf(index))));
     const work = d => PROVIDERS.reduce((sum, p) => sum + (d[p] ? d[p].new + d[p].out : 0), 0), all = work(day);
     const others = data.days.filter(d => d !== day && work(d)), usual = others.reduce((sum, d) => sum + work(d), 0) / others.length;
@@ -150,7 +155,7 @@ export function usagePage({ $, el, api, NAME, PROVIDERS, shown = () => PROVIDERS
     if (!used.length) detail.append(el('span', '', t('没有用 AI')));
     for (const p of used) {
       const r = day[p], share = (r.new + r.out) / (all || 1) * 100, line = el('div', 'p-' + p);
-      line.append(el('i', 'dot'), ...tn('{0} 占 {1}：新读 {2}，写出 {3}，重看前文 {4}，走了 {5} 步', NAME[p], share && share < 1 ? '<1%' : Math.round(share) + '%', number(r.new), number(r.out), number(r.cache), number(r.replies)));
+      line.append(el('i', 'dot'), ...tn('{0} 占 {1}：新读 {2}，写出 {3}，重看前文 {4}，走了 {5} 步', NAME[p], percent(share), number(r.new), number(r.out), number(r.cache), number(r.replies)));
       detail.append(line);
     }
   }
@@ -161,8 +166,9 @@ export function usagePage({ $, el, api, NAME, PROVIDERS, shown = () => PROVIDERS
   };
   bars.onpointermove = bars.onpointerdown = e => {
     if (!data) return;
-    const rect = bars.getBoundingClientRect();
-    const i = Math.floor((e.clientX - rect.left) * data.days.length / rect.width);
+    const hit = document.elementFromPoint(e.clientX, e.clientY)?.closest('[data-i]'); // 手指划动时事件一直发给起点那一格，所以按位置找
+    if (!hit || !bars.contains(hit)) return;
+    const i = Number(hit.dataset.i);
     if (i !== index) inspect(i);
   };
   function paint() {
@@ -170,50 +176,26 @@ export function usagePage({ $, el, api, NAME, PROVIDERS, shown = () => PROVIDERS
     visible = PROVIDERS.filter(p => shown().includes(p) || data.days.some(d => Object.values(d[p] || {}).some(Number)));
     drawLegend();
     const { totals, prev, unit } = data, n = data.range; // 按这份数据自己的时间段说，不看下拉框
-    const span = unit === 'hour' ? t('今天') : unit === 'month' ? yearName(data.year) : t('这 {0} 天', n);
+    const span = unit === 'hour' ? t('今天') : unit === 'year' ? yearName(data.year) : t('这 {0} 天', n);
     summary.replaceChildren(...tn('{0} AI 读写了 {1} token，走了 {2} 步', span, number(totals.new + totals.out), number(totals.replies)));
     if (prev?.replies) {
       const before = number(prev.new + prev.out);
-      summary.append(...unit === 'hour' ? tn('，昨天到这个时候是 {0}', before) : unit === 'month' ? tn('，前一年同期是 {0}', before) : tn('，再往前 {1} 天是 {0}', before, n));
+      summary.append(...unit === 'hour' ? tn('，昨天到这个时候是 {0}', before) : unit === 'year' ? tn('，前一年同期是 {0}', before) : tn('，再往前 {1} 天是 {0}', before, n));
     }
     summary.append(sep.stop);
-    if (data.first > data.days[0].at && ['week', 'month'].includes(unit)) summary.append(' ', el('small', '', t('{0} 才开始有记录', new Date(data.first).toLocaleDateString(lang, { month: 'long', day: 'numeric' }))));
+    if (data.first > data.days[0].at && ['week', 'year'].includes(unit)) summary.append(' ', el('small', '', t('{0} 才开始有记录', new Date(data.first).toLocaleDateString(lang, { month: 'long', day: 'numeric' }))));
     year.replaceChildren(...data.years.map(y => new Option(yearName(y), y)));
-    if (unit === 'month') year.value = data.year;
-    heading.textContent = { hour: t('每小时'), day: t('每天'), week: t('每周'), month: t('每月') }[unit];
-    const sums = data.days.map(d => visible.reduce((sum, p) => sum + value(d[p] || emptyDay), 0));
-    const grid = ticks(Math.max(...sums)), limit = grid.at(-1);
-    axis.replaceChildren(...grid.map(number));
-    while (bars.childElementCount > sums.length) bars.lastChild.remove();
-    const dates = [], names = axisLabels(unit, data.days.map(d => d.at)), few = sums.length <= 13, rows = [], header = el('tr');
-    for (const title of [heading.textContent, t('哪家'), t('新读'), t('写出'), t('重看前文'), t('步数')]) header.append(el('th', '', title));
+    if (unit === 'year') year.value = data.year;
+    heading.textContent = { hour: t('每小时'), day: t('每天'), week: t('每周'), year: t('每天') }[unit];
+    const sums = drawPlot({ el, bars, scale, note, foot, data, visible, value, NAME });
+    const rows = [], header = el('tr');
+    for (const title of [unit === 'year' ? t('每月') : heading.textContent, t('哪家'), t('新读'), t('写出'), t('重看前文'), t('步数')]) header.append(el('th', '', title));
     rows.push(header);
-    data.days.forEach((d, i) => {
-      let bar = bars.children[i];
-      if (!bar) {
-        bar = el('div');
-        bars.append(bar);
-      }
-      if (bar.dataset.providers !== visible.join()) {
-        bar.dataset.providers = visible.join();
-        bar.replaceChildren(...visible.map(p => el('i', 'p-' + p)), el('span'));
-      }
-      bar.lastChild.textContent = few && sums[i] ? compact(sums[i]) : '';
-      const gap = Math.max(0, visible.filter(p => value(d[p] || emptyDay)).length - 1) * 2;
-      for (const [j, p] of visible.entries()) {
-        const r = d[p] || emptyDay, part = bar.children[j], share = value(r) / (sums[i] || 1);
-        part.style.height = 'calc(' + value(r) / limit * 100 + '% - ' + gap * share + 'px)';
-        part.style.marginTop = value(r) && visible.slice(j + 1).some(k => value(d[k] || emptyDay)) ? '2px' : '0';
-        const row = el('tr');
-        for (const v of [spanName(unit, d.at, endOf(i)), NAME[p], r.new, r.out, r.cache, r.replies]) row.append(el('td', '', v.toLocaleString(lang)));
-        rows.push(row);
-      }
-      if (names[i]) {
-        const label = el('span', '', names[i]);
-        label.style.left = (i + .5) / sums.length * 100 + '%'; dates.push(label);
-      }
-    });
-    scale.replaceChildren(...dates);
+    const line = (name, p, r) => { const row = el('tr'); for (const v of [name, NAME[p], r.new, r.out, r.cache, r.replies]) row.append(el('td', '', v.toLocaleString(lang))); rows.push(row) };
+    if (unit === 'year') { // 一年按月列，按天列太长
+      const of = (p, k) => monthSums(data.days, data.days.map(d => d[p]?.[k] ?? 0)), all = visible.map(p => ['new', 'out', 'cache', 'replies'].map(k => of(p, k)));
+      for (let m = 0; m < 12; m++) visible.forEach((p, i) => { const [a, b, c, d] = all[i].map(list => list[m]); line(spanName('month', a.at), p, { new: a.sum, out: b.sum, cache: c.sum, replies: d.sum }) });
+    } else data.days.forEach((d, i) => { for (const p of visible) line(spanName(unit, d.at, endOf(i)), p, d[p] || emptyDay) });
     inspect(index ?? Math.max(sums.findLastIndex(Boolean), 0));
     ranks.replaceChildren(rank(t('项目'), data.projects), rank(t('模型'), data.models));
     const gridTable = el('table'); gridTable.append(...rows); table.replaceChildren(gridTable);

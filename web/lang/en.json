@@ -2319,5 +2319,10 @@
  "，昨天到这个时候是 {0}": ", {0} by this time yesterday",
  "，前一年同期是 {0}": ", {0} same time the year before",
  "，再往前 {1} 天是 {0}": ", {0} in the {1} days before",
- "{0} 才开始有记录": "Records start {0}"
+ "{0} 才开始有记录": "Records start {0}",
+ "少": "Less",
+ "多": "More",
+ "最近 7 天 {0}": "Last 7 days: {0}",
+ "现在": "Now",
+ "平均每天 {0}": "Avg {0}/day"
 }

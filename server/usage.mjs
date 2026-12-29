@@ -115,7 +115,7 @@ export function backfill(db,chunks,budget=1500){
 
 const empty=()=>({new:0,cache:0,out:0,replies:0})
 const pools=()=>({claude:empty(),codex:empty(),antigravity:empty()})
-export const UNIT={1:'hour',7:'day',30:'day',90:'week',365:'month'}
+export const UNIT={1:'hour',7:'day',30:'day',90:'week',365:'year'}
 function add(a,input,cache,out){
   a.new+=input
   a.cache+=cache
@@ -130,7 +130,7 @@ export function summarize(db,days,who,now=Date.now(),year){
   const today=new Date(now),unit=UNIT[days],thisYear=today.getFullYear()
   const midnight=i=>+new Date(thisYear,today.getMonth(),today.getDate()+i)
   year??=thisYear
-  const [since,start,end]=unit==='month'?[year-1,year,year+1].map(y=>+new Date(y,0)):[midnight(1-2*days),midnight(1-days),midnight(1)]
+  const [since,start,end]=unit==='year'?[year-1,year,year+1].map(y=>+new Date(y,0)):[midnight(1-2*days),midnight(1-days),midnight(1)]
   // 还没过完的一段只和上一段走到同样位置时比，不拿半天比一整天
   const until=now<end?Math.min(start,since+now-start):start
   // 每一栏从哪一刻开始。都从零点往后排，不能从第一条记录的时刻排，否则和按天归好的数对不上
@@ -138,7 +138,7 @@ export function summarize(db,days,who,now=Date.now(),year){
   for(let i=0,at=start;at<end;){
     starts.push(at)
     i++
-    at=unit==='hour'?start+i*3600000:unit==='month'?+new Date(year,i):midnight(1-days+(unit==='week'?i*7-1:i)) // 90 天 = 6 天 + 12 周，最后一周正好到今天
+    at=unit==='hour'?start+i*3600000:unit==='year'?+new Date(year,0,1+i):midnight(1-days+(unit==='week'?i*7-1:i)) // 90 天 = 6 天 + 12 周，最后一周正好到今天
   }
   const result=starts.map(at=>({day:date(new Date(at)),at,...pools()}))
   const natives=db.prepare(`SELECT v.id,v.provider,v.origin,v.cwd,v.parent_native_id parent,v.native_id,

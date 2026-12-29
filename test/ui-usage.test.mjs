@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import {compact,modelName,ticks,linePath,midnights,dayName,spanName,axisLabels} from '../web/usage-fmt.js'
+import {compact,modelName,linePath,midnights,dayName,spanName,axisLabels,heatLevels,monthSums} from '../web/usage-fmt.js'
 
 test('小数字留全，大数字用万和亿',()=>{
   assert.equal(compact(1234),'1,234')
@@ -15,12 +15,9 @@ test('模型名和审批',()=>{
   assert.equal(modelName('codex-auto-review'),'自动审批')
   assert.ok(modelName(null))
 })
-test('刻度等距，空图也能画',()=>{
-  for(const n of [0,1,17,299,34500000]){
-    const grid=ticks(n)
-    assert.ok(grid.at(-1)>=n&&grid[1]>0)
-    grid.forEach((v,i)=>assert.equal(v,i*grid[1]))
-  }
+test('一年图分四档深浅，特别多的一天不把别的压暗，全空也能画',()=>{
+  assert.deepEqual(heatLevels([0,1,2,3,4,5,6,7,8,9,9999]),[0,1,1,2,2,2,3,3,3,4,4])
+  assert.deepEqual(heatLevels([0,0]),[0,0])
 })
 test('每段额度各起一笔',()=>{
   const point=(at,usedPct)=>({at,usedPct})
@@ -44,7 +41,9 @@ test('各时间段的栏名和横轴：小时、天、周、月，最后一栏�
   assert.equal(spanName('month',+new Date(2026,11),+new Date(2027,0)),'2026年12月')
   assert.equal(spanName('hour',day(0),day(0)+3600000),'00:00 – 01:00')
   const month=axisLabels('day',Array.from({length:30},(_,i)=>day(i)))
-  assert.equal(month.filter(Boolean).length,6)
+  assert.equal(month.filter(Boolean).length,5)
   assert.ok(month.at(-1))
-  assert.equal(axisLabels('month',Array.from({length:12},(_,i)=>+new Date(2026,i))).join(),'1月,2月,3月,4月,5月,6月,7月,8月,9月,10月,11月,12月')
+  const year=Array.from({length:365},(_,i)=>({at:+new Date(2026,0,1+i)}))
+  const sums=monthSums(year,year.map(()=>1)).map(m=>m.sum)
+  assert.deepEqual(sums,[31,28,31,30,31,30,31,31,30,31,30,31])
 })

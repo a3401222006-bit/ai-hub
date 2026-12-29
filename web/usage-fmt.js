@@ -11,10 +11,15 @@ export function modelName(name) {
   return name.replace(/^gpt-/i, 'GPT-').replace(/^(claude|gemini|codex)\b/i, s => s[0].toUpperCase() + s.slice(1))
     .replace(/-(\d)-(\d)(?!\d)/, '-$1.$2').replace(/-([a-z0-9])/gi, (part, c, i, text) => i === 3 && text.startsWith('GPT-') ? part : ' ' + c.toUpperCase());
 }
-export function ticks(max) {
-  const base = 10 ** Math.floor(Math.log10(Math.max(1, max / 4)));
-  const step = [1, 1.5, 2, 2.5, 3, 4, 5, 10].map(n => Math.ceil(base * n)).find(n => n * 4 >= max);
-  return Array.from({ length: 5 }, (_, i) => i * step);
+// 一年图每天一格的深浅：没用是 0，用过的按多少排队分成四档，个别特别多的日子不会把别的都压暗
+export function heatLevels(sums) {
+  const used = sums.filter(Boolean).sort((a, b) => a - b), marks = [.25, .5, .8].map(q => used[Math.floor(q * used.length)]);
+  return sums.map(n => n ? 1 + marks.filter(m => n >= m).length : 0);
+}
+export function monthSums(days, sums) {
+  const months = Array.from({ length: 12 }, (_, i) => ({ at: +new Date(new Date(days[0].at).getFullYear(), i), sum: 0 }));
+  days.forEach((d, i) => { months[new Date(d.at).getMonth()].sum += sums[i] });
+  return months;
 }
 export function linePath(segments, start, end) {
   const at = p => (300 * (p.at - start) / (end - start)).toFixed(2) + ' ' + (100 - p.usedPct);
@@ -40,8 +45,8 @@ export function spanName(unit, at, end) {
 }
 // 横轴上的短名；整段太密时隔几栏写一个，最后一栏一定对得上
 export function axisLabels(unit, starts) {
-  const step = unit === 'hour' ? 3 : unit === 'month' || starts.length <= 7 ? 1 : unit === 'week' ? 2 : 5;
-  const form = unit === 'month' ? { month: 'short' } : starts.length <= 7 ? { month: 'numeric', day: 'numeric', weekday: 'short' } : { month: 'numeric', day: 'numeric' };
+  const step = unit === 'hour' || unit === 'week' ? 3 : starts.length <= 7 ? 1 : 7;
+  const form = starts.length <= 7 ? { month: 'numeric', day: 'numeric', weekday: 'short' } : { month: 'numeric', day: 'numeric' };
   return starts.map((at, i) => {
     if (unit === 'hour' ? i % step : (starts.length - 1 - i) % step) return '';
     const d = new Date(at);

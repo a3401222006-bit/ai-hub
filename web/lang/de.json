@@ -2289,5 +2289,10 @@
  "，昨天到这个时候是 {0}": ", gestern bis jetzt {0}",
  "，前一年同期是 {0}": ", im Vorjahr zur gleichen Zeit {0}",
  "，再往前 {1} 天是 {0}": ", in den {1} Tagen davor {0}",
- "{0} 才开始有记录": "Erst ab {0} aufgezeichnet"
+ "{0} 才开始有记录": "Erst ab {0} aufgezeichnet",
+ "少": "Weniger",
+ "多": "Mehr",
+ "最近 7 天 {0}": "Letzte 7 Tage: {0}",
+ "现在": "Jetzt",
+ "平均每天 {0}": "Ø {0}/Tag"
 }

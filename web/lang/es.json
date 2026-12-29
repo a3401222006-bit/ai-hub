@@ -2333,5 +2333,10 @@
  "，昨天到这个时候是 {0}": ", ayer a esta hora eran {0}",
  "，前一年同期是 {0}": ", el año anterior por estas fechas eran {0}",
  "，再往前 {1} 天是 {0}": ", en los {1} días anteriores eran {0}",
- "{0} 才开始有记录": "Registros solo desde el {0}"
+ "{0} 才开始有记录": "Registros solo desde el {0}",
+ "少": "Menos",
+ "多": "Más",
+ "最近 7 天 {0}": "Últimos 7 días: {0}",
+ "现在": "Ahora",
+ "平均每天 {0}": "Prom. {0}/día"
 }

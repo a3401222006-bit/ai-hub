@@ -120,10 +120,10 @@ test('本机零点两边分属今天和昨天，每一段按自己的栏分，�
   assert.deepEqual([week.unit,week.days.length,week.days.at(-1).day,week.days.at(-1).claude.out],['week',13,'2026-11-03',14])
   assert.equal(outs(30).days.length,30)
   const y=outs(365)
-  assert.deepEqual([y.unit,y.days.length,y.year,y.years,y.days[0].claude.out,y.days[10].claude.out],['month',12,2026,[2026,2025,2024],1,14])
+  assert.deepEqual([y.unit,y.days.length,y.year,y.years,y.days[0].claude.out,y.days.filter(d=>d.day.startsWith('2026-11')).reduce((n,d)=>n+d.claude.out,0)],['year',365,2026,[2026,2025,2024],1,14])
   assert.equal(y.prev.out,9)
   assert.equal(outs(365,2025).prev,null) // 2024 年只有尾巴，不拿来比
-  assert.equal(outs(365,2025).days[2].claude.out,9) // 记录不在零点也要落进栏里
+  assert.equal(outs(365,2025).days.find(d=>d.day==='2025-03-03').claude.out,9) // 记录不在零点也要落进栏里
 })
 
 test('额度跨重置和长空档断开，同一池最多两百点并保留峰值',t=>{
