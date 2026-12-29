@@ -651,7 +651,7 @@ nextAt 四种规则（跨月、跨年、周几、夏令时两头；用注入的�
 给会话开一个独立的 git 工作树，用完清掉，清理已全部合进主线的旧分支。不做分配、排队、合并、强删、自动清理。以后可能整块换成别人的后端，所以 **git 写操作只许出现在 `server/worktrees.mjs`**，`server/lanes.mjs` 保持只读。
 
 ### 登记
-- `<数据目录>/worktrees.json`：`{version:1,trees:[{path,root,branch,createdAt,byApp,goneAt?}]（不是总管建的，清掉时才登记，byApp:false，只用来指回原项目）,removed:[{id,root,branch,head,at}],checking:{from,to}|null}`。先写临时文件再改名；读不懂就当空的，但不覆盖原文件（改名留底）。**不动数据库，数据格式仍是 12**。存在与否、干不干净一律现问 git，登记只用来认「谁建的、原项目在哪、清掉了什么」。
+- `<数据目录>/worktrees.json`：`{version:1,trees:[{path,root,branch,createdAt,byApp,goneAt?}]（不是总管建的，清掉时才登记，byApp:false，只用来指回原项目）,removed:[{id,root,branch,head,at}],checking:[{from,to}]}`。先写临时文件再改名；读不懂就当空的，但不覆盖原文件（改名留底）。**不动数据库，数据格式仍是 12**。存在与否、干不干净一律现问 git，登记只用来认「谁建的、原项目在哪、清掉了什么」。
 - `treeOf(cwd)`：cwd 在某个登记过的 path 里（含子文件夹，Windows 不分大小写）→ `{path,root,branch,home,gone}`。home = root + 相对的子文件夹，子文件夹不在就是 root；gone = path 现在不存在。
 - 导入线程是另一个线程，也要认（按文件修改时间缓存）：会话的 `project` 用 `basename(root)`，不用工作树的文件夹名。
 
@@ -662,21 +662,21 @@ nextAt 四种规则（跨月、跨年、周几、夏令时两头；用注入的�
 - 返回 `{cwd,path,root,branch,head}`，cwd 是工作树里对应的子文件夹。
 - 会话：`POST /api/chats` 带 `tree:true`。所有参数检查都过了才建；会话没登记成功就收回这个工作树和分支（走和清理一样的检查，只是提交号没变时不要求在主线里；不满足就留着）；登记成功以后再出错就留着。
 
-### 清：`check({root,branch})`、`remove({root,branch,head})`
+### 清：`check({root,branch})`、`remove({root,branch,head,path,caches})`
 主线的认法和线路图同一个函数（origin/HEAD → main → master → 主文件夹的分支）。check 返回 `{branch,path,head,ok,reasons:[{code,message,files?}],caches:[…]}`。**任何一条不满足、git 报错或超时，都是 ok:false**：
 1. `dirty` 没存档的改动或新文件（`--untracked-files=all --ignore-submodules=none`）；`hidden` 索引里有 assume-unchanged 或 skip-worktree 的文件；`busy_git` 合并、变基、拣选、回退、二分做到一半，或有 index.lock。
 2. `unmerged` 分支的提交不全在主线里（`merge-base --is-ancestor`，只认本地主线）。
 3. `running` 有会话在里面：总管 `active` 里的（含同题对比、只读定时任务）、复核中或等着复核的、别的应用里正在答的（用状态台 `board()` 的判断）；`schedule` 有定时任务用这个文件夹。
 4. `main` 主文件夹或主线分支；`locked` 被 `git worktree lock`；`submodule` 有子模块；`link` 缓存文件夹以外有符号链接或目录联接；`missing` 文件夹不见了。
-5. `ignored` 被 git 忽略的文件：名单内的缓存（node_modules、.venv、__pycache__、.pytest_cache、.mypy_cache、.ruff_cache、.next、.nuxt、.turbo、.parcel-cache、.gradle，必须是真文件夹不是链接；Thumbs.db、.DS_Store）可以一起删，列在 caches；其余一律挡住，files 列出前 20 个名字。
-- remove 的顺序：同一仓库排队 → 占住文件夹（新会话、对比、定时任务这时都进不来）→ 放开这个文件夹里会话占着的常驻进程（同撤回）→ check，并且 head 和用户确认时的一样 → 整个文件夹改名再改回来，改不动就是有程序占着（`in_use`），原样不动 → 再 check 一遍 → 先删 caches 里的（缓存里有目录联接时 git 会留下半个文件夹还报成功，`fs.rm` 只断开联接）→ 不带 `--force` 的 `git -c core.longpaths=true worktree remove`（时限 10 分钟，不能半路杀）→ 剩空文件夹就删掉空文件夹 → `git update-ref -d refs/heads/<分支> <head>` → 登记 goneAt 和 removed。
-- 改名前把 from、to 记进 `checking`；启动时发现 from 不在、to 在，就改回来。
+5. `ignored` 被 git 忽略的文件：名单内的缓存（node_modules、.venv、__pycache__、.pytest_cache、.mypy_cache、.ruff_cache、.next、.nuxt、.turbo、.parcel-cache、.gradle，必须是真文件夹不是链接，里面没有存了档的文件和别的 git 仓库；Thumbs.db、.DS_Store）可以一起删，列在 caches；其余一律挡住，files 列出前 20 个名字。
+- remove 的顺序：同一仓库排队 → 占住文件夹（新会话、对比、定时任务这时都进不来）→ 放开这个文件夹里会话占着的常驻进程（同撤回）→ check，并且 head、文件夹、缓存都和用户确认时的一样（多出一样就不删）→ 整个文件夹改成 `<原名>.checking-<uuid>`，改不动就是有程序占着（`in_use`），原样不动 → 在新位置再 check 一遍，不过就改回来 → 登记 goneAt → 用 `fs.rm` 删掉它（有目录联接时 git 会留下半个文件夹还报成功，`fs.rm` 只断开联接）→ `git worktree remove` 去掉登记（文件夹已经不在）→ 登记 removed → `git update-ref --stdin` 一次核对主线和分支都没动过，再删分支。
+- 改名前把 from、to 加进 `checking`（几个仓库可以同时清，各记各的）；启动时发现 from 不在、to 在，就改回来。
 - 只有分支、没有文件夹的，只做 1–4 里适用的几条，再确认没有别的工作树正用着它。
 - 不带 `--force`、不用 `git branch -D/-d`、不用全局 `git worktree prune`、不碰远端。
 - `restore(id)`：`git update-ref refs/heads/<分支> <head> 0000…`（已有同名就报错不盖）。
 
 ### 接口
-- `GET /api/worktrees/probe?cwd=`；`GET /api/worktrees/check?repo=<线路图的仓库 id>&branch=…&branch=…`（最多 50 个）→ `{items:[…]}`；`POST /api/worktrees/clean {repo,items:[{branch,head}]}` → `{results:[{branch,ok,id?,message?}]}`，逐条独立，一条不行不影响别的；`POST /api/worktrees/restore {id}`。仓库只认线路图当前列出的 id，不收任意路径。做完让线路图马上重扫并发 `lanes` 事件。
+- `GET /api/worktrees/probe?cwd=`；`GET /api/worktrees/check?repo=<线路图的仓库 id>&branch=…&branch=…`（最多 50 个）→ `{items:[…]}`；`POST /api/worktrees/clean {repo,items:[{branch,head,path,caches}]}` → `{results:[{branch,ok,id?,message?}]}`，逐条独立，一条不行不影响别的；`POST /api/worktrees/restore {id}`。仓库只认线路图当前列出的 id，不收任意路径。做完让线路图马上重扫并发 `lanes` 事件。
 - `GET /api/lanes` 的 merged 每条加 `{head,at,behind,pick}`：pick = 没有文件夹、behind>0、名字不是 main/master/dev/develop/development/next/staging/stage/test/release/prod/production 或 release/ 开头。每个仓库加 `removed`（30 天内清掉的、现在没有同名分支的，最多 5 条）。工作树的文件夹被用户手动删了时，线路图照常显示别的分支，不能整个仓库消失。
 - 会话列表和详情加 `tree:{branch,root,gone}`（不是工作树就没有）。
 - 清掉以后：接着发话 → 409 `tree_gone`「这个会话单独开的那份已经清掉了，可以在原项目里另开会话接着聊。」；「另开会话」用 home 当文件夹；撤回同样 409。
@@ -687,7 +687,7 @@ nextAt 四种规则（跨月、跨年、周几、夏令时两头；用注入的�
 - 新会话碰到 `folder_busy` 且 probe.ok：报错旁边一个按钮「单独开一份来跑」，点了就把同一句话带 tree:true 发出去。
 - 侧栏会话行和顶栏：「单独一份」小标记，悬停看分支名。
 - 清掉的会话：输入框上方一条「这个会话单独开的那份已经清掉了。」和按钮「在原项目另开会话」（就是现有的另开会话），发送关掉。
-- 线路图：非主线的一条展开后底部有「清理…」。旧分支那行展开时才去 check，每条一个勾（默认按 pick，且 check.ok），说明「只有分支名，没有文件夹」或「会连文件夹 X 一起删」；不能删的没有勾，写原因，有文件夹的给「打开文件夹」（只在本机窗口版有）。底部「清理选中的 N 条」。下面列 removed，每条「恢复分支」。
+- 线路图：非主线的一条展开后底部有「清理…」。旧分支那行展开时才去 check，每条一个勾（默认按 pick，且 check.ok、没有文件夹），说明「只有分支名，没有文件夹」或「会连文件夹 X 一起删」；不能删的没有勾，写原因，有文件夹的给「打开文件夹」（只在本机窗口版有）。底部「清理选中的 N 条」。下面列 removed，每条「恢复分支」。
 - 确认框（`<dialog class="ask">`，默认焦点在取消）：写明分支、要删的文件夹完整路径、会一起删的缓存、「聊天记录会留着，但这几轮不能再撤回。」；按钮「取消」「删掉」。不能删时只写原因和「知道了」。
 - 用词：不出现「工作树」「worktree」「HEAD」「提交」，说「单独开的那份」「存档」「主线」「分支」。
 

@@ -3,6 +3,7 @@ import path from 'node:path'
 import os from 'node:os'
 import {execFile} from 'node:child_process'
 import {promisify} from 'node:util'
+import {isMainThread} from 'node:worker_threads'
 import {randomUUID,randomInt} from 'node:crypto'
 import {HubError,folderKey} from './snapshot.mjs'
 import {mainBranch} from './lanes.mjs'
@@ -13,23 +14,25 @@ const key=p=>process.platform==='win32'?path.resolve(p).toLowerCase():path.resol
 const inside=(p,c)=>!!c&&(key(c)===key(p)||key(c).startsWith(key(p)+path.sep))
 const directory=p=>fs.statSync(p,{throwIfNoEntry:false})?.isDirectory()
 const exists=p=>!!fs.lstatSync(p,{throwIfNoEntry:false})
-const empty=()=>({version:1,trees:[],removed:[],checking:null})
+const empty=()=>({version:1,trees:[],removed:[],checking:[]})
 const cache=new Map()
 function registry(home){
   const file=path.join(home,'worktrees.json')
   const time=fs.statSync(file,{bigint:true,throwIfNoEntry:false})?.mtimeNs
   if(time==null)return empty()
   if(cache.get(file)?.time===time)return cache.get(file).data
-  const text=fs.readFileSync(file,'utf8') // 读不到（别的线程正在换它）就报错，不能当成坏文件挪走
+  let text
+  try{text=fs.readFileSync(file,'utf8')}
+  catch(e){if(cache.has(file))return cache.get(file).data;throw e} // 别的线程正在换它，不能当成坏文件挪走
   try{
     const data=JSON.parse(text)
     if(data.version!==1||!data.trees.every(t=>path.isAbsolute(t.path)&&path.isAbsolute(t.root)&&typeof t.branch==='string'&&typeof t.byApp==='boolean'&&Number.isFinite(t.createdAt))||
       !data.removed.every(r=>path.isAbsolute(r.root)&&typeof r.id==='string'&&typeof r.branch==='string'&&hash(r.head)&&Number.isFinite(r.at))||
-      data.checking!==null&&!(path.isAbsolute(data.checking.from)&&data.checking.to.startsWith(data.checking.from+'.checking-')&&path.dirname(data.checking.to)===path.dirname(data.checking.from)))throw Error()
+      !data.checking.every(c=>path.isAbsolute(c.from)&&c.to.startsWith(c.from+'.checking-')&&path.dirname(c.to)===path.dirname(c.from)))throw Error()
     cache.set(file,{time,data})
     return data
   }catch{
-    fs.renameSync(file,file+'.bad-'+randomUUID())
+    if(isMainThread)fs.renameSync(file,file+'.bad-'+randomUUID()) // 只由写的那个线程挪，免得挪走刚写好的
     return empty()
   }
 }
@@ -48,10 +51,15 @@ const failure=message=>new HubError(409,'tree_error',message)
 const env=()=>({...Object.fromEntries(Object.entries(process.env).filter(([k])=>!/^GIT_/i.test(k))),
   GIT_TERMINAL_PROMPT:'0',GIT_OPTIONAL_LOCKS:'0',GIT_NO_LAZY_FETCH:'1',GIT_NO_REPLACE_OBJECTS:'1'})
 async function git(cwd,...args){
+  const input=args.at(-1)?.input
+  if(input)args.pop()
   const slow=args[0]==='worktree'&&args[1]!=='list' // 半路杀掉会只建或只删一半
   const writes=slow||args[0]==='update-ref'
-  const {stdout,stderr}=await exec('git',['-c','core.longpaths=true','-c','core.hooksPath='+path.join(os.tmpdir(),randomUUID()),'-c','core.fsmonitor=false',...args],
+  const job=exec('git',['-c','core.longpaths=true','-c','core.hooksPath='+path.join(os.tmpdir(),randomUUID()),'-c','core.fsmonitor=false',...args],
     {cwd,env:env(),windowsHide:true,timeout:slow?600000:15000,maxBuffer:32*1024*1024})
+  job.child.stdin.on('error',()=>{})
+  job.child.stdin.end(input)
+  const {stdout,stderr}=await job
   if(stderr&&!writes||stdout.includes('\ufffd'))throw failure('没法确认仓库状态。')
   return stdout
 }
@@ -70,18 +78,17 @@ const reason={
 }
 const caches=new Set('node_modules .venv __pycache__ .pytest_cache .mypy_cache .ruff_cache .next .nuxt .turbo .parcel-cache .gradle'.split(' '))
 const markers=['MERGE_HEAD','rebase-apply','rebase-merge','CHERRY_PICK_HEAD','REVERT_HEAD','BISECT_START','sequencer','index.lock']
-async function files(p,result,block){
-  const [staged,gitDir,changed,others]=await Promise.all([git(p,'ls-files','-v','--stage','-z'),git(p,'rev-parse','--absolute-git-dir'),status(p),
+async function files(p,dir,result,block){
+  const [staged,changed,others]=await Promise.all([git(p,'ls-files','-v','--stage','-z'),status(p),
     git(p,'ls-files','--others','--ignored','--exclude-standard','--directory','-z')])
   const index=lines(staged)
   if(index.some(s=>/^[a-zS]/.test(s)))block('hidden')
   if(index.some(s=>/^..160000 /.test(s)))block('submodule')
-  const dir=gitDir.trimEnd()
   if(markers.some(f=>exists(path.join(dir,f))))block('busy_git')
   const dirty=lines(changed)
   if(dirty.length)block('dirty',dirty.slice(0,20).map(x=>x.slice(3)))
   const ignored=lines(others).map(f=>f.replace(/\/$/,''))
-  const bad=[],links=[],allowed=new Set()
+  const bad=[],links=[],allowed=new Set(),tracked=index.map(s=>s.slice(s.indexOf('\t')+1).toLowerCase()).filter(f=>[...caches].some(c=>f.includes(c+'/')))
   for(const f of ignored){
     const parts=f.split('/')
     let name='',ok=false
@@ -90,25 +97,25 @@ async function files(p,result,block){
       const st=fs.lstatSync(path.join(p,name))
       if(st.isSymbolicLink())break
       if(st.isDirectory()&&caches.has(part)||st.isFile()&&['Thumbs.db','.DS_Store'].includes(part)){
-        allowed.add(name)
-        ok=true
+        if(!tracked.some(t=>t.startsWith(name.toLowerCase()+'/'))){
+          allowed.add(name)
+          ok=true
+        }
         break
       }
     }
     if(!ok)bad.push(f)
   }
-  function walk(d){
-    for(const item of fs.readdirSync(path.join(p,d),{withFileTypes:true})){
+  async function walk(d,cached){
+    for(const item of await fs.promises.readdir(path.join(p,d),{withFileTypes:true})){
       const name=d?d+'/'+item.name:item.name
       if(name==='.git')continue
-      if(item.isSymbolicLink())links.push(name)
-      else if(item.isDirectory()&&!allowed.has(name)){
-        if(item.name==='.git')block('submodule')
-        else walk(name)
-      }
+      if(item.name==='.git')block('submodule')
+      else if(item.isSymbolicLink()){if(!cached)links.push(name)}
+      else if(item.isDirectory())await walk(name,cached||allowed.has(name))
     }
   }
-  walk('')
+  await walk('',false)
   result.caches=[...allowed].sort()
   if(bad.length)block('ignored',bad.slice(0,20))
   if(links.length)block('link',links.slice(0,20))
@@ -122,8 +129,9 @@ export class Worktrees{
     this.rename=rename
     this.queues=new Map()
     this.cleaning=new Set()
-    const c=this.data.checking
-    if(c)try{this.recover(c)}catch(e){console.error('单独开的那份没能改回原名：'+c.to+' '+(e.code??''))} // 不能因为它让总管起不来
+    try{ // 不能因为登记读不了、改不回来就让总管起不来
+      for(const c of this.data.checking)try{this.recover(c)}catch(e){console.error('单独开的那份没能改回原名：'+c.to+' '+(e.code??''))}
+    }catch(e){console.error('单独开的那份没能改回原名：'+(e.code??''))}
   }
   get data(){return registry(this.home)}
   save(change){
@@ -137,10 +145,10 @@ export class Worktrees{
   }
   recover({from,to}){
     if(exists(to)){
-      if(exists(from))throw failure(reason.in_use)
-      fs.renameSync(to,from)
+      if(exists(from))throw failure('没能改回原来的名字，文件都在：'+to)
+      try{fs.renameSync(to,from)}catch{throw failure('没能改回原来的名字，文件都在：'+to)}
     }
-    this.save({checking:null})
+    this.save({checking:this.data.checking.filter(c=>c.to!==to)})
   }
   treeOf(cwd){return treeOf(this.home,cwd)}
   info(cwd){
@@ -174,28 +182,38 @@ export class Worktrees{
     try{return await next}finally{if(this.queues.get(k)===next)this.queues.delete(k)}
   }
 
-  users(p,block){
+  users(p,block,real=folderKey(p)){
     const c=this.chat
     if(!c)return []
-    const rows=c.db.prepare('SELECT thread_id,provider,native_id,cwd FROM natives WHERE cwd IS NOT NULL').all()
-      .filter(n=>inside(p,n.cwd))
+    const seen=new Map()
+    const here=cwd=>{ // 从链接进来的也算；文件夹没了的按写着的路径比
+      if(!seen.has(cwd)){
+        let hit=inside(p,cwd)
+        if(!hit)try{hit=inside(real,folderKey(cwd))}catch{}
+        seen.set(cwd,hit)
+      }
+      return seen.get(cwd)
+    }
+    const rows=c.db.prepare('SELECT thread_id,provider,native_id,cwd FROM natives WHERE cwd IS NOT NULL').all().filter(n=>here(n.cwd))
     const ids=new Set(rows.map(n=>n.thread_id))
-    if([...c.active.values()].some(r=>inside(p,r.o.cwd))||
+    if([...c.active.values()].some(r=>here(r.o.cwd))||
       [...ids].some(id=>c.reviews.jobs.has(id)||c.reviews.waiting.has(id))||
-      board(c.db,c).running.some(r=>ids.has(r.threadId)))block('running')
-    if(c.db.prepare('SELECT cwd FROM schedules').all().some(r=>inside(p,r.cwd)))block('schedule')
+      board(c.db,c).running.some(r=>(r.members??[r.threadId]).some(id=>ids.has(id))))block('running')
+    if(c.db.prepare('SELECT cwd FROM schedules').all().some(r=>here(r.cwd)))block('schedule')
     return rows
   }
-  async check({root,branch}){
+  // at：清理时文件夹已经挪到这里，照样按原来的登记检查
+  async check({root,branch,at}){
     const result={branch,path:null,head:null,ok:false,reasons:[],caches:[]}
     function block(code,files){
       if(!result.reasons.some(r=>r.code===code))result.reasons.push({code,message:reason[code],...files&&{files}})
     }
     try{
       if(typeof branch!=='string'||!branch||branch.includes('\0'))throw Error()
-      const trees=await list(root)
+      const [trees,refs,shared]=await Promise.all([list(root),
+        git(root,'for-each-ref','--format=%(refname)%00%(objectname)%00%(symref)','refs/heads','refs/remotes/origin/HEAD'),
+        git(root,'rev-parse','--path-format=absolute','--git-common-dir')])
       if(key(trees[0].path)!==key(root)||folderKey(root)!==key(root))throw Error()
-      const refs=await git(root,'for-each-ref','--format=%(refname)%00%(objectname)%00%(symref)','refs/heads','refs/remotes/origin/HEAD')
       const heads=new Map()
       let origin
       for(const line of refs.trimEnd().split('\n')){
@@ -210,20 +228,29 @@ export class Worktrees{
       result.head=heads.get(branch)??null
       if(!main||!hash(result.head))block('missing')
       const uses=trees.filter(t=>t.branch===branch)
-      const tree=uses[0],p=result.path=tree?.path??null
+      const tree=uses[0],p=at??tree?.path??null
+      result.path=tree?.path??null
+      result.main=main?ref(main):null
+      result.base=heads.get(main)??null
       if(uses.length>1)block('running')
+      // 变基、二分做到一半时，git 的列表里看不出它正用着哪条分支
+      const common=shared.trimEnd(),linked=path.join(common,'worktrees')
+      for(const d of [common,...exists(linked)?fs.readdirSync(linked).map(x=>path.join(linked,x)):[]])
+        for(const f of ['rebase-merge/head-name','rebase-apply/head-name','BISECT_START']){
+          const file=path.join(d,f)
+          if(exists(file)&&[branch,ref(branch)].includes(fs.readFileSync(file,'utf8').trim()))block('busy_git')
+        }
       if(tree===trees[0]||main===branch)block('main')
       if(tree?.locked)block('locked')
       if(p){
-        this.users(p,block)
+        if(!at&&directory(p))this.users(p,block)
         if(!directory(p)||!exists(path.join(p,'.git')))block('missing')
         else if(folderKey(p)!==key(p))block('link')
         else if(fs.lstatSync(p).isSymbolicLink()||fs.lstatSync(path.join(p,'.git')).isSymbolicLink())block('link')
         else if(tree!==trees[0]){
-          if((await git(p,'symbolic-ref','HEAD')).trim()!==ref(branch)||
-            folderKey((await git(p,'rev-parse','--show-toplevel')).trimEnd())!==folderKey(p)||
-            folderKey((await git(p,'rev-parse','--path-format=absolute','--git-common-dir')).trimEnd())!==folderKey(path.join(root,'.git')))throw Error()
-          await files(p,result,block)
+          const [top,own,dir,name]=(await git(p,'rev-parse','--path-format=absolute','--show-toplevel','--git-common-dir','--absolute-git-dir','--symbolic-full-name','HEAD')).split('\n')
+          if(name!==ref(branch)||folderKey(top)!==folderKey(p)||folderKey(own)!==folderKey(common))throw Error()
+          await files(p,dir,result,block)
         }
       }
       if(result.head&&main)try{await git(root,'merge-base','--is-ancestor',result.head,heads.get(main))}
@@ -233,10 +260,19 @@ export class Worktrees{
     return result
   }
   remove(item){return this.queue(item.root,()=>this.clean(item))}
+  // item 是用户确认过的那份：分支、提交号、文件夹、缓存只要多出一样没确认过的就不删
   // fresh：刚建好、会话没起来，要收回。起点可能本来就不在主线里，提交号没变就不算丢东西
-  async clean({root,branch,head,fresh=false}){
-    if(!hash(head)||typeof branch!=='string'||!branch)throw failure(reason.changed)
-    const tree=(await list(root)).find(t=>t.branch===branch),p=tree?.path??null
+  async clean({root,branch,head,path:p,caches=[],fresh=false}){
+    if(!hash(head)||typeof branch!=='string'||!branch||p!==null&&typeof p!=='string'||!Array.isArray(caches))throw failure(reason.changed)
+    const verify=async at=>{
+      const item=await this.check({root,branch,at})
+      if(item.head!==head||(item.path===null)!==(p===null)||p&&key(item.path)!==key(p))throw failure(reason.changed)
+      const why=item.reasons.filter(r=>!(fresh&&r.code==='unmerged'))
+      if(why.length)throw failure(why.map(r=>r.message).join('\n'))
+      if(item.caches.some(x=>!caches.includes(x)))throw failure(reason.changed)
+      return item
+    }
+    const same=t=>p&&key(t.path)===key(p),entry={id:randomUUID(),root,branch,head,at:Date.now()}
     let unlock,held
     try{
       if(p&&directory(p)){
@@ -247,45 +283,41 @@ export class Worktrees{
         const rows=this.users(p,code=>{throw failure(reason[code])})
         await Promise.allSettled(rows.map(n=>(this.chat.runners[n.provider]??this.chat.byProvider?.get(n.provider))?.release?.({nativeId:n.native_id,cwd:n.cwd})))
       }
-      const verify=async()=>{
-        const item=await this.check({root,branch})
-        const why=item.reasons.filter(r=>!(fresh&&r.code==='unmerged'))
-        if(why.length)throw failure(why.map(r=>r.message).join('\n'))
-        if(item.head!==head||p!==item.path)throw failure(reason.changed)
-        return item
-      }
-      const first=await verify()
+      let last=await verify()
       if(p){
-        const checking={from:p,to:p+'.checking-'+randomUUID()}
-        this.save({checking})
-        try{
-          if(exists(checking.to))throw Error()
-          this.rename(p,checking.to)
-          this.rename(checking.to,p)
-        }catch{
-          this.recover(checking)
+        for(const c of this.data.checking.filter(c=>key(c.from)===key(p)))this.recover(c)
+        // 整个挪到只有这里知道的名字再查一遍：查完到删完之间，别人按原路径写不进来
+        const moved={from:p,to:p+'.checking-'+randomUUID()}
+        this.save({checking:[...this.data.checking,moved]})
+        try{this.rename(p,moved.to)}
+        catch{
+          this.recover(moved)
           throw new HubError(409,'in_use',reason.in_use)
         }
-        this.save({checking:null})
-        const last=await verify()
-        if(last.caches.some(x=>!first.caches.includes(x)))throw failure(reason.changed)
-        this.users(p,code=>{throw failure(reason[code])})
         try{
-          // 缓存里常有目录联接，git 碰到会留下半个文件夹还报成功；node 只断开联接，不碰外面
-          for(const f of last.caches)await fs.promises.rm(path.join(p,f),{recursive:true,force:true,maxRetries:3})
-          await git(root,'worktree','remove',p)
-          if(exists(p))fs.rmdirSync(p)
-        }catch{throw failure('没删干净，分支还在，剩下的文件在：'+p)}
+          last=await verify(moved.to)
+          this.users(p,code=>{throw failure(reason[code])},held)
+        }catch(e){
+          this.recover(moved)
+          throw e
+        }
+        // 先登记再动手，中途断了也认得回原项目
+        const known=this.data.trees.some(same)
+        this.save({trees:[...!known?[{path:p,root,branch,createdAt:entry.at,byApp:false,goneAt:entry.at}]:[],...this.data.trees.map(t=>same(t)?{...t,goneAt:entry.at}:t)]})
+        // 不让 git 删：里面有目录联接时它会留下半个文件夹还报成功；node 只断开联接，不碰外面
+        try{await fs.promises.rm(moved.to,{recursive:true,force:true,maxRetries:3})}
+        catch{throw failure('没删干净，分支还在，剩下的文件在：'+moved.to)}
+        await git(root,'worktree','remove',p) // 文件夹已经不在，只去掉 git 的登记
+        this.save({checking:this.data.checking.filter(c=>c.to!==moved.to)})
       }
       if((await list(root)).some(t=>t.branch===branch))throw failure(reason.in_use)
-      await git(root,'update-ref','-d',ref(branch),head)
-      const entry={id:randomUUID(),root,branch,head,at:Date.now()},same=t=>p&&key(t.path)===key(p)
+      if(!fresh)this.save({removed:[entry,...this.data.removed]})
+      // 主线和分支都还是查的时候那样才删
+      await git(root,'update-ref','--stdin',{input:(fresh?'':'verify '+last.main+' '+last.base+'\n')+'delete '+ref(branch)+' '+head+'\n'})
       if(fresh){
         this.save({trees:this.data.trees.filter(t=>!same(t))})
         return {branch,ok:true}
       }
-      const known=this.data.trees.some(same)
-      this.save({trees:[...p&&!known?[{path:p,root,branch,createdAt:entry.at,byApp:false,goneAt:entry.at}]:[],...this.data.trees.map(t=>same(t)?{...t,goneAt:entry.at}:t)],removed:[entry,...this.data.removed]})
       return {branch,ok:true,id:entry.id}
     }finally{
       if(unlock)unlock()
@@ -324,10 +356,10 @@ export class Worktrees{
         }catch{
           try{
             const tree=(await list(root)).find(t=>t.branch===branch)
-            if(tree&&key(tree.path)===key(p))await this.clean({root,branch,head,fresh:true})
+            if(tree&&key(tree.path)===key(p))await this.clean({root,branch,head,path:tree.path,fresh:true})
             else if(!tree){
               fs.rmdirSync(p)
-              if(!refs.includes(ref(branch))&&(await git(root,'rev-parse','--verify',ref(branch))).trim()===head)await this.clean({root,branch,head,fresh:true})
+              if(!refs.includes(ref(branch))&&(await git(root,'rev-parse','--verify',ref(branch))).trim()===head)await this.clean({root,branch,head,path:null,fresh:true})
             }
           }catch{}
           throw failure('没能单独开一份，请检查文件夹和分支。')

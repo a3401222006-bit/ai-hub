@@ -286,7 +286,7 @@ export function api(db,chat,home,{remotes,gate,socket,parents:parentFile=socket&
             const branch=item?.branch
             try{
               if(typeof branch!=='string'||!repo.rest.some(b=>b.branch===branch))throw Error()
-              results.push(await chat.trees.remove({root:repo.root,branch,head:item.head}))
+              results.push(await chat.trees.remove({root:repo.root,branch,head:item.head,path:item.path,caches:item.caches}))
             }catch(e){results.push({branch,ok:false,message:e.status?e.message:'清理失败，请重新检查分支。'})}
           }
           return send(200,{results})
@@ -541,7 +541,7 @@ export function api(db,chat,home,{remotes,gate,socket,parents:parentFile=socket&
       t.context=P(`SELECT context_used used,context_limit "limit" FROM turns
         WHERE native_ref=(SELECT current_ref FROM threads WHERE id=?) AND context_used IS NOT NULL
         ORDER BY started_at DESC,rowid DESC LIMIT 1`).get(id)??null
-      if(action==='export')return exportThread(db,res,boolThread(t),format)
+      if(action==='export')return exportThread(db,res,threadInfo(t),format)
       const num=(key,d)=>q.has(key)?Number(q.get(key)):d
       const limit=Math.min(300,num('limit',100))
       if(!Number.isInteger(limit)||limit<1)return send(400)

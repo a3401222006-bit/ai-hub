@@ -7,6 +7,7 @@ import {Worktrees} from '../server/worktrees.mjs'
 import {Chat} from '../server/chat.mjs'
 import {open,uid} from '../server/db.mjs'
 import {makeEnv} from './helper.mjs'
+import {folderKey} from '../server/snapshot.mjs'
 
 const run=(cwd,...args)=>execFileSync('git',['-c','user.name=test','-c','user.email=test@example.org','-c','core.hooksPath='+path.join(cwd,'no-hooks'),...args],{cwd,stdio:'pipe',encoding:'utf8'}).trim()
 test('单独开一份、清理保护和恢复',async t=>{
@@ -64,7 +65,14 @@ test('单独开一份、清理保护和恢复',async t=>{
   const extra=await trees.create(root)
   fs.mkdirSync(path.join(extra.path,'node_modules'))
   fs.symlinkSync(outside,path.join(extra.path,'node_modules','j'),'junction')
-  await trees.remove(extra)
+  const nested=path.join(extra.path,'node_modules','r')
+  fs.mkdirSync(path.join(nested,'.git'),{recursive:true})
+  assert.equal((await trees.check(extra)).reasons[0].code,'submodule')
+  fs.rmSync(nested,{recursive:true})
+  await assert.rejects(trees.remove(extra)) // 确认时没列出缓存
+  assert.ok(fs.existsSync(extra.path))
+  await trees.remove({...extra,caches:['node_modules']})
+  assert.equal(fs.existsSync(extra.path),false)
   assert.equal(fs.readFileSync(path.join(outside,'keep'),'utf8'),'safe')
   })
   at('commit','--allow-empty','-m','more')
@@ -74,7 +82,7 @@ test('单独开一份、清理保护和恢复',async t=>{
   const latest=await check()
   assert.equal(latest.ok,true,JSON.stringify(latest))
   const to=p+'.checking-test'
-  trees.save({checking:{from:p,to}})
+  trees.save({checking:[{from:p,to}]})
   fs.renameSync(p,to)
   const stuck=new Worktrees({home})
   stuck.rename=()=>{throw Error()}
@@ -83,12 +91,41 @@ test('单独开一份、清理保护和恢复',async t=>{
   assert.equal(fs.readFileSync(file('sub/f'),'utf8'),'hello')
   fs.mkdirSync(file('node_modules'))
   fs.writeFileSync(file('node_modules/tmp'),'cached')
-  const removed=await trees.remove({...latest,root})
+  await assert.rejects(trees.remove({...latest,root}))
+  assert.equal(fs.readFileSync(file('node_modules/tmp'),'utf8'),'cached')
+  // 缓存夹里有存了档的文件，整夹都不能删
+  at('add','-f','node_modules/tmp')
+  at('commit','-m','tracked')
+  git('merge','--ff-only',item.branch)
+  fs.writeFileSync(file('node_modules/more'),'x')
+  await blocked('ignored')
+  fs.unlinkSync(file('node_modules/more'))
+  item.head=at('rev-parse','HEAD')
+  // 挪开以后才发现不对，要原样放回
+  const real=trees.check
+  trees.check=function(o){return o.at?{...latest,head:item.head,path:p,reasons:[{code:'dirty',message:'x'}]}:real.call(this,o)}
+  await assert.rejects(trees.remove(item))
+  delete trees.check
+  assert.equal(fs.readFileSync(file('node_modules/tmp'),'utf8'),'cached')
+  assert.deepEqual(trees.data.checking,[])
+  const removed=await trees.remove(item)
+  assert.deepEqual(fs.readdirSync(trees.base),[])
   assert.equal(trees.treeOf(p).gone,true)
   git('branch',item.branch,item.head)
   await assert.rejects(trees.restore(removed.id))
   assert.equal(git('rev-parse',item.branch),item.head)
-  const again=await trees.remove({...item})
+  await assert.rejects(trees.remove(item)) // 确认的是有文件夹那份
+  // 确认时只有分支名，后来又挂上了文件夹
+  const late=path.join(env.root,'late')
+  git('worktree','add',late,item.branch)
+  await assert.rejects(trees.remove({...item,path:null}))
+  assert.ok(fs.existsSync(path.join(late,'sub','f')))
+  // 变基停在半路，分支名不在 git 的列表里
+  execFileSync('git',['-c','user.name=t','-c','user.email=t@example.org','-c','sequence.editor=sed -i s/pick/edit/','rebase','-i','--root'],{cwd:late,stdio:'pipe'})
+  assert.ok((await check()).reasons.some(r=>r.code==='busy_git'))
+  run(late,'rebase','--abort')
+  git('worktree','remove',late)
+  const again=await trees.remove({...item,path:null})
   await trees.restore(again.id)
   assert.equal(git('rev-parse',item.branch),item.head)
   // 起点不在主线上，没起来也收得回；动过就不收
@@ -116,10 +153,16 @@ test('单独开一份、清理保护和恢复',async t=>{
   // 上次没能改回原名，也不能挡住启动
   const from=path.join(env.root,'x'),both=from+'.checking-1'
   fs.mkdirSync(from);fs.mkdirSync(both)
-  trees.save({checking:{from,to:both}})
+  trees.save({checking:[{from,to:both}]})
   new Worktrees({home})
   assert.ok(fs.existsSync(both))
-  trees.save({checking:null})
+  trees.save({checking:[]})
+  // 登记坏了：当空的，留底
+  const book=path.join(home,'worktrees.json'),good=fs.readFileSync(book)
+  fs.writeFileSync(book,'{')
+  assert.deepEqual(new Worktrees({home}).data.trees,[])
+  assert.ok(fs.readdirSync(home).some(f=>f.includes('.bad-')))
+  fs.writeFileSync(book,good)
   const lost=await trees.create(root)
   fs.renameSync(lost.path,lost.path+'-moved')
   assert.ok((await trees.check(lost)).reasons.some(x=>x.code==='missing'))
@@ -158,4 +201,18 @@ test('两份并行、忙碌检查和启动失败收回',async t=>{
   chat.reviews.waiting.clear()
   db.prepare("INSERT INTO schedules(id,name,text,provider,cwd,rule,created_at,updated_at) VALUES('s','s','x','claude',?,'{}',1,1)").run(tree.path)
   assert.ok((await check()).reasons.some(r=>r.code==='schedule'))
+  db.exec('DELETE FROM schedules')
+  // 正在清的时候谁也进不来
+  const thread=db.prepare('SELECT t.id FROM threads t JOIN natives n ON n.thread_id=t.id WHERE n.cwd=?').get(tree.path).id
+  chat.trees.cleaning.add(folderKey(tree.path))
+  await assert.rejects(chat.send(thread,{text:'x'}),{code:'folder_busy'})
+  assert.throws(()=>chat.dir(tree.path),{code:'folder_busy'})
+  chat.trees.cleaning.clear()
+  const item=await check()
+  await chat.trees.remove({...item,root:cwd})
+  assert.equal(chat.folders.size,0)
+  await assert.rejects(chat.send(thread,{text:'x'}),{code:'tree_gone'})
+  const [,next]=await chat.branch(thread,{text:'SLOW',provider:'claude'})
+  assert.equal(db.prepare('SELECT cwd FROM natives WHERE thread_id=?').get(next.threadId).cwd,cwd)
+  await chat.stop(next.threadId)
 })

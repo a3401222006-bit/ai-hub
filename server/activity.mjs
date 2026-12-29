@@ -374,7 +374,8 @@ export function activity(db,chat,now=Date.now()){
     if(chain.length<=1)chain=[]
     runningRows.push({
       threadId:root.threadId,title:root.title,project:root.project,provider,
-      activity:act,note,since:root.since,mine:root.mine,queued:root.queued,chain
+      activity:act,note,since:root.since,mine:root.mine,queued:root.queued,chain,
+      ...nodes.length>1&&{members:nodes.map(n=>n.threadId)}
     })
   }
 

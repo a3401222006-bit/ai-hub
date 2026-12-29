@@ -79,7 +79,7 @@ export function actions({api,notify,refresh,desktop}){
     const failures=[]
     try{
       for(let i=0;i<items.length;i+=50){
-        const batch=items.slice(i,i+50).map(({branch,head})=>({branch,head}))
+        const batch=items.slice(i,i+50).map(({branch,head,path,caches})=>({branch,head,path,caches}))
         const {results}=await api('/api/worktrees/clean',{repo:repo.id,items:batch},'POST')
         for(const r of results)if(!r.ok)failures.push(r.branch+' '+ts(r.message))
       }
@@ -114,7 +114,11 @@ export function actions({api,notify,refresh,desktop}){
           const items=await check(repo,repo.merged)
           if(v!==version)return
           body.replaceChildren()
-          const picks=new Set(),go=button('',()=>clean(repo,selected(items,picks)))
+          const picks=new Set(),go=button('',async()=>{
+            go.disabled=true
+            await clean(repo,selected(items,picks))
+            count()
+          })
           function count(){
             go.disabled=!picks.size
             go.textContent=tr('清理选中的 {0} 条',picks.size)
@@ -124,7 +128,7 @@ export function actions({api,notify,refresh,desktop}){
             if(item.ok){
               const box=el('input')
               box.type='checkbox'
-              box.checked=!!repo.merged[i].pick
+              box.checked=!!repo.merged[i].pick&&!item.path
               box.onchange=()=>{if(box.checked)picks.add(item.branch);else picks.delete(item.branch);count()}
               box.onchange()
               label.append(box)

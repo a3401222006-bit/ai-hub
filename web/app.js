@@ -1805,7 +1805,7 @@ async function more(dir) {
 // 消息顺序整体变过，手上的旧顺序号作废
 let itemsVersion = 0; // 重排前发出的分页和增量请求，回来就丢掉
 function setThread(thread) {
-  const changed = JSON.stringify(thread.grp) !== JSON.stringify(S.thread?.grp) || thread.provider !== S.thread?.provider || thread.role !== S.thread?.role;
+  const changed = JSON.stringify(thread.grp) !== JSON.stringify(S.thread?.grp) || thread.provider !== S.thread?.provider || thread.role !== S.thread?.role || !!thread.tree?.gone !== !!S.thread?.tree?.gone;
   S.thread = thread; renderHead();
   if (changed) { renderModels(); renderComposer() } // 下拉必须和实际要发给谁一致；没换人就别重建，免得正点着就收起来
 }
@@ -2432,7 +2432,7 @@ async function send(e) {
       const retry = el('button', '', tr('单独开一份来跑'));
       retry.type = 'button';
       retry.onclick = () => {
-        if (S.token !== token || $('cwd').value.trim() !== cwd || $('input').value !== text) return;
+        if (S.token !== token || comparing() || !treeProbe?.ok || $('cwd').value.trim() !== cwd || $('input').value !== text) return;
         $('tree-on').checked = true;
         $('tree-on').onchange();
         $('compose').requestSubmit();

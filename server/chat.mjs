@@ -212,12 +212,18 @@ export class Chat{
     return ()=>this.folders.delete(key)
   }
   available(cwd){
-    if(this.trees.treeOf(cwd)?.gone)throw new HubError(409,'tree_gone','这个会话单独开的那份已经清掉了，可以在原项目里另开会话接着聊。')
+    if(this.trees?.treeOf(cwd)?.gone)throw new HubError(409,'tree_gone','这个会话单独开的那份已经清掉了，可以在原项目里另开会话接着聊。')
+    if(!cwd||!this.trees?.cleaning.size)return
+    const k=folderKey(cwd)
+    for(const p of this.trees.cleaning)if(inside(p,k)||inside(k,p))throw new HubError(409,'folder_busy','正在清理这个文件夹。')
   }
   dir(cwd){
     if(typeof cwd!=='string'||!path.isAbsolute(cwd))throw bad('文件夹要写完整路径')
-    try{if(fs.statSync(cwd).isDirectory())return path.resolve(cwd)}catch{}
-    throw bad('这个文件夹不存在：'+cwd)
+    let ok
+    try{ok=fs.statSync(cwd).isDirectory()}catch{}
+    if(!ok)throw bad('这个文件夹不存在：'+cwd)
+    this.available(cwd)
+    return path.resolve(cwd)
   }
   async cwdOf(n){
     let cwd=n.cwd
@@ -492,10 +498,6 @@ export class Chat{
       o.cmd=this.agents.ready(o.provider).cmd
     }
     this.available(o.cwd)
-    if(this.trees.cleaning.size){
-      const k=folderKey(o.cwd)
-      for(const p of this.trees.cleaning)if(inside(p,k)||inside(k,p))throw new HubError(409,'folder_busy','正在清理这个文件夹。')
-    }
     const unlock=o.compare||(o.scheduleId&&o.readOnly)?()=>{}:this.lock(o.cwd),P=s=>this.db.prepare(s)
     const run={id:uid(),threadId:o.threadId,o,startedAt:Date.now(),status:'starting',live:[{kind:'user',text:o.text||'[图片]'}],queue,block:null,quit:new AbortController()}
     if(o.tail?.length){
