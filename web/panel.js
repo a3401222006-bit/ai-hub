@@ -407,7 +407,8 @@ export function sidePanel({ $, el, api, NAME, markdown, undoRun, readLocal, stor
           if (!current || e.defaultPrevented || e.button || e.ctrlKey || e.metaKey || e.shiftKey || e.altKey || !embeddable(a.href)) return
           e.preventDefault()
           const ord = a.closest('[data-ord]')?.dataset.ord
-          openProduct(current,{kind:'link',key:'url:'+a.href,url:a.href,title:a.textContent || url.host,ord})
+          const s = current
+          visit(a.href,() => { if (current === s) openProduct(s,{kind:'link',key:'url:'+a.href,url:a.href,title:a.textContent || url.host,ord}) })
         }
         continue
       }
@@ -1041,6 +1042,12 @@ export function sidePanel({ $, el, api, NAME, markdown, undoRun, readLocal, stor
     t.kind = null
     if (opened && current === s && s.tab === 0 && !t.box.hidden) loadProduct(s,t)
   }
+  // 网站不许嵌入就直接用浏览器开，不留一片白
+  async function visit(url,show) {
+    const r = await api('/api/embed?url='+encode(url)).catch(() => null)
+    if (r?.ok === false) window.open(url,'_blank','noopener,noreferrer')
+    else show()
+  }
   function openProduct(s,p) {
     if (!p.path && p.url && !embeddable(p.url)) {
       window.open(p.url,'_blank','noopener,noreferrer')
@@ -1136,7 +1143,7 @@ export function sidePanel({ $, el, api, NAME, markdown, undoRun, readLocal, stor
       let url
       try { url = new URL(address.value) }
       catch { address.setCustomValidity(trr('请填本机地址或 HTTPS 网址。')); address.reportValidity(); return }
-      if (embeddable(url)) frame.src = url.href
+      if (embeddable(url)) visit(url.href,() => { frame.src = url.href })
       else if (['https:','http:'].includes(url.protocol)) window.open(url.href,'_blank','noopener,noreferrer')
     }
     address.oninput = () => address.setCustomValidity('')

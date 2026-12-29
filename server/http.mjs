@@ -21,6 +21,7 @@ import {board} from './activity.mjs'
 import {memoryApi} from './memory.mjs'
 import os from 'node:os'
 import {widget,widgetPolicy} from './widget.mjs'
+import {canEmbed} from './embed.mjs'
 import {widgetText} from '../web/widget-markers.js'
 
 const web=fileURLToPath(new URL('../web/',import.meta.url))
@@ -621,6 +622,10 @@ export function api(db,chat,home,{remotes,gate,socket,parents:parentFile=socket&
     if(route==='bark'&&!id&&chat)return send(200,bark.view())
     if(route==='settings'&&!id&&chat)return send(200,chat.settings.view())
     if(['agents','options','health'].includes(route)&&req.headers['x-ai-hub']!=='1')return send(403) // 会启动命令行，别的网页带不了这个头
+    if(route==='embed'){
+      if(!get||req.headers['x-ai-hub']!=='1')return send(403)
+      return send(200,{ok:await canEmbed(q.get('url')||'')})
+    }
     if(route==='health'&&chat){
       const fresh=q.get('fresh')==='1',result=await chat.health(fresh)
       if(fresh)chat.members(true)
