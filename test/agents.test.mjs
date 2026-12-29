@@ -28,6 +28,22 @@ function setup(t,options={}){
   return {env,agents,file,update,allow,check,events}
 }
 
+test('换参数重新允许后，第一次点自检就检查新命令',async t=>{
+  const {agents,update,allow}=setup(t,{check:({signal})=>new Promise(resolve=>{
+    signal.addEventListener('abort',()=>resolve(result()))
+  })})
+  update(spec)
+  await allow()
+  await agents.request('demo','check',{})
+  update({...spec,command:[process.execPath,'--help']})
+  await allow()
+  agents.check=async()=>result()
+  const [,{agent}]=await agents.request('demo','check',{})
+  assert.equal(agent.busy,true)
+  await agents.jobs.get('demo')?.done
+  assert.equal(agents.get('demo').state,'ready')
+})
+
 test('说明文件逐字段检查，坏文件和坏状态不影响其他家',t=>{
   const {env,agents,file,update}=setup(t)
   for(const patch of [{id:'ab'},{id:'claude'},{id:'jev'},{id:'x'},{id:'../ab'},{id:'UP'},{name:'x\nz'},{name:'x'.repeat(21)},
