@@ -21,51 +21,55 @@ test('标记和正文共用编号，坏标记不露出来',()=>{
 test('只保留最近 50 份状态，按 UTF-8 字节限制，草稿接在后面',()=>{
   const states=readWidgetStates('{')
   assert.equal(states.size,0)
-  for(let n=0;n<50;n++)assert.ok(saveWidgetState(states,String(n),{n}))
-  assert.ok(saveWidgetState(states,'0',false))
-  assert.ok(saveWidgetState(states,'50','a'.repeat(16382)))
-  assert.equal(saveWidgetState(states,'50','字'.repeat(6000)),false)
-  const cycle={};cycle.self=cycle
-  assert.equal(saveWidgetState(states,'x',cycle),false)
+  for(let n=0;n<50;n++)assert.ok(saveWidgetState(states,String(n),JSON.stringify({n})))
+  assert.ok(saveWidgetState(states,'0','false'))
+  assert.ok(saveWidgetState(states,'50',JSON.stringify('a'.repeat(16382))))
+  assert.equal(saveWidgetState(states,'50',JSON.stringify('字'.repeat(6000))),false)
+  assert.equal(saveWidgetState(states,'x',{a:1}),false) // 只收文字，不展开对方给的对象
+  assert.equal(saveWidgetState(states,'x','{坏'),false)
   const restored=readWidgetStates(JSON.stringify([...states]))
   assert.equal(restored.size,50)
-  assert.equal(restored.get('0'),false)
+  assert.equal(restored.get('0'),'false')
   assert.ok(!restored.has('1'))
-  assert.equal(restored.get('50').length,16382)
+  assert.equal(restored.get('50').length,16384)
   assert.equal(appendWidgetPrompt('草稿','问题'),'草稿\n问题')
   assert.equal(appendWidgetPrompt('','a'.repeat(3000)),'a'.repeat(2000))
 })
 
 test('桥接脚本先就绪，只接收父页初始化，换主题时保留操作',async()=>{
-  const events=[],sent=[],listeners={},vars={}
-  const parent={postMessage:d=>sent.push(d)}
+  const events=[],hello=[],sent=[],vars={},turn=()=>new Promise(r=>setTimeout(r,20))
+  const parent={postMessage:(d,_,ports)=>hello.push([d,ports[0]])}
   const root={dataset:{mode:'light'},style:{setProperty:(k,v)=>vars[k]=v}}
-  const window={addEventListener:(k,fn)=>listeners[k]=fn}
+  const window={}
   const document={documentElement:root,addEventListener(){}}
   vm.runInNewContext(fs.readFileSync(new URL('../web/widget-frame.js',import.meta.url),'utf8'),{
-    document,window,parent,matchMedia:()=>({matches:true}),
+    document,window,parent,MessageChannel,matchMedia:()=>({matches:true}),
     CustomEvent:class{constructor(type,opts){this.type=type;this.detail=opts.detail}},dispatchEvent:e=>events.push(e)
   })
-  const init=(source,extra)=>listeners.message({source,data:{hub:'widget',type:'init',vars:{'--bg':'#000'},dark:true,...extra}})
+  assert.equal(hello.length,1)
+  assert.equal(hello[0][0].type,'ready')
+  const port=hello[0][1]
+  port.onmessage=e=>sent.push(e.data)
+  const init=async extra=>{port.postMessage({type:'init',vars:{'--bg':'#000'},dark:true,...extra});await turn()}
   const api=window.openai
-  assert.equal(sent[0].type,'ready')
   assert.equal(api.widgetState,null)
-  init({}, {state:'fake'})
-  assert.equal(events.length,0)
-  init(parent,{state:'saved'})
+  await init({state:'saved'})
   assert.equal(api.widgetState,'saved')
   assert.equal(vars['--bg'],'#000')
   const promise=api.setWidgetState('new')
   assert.equal(api.widgetState,'new')
   await promise
-  init(parent,{dark:false})
+  await init({dark:false})
   assert.equal(events.at(-1).type,'openai:set_globals')
   assert.equal(events.at(-1).detail.globals.widgetState,'new')
   assert.equal(api.theme,'light')
   window.sendPrompt('a')
   await api.sendFollowUpMessage({prompt:'b'})
   window.openLink('https://example.com/')
-  assert.deepEqual(sent.map(d=>d.type),['ready','state','prompt','prompt','link'])
+  await turn()
+  assert.deepEqual(sent.map(d=>d.type),['state','prompt','prompt','link'])
+  assert.equal(sent[0].state,'"new"')
+  port.close()
 })
 
 test('演示只取对应原文件，沙箱隔离，拒绝越界文件和其他条目',async t=>{
@@ -135,4 +139,21 @@ test('演示只取对应原文件，沙箱隔离，拒绝越界文件和其他�
   for(const i of items.filter(i=>i.author==='user'||i.toolName==='Read'))assert.equal((await demo(i)).status,404)
   fs.unlinkSync(source)
   assert.equal((await demo(tool)).status,404)
+})
+
+test('快到开头时，「更早」只取还没显示的',async t=>{
+  const env=makeEnv()
+  let app
+  t.after(async()=>{try{await app?.close()}finally{env.cleanup()}})
+  writeLines(claudePath(env.sourceHome,'p','long.jsonl'),Array.from({length:12},(_,n)=>(
+    {type:'user',uuid:'u'+n,cwd:env.root,message:{content:'第 '+n+' 句'}})))
+  app=await startApp(env,{cli:{}})
+  const get=async s=>(await app.req({path:'/api/'+s})).json()
+  const {threads:[{id}]}=await get('threads')
+  const last=await get('threads/'+id+'/items?limit=10')
+  const older=await get('threads/'+id+'/items?limit=10&before='+last.items[0].ord)
+  const ords=[...older.items,...last.items].map(i=>i.ord)
+  assert.deepEqual(ords,Array.from({length:12},(_,n)=>n+1))
+  assert.equal(older.hasOlder,false)
+  assert.equal(older.hasNewer,true)
 })

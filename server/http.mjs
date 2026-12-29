@@ -556,8 +556,9 @@ export function api(db,chat,home,{remotes,gate,socket,parents:parentFile=socket&
       if(q.has('after'))start=num('after',0)+1
       if(q.has('around'))start=Math.max(1,Math.min(max-limit+1,num('around',1)-Math.floor(limit/2)))
       if(!Number.isSafeInteger(start))return send(400)
-      const items=readItems(db,id,start,start+limit)
-      return send(200,{thread:threadInfo(t),items,hasOlder:start>1&&max>0,hasNewer:start+limit<=max})
+      const end=q.has('before')?Math.min(start+limit,num('before',0)):start+limit // 快到开头时不够一页，别把已经显示的又取一遍
+      const items=readItems(db,id,start,end)
+      return send(200,{thread:threadInfo(t),items,hasOlder:start>1&&max>0,hasNewer:end<=max})
     }
     if(route==='items'&&action==='full'){
       const i=P(`SELECT i.*,v.provider,v.path,tool_input toolInput,tool_output toolOutput

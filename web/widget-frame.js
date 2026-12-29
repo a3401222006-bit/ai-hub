@@ -1,22 +1,24 @@
 (() => {
   const root = document.documentElement;
-  const post = (type, data) => parent.postMessage({ hub: 'widget', type, ...data }, '*');
+  // 只有第一次握手用公开的 postMessage，之后都走这条线：演示要是自己跳去别的网页，线就断了，那个网页冒充不了
+  const { port1, port2 } = new MessageChannel();
+  const post = (type, data) => port1.postMessage({ type, ...data });
   window.sendPrompt = prompt => post('prompt', { prompt });
   window.openLink = url => post('link', { url });
   const openai = window.openai = {
     theme: root.dataset.mode, widgetState: null,
     async sendFollowUpMessage({ prompt, title }) { post('prompt', { prompt, title }) },
-    async setWidgetState(state) { openai.widgetState = state; post('state', { state }) }
+    async setWidgetState(state) { openai.widgetState = state; post('state', { state: JSON.stringify(state ?? null) }) }
   };
-  window.addEventListener('message', e => {
+  port1.onmessage = e => {
     const d = e.data;
-    if (e.source !== parent || d?.hub !== 'widget' || d.type !== 'init' || typeof d.dark !== 'boolean' || !d.vars) return;
+    if (d?.type !== 'init' || typeof d.dark !== 'boolean' || !d.vars) return;
     for (const [k, v] of Object.entries(d.vars)) if (k.startsWith('--') && typeof v === 'string') root.style.setProperty(k, v);
     openai.theme = root.dataset.mode = d.dark ? 'dark' : 'light';
     if ('state' in d) openai.widgetState = d.state;
     dispatchEvent(new CustomEvent('openai:set_globals', { detail: { globals: { widgetState: openai.widgetState, theme: openai.theme } } }));
-  });
-  post('ready');
+  };
+  parent.postMessage({ hub: 'widget', type: 'ready' }, '*', [port2]);
   if (matchMedia('(prefers-reduced-motion: reduce)').matches) root.dataset.reduceMotion = '';
   document.addEventListener('DOMContentLoaded', () => {
     let height = 0;
@@ -24,6 +26,7 @@
       const next = Math.ceil(Math.max(document.body.getBoundingClientRect().height, document.body.scrollHeight));
       if (next === height) return;
       height = next;
+      root.classList.toggle('tall', height > 4000);
       post('height', { height });
     });
     observer.observe(document.body);

@@ -100,7 +100,9 @@ const reviewEl = el('div');
 const liveEl = el('div'), pendEl = el('div'), runFootEl = el('div'); liveEl.id = 'live'; pendEl.id = 'pending'; runFootEl.id = 'run-foot';
 // 按 key 复用节点：sig 没变就原样留着（选中、展开、滚动都不受影响），变了才更新或重建。parent 里只放这里管的节点。
 function reconcile(parent, entries, cache) {
-  const keep = new Set(); let ref = parent.firstChild;
+  const want = new Set(entries.map(e => e.key));
+  for (const [k, c] of cache) if (!want.has(k)) { c.node.remove(); cache.delete(k) } // 先去掉不要的，后面的就不用挪（挪动会让演示重新加载）
+  let ref = parent.firstChild;
   for (const e of entries) {
     let c = cache.get(e.key);
     if (c && c.sig === e.sig) { /* 不动 */ }
@@ -110,11 +112,9 @@ function reconcile(parent, entries, cache) {
       if (c?.node.parentNode === parent) { if (c.node === ref) ref = rec.node; c.node.replaceWith(rec.node) }
       cache.set(e.key, c = rec);
     }
-    keep.add(e.key);
     if (c.node === ref) ref = ref.nextSibling; else parent.insertBefore(c.node, ref);
   }
   while (ref) { const n = ref.nextSibling; ref.remove(); ref = n }
-  for (const k of cache.keys()) if (!keep.has(k)) cache.delete(k);
 }
 // 每个会话一块已经画好的对话（最多留 10 个），切回来先用它，再拿新数据原地更新
 const views = new Map();
@@ -1348,7 +1348,7 @@ function renderItems() {
   for (const i of S.items) {
     if (i.kind === 'tool' && i.id && i.author === 'claude' && showWidget(i.toolName) && !steps.failed(i)) {
       flush(); head(i);
-      entries.push({ key: 'w' + i.id, sig: '', make: () => {
+      entries.push({ key: 'w' + i.id, sig: '', ord: i.ord, make: () => {
         let title;
         try { title = JSON.parse(i.toolInput)?.title } catch { }
         return { node: itemWidget(i, { title }) };
@@ -1370,7 +1370,7 @@ function renderItems() {
       }
       if (i.author === 'user') prev = null; else head(i);
       const sig = [i.author === 'codex' && i.text?.includes('\ue200visualize') ? '' : i.ord, i.author, i.createdAt, i.text].join('\0');
-      entries.push({ key: 'm' + i.id, sig, make: () => ({ node: messageNode(i) }) });
+      entries.push({ key: 'm' + i.id, sig, ord: i.ord, make: () => ({ node: messageNode(i) }) });
     } else {
       entries.push({ key: 'o' + i.id, sig: [i.ord, i.kind, i.text].join('\0'), make: () => {
         const d = el('details', 'act'); d.dataset.ord = i.ord; d.append(el('summary', '', i.kind === 'unknown' ? tr('不认识的记录：{0}', i.text) : tr('系统提示')));
@@ -1384,6 +1384,10 @@ function renderItems() {
   if (S.newer) entries.push({ key: 'newer', sig: '', make: moreButton(tr('更新的内容'), 'newer') });
   if (!S.items.length && !S.run?.active && !(S.run?.runs?.length)) entries.push({ key: 'empty', sig: '', make: () => ({ node: emptyNode() }) });
   reconcile(view.box, entries, view.cache);
+  for (const e of entries) if (e.ord != null) { // 演示不重画，序号变了要补上
+    const n = view.cache.get(e.key).node;
+    if (n.dataset.ord !== String(e.ord)) for (const x of [n, ...n.querySelectorAll('.widget')]) x.dataset.ord = e.ord;
+  }
   headMoods(S.run?.active);
   updateTools();
 }
@@ -3375,8 +3379,9 @@ $('providers').onpointerout = e => {
 $('input').oninput = () => { mentionMenu(); autoGrow(); saveDraft(); setErr(''); if ($('input').value) warm() };
 initWidgets(() => S.newChat ? null : S.cur, prompt => {
   const input = $('input');
+  if (input.value.length > 8000 || input.value.includes(prompt.slice(0, 2000))) return; // 反复点不重复塞
   input.value = appendWidgetPrompt(input.value, prompt);
-  saveDraft(); autoGrow(); input.focus();
+  saveDraft(); autoGrow(); // 不抢光标：免得在演示里按的回车把话发出去
   notify(tr('已放进输入框，看过再发。'));
 });
 $('input').onkeydown = e => {

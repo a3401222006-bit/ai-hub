@@ -26,7 +26,9 @@
 }
 :root[data-mode=dark]{--bg:#262624;--card:#30302e;--tx:#ecebe6;--mu:#a9a69c;--bd:#3e3d3a;--accent:#e08b6b;color-scheme:dark}
 *{box-sizing:border-box}
-body{margin:0;background:transparent;font:14px/1.5 var(--font-sans);color:var(--tx);overflow-wrap:anywhere;display:flow-root}
+html{overflow:auto hidden}html.tall{overflow-y:auto} /* 外框跟着内容长高，竖滚动条只在超过上限时出，不然会互相挤 */
+body>svg{display:block}
+body{margin:0;padding:14px 16px;background:transparent;font:14px/1.5 var(--font-sans);color:var(--tx);overflow-wrap:anywhere;display:flow-root}
 [data-reduce-motion] *,[data-reduce-motion] *::before,[data-reduce-motion] *::after{animation:none!important;transition:none!important}
 h1,h2,h3,p{margin:0}
 hr{border:0;border-top:1px solid var(--bd)}
