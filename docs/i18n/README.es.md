@@ -94,10 +94,10 @@ Windows:
 
 - Al pulsar ×, el programa se minimiza en la bandeja inferior derecha (puede estar oculto bajo `^`). El trabajo en curso y las tareas programadas continúan. Para detenerlo por completo, haz clic derecho en el icono de la bandeja y selecciona Salir de todo (全部退出).
 - El inicio automático está desactivado por defecto. Puedes activarlo en los ajustes o en el menú de la bandeja. Las tareas programadas no se ejecutan si el equipo está en suspensión o el programa está cerrado.
-- **Actualizar**. Selecciona Salir de todo (全部退出), borra la carpeta antigua `AI 总管` y extrae la nueva versión en el mismo lugar. Si sobrescribes la carpeta, quedarán archivos antiguos. Las conversaciones y los ajustes se guardan en otro sitio y no se perderán.
+- **Actualizar**. A partir de la versión 0.3.0 se actualiza automáticamente: comprueba una vez al día, descarga la nueva versión en segundo plano y la aplica cuando pulsas «Actualizar ahora» abajo a la izquierda o la próxima vez que abras el programa; antes de cambiar hace una copia de seguridad del historial de chat y, si la nueva versión no se abre, vuelve automáticamente a la anterior. Puedes desactivarlo en Ajustes → Aplicación. Para actualizar desde 0.2.0 hace falta hacerlo manualmente una vez: selecciona Salir de todo (全部退出), borra la carpeta antigua `AI 总管` y extrae la nueva versión en el mismo lugar; las conversaciones y los ajustes no están en esa carpeta y no se perderán.
 - **Desinstalar**. Desactiva primero el inicio automático en los ajustes, cierra el programa por completo y borra la carpeta que descomprimiste.
 
-En Linux, `ai-hub stop` detiene el servicio en segundo plano. Para actualizar, detenlo, borra la carpeta antigua `~/ai-hub` y extrae la nueva versión. Para desinstalar, ejecuta primero `ai-hub uninstall` y borra esa carpeta.
+En Linux, `ai-hub stop` detiene el servicio en segundo plano y `ai-hub update` aplica una nueva versión ya descargada. Para actualizar desde 0.2.0, detenlo primero, borra la carpeta antigua `~/ai-hub` y extrae la nueva versión. Para desinstalar, ejecuta primero `ai-hub uninstall` y borra esa carpeta.
 
 Tus datos (índices, ajustes, borradores e instantáneas previas a los cambios) están en `%USERPROFILE%\.ai-hub` en Windows y en `~/.ai-hub` en Linux. Si no quieres conservarlos, bórralos también. Los archivos de conversación de los proveedores se guardan aparte.
 

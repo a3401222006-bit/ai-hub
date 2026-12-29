@@ -94,10 +94,10 @@ Windows:
 
 - Ao clicar em ×, você minimiza o aplicativo para a bandeja no canto inferior direito (o ícone pode estar oculto em `^`). O trabalho em andamento e as tarefas agendadas continuam. Para encerrar de vez, clique com o botão direito no ícone da bandeja e escolha Sair de tudo (全部退出).
 - A inicialização automática vem desativada. Você pode ativá-la nas configurações ou no menu da bandeja. As tarefas agendadas não rodam quando o computador está suspenso ou o programa está fechado.
-- **Atualização**. Escolha Sair de tudo (全部退出), apague a pasta antiga `AI 总管` e extraia a nova versão no mesmo local. Se você sobrescrever a pasta, vão sobrar arquivos antigos. As conversas e configurações ficam em outro lugar e serão preservadas.
+- **Atualização**. Atualização automática a partir da versão 0.3.0: verifica uma vez por dia, baixa a nova versão em segundo plano e aplica quando você clica em “Atualizar agora” no canto inferior esquerdo ou na próxima vez que abrir o programa; faz backup do histórico de conversas antes de trocar e volta automaticamente para a versão anterior se a nova não abrir. Dá para desativar em Configurações → Aplicativo. Para atualizar a partir da versão 0.2.0, é preciso fazer uma vez manualmente: escolha Sair de tudo (全部退出), apague a pasta antiga `AI 总管` e extraia a nova versão no mesmo local; as conversas e configurações não ficam nessa pasta e não serão perdidas.
 - **Desinstalação**. Desative a inicialização automática nas configurações, encerre o programa por completo e exclua a pasta extraída.
 
-No Linux, `ai-hub stop` para o serviço em segundo plano. Para atualizar, pare o serviço, apague a pasta antiga `~/ai-hub` e extraia a nova versão. Para desinstalar, execute primeiro `ai-hub uninstall` e depois apague essa pasta.
+No Linux, `ai-hub stop` para o serviço em segundo plano e `ai-hub update` aplica uma nova versão já baixada. Para atualizar a partir da versão 0.2.0, pare o serviço primeiro, apague a pasta antiga `~/ai-hub` e extraia a nova versão. Para desinstalar, execute primeiro `ai-hub uninstall` e depois apague essa pasta.
 
 Seus dados (índices, configurações, rascunhos e cópias do estado anterior às alterações) ficam em `%USERPROFILE%\.ai-hub` no Windows e em `~/.ai-hub` no Linux. Se não quiser guardá-los, apague-os também. Os arquivos de conversa de cada provedor ficam em outro local.
 

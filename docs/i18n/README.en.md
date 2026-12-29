@@ -94,10 +94,10 @@ Windows:
 
 - Clicking × minimizes the app to the tray at the bottom right (possibly hidden under `^`). Work in progress and scheduled tasks continue. Right-click the tray icon → Quit all (全部退出) to stop it completely.
 - Startup at login is off by default. Enable it in settings or the tray menu if you want it. Scheduled tasks do not run while the computer is asleep or the software is closed.
-- **Update**: Quit all → delete the old `AI 总管` folder → extract the new version to the same location. Don't overwrite the old folder directly; that leaves old files behind. Sessions and settings are stored elsewhere and won't be lost.
+- **Update**: Auto-update starts in 0.3.0: it checks once a day, downloads new versions in the background, and applies them when you click "Update now" in the bottom left or next open the app. It backs up your chat history first and rolls back automatically if the new version fails to start. You can turn this off under Settings → App. Upgrading from 0.2.0 requires one manual update: Quit all → delete the old `AI 总管` folder → extract the new version to the same location; sessions and settings are stored elsewhere and won't be lost.
 - **Uninstall**: Turn off startup at login in settings, quit everything, then delete the extracted folder.
 
-Linux: `ai-hub stop` stops the background service. To update, stop it, delete the old `~/ai-hub`, and extract the new version. To uninstall, run `ai-hub uninstall` first, then delete that folder.
+Linux: `ai-hub stop` stops the background service, and `ai-hub update` applies an already downloaded new version. To upgrade from 0.2.0, stop it first, delete the old `~/ai-hub`, and extract the new version. To uninstall, run `ai-hub uninstall` first, then delete that folder.
 
 Your data is in `%USERPROFILE%\.ai-hub` on Windows and `~/.ai-hub` on Linux (indexes, settings, drafts, and snapshots from before changes). Delete it too if you don't want to keep it. The providers' own session files are stored elsewhere.
 

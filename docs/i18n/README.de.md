@@ -94,10 +94,10 @@ Windows:
 
 - Mit × minimierst du AI Hub in den Infobereich unten rechts (eventuell unter `^` verborgen). Laufende Arbeiten und geplante Aufgaben gehen weiter. Erst ein Rechtsklick auf das Symbol und Alles beenden (全部退出) stoppen das Programm vollständig.
 - Der automatische Start ist standardmäßig aus. Du kannst ihn in den Einstellungen oder im Menü des Symbols einschalten. Im Energiesparmodus und bei beendetem Programm laufen keine geplanten Aufgaben.
-- **Aktualisieren**. Wähle Alles beenden (全部退出), lösche den alten Ordner `AI 总管` und entpacke die neue Version am selben Ort. Beim Überschreiben bleiben alte Dateien zurück. Chats und Einstellungen sind anderswo gespeichert und gehen nicht verloren.
+- **Aktualisieren**. Ab 0.3.0 aktualisiert sich AI Hub automatisch: Es sucht einmal täglich nach Updates, lädt neue Versionen im Hintergrund herunter und wendet sie an, wenn du unten links auf „Jetzt aktualisieren“ klickst oder das Programm das nächste Mal öffnest. Vor dem Wechsel wird der Chatverlauf gesichert; startet die neue Version nicht, wird automatisch auf die vorherige Version zurückgesetzt. Ausschalten lässt sich das unter Einstellungen → App. Für das Upgrade von 0.2.0 ist einmalig ein manueller Schritt nötig: Wähle Alles beenden (全部退出), lösche den alten Ordner `AI 总管` und entpacke die neue Version am selben Ort. Chats und Einstellungen liegen nicht in diesem Ordner und gehen nicht verloren.
 - **Deinstallieren**. Schalte in den Einstellungen den automatischen Start aus, beende das Programm vollständig und lösche dann den entpackten Ordner.
 
-Unter Linux stoppt `ai-hub stop` den Hintergrunddienst. Zum Aktualisieren stoppst du ihn, löschst den alten Ordner `~/ai-hub` und entpackst die neue Version. Zum Deinstallieren führst du zuerst `ai-hub uninstall` aus und löschst anschließend den Ordner.
+Unter Linux stoppt `ai-hub stop` den Hintergrunddienst und `ai-hub update` wendet eine bereits heruntergeladene neue Version an. Für das Upgrade von 0.2.0 stoppst du ihn zuerst, löschst den alten Ordner `~/ai-hub` und entpackst die neue Version. Zum Deinstallieren führst du zuerst `ai-hub uninstall` aus und löschst anschließend den Ordner.
 
 Deine Daten (Indizes, Einstellungen, Entwürfe und Momentaufnahmen vor Änderungen) liegen unter Windows in `%USERPROFILE%\.ai-hub` und unter Linux in `~/.ai-hub`. Lösche sie ebenfalls, wenn du sie nicht behalten möchtest. Die Chatdateien der Anbieter liegen woanders.
 

@@ -94,10 +94,10 @@ Windows :
 
 - Un clic sur × réduit l’application dans la zone de notification en bas à droite (l’icône peut se cacher sous `^`). Le travail en cours et les tâches planifiées continuent. Pour tout arrêter, faites un clic droit sur l’icône et choisissez Tout quitter (全部退出).
 - Le démarrage automatique est désactivé par défaut. Vous pouvez l’activer dans les paramètres ou le menu de l’icône. Les tâches planifiées ne s’exécutent pas si l’ordinateur est en veille ou si le programme est fermé.
-- **Mise à jour**. Choisissez Tout quitter (全部退出), supprimez l’ancien dossier `AI 总管` et extrayez la nouvelle version au même endroit. Si vous écrasez le dossier, d’anciens fichiers resteront. Les conversations et les paramètres sont stockés ailleurs et seront conservés.
+- **Mise à jour**. Mise à jour automatique à partir de la version 0.3.0 : vérification une fois par jour, téléchargement de la nouvelle version en arrière-plan, puis installation en cliquant sur « Mettre à jour » en bas à gauche ou à la prochaine ouverture ; l’historique de conversation est sauvegardé avant le changement et l’ancienne version est rétablie automatiquement si la nouvelle ne s’ouvre pas. Vous pouvez la désactiver dans Paramètres → Application. Pour passer de la version 0.2.0 à une plus récente, une mise à jour manuelle est nécessaire une fois : choisissez Tout quitter (全部退出), supprimez l’ancien dossier `AI 总管` et extrayez la nouvelle version au même endroit ; les conversations et les paramètres sont stockés ailleurs et ne seront pas perdus.
 - **Désinstallation**. Désactivez le démarrage automatique dans les paramètres, quittez complètement le programme et supprimez le dossier extrait.
 
-Sous Linux, `ai-hub stop` arrête le service d’arrière-plan. Pour mettre à jour, arrêtez-le, supprimez l’ancien dossier `~/ai-hub` et extrayez la nouvelle version. Pour désinstaller, lancez d’abord `ai-hub uninstall`, puis supprimez ce dossier.
+Sous Linux, `ai-hub stop` arrête le service d’arrière-plan et `ai-hub update` installe la nouvelle version déjà téléchargée. Pour passer de la version 0.2.0 à une plus récente, arrêtez-le d’abord, supprimez l’ancien dossier `~/ai-hub` et extrayez la nouvelle version. Pour désinstaller, lancez d’abord `ai-hub uninstall`, puis supprimez ce dossier.
 
 Vos données (index, paramètres, brouillons et instantanés avant modification) se trouvent dans `%USERPROFILE%\.ai-hub` sous Windows et dans `~/.ai-hub` sous Linux. Supprimez-les aussi si vous ne souhaitez pas les garder. Les fichiers de conversation des fournisseurs sont stockés ailleurs.
 
