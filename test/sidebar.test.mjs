@@ -101,3 +101,30 @@ test('列表显示、项目顺序和范围选择', () => {
   assert.deepEqual(rangeIds(keys, 'c','a'), keys);
   assert.deepEqual(rangeIds(keys, 'missing','a'), ['a']);
 });
+
+import { families } from '../web/sidebar.js';
+const familyRows = [{ id: 'a', updatedAt: 1 }, { id: 'b', nestId: 'a', updatedAt: 2 }, { id: 'c', nestId: 'b', updatedAt: 3 }];
+test('孙子按更新时间排，跨过缺失的父级，循环不丢行', () => {
+  const [a,b,c] = familyRows;
+  assert.deepEqual(families(familyRows, familyRows, [])[0].kids, [c,b]);
+  assert.deepEqual(families([a,c], familyRows, [])[0].kids, [c]);
+  assert.equal(families([c], familyRows, [])[0].id, 'c');
+  const cycle = [{ ...a, nestId: 'b' }, b];
+  assert.equal(families(cycle, cycle, []).length, 2);
+});
+test('置顶、分区和对比独立显示', () => {
+  for (const extra of [{ pinned: true }, { members: ['x'] }, {}]) {
+    const rows = [familyRows[0], { ...familyRows[1], ...extra }];
+    assert.equal(families(rows, rows, Object.keys(extra).length ? [] : [{ threads: ['b'] }]).length, 2);
+  }
+});
+test('十家限制、重要子项、折叠和最近天数', () => {
+  const rows = [...familyRows, ...Array.from({ length: 10 }, (_, i) => ({ id: String(i), updatedAt: 2 }))];
+  const roots = families(rows, rows, []);
+  const show = (important, folds, prefs = {}) => projectRows(roots, prefs, 86400000, false, important, folds);
+  assert.equal(show(() => false).visible.length, 12);
+  assert.deepEqual(show(id => id === 'b', new Set(['a'])).visible.slice(0,2).map(t => t.id), ['a','b']);
+  assert.equal(show(id => id === 'c', new Set(), { sort: 'created' }).visible.length, 13);
+  const recent = [familyRows[0], { ...familyRows[1], updatedAt: 86400000 }, familyRows[2]];
+  assert.deepEqual(projectRows(families(recent, recent, []), { within: 1 }, 86400000, true).visible.map(t => t.id), ['a','b']);
+});

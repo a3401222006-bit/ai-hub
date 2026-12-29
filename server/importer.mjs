@@ -11,7 +11,7 @@ import claude from './adapters/claude.mjs'
 import codex from './adapters/codex.mjs'
 import antigravity from './adapters/antigravity.mjs'
 import {backfill} from './usage.mjs'
-import {titles,retitle} from './names.mjs'
+import {titles,retitle,claudeNest} from './names.mjs'
 
 const adapters={claude,codex,antigravity}
 const VERSIONS={claude:2,codex:3,antigravity:2} // 转换规则改了就加 1，那一家的旧数据会自动重导
@@ -188,6 +188,22 @@ export function scan(db,root,progress=()=>{},quiet=false,home=workerData?.home??
     db.prepare("UPDATE meta SET value=coalesce((SELECT max(seq) FROM events WHERE at<?),value) WHERE key='events_pruned_to'").run(cutoff)
     db.prepare('DELETE FROM events WHERE at<?').run(cutoff)
   })
+  const links=claudeNest(root), nest=Object.create(null)
+  if(links.size){
+    const ids=new Map(db.prepare("SELECT native_id,thread_id FROM natives WHERE provider='claude' AND machine=? ORDER BY native_id").all(machine).map(r=>[r.native_id,r.thread_id]))
+    for(const [child,parent] of links){
+      const a=ids.get(child),b=ids.get(parent)
+      if(a&&b&&a!==b)nest[a]=b
+    }
+  }
+  let old={}
+  try{old=JSON.parse(db.prepare("SELECT value FROM meta WHERE key='nest'").get()?.value)||{}}catch{}
+  const affected=[...new Set([...Object.keys(old),...Object.keys(nest)])].filter(id=>old[id]!==nest[id])
+  if(affected.length){
+    db.prepare("INSERT OR REPLACE INTO meta VALUES('nest',?)").run(JSON.stringify(nest))
+    for(const id of affected)if(db.prepare('SELECT 1 FROM threads WHERE id=?').get(id))event(db,id)
+    changed=true
+  }
   if(retitle(db,name))changed=true
   const pending=backfill(db,chunks)
   if(changed||!quiet)report(false) // 没变化就不打扰界面

@@ -76,3 +76,40 @@ export function projects(root,now=Date.now()){ // {g-p-编号:名字}；它的�
   seen={root,at:now,names}
   return names
 }
+
+let desktopCache=new Map()
+export function claudeNest(root){
+  const local=path.join(root,'AppData/Local')
+  function dirs(dir,prefix){
+    try{return fs.readdirSync(dir).filter(x=>x.startsWith(prefix)).map(x=>path.join(dir,x))}catch{return []}
+  }
+  const bases=[...dirs(path.join(local,'Claude-Data'),''),
+    ...dirs(path.join(local,'Packages'),'Claude_').map(x=>path.join(x,'LocalCache/Roaming/Claude')),
+    ...['AppData/Roaming/Claude','Library/Application Support/Claude','.config/Claude'].map(x=>path.join(root,x))]
+  const cache=new Map(), sessions=new Map(), links=new Map()
+  for(const base of bases){
+    const dir=path.join(base,'claude-code-sessions')
+    for(const a of dirs(dir,''))for(const b of dirs(a,''))for(const file of dirs(b,'local_'))try{
+      if(!file.endsWith('.json'))continue
+      const {mtimeMs,size}=fs.statSync(file)
+      let row=desktopCache.get(file)
+      if(row?.mtimeMs!==mtimeMs||row.size!==size){
+        const {sessionId,cliSessionId,spawnedFrom}=JSON.parse(fs.readFileSync(file,'utf8'))
+        const parent=spawnedFrom?.sessionId
+        if(typeof sessionId!=='string'||typeof cliSessionId!=='string'||!cliSessionId)continue
+        row={mtimeMs,size,sessionId,cliSessionId,parent:typeof parent==='string'?parent:null}
+      }
+      cache.set(file,row)
+      if(!(sessions.get(row.sessionId)?.mtimeMs>=mtimeMs))sessions.set(row.sessionId,row)
+    }catch{ // 正好写到一半读不了，先用上次的；文件没了才算没有
+      const row=desktopCache.get(file)
+      if(row&&fs.existsSync(file)){cache.set(file,row);if(!sessions.has(row.sessionId))sessions.set(row.sessionId,row)}
+    }
+  }
+  desktopCache=cache
+  for(const row of sessions.values()){
+    const parent=sessions.get(row.parent)
+    if(parent)links.set(row.cliSessionId,parent.cliSessionId)
+  }
+  return links
+}

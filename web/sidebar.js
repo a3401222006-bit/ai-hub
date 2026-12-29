@@ -20,12 +20,41 @@ export function visibleThread(t, all, prefs) {
   if (prefs.scheduled !== undefined) return !t.archived && (t.origin === 'app' || prefs.scheduled);
   return all || t.origin === 'app' && (!t.archived || !!prefs.archived);
 }
-export function projectRows(rows, prefs, now, expanded, important) {
-  const sorted = rows.filter(t => !prefs.within || daysAgo(t.updatedAt, now) < prefs.within);
+export function families(rows, all, sections) {
+  const lookup = new Map(all.map(t => [t.id, t])), here = new Set(rows.map(t => t.id));
+  const separate = new Set(sections.flatMap(s => s.threads)), groups = new Map();
+  for (const t of rows) {
+    let root = t, p = t;
+    const seen = new Set([t.id]);
+    while (!p.members && !p.pinned && !separate.has(p.id) && (p = lookup.get(p.nestId)) && !p.members) {
+      if (seen.has(p.id)) { root = t; break }
+      seen.add(p.id);
+      if (here.has(p.id)) root = p;
+    }
+    if (!groups.has(root.id)) groups.set(root.id, { ...root, kids: [], latest: root.updatedAt });
+    const family = groups.get(root.id);
+    if (root !== t) family.kids.push(t);
+    family.latest = Math.max(family.latest, t.updatedAt);
+  }
+  for (const t of groups.values()) t.kids.sort((a, b) => b.updatedAt - a.updatedAt);
+  return [...groups.values()];
+}
+const latest = t => t.latest ?? t.updatedAt;
+export function projectRows(rows, prefs, now, expanded, important, folds = new Set()) {
+  const sorted = rows.filter(t => !prefs.within || daysAgo(latest(t), now) < prefs.within);
   if (prefs.sort === 'created') sorted.sort((a, b) => (b.createdAt ?? b.updatedAt) - (a.createdAt ?? a.updatedAt));
   else if (prefs.sort === 'name') sorted.sort((a, b) => cleanTitle(a.title).localeCompare(cleanTitle(b.title), lang, { numeric: true }));
-  else sorted.sort((a, b) => b.updatedAt - a.updatedAt);
-  const visible = expanded ? sorted : sorted.filter((t, i) => i < 10 || important(t.id));
+  else sorted.sort((a, b) => latest(b) - latest(a));
+  const visible = expanded ? sorted : sorted.filter((t, i) => i < 10 || important(t.id) || t.kids?.some(k => important(k.id)));
+  if (rows.some(t => t.kids)) {
+    const recent = k => !prefs.within || daysAgo(k.updatedAt, now) < prefs.within;
+    const count = sorted.reduce((n, t) => n + 1 + t.kids.filter(recent).length, 0);
+    const flat = visible.flatMap(t => {
+      const kids = t.kids.filter(recent), closed = folds.has(t.id);
+      return [kids.length ? { ...t, closed } : t, ...kids.filter(k => !closed || important(k.id)).map(k => ({ ...k, child: true }))];
+    });
+    return { visible: flat, count, more: expanded ? sorted.length > 10 : visible.length < sorted.length };
+  }
   return { visible, count: sorted.length, more: expanded ? sorted.length > 10 : visible.length < sorted.length };
 }
 
