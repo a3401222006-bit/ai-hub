@@ -33,6 +33,44 @@ function setup(t) {
   return { feature, nodes, requests }
 }
 
+test('重新挑选时列表读取失败，点确定保留原选择', async t => {
+  const { feature, nodes, requests } = setup(t)
+  feature.pickForThread('a', 'A')
+  requests[0].resolve({ items: [{ id: 'a1', text: 'A' }] })
+  await requests[0].promise
+  const cb = nodes['d-pick-list'].children[0].children[0]
+  cb.checked = true
+  cb.onchange()
+  const submit = () => nodes['d-dialog'].children[0].onsubmit({ preventDefault() {} })
+  submit()
+  feature.pickForThread('a', 'A')
+  requests[1].reject(new Error('读取失败'))
+  await requests[1].promise.catch(() => {})
+  submit()
+  assert.deepEqual(feature.getCarried('a'), ['a1'])
+})
+
+test('收起全部项目后仍带上已勾选的其他项目决定', async t => {
+  const { feature, nodes, requests } = setup(t)
+  feature.pickForThread('a', 'A')
+  requests[0].resolve({ items: [] })
+  await requests[0].promise
+  const scope = nodes['d-old-check'].children[0]
+  scope.checked = true
+  const loading = scope.onchange()
+  requests[1].resolve({ items: [{ id: 'b1', text: 'B' }] })
+  await loading
+  const cb = nodes['d-pick-list'].children[0].children[0]
+  cb.checked = true
+  cb.onchange()
+  scope.checked = false
+  const reload = scope.onchange()
+  requests[2].resolve({ items: [] })
+  await reload
+  nodes['d-dialog'].children[0].onsubmit({ preventDefault() {} })
+  assert.deepEqual(feature.getCarried('a'), ['b1'])
+})
+
 test('旧保存完成时保留新打开的决定草稿', async t => {
   const { feature, nodes, requests } = setup(t)
   feature.recordFromMessage({}, '第一条')
