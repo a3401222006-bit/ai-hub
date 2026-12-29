@@ -102,7 +102,7 @@ class Backend {
   public int Busy() {
     try {
       var d = new JavaScriptSerializer { MaxJsonLength = int.MaxValue }.Deserialize<Dictionary<string, object>>(Ask("api/inbox", "GET", 3000));
-      var l = d["running"] as System.Collections.ICollection; return l == null ? 0 : l.Count;
+      var l = d["running"] as System.Collections.ICollection; return (l == null ? 0 : l.Count) + (d.ContainsKey("shellCount") ? Convert.ToInt32(d["shellCount"]) : 0);
     } catch { return -1; }
   }
 }

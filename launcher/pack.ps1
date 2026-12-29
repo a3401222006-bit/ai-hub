@@ -13,6 +13,7 @@ New-Item -ItemType Directory -Force (Join-Path $dir 'launcher'), (Join-Path $dir
 foreach ($x in 'server', 'web', 'package.json', 'README.md', 'docs', 'LICENSE', 'ADDING-AI.md', 'SPEC.md', "$name.exe") { Copy-Item (Join-Path $root $x) $dir -Recurse }
 Copy-Item (Join-Path $PSScriptRoot 'webview2') (Join-Path $dir 'launcher') -Recurse
 Copy-Item (Join-Path $PSScriptRoot 'drops.exe') (Join-Path $dir 'launcher')
+Copy-Item (Join-Path $PSScriptRoot 'pty.exe') (Join-Path $dir 'launcher')
 Copy-Item $Node (Join-Path $dir 'runtime\node.exe')
 # Node 自己的许可证要跟着走；装在哪都可能没带，就从同版本的源码里取
 $lic = Join-Path $dir 'runtime\LICENSE-node.txt'

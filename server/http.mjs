@@ -1,3 +1,4 @@
+import {shells} from './shells.mjs'
 import {directory,summary} from './backup.mjs'
 import {searchTerm} from './changed.mjs'
 import {kept} from './db.mjs'
@@ -129,6 +130,7 @@ export function api(db,chat,home,{backupNow,remotes,gate,socket,update,parents:p
   const usage=usageApi(db)
   const files=chat&&panel(db,chat,home,socket&&(process.platform==='win32'?socket+'-p':path.dirname(socket)),full)
   const claims=new Map() // 哪个窗口领走了哪批没发出的话
+  const terminals=shells(db)
   const P=sql=>db.prepare(sql)
   const clients=new Map(),windows=new Set(),flow=flows(db)
   let pendingOpen=null // 没有打开着网页窗口时记住 20 秒，下一个窗口连上就打开
@@ -211,6 +213,10 @@ export function api(db,chat,home,{backupNow,remotes,gate,socket,update,parents:p
     if(!get&&(req.headers['x-ai-hub']!=='1'||('origin' in req.headers&&req.headers.origin!=='http://'+host)))return send(403)
     const {pathname,searchParams:q}=new URL(req.url,'http://'+host)
     const [,prefix,route,id,action,extra]=pathname.split('/')
+    if(prefix==='api'&&route==='shells'){
+      if(socket||extra!==undefined)return send(403)
+      return terminals.handle(req,res,send,id,action,q)
+    }
     if(prefix==='api'&&route==='quit'&&!get){ // 托盘里点「全部退出」；测试里没有接收的人，等于没有这个口
       const on=process.listenerCount('SIGTERM')>0
       send(on?200:404,{})
@@ -477,7 +483,7 @@ export function api(db,chat,home,{backupNow,remotes,gate,socket,update,parents:p
         year!=null&&(days!=='365'||!/^20\d\d$/.test(year)))return send(400)
       return send(200,await usage.query({quota,days:Number(days),who,year:year==null?undefined:Number(year)}))
     }
-    if(route==='inbox'&&!id&&chat)return send(200,chat.reviews.inbox())
+    if(route==='inbox'&&!id&&chat)return send(200,{...chat.reviews.inbox(),shellCount:terminals.count})
     if(route==='board'&&!id&&!action&&chat)return send(200,board(db,chat))
     if(route==='worktrees'&&chat?.trees&&!action){
       if(id==='probe'){
@@ -688,6 +694,6 @@ export function api(db,chat,home,{backupNow,remotes,gate,socket,update,parents:p
       for(const res of clients.keys())res.write('event: progress\ndata: '+JSON.stringify(p)+'\n\n')
       flush()
     },
-    stop(){clearTimeout(laneTimer);clearInterval(timer);clearInterval(phoneTimer);bark?.stop();pendingOpen=null;windows.clear();for(const res of clients.keys())res.end();return Promise.all([usage.stop(),files?.stop()])}
+    stop(){terminals.stop();clearTimeout(laneTimer);clearInterval(timer);clearInterval(phoneTimer);bark?.stop();pendingOpen=null;windows.clear();for(const res of clients.keys())res.end();return Promise.all([usage.stop(),files?.stop()])}
   }
 }
