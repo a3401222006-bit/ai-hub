@@ -258,6 +258,7 @@ test('warm：提前 --resume 起好，不发话；随后复用；启动后 touch
 test('warm：备好的进程没了，再点开会重新备',async()=>{
   const id=randomUUID();fs.writeFileSync(fileOf(id),'{"s":1}\n')
   await claude.warm({cmd,cwd:work,nativeId:id})
+  assert.ok(await until(()=>starts().length===1)) // 等它真起来再收，不然来不及记
   await claude.release({nativeId:id})
   await claude.warm({cmd,cwd:work,nativeId:id})
   assert.ok(await until(()=>starts().length===2))
