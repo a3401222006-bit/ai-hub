@@ -175,3 +175,5 @@ button.panel-link,#panel button.panel-link{font:inherit;color:inherit;padding:0;
  #panel button.ico,.panel-menu button.ico,.panel-tabs button.ico{min-width:40px}
  .product-list>.panel-row>button.ico,.panel-strip button.ico{opacity:1}
 }
+#panel .product-picker{border-radius:var(--radius)}
+#panel .product-picker:focus-visible{outline-width:1px;outline-offset:-1px}

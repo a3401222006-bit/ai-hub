@@ -114,7 +114,7 @@ export function sidePanel({ $, el, api, NAME, markdown, undoRun, readLocal, stor
     const tab = button(label, () => {
       if (collapseTab(opened,current?.tab,i,innerWidth <= 600)) hide()
       else show(i)
-    },['board','compare','folder','check'][i])
+    },['archive','compare','folder','check'][i])
     tab.title = label
     tab.append(el('small'))
     tab.setAttribute('role','tab')
@@ -1015,7 +1015,7 @@ export function sidePanel({ $, el, api, NAME, markdown, undoRun, readLocal, stor
     return button(trr('回到这句话'), () => {
       if (narrow || large) hide()
       jump(s.id,p.ord)
-    },'back')
+    },'target')
   }
   function paintProducts(s) {
     faint(s,0,!s.items.length && !s.opened.size)
@@ -1219,7 +1219,7 @@ export function sidePanel({ $, el, api, NAME, markdown, undoRun, readLocal, stor
     if (focus && !tabs.contains(document.activeElement) && !s.opened.get(key).area.contains(document.activeElement)) {
       heading.querySelector('.product-picker')?.focus({preventScroll:true})
     }
-    loadProduct(s,tab)
+    loadProduct(s,s.opened.get(key))
   }
   function loadProduct(s,tab) {
     if (tab.ready || tab.loading?.epoch === epoch) return
