@@ -1,5 +1,15 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { toolPics, toolText } from '../web/ui.js';
+test('截图排在长文字前，截断也能数', () => {
+  const s = JSON.stringify([{type:'image'}, {type:'image'}, {text:'x'.repeat(5000)}]);
+  assert.equal(toolPics(s.slice(0, 4000)), 2);
+  assert.equal(toolText(s), 'x'.repeat(5000));
+  const odd = JSON.stringify([{type:'image'}, {text:'留着'}, {meta:{type:'image'}}]);
+  assert.equal(toolPics(odd), 1);
+  assert.ok(toolText(odd).startsWith('留着'));
+});
+
 import { encodeDrafts, decodeDrafts, states, canStop, tool } from '../web/ui.js';
 import { afterSend, mergeDraft, mergeRunning, rowIndex, canResume, recent } from '../web/ui.js';
 import { codeBlock, closesFence } from '../web/md.js';

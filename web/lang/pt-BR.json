@@ -2250,5 +2250,6 @@
  "没能单独开一份，请检查文件夹和分支。": "Não foi possível criar uma cópia separada. Verifique a pasta e o ramo.",
  "没找到可用的名字。": "Nenhum nome disponível encontrado.",
  "没能改回原来的名字，文件都在：{0}": "Não foi possível restaurar o nome original da pasta. Todos os arquivos estão em: {0}",
- "没删干净，分支还在，下次启动会接着删，剩下的文件在：{0}": "Não foi possível excluir tudo. O ramo continua lá e a exclusão será retomada na próxima inicialização. Arquivos restantes em: {0}"
+ "没删干净，分支还在，下次启动会接着删，剩下的文件在：{0}": "Não foi possível excluir tudo. O ramo continua lá e a exclusão será retomada na próxima inicialização. Arquivos restantes em: {0}",
+ "这个会话在别处还有一轮没答完。两边同时聊会把记录弄乱，确定别处已经停了再继续。": "Esta conversa ainda tem uma resposta em andamento em outro lugar. Conversar nos dois ao mesmo tempo pode bagunçar o histórico; confirme que parou lá antes de continuar."
 }

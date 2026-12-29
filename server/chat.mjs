@@ -4,7 +4,7 @@ import {Compares} from './compare.mjs'
 import {Schedules} from './schedule.mjs'
 import {Reviews,lastAnswer} from './review.mjs'
 import {mask} from './mask.mjs'
-import {busy,missing} from './both.mjs'
+import {busy,missing,ours} from './both.mjs'
 import {Settings,roleOf,roleName,roleNames,needsRead,effectiveRole} from './settings.mjs'
 import {card,repair,undoneText,rolePrefix,roleOff,roleKey,sinceFor} from './card.mjs'
 import {validate,route,rules,relay} from './group.mjs'
@@ -422,9 +422,9 @@ export class Chat{
     const n=swap?this.other(id,provider):now,cmd=this.cmd(provider) // 换来的那家以前没聊过就没有 n
     if(b.force!==true){
       const last=this.db.prepare('SELECT max(ended_at) e FROM runs WHERE thread_id=?').get(id).e??0
-      if(now.provider!=='codex'&&now.updated_at>Date.now()-120000&&now.updated_at>last+5000&&
-        (now.provider!=='claude'||await busy(now.path)))
-        throw new HubError(409,'recently_active','这个会话两分钟内在别处还有动静。两边同时聊会把记录弄乱，确定别处已经停了再继续。')
+      if(n&&provider!=='codex'&&now.updated_at>Date.now()-(provider==='claude'?3600000:120000)&&now.updated_at>last+5000&&
+        (provider!=='claude'||await busy(n.path)))
+        throw new HubError(409,'recently_active',provider==='claude'?'这个会话在别处还有一轮没答完。两边同时聊会把记录弄乱，确定别处已经停了再继续。':'这个会话两分钟内在别处还有动静。两边同时聊会把记录弄乱，确定别处已经停了再继续。')
       if(n&&this.desktop(n))throw new HubError(409,'desktop_session','这是 Antigravity 桌面版的会话。先关掉桌面版再继续，免得两边同时写。')
     }
     let cwd
@@ -808,6 +808,7 @@ export class Chat{
       if(!now||this.reason(now))return [202,{}]
       b=this.forRole(b,now)
       const provider=b.provider??now.provider,n=provider!==now.provider?this.other(id,provider):now
+      if(n?.provider==='claude'&&n.native_id&&!await ours(n.path))return [202,{}]
       const from=n??now
       if(!from.cwd&&from.provider==='antigravity')return [202,{}] // 要先开命令行才查得到文件夹，不为备机去做这件事
       const role=b.role===undefined?now.role:b.role,def=roleOf(this.settings.values,role)

@@ -2227,5 +2227,6 @@
  "没能单独开一份，请检查文件夹和分支。": "Couldn't create a separate copy. Check the folder and branch.",
  "没找到可用的名字。": "Couldn't find an available name.",
  "没能改回原来的名字，文件都在：{0}": "Couldn't restore the original folder name. All files are at: {0}",
- "没删干净，分支还在，下次启动会接着删，剩下的文件在：{0}": "Couldn't delete everything. The branch is still there, and deletion resumes at the next start. Remaining files are at: {0}"
+ "没删干净，分支还在，下次启动会接着删，剩下的文件在：{0}": "Couldn't delete everything. The branch is still there, and deletion resumes at the next start. Remaining files are at: {0}",
+ "这个会话在别处还有一轮没答完。两边同时聊会把记录弄乱，确定别处已经停了再继续。": "This session still has a reply in progress elsewhere. Chatting in two places at once can corrupt the history—make sure it's stopped there before continuing."
 }

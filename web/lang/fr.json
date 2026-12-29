@@ -2235,5 +2235,6 @@
  "没能单独开一份，请检查文件夹和分支。": "Impossible de créer une copie séparée. Vérifiez le dossier et la branche.",
  "没找到可用的名字。": "Aucun nom disponible trouvé.",
  "没能改回原来的名字，文件都在：{0}": "Impossible de rétablir le nom d'origine du dossier. Tous les fichiers se trouvent ici : {0}",
- "没删干净，分支还在，下次启动会接着删，剩下的文件在：{0}": "Suppression incomplète. La branche est toujours là et la suppression reprendra au prochain démarrage. Fichiers restants : {0}"
+ "没删干净，分支还在，下次启动会接着删，剩下的文件在：{0}": "Suppression incomplète. La branche est toujours là et la suppression reprendra au prochain démarrage. Fichiers restants : {0}",
+ "这个会话在别处还有一轮没答完。两边同时聊会把记录弄乱，确定别处已经停了再继续。": "Cette conversation a encore une réponse en cours ailleurs. Discuter à deux endroits en même temps risque d'altérer l'historique : assurez-vous qu'elle est arrêtée ailleurs avant de continuer."
 }

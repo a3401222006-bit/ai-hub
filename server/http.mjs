@@ -58,14 +58,22 @@ function line(fd,pos){
   }
 }
 // 库里只记「[图片]」，图本身回原文件取：第 n 个「[图片]」对应这句话里的第 n 张
+import {image,preview,codexOutput} from './output.mjs'
+function result(i,r){
+  if(i.provider==='claude')return r.message.content.find(b=>b.tool_use_id===i.native_key)?.content
+  if(i.provider==='codex')return codexOutput(r.payload.item??r.payload)
+  return builtin(i.provider)?r.content??r.error:r.output
+}
 function picture(i,n){
   const fd=fs.openSync(i.path,'r')
   try{
-    const o=line(fd,i.raw_offset)
-    let list=o.payload?.item?.content??o.attachment?.prompt??o.message?.content
+    const tool=i.kind==='tool'
+    if(tool&&i.output_offset==null)throw Error()
+    const o=line(fd,tool?i.output_offset:i.raw_offset)
+    let list=tool?result(i,o):o.payload?.item?.content??o.attachment?.prompt??o.message?.content
     const at=/:(\d+)$/.exec(i.native_key)?.[1]
-    if(i.provider==='claude'&&at&&Array.isArray(list))list=[list[at]]
-    const b=Array.isArray(list)&&list.filter(x=>/^(?:input_)?image$/i.test(x?.type))[n]
+    if(!tool&&i.provider==='claude'&&at&&Array.isArray(list))list=[list[at]]
+    const b=Array.isArray(list)&&list.filter(image)[n]
     const [,type,data]=b.source?.type==='base64'?[,b.source.media_type,b.source.data]:/^data:([^;,]+);base64,(.+)$/s.exec(b.image_url)
     if(!/^image\/(?:png|jpeg|gif|webp)$/.test(type))throw Error()
     return {type,data:Buffer.from(data,'base64')}
@@ -79,25 +87,20 @@ function full(i){
       const o=line(fd,i.raw_offset)
       if(i.provider==='claude'){
         input=o.message.content.find(b=>b.id===i.native_key)?.input
-        if(i.output_offset!=null)output=line(fd,i.output_offset).message.content.find(b=>b.tool_use_id===i.native_key)?.content
       }else if(i.provider==='codex'){
-        const x=o.payload.item
+        const x=o.payload.item??o.payload
         input=x.command??x.changes??x.arguments??x.tool??x.path
-        output=x.aggregated_output??x.stdout??x.result??x.output
+        output=codexOutput(x)
       }else if(!builtin(i.provider)){
         input=o.input
-        if(i.output_offset!=null)output=line(fd,i.output_offset).output
       }else{
         const call=o.tool_calls[Number(i.native_key.split(':c')[1])]
         input=call.args??call.arguments
-        if(i.output_offset!=null){
-          const r=line(fd,i.output_offset)
-          output=r.content??r.error
-        }
       }
+      if(i.output_offset!=null)output=result(i,line(fd,i.output_offset))
     }
     const str=x=>x==null?null:typeof x==='string'?x:JSON.stringify(x)
-    return {text:i.text,toolInput:str(input),toolOutput:str(output)}
+    return {text:i.text,toolInput:str(input),toolOutput:str(preview(output))}
   }finally{fs.closeSync(fd)}
 }
 // 选远程文件夹用：正在输入的那一层里有哪些子文件夹
@@ -560,7 +563,7 @@ export function api(db,chat,home,{remotes,gate,socket,parents:parentFile=socket&
       try{return send(200,full(i))}catch{return send(410)}
     }
     if(route==='items'&&action==='image'){
-      const i=P("SELECT i.*,v.provider,v.path FROM items i JOIN natives v ON v.id=i.native_ref WHERE i.id=? AND i.kind='message'").get(id)
+      const i=P("SELECT i.*,v.provider,v.path FROM items i JOIN natives v ON v.id=i.native_ref WHERE i.id=? AND i.kind IN ('message','tool')").get(id)
       let pic
       try{pic=picture(i,Number(q.get('n')??0))}catch{return send(404)}
       res.writeHead(200,{'Content-Type':pic.type,'Content-Length':pic.data.length,'X-Content-Type-Options':'nosniff','Cache-Control':'private, max-age=86400'})

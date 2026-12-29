@@ -7,13 +7,15 @@ export default function claude(o,off,{S,add,res,turn,ign,unk,ctx,end,turnGet,n,q
     if(o.type==='custom-title') S.custom=o.customTitle
     if(o.type==='ai-title') S.ai=o.aiTitle
     if(o.type==='user'){if(o.promptId)turn(o.promptId,t);const c=typeof o.message.content==='string'?[{type:'text',text:o.message.content}]:o.message.content;
+      const w=o.origin?.kind,peer=w==='peer',note=!o.isMeta&&!peer&&(w?w!=='human':c[0]?.text?.startsWith('<task-notification>'));
       c.forEach((b,i)=>{const k=o.uuid+':'+i;
         if(b.type==='tool_result')res(b.tool_use_id,b.content,b.is_error?'error':'done',off);
-        else if(b.type==='text')add(k,o.isMeta?'notice':'message',o.isMeta?'system':'user',b.text,off,t);
-        else if(b.type==='image'||b.type==='document')add(k,'message','user',b.type==='image'?'[图片]':'[document]',off,t);else unk('user/'+b.type,off)})}
+        else if(b.type==='text')add(k,o.isMeta||note?'notice':'message',o.isMeta||note?'system':peer?'peer':'user',b.text,off,t);
+        else if(b.type==='image'||b.type==='document')add(k,o.isMeta||note?'notice':'message',o.isMeta||note?'system':peer?'peer':'user',b.type==='image'?'[图片]':'[document]',off,t);else unk('user/'+b.type,off)})}
     else if(o.type==='assistant'){const u=o.message.usage;if(u&&S.turn)ctx.run((u.input_tokens||0)+(u.cache_read_input_tokens||0)+(u.cache_creation_input_tokens||0),null,S.turn);
       o.message.content.forEach((b,i)=>{const k=o.uuid+':'+i;
-        if(b.type==='text')add(k,'message','claude',b.text,off,t);
+        if(b.type==='text'&&o.message.model==='<synthetic>'&&b.text==='No response requested.')ign('synthetic')
+        else if(b.type==='text')add(k,'message','claude',b.text,off,t);
         else if(/thinking/.test(b.type))b.thinking?add(k,'thinking','claude',b.thinking,off,t):ign('空思考');
         else if(/tool_use$/.test(b.type))add(b.id,'tool','claude',null,off,t,{name:b.name,input:b.input});else unk('assistant/'+b.type,off)})}
     else if(o.type==='attachment'&&o.attachment?.type==='queued_command'){ // AI 干活时插进来的话

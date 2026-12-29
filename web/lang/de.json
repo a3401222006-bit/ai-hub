@@ -2197,5 +2197,6 @@
  "没能单独开一份，请检查文件夹和分支。": "Eigene Kopie konnte nicht erstellt werden. Prüfe Ordner und Zweig.",
  "没找到可用的名字。": "Kein verfügbarer Name gefunden.",
  "没能改回原来的名字，文件都在：{0}": "Der ursprüngliche Ordnername konnte nicht wiederhergestellt werden. Alle Dateien liegen hier: {0}",
- "没删干净，分支还在，下次启动会接着删，剩下的文件在：{0}": "Nicht vollständig gelöscht. Der Zweig ist noch da; beim nächsten Start wird weiter gelöscht. Übrige Dateien liegen hier: {0}"
+ "没删干净，分支还在，下次启动会接着删，剩下的文件在：{0}": "Nicht vollständig gelöscht. Der Zweig ist noch da; beim nächsten Start wird weiter gelöscht. Übrige Dateien liegen hier: {0}",
+ "这个会话在别处还有一轮没答完。两边同时聊会把记录弄乱，确定别处已经停了再继续。": "In diesem Chat läuft anderswo noch eine Antwort. Gleichzeitiges Schreiben an zwei Orten kann den Verlauf beschädigen – stelle sicher, dass er dort gestoppt wurde, bevor du weitermachst."
 }

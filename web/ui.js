@@ -150,6 +150,16 @@ export function clean(key, d) {
   if (out.text || out.who || out.picked) return out;
 }
 
+export function toolPics(s) {
+  const head = s && /^\[(?:\{"type":"image"\}(?:,|\]|$))+/.exec(s);
+  return head ? head[0].split('{"type"').length - 1 : 0;
+}
+export function toolText(s) {
+  if (!toolPics(s)) return s;
+  try { return JSON.parse(s).slice(toolPics(s)).map(b => b?.text ?? JSON.stringify(b)).join('\n') }
+  catch { return s.replace(/^\[(?:\{"type":"image"\},?)+/, '') }
+}
+
 export function recent(map) {
   const entries = [];
   for (const [key, value] of map) {
