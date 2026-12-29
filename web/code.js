@@ -44,7 +44,7 @@ export function locationOf(value, cwd = '') {
   let path = match[1].replaceAll('\\','/').replace(/^\.\//,'')
   const root = cwd.replaceAll('\\','/').replace(/\/$/, '')
   const inside = /^[a-z]:/i.test(root) ? path.toLowerCase().startsWith(root.toLowerCase()+'/') : path.startsWith(root+'/')
-  if (root && inside) path = path.slice(root.length+1)
+  if (cwd && inside) path = path.slice(root.length+1)
   if (/^\/|:|(?:^|\/)\.\.(?:\/|$)/.test(path)) return null
   return { path, line: Number(match[2] || match[3] || match[4]) || 0 }
 }
@@ -52,7 +52,11 @@ export function locationOf(value, cwd = '') {
 export function references(text, cwd) {
   const pattern = /(?:[A-Za-z]:[\\/]|\.?\/)?(?:[\p{L}\p{N}_.@-]+[\\/])*[\p{L}\p{N}_@-][\p{L}\p{N}_.@-]*\.[a-zA-Z0-9_-]+(?::\d+(?::\d+)?|#L\d+(?:-L?\d+)?|\(\d+(?:,\d+)?\))?/gu
   const found = []
+  const urls = text.matchAll(/https?:\/\/[^\s<>"'，。]+/gi)
+  let url = urls.next().value
   for (const m of text.matchAll(pattern)) {
+    while (url && url.index + url[0].length <= m.index) url = urls.next().value
+    if (url && url.index <= m.index) continue
     if (/[:/\\@\w]/.test(text[m.index-1] || '') || /^\d+(\.\d+)+$/.test(m[0])) continue
     const ref = locationOf(m[0], cwd)
     if (ref) found.push({ ...ref, index:m.index, label:m[0] })
