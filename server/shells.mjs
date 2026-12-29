@@ -138,6 +138,7 @@ export function shells(db){
         const {proc,stop}=launch(cwd,cols,rows,out)
         all.set(id,{id,thread,key,out,proc,stop})
         proc.once('error',e=>{
+          if(res.headersSent)return // 开起来以后才出的错（比如停不掉），话已经回过了，再回一次后台会崩
           all.delete(id)
           send(500,{message:!win&&e.code==='ENOENT'?'启动失败，请检查文件夹和系统的 script 命令。':'终端启动失败。'})
         })
