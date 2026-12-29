@@ -6,7 +6,9 @@ function mount(t, api) {
   const nodes = [];
   function el(tag, cls) {
     const node = {
-      tag, cls, dataset: {}, value: '', append() {}, replaceChildren() {}, prepend() {},
+      tag, cls, dataset: {}, value: '', children: [],
+      append(...xs) { this.children.push(...xs) },
+      replaceChildren(...xs) { this.children = xs }, prepend() {}, add() {},
       setAttribute() {}, addEventListener() {}, focus() {},
       showModal() { this.open = true }, close() { this.open = false }
     };
@@ -19,12 +21,49 @@ function mount(t, api) {
     delete globalThis.document;
     delete globalThis.Option;
   });
-  schedulesFeature({
-    $: el, el, api, NAME: {}, PROVIDERS: ['codex'], notify() {},
-    currentProject: () => process.cwd(), readLocal() {}, getOptions() {}, loadOptions() {}
+  const feature = schedulesFeature({
+    $: el, el, api, NAME: {}, PROVIDERS: ['codex'], notify() {}, enter() {},
+    currentProject: () => process.cwd(), readLocal() {}, storeLocal() {}, getOptions() {}, loadOptions() {}
   });
-  return key => nodes.find(n => n.tag === key || n.cls === key);
+  return Object.assign(key => nodes.find(n => n.tag === key || n.cls === key), feature);
 }
+
+const item = {
+  id: 'a', provider: 'codex', model: 'm', effort: 'high', cwd: process.cwd(),
+  rule: { type: 'daily', time: '08:30' }, text: '检查项目'
+};
+
+test('刷新失败后计时器不会恢复旧卡片', async t => {
+  t.mock.timers.enable({ apis: ['setInterval'] });
+  let calls = 0;
+  const find = mount(t, async () => {
+    if (++calls > 1) throw new Error('读取失败');
+    return { schedules: [item] };
+  });
+  find.show();
+  await Promise.resolve();
+  assert.equal(find('s-grid').children.length, 1);
+  find.onUpdate();
+  await Promise.resolve();
+  assert.equal(find('s-grid').children.length, 0);
+  t.mock.timers.tick(30000);
+  assert.equal(find('s-grid').children.length, 0);
+});
+
+test('模型选项未加载时修改任务保留原强度', async t => {
+  t.mock.timers.enable({ apis: ['setInterval'] });
+  let saved;
+  const find = mount(t, async (_, body, method) => {
+    if (method === 'PATCH') saved = body;
+    return { schedules: [item] };
+  });
+  find.show();
+  await Promise.resolve();
+  find('s-acts').children[1].onclick();
+  find('textarea').value = '检查测试';
+  await find('form').onsubmit({ preventDefault() {} });
+  assert.equal(saved.effort, 'high');
+});
 
 for (const success of [true, false]) {
   test(`上次保存${success ? '成功' : '失败'}不影响重新打开的定时弹窗`, async t => {
