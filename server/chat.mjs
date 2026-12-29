@@ -54,6 +54,7 @@ function missed(run,reason,queue=waitingWords(run.queue)){
 export class Chat{
   constructor(db,{home,sourceHome,classify,cli={},runners:injected,agents,keys,check:agentCheck,now,minuteMs,treeBase}){ // injected：测试里换假的 runner
     Object.assign(this,{db,sourceHome,cli,runners:injected??runners,active:new Map(),suggestions:new Map(),guesser:guess,starts:new Set(),asking:new Set(),folders:new Set(),emit:()=>{}})
+    this.home=home
     this.trees=new Worktrees({home,base:treeBase,chat:this})
     this.classify=classify
     this.attachDir=path.join(home,'attachments')
@@ -194,10 +195,9 @@ export class Chat{
     return {...b,provider:role.provider,model:null,effort:null,auto:false}
   }
   cmd(id){
-    if(!builtin(id))return this.agents.ready(id).cmd
-    const c=Object.hasOwn(this.cli,id)?this.cli[id]:find(id)
+    const c=!builtin(id)?this.agents.ready(id).cmd:Object.hasOwn(this.cli,id)?this.cli[id]:find(id)
     if(!c)throw new HubError(409,'no_cli',BUILTIN[id].missing)
-    return c
+    return Object.defineProperty([...c],'home',{value:this.home})
   }
   // 现在由谁接话；换过 AI 的会话还挂着别家的原厂会话
   current(id){return this.db.prepare('SELECT v.*,t.updated_at,t.role,t.grp FROM threads t JOIN natives v ON v.id=t.current_ref WHERE t.id=?').get(id)}
