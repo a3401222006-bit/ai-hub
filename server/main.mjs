@@ -44,10 +44,11 @@ export async function start({
   return {
     url:socket??'http://127.0.0.1:'+server.address().port,
     async close(){
+      const importing=stopImport() // 先说停，免得关到一半又把线程拉起来
       gate?.close()
       await remotes?.close()
       await chat.close()
-      await stopImport()
+      await importing
       await app.stop()
       const closed=once(server,'close')
       server.close()

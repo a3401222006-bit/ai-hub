@@ -307,27 +307,36 @@ class Shell : Form {
   }
 
   /* ---- 桌面水滴：单独一个进程，崩了不影响窗口；跟着窗口一起开关 ---- */
-  Process drops; EventWaitHandle dropsStop; bool up; readonly Queue<DateTime> falls = new Queue<DateTime>();
-  void SetDrops(bool on) { prefs.Drops = on; prefs.Save(home); falls.Clear(); Drops(); }
+  Process drops; EventWaitHandle dropsStop; bool up, dropsLeaving; int dropsTurn; readonly Queue<DateTime> falls = new Queue<DateTime>();
+  void SetDrops(bool on) {
+    prefs.Drops = on; falls.Clear(); dropsTurn++; Drops();
+    if (on && up && drops == null) prefs.Drops = false; // 没开起来，开关别骗人
+    prefs.Save(home);
+  }
+  // 要关就只发信号，等它真退了（DropsGone）再看要不要重开；不然新旧两个会撞上
   void Drops() {
-    if (quitting || !prefs.Drops) { if (dropsStop != null) { dropsStop.Set(); dropsStop.Dispose(); dropsStop = null; } drops = null; return; }
+    bool want = !quitting && prefs.Drops && up;
+    if (drops != null) { if (!want && !dropsLeaving) { dropsLeaving = true; dropsStop.Set(); } return; }
     string exe = Path.Combine(root, "launcher", "drops.exe");
-    if (!up || drops != null || !File.Exists(exe)) return;
+    if (!want || !File.Exists(exe)) return;
     string stop = "Local\\AIHubDrops." + Guid.NewGuid().ToString("N");
-    dropsStop = new EventWaitHandle(false, EventResetMode.ManualReset, stop);
+    dropsStop = new EventWaitHandle(false, EventResetMode.ManualReset, stop); dropsLeaving = false;
     var p = new Process { EnableRaisingEvents = true, StartInfo = new ProcessStartInfo(exe, "--url " + url + " --home \"" + home.TrimEnd('\\') + "\" --parent " + Process.GetCurrentProcess().Id + " --stop " + stop) { UseShellExecute = false, WorkingDirectory = root } };
     p.Exited += delegate { try { BeginInvoke((Action)delegate { DropsGone(p); }); } catch (InvalidOperationException) { } };
     drops = p;
-    try { p.Start(); } catch (System.ComponentModel.Win32Exception) { drops = null; }
+    try { p.Start(); } catch (System.ComponentModel.Win32Exception) { drops = null; p.Dispose(); dropsStop.Dispose(); dropsStop = null; }
   }
   // 退出码 5 = 在水滴自己的菜单里关的；别的都算意外，两秒后重开，十分钟内最多三次
   async void DropsGone(Process p) {
     if (drops != p) return;
-    drops = null; if (dropsStop != null) { dropsStop.Dispose(); dropsStop = null; }
-    if (p.ExitCode == 5) { SetDrops(false); Tell(); return; }
+    int code = p.ExitCode; bool asked = dropsLeaving;
+    drops = null; p.Dispose(); dropsStop.Dispose(); dropsStop = null;
+    if (asked) { Drops(); return; }
+    if (code == 5) { SetDrops(false); Tell(); return; }
     while (falls.Count > 0 && DateTime.Now - falls.Peek() > TimeSpan.FromMinutes(10)) falls.Dequeue();
     if (falls.Count >= 3) return;
-    falls.Enqueue(DateTime.Now); await Task.Delay(2000); if (!IsDisposed) Drops();
+    falls.Enqueue(DateTime.Now); int turn = ++dropsTurn;
+    await Task.Delay(2000); if (turn == dropsTurn && !IsDisposed) Drops();
   }
 
   /* ---- 托盘 ---- */

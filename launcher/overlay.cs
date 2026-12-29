@@ -2707,13 +2707,15 @@ class Overlay : Board {
     // 窗口说停、或者窗口没了，水滴也走
     static void Follow(Form form,string stop,int parent) {
         var waits=new List<WaitHandle>();
+        Process boss=null;
         try { if(stop!=null) waits.Add(EventWaitHandle.OpenExisting(stop)); } catch(WaitHandleCannotBeOpenedException) { Environment.Exit(0); }
         try {
-            if(parent!=0) waits.Add(new ManualResetEvent(false){SafeWaitHandle=new Microsoft.Win32.SafeHandles.SafeWaitHandle(Process.GetProcessById(parent).Handle,false)});
+            if(parent!=0) { boss=Process.GetProcessById(parent); waits.Add(new ManualResetEvent(false){SafeWaitHandle=new Microsoft.Win32.SafeHandles.SafeWaitHandle(boss.Handle,false)}); }
         } catch(ArgumentException) { Environment.Exit(0); }
         var handle=form.Handle;
         var thread=new Thread(delegate() {
             WaitHandle.WaitAny(waits.ToArray());
+            GC.KeepAlive(boss); // 句柄是借它的，等完之前不能被回收
             try { form.BeginInvoke(new Action(form.Close)); } catch(InvalidOperationException) {}
             Thread.Sleep(3000); Environment.Exit(0);
         });
