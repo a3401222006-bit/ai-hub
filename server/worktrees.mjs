@@ -18,8 +18,9 @@ const empty=()=>({version:1,trees:[],removed:[],checking:[]})
 const cache=new Map()
 function registry(home){
   const file=path.join(home,'worktrees.json')
-  const time=fs.statSync(file,{bigint:true,throwIfNoEntry:false})?.mtimeNs
-  if(time==null)return empty()
+  const stat=fs.statSync(file,{bigint:true,throwIfNoEntry:false})
+  if(!stat)return empty()
+  const time=stat.mtimeNs+' '+stat.size+' '+stat.ino // 同一瞬间改两次，修改时间可能不变
   if(cache.get(file)?.time===time)return cache.get(file).data
   let text
   try{text=fs.readFileSync(file,'utf8')}
