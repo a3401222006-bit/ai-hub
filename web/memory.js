@@ -738,8 +738,9 @@ export function memoryPage({ $, el, api, NAME, markdown, enter, notify, storeLoc
   }
 
   async function selectFile(id, jumpLine = 0, force = false) {
-    if (!force && id === activeId && doc && !jumpLine) {
+    if (!force && id === activeId && doc?.id === id) {
       root.classList.add('m-reading');
+      if (jumpLine) drawEditor(jumpLine);
       return;
     }
     if (!force && id !== activeId && dirty && !confirm(tr('还有没保存的改动，确定切到另一份文件吗？'))) return;
@@ -775,12 +776,16 @@ export function memoryPage({ $, el, api, NAME, markdown, enter, notify, storeLoc
     if (!doc || saving || doc.readOnly) return;
     const text = currentText();
     if (!overrideHash && !dirty) return;
+    const token = fileReq;
     saving = true;
     updateDirtyUI();
     try {
       const updated = await api('/api/memory/' + doc.id, { text, hash: overrideHash || doc.hash }, 'PATCH');
+      if (token !== fileReq) return;
+      const draft = currentText();
       doc = updated;
-      dirty = false;
+      dirty = draft !== text && draft !== updated.text;
+      if (dirty) doc._draft = draft;
       conflict = null;
       showDisk = false;
       justSavedGit = !!updated.git;
@@ -789,6 +794,7 @@ export function memoryPage({ $, el, api, NAME, markdown, enter, notify, storeLoc
       if (histOpen) loadHistory();
       loadList();
     } catch (e) {
+      if (token !== fileReq) return;
       if (e.status === 409 && e.data?.hash) {
         conflict = e.data;
         showDisk = false;
