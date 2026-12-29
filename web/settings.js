@@ -1,4 +1,4 @@
-import { t, LANGS, lang, ts } from './i18n.js';
+import { t, LANGS, lang, ts, pageLanguage } from './i18n.js';
 import { relang } from './relang.js';
 import { NAME, BUILTINS, PROVIDERS, canRead } from './roster.js';
 import { agentPanel } from './agents.js';
@@ -103,6 +103,17 @@ export function preview(saved, pending, original) {
   }
   for (const key of Object.keys(values)) values[key] ??= original[key];
   return values;
+}
+
+export function needsReload(code, current, shared, tab) {
+  // 其他窗口可能已写过共享设置，本页仍用载入时的语言。
+  if ((shared.language || 'auto') !== code) shared.language = code;
+  if (current === code) tab.removeItem('languageReload');
+  else if ((shared.language || 'auto') === code && tab.languageReload !== code) {
+    tab.languageReload = code;
+    return true;
+  }
+  return false;
 }
 
 export function modified(value, base) {
@@ -598,14 +609,7 @@ export function initSettings(api, $, el, changed, show, providers, openMemory, s
     try {
       if (pending.length || !saved.language) return;
       const code = saved.language;
-      if ((localStorage.language || 'auto') === code) sessionStorage.removeItem('languageReload');
-      else {
-        localStorage.language = code;
-        if (localStorage.language === code && !sessionStorage.languageReload) {
-          sessionStorage.languageReload = code;
-          relang();
-        }
-      }
+      if (needsReload(code, pageLanguage, localStorage, sessionStorage)) relang();
     } catch {}
   }
 

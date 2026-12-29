@@ -68,11 +68,13 @@ export function make(lang, dict) {
 }
 
 const attrs = ['title','placeholder','aria-label','alt','data-tip'];
+export let pageLanguage = 'auto';
 async function browser() {
   const root = document.documentElement;
   try {
     let setting = new URLSearchParams(location.search).get('lang');
     if (!setting) try { setting = localStorage.language } catch {}
+    pageLanguage = setting || 'auto';
     const pseudo = setting === 'pseudo', code = pseudo ? 'en' : pick(setting || 'auto', navigator.languages);
     let dict = {};
     if (code !== 'zh-CN') try {
