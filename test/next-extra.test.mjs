@@ -38,6 +38,8 @@ test('插话只等后续正文或工具', () => {
   const live = [{kind:'tool'},{kind:'user',steered:true},{kind:'text',text:''}]
   assert.ok(steerPending(live,1))
   for (const b of [{kind:'tool'},{kind:'text',text:'收到'}]) assert.ok(!steerPending([...live,b],1))
+  assert.ok(steerPending([{kind:'user',steered:true,read:false},{kind:'tool'}],0))
+  assert.ok(!steerPending([{kind:'user',steered:true,read:true}],0))
 })
 
 test('next card accepts pictures alone and disables after removal', () => {

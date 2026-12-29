@@ -325,6 +325,7 @@ export function pageDirection(up, top, max, older, newer) {
 }
 
 export function steerPending(live, index) {
+  if (live[index]?.read != null) return !live[index].read; // Claude 会说读到了没有；手上正写着的动作冒出来不算
   return live[index]?.steered && !live.slice(index + 1).some(b =>
     b.kind === 'tool' || b.kind === 'text' && b.text?.trim());
 }

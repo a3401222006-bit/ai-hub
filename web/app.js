@@ -1376,6 +1376,10 @@ function renderItems() {
     }
     if (i.kind === 'tool' || i.kind === 'thinking') { if (!group && i.author !== 'user') head(i); else if (group) prev = i; (group ??= []).push(i); continue }
     flush();
+    if (i.kind === 'message' && i.author === 'user' && /^\[Request interrupted by user[^\]]*\]$/.test(i.text?.trim() || '')) { // 命令行自己记的，不是用户说的
+      entries.push({ key: 'm' + i.id, sig: 'cut', ord: i.ord, make: () => { const p = el('p', 'live-state', tr('已停止')); p.dataset.ord = i.ord; return { node: p } } });
+      prev = null; continue;
+    }
     if (i.kind === 'message') {
       if (S.thread?.grp && i.author === 'user' && i.text) {
         const call = /^【群里 · (Claude|GPT|Gemini) 叫你】\n[\s\S]*\n【交代到此】/.exec(userMessage(i.text));

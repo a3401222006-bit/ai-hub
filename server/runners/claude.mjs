@@ -180,6 +180,7 @@ export async function run(o){
     }
     if(m.type==='stream_event'){
       const ev=m.event
+      if(ev.type==='message_start')live.ask?.() // 又去问了一次模型：之前插的话这时才带上
       if(ev.type==='content_block_start'&&ev.content_block.type==='text')live.begin()
       if(ev.type==='content_block_delta'&&ev.delta.type==='text_delta')live.text(ev.delta.text)
     }else if(m.type==='assistant'){

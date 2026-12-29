@@ -409,7 +409,7 @@ export class Chat{
         if(run.o.relay?.hidden)run.o.relay.extra=[run.o.relay.extra,mask(b.text||'[图片]')].filter(Boolean).join('\n')
         run.o.text+='\n'+b.text
         if(run.o.grp)this.db.prepare('UPDATE runs SET text=?,relay=? WHERE id=?').run(mask(run.o.text||'[图片]'),JSON.stringify(run.o.relay),run.id) // 当场记下，中途停了或退出也不丢
-        run.live.push({kind:'user',steered:true,text:b.text||'[图片]'})
+        run.live.push({kind:'user',steered:true,...run.o.provider==='claude'&&{read:false},text:b.text||'[图片]'})
         run.block=null
         this.push(run)
         return [202,{runId:run.id,steered:true}]
@@ -533,6 +533,10 @@ export class Chat{
     }
     const live={
       begin:()=>{run.block=null},
+      ask:()=>{
+        const waiting=run.live.filter(b=>b.read===false)
+        if(waiting.length){for(const b of waiting)b.read=true;this.push(run)}
+      },
       text:(t,key)=>{
         const fresh=!run.block||key!==run.key
         if(fresh){run.block={kind:'text',text:''};run.key=key;run.live.push(run.block)}
@@ -728,8 +732,7 @@ export class Chat{
     this.push(run)
   }
   hurry(id){
-    const run=this.active.get(id),last=run?.live.findLastIndex(b=>b.steered)??-1
-    const waiting=last>=0&&!run.live.slice(last+1).some(b=>b.kind==='tool'||b.kind==='text'&&b.text?.trim())
+    const run=this.active.get(id),waiting=run?.live.some(b=>b.read===false)
     return [200,{done:!!(waiting&&run.status==='running'&&run.handle?.hurry?.())}]
   }
   async stop(id){
