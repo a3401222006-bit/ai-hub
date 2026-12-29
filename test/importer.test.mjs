@@ -244,6 +244,34 @@ test('单行 5 MB 的消息能完整导入', () => {
 
 import { api } from '../server/http.mjs'
 import { createServer } from 'node:http'
+test('同一会话的两个来源文件只算一个会话', async () => {
+  const env = makeEnv(), db = open(env.home)
+  const app = api(db, null, env.home), server = createServer(app.handle)
+  try {
+    for (const id of ['a','b']) {
+      writeLines(claudePath(env.sourceHome,'p',id+'.jsonl'), [{type:'user',uuid:id,timestamp:'2026-01-01T00:00:01.000Z',message:{role:'user',content:id}}])
+    }
+    scan(db,env.sourceHome)
+    const [a,b] = db.prepare('SELECT thread_id FROM natives').all()
+    db.exec('BEGIN; PRAGMA defer_foreign_keys=ON')
+    db.prepare('UPDATE threads SET current_ref=NULL WHERE id=?').run(b.thread_id)
+    db.prepare('UPDATE natives SET thread_id=? WHERE thread_id=?').run(a.thread_id,b.thread_id)
+    db.prepare('UPDATE items SET thread_id=?,ord=2 WHERE thread_id=?').run(a.thread_id,b.thread_id)
+    db.exec('COMMIT')
+    await new Promise(ok => server.listen(0,'127.0.0.1',ok))
+    const res = await fetch('http://127.0.0.1:'+server.address().port+'/api/state')
+    const {sources} = await res.json()
+    assert.equal(sources[0].files,2)
+    assert.equal(sources[0].threads,1)
+  } finally {
+    await app.stop()
+    server.close()
+    server.closeAllConnections()
+    db.close()
+    env.cleanup()
+  }
+})
+
 test('扫描后列表带父级，重复扫描不发事件', async () => {
   const env = makeEnv(), db = open(env.home)
   const app = api(db, null, env.home), server = createServer(app.handle)

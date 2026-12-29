@@ -521,7 +521,7 @@ export function api(db,chat,home,{remotes,gate,socket,update,parents:parentFile=
     }
     if(route==='state'){
       const sources=P(`SELECT provider,origin,count(*) files,
-        sum(EXISTS(SELECT 1 FROM items WHERE native_ref=v.id AND kind='message')) threads,
+        count(DISTINCT thread_id) FILTER (WHERE EXISTS(SELECT 1 FROM items WHERE native_ref=v.id AND kind='message')) threads,
         sum(coalesce(json_extract(cursor_state,'$.errors'),0)) errors,
         sum(coalesce(json_extract(cursor_state,'$.unknown'),0)) unknown
         FROM natives v WHERE state='active' GROUP BY provider,origin`).all()
