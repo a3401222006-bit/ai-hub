@@ -6,7 +6,7 @@ AI Hub vereint die Kommandozeilenprogramme Claude Code, Codex (GPT) und Antigrav
 
 AI Hub nutzt die bereits auf deinem Rechner installierten Kommandozeilenprogramme und deine eigenen Konten. Es läuft nur lokal und hat keinen eigenen Server. Das jeweilige Programm schickt deine Nachrichten und die Dateien, die die KI einsehen muss, direkt an den zugehörigen Anbieter.
 
-![Antworten auf dieselbe Frage im Vergleich](../compare.jpg)
+![Antworten auf dieselbe Frage im Vergleich](compare.de.jpg)
 
 Die Oberfläche ist in 10 Sprachen verfügbar, richtet sich standardmäßig nach dem System und lässt sich in den Einstellungen ändern. Ein installiertes Programm reicht aus. Für Gruppenchats, Vergleiche, Rückfragen bei einer anderen KI und Prüfungen brauchst du mindestens zwei Anbieter.
 
@@ -28,7 +28,7 @@ Die Oberfläche ist in 10 Sprachen verfügbar, richtet sich standardmäßig nach
 - **Ctrl + K**. Suche Chats, rufe Befehle auf oder sag einfach, was erledigt werden soll.
 - 10 Farbschemata und für jeden Anbieter ein Gesicht mit wechselnder Mimik.
 
-![Statusübersicht](../board.jpg)
+![Statusübersicht](board.de.jpg)
 
 ## Installation
 

@@ -1,4 +1,5 @@
 import { t, LANGS, lang, ts } from './i18n.js';
+import { relang } from './relang.js';
 import { NAME, BUILTINS, PROVIDERS, canRead } from './roster.js';
 import { agentPanel } from './agents.js';
 export const styles = {
@@ -597,7 +598,7 @@ export function initSettings(api, $, el, changed, show, providers, openMemory, s
         localStorage.language = code;
         if (localStorage.language === code && !sessionStorage.languageReload) {
           sessionStorage.languageReload = code;
-          location.reload();
+          relang();
         }
       }
     } catch {}
@@ -719,8 +720,17 @@ export function initSettings(api, $, el, changed, show, providers, openMemory, s
   $('health-link').onclick = () => open(health);
   new ResizeObserver(highlight).observe(content);
   apply();
-  reload();
-  check();
+  const ready = Promise.all([reload(), check()]);
   setInterval(check, 600000);
-  return { openRoles: () => open(roleSection), openAgents: () => open(agents), refreshAgents: panel.refresh, reload, save, open: () => open(page), optionsChanged: () => editors.forEach(draw => draw()) };
+  // 换语言前后停在同一处：按「语言」那一行的位置对齐，因为各语言的行高不一样
+  const row = () => $('name-language').closest('.preference'), folds = () => [...page.querySelectorAll('.advanced,.role')];
+  const place = () => ({ top: row().getBoundingClientRect().top, open: folds().map(d => d.open), focus: row().contains(document.activeElement) });
+  async function restore(at) {
+    await ready;
+    open(page);
+    folds().forEach((d, i) => { d.open = !!at.open?.[i] });
+    page.scrollTop += row().getBoundingClientRect().top - at.top;
+    if (at.focus) row().querySelector('select').focus({ preventScroll: true });
+  }
+  return { place, restore, openRoles: () => open(roleSection), openAgents: () => open(agents), refreshAgents: panel.refresh, reload, save, open: () => open(page), optionsChanged: () => editors.forEach(draw => draw()) };
 }

@@ -6,6 +6,7 @@ import { otherTool, states, canStop, clean, decodeDrafts, mergeDraft, mergeRunni
 import { relativeTime, speechText, quoteText, undoMatch } from '/ui.js';
 import { NAME, PROVIDERS, BUILTINS, updateRoster, canRead } from '/roster.js';
 import { settings, initSettings, roleConfig, roleTitles, styles, visibleRole } from '/settings.js';
+import { whereAmI, comeBack, uncover } from '/relang.js';
 import { comparePage } from '/compare.js';
 import { markdown, copyButton, codeBlock, closesFence } from '/md.js';
 import { drawQuota, reading as quotaReading, meterOf, spent } from '/quota.js';
@@ -3623,7 +3624,7 @@ async function syncInbox() {
   try {
     const { items, running } = await api('/api/inbox');
     if (version !== inboxVersion) return;
-    itemsToRead = items;
+    itemsToRead = items; S.inboxed = true;
     S.running = mergeRunning(running, runningChanges);
     runningChanges = null;
     updateMarks(); updateTitle(); renderWelcome();
@@ -3653,7 +3654,7 @@ window.addEventListener('focus', markSeen);
 document.addEventListener('visibilitychange', markSeen);
 const devices = desktop.embedded ? null : devicesUi({ api, el });
 const machines = desktop.embedded ? null : hostsUi({ api, el, $ });
-const { openRoles, openAgents, refreshAgents, reload: reloadSettings, optionsChanged, save: saveSetting, open: openSettingsPage } = initSettings(api, $, el, () => {
+const { openRoles, openAgents, refreshAgents, reload: reloadSettings, optionsChanged, save: saveSetting, open: openSettingsPage, place: settingsPlace, restore: restoreSettings } = initSettings(api, $, el, () => {
   $('input').placeholder = normalHint();
   if (S.newChat) { S.newProvider = curProvider(); renderNewChat() }
   if (draftKey()) { renderModels(); renderRunControls(); autoGrow() }
@@ -3750,7 +3751,13 @@ if (desktop.inApp) {
   });
   desktop.on('new', () => { machines?.home(); openNewChat() });
 }
-async function resume() {
+whereAmI(() => ({ view: S.flowView, id: S.flowId, side: $('side-scroll').scrollTop, main: $('flows').scrollTop, ...S.flowView === 'settings' && { settings: settingsPlace() } }));
+async function resume(back) {
+  if (back?.view === 'settings') return restoreSettings(back.settings);
+  if (back?.view === 'list' || back?.view === 'detail') {
+    await (back.view === 'list' ? openFlows() : openFlow(back.id));
+    $('flows').scrollTop = back.main; return;
+  }
   const url = new URL(location.href), requested = url.searchParams.get('thread');
   if (requested !== null) { url.searchParams.delete('thread'); history.replaceState(history.state, '', url) }
   const id = requested ?? readLocal('thread');
@@ -3778,6 +3785,14 @@ async function resume() {
 }
 S.resuming = true;
 desktop.ask('ready');
-resume().finally(() => { S.resuming = false; renderWelcome() }); findLost().catch(() => { });
-renderFilters(); renderStatus(); connect(); loadOptions();
-loadThreads().catch(() => { $('list').replaceChildren(el('p', 'note', tr('后台没有响应，确认它还开着。'))) });
+const back = comeBack(), resumed = resume(back).finally(() => { S.resuming = false; renderWelcome() }); findLost().catch(() => { });
+renderFilters(); const statusReady = renderStatus(); connect(); loadOptions();
+const listReady = loadThreads().catch(() => { $('list').replaceChildren(el('p', 'note', tr('后台没有响应，确认它还开着。'))) });
+if (back) { // 左栏和这一页都摆好了再揭开；3 秒还没好也揭
+  const late = Date.now() + 3000;
+  Promise.race([Promise.allSettled([resumed, statusReady, listReady]), new Promise(ok => setTimeout(ok, 3000))]).then(async () => {
+    while (!(S.loaded && S.inboxed) && Date.now() < late) await new Promise(ok => setTimeout(ok, 20));
+    $('side-scroll').scrollTop = back.side;
+    uncover();
+  });
+}

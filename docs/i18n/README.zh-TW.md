@@ -6,7 +6,7 @@ AI Hub 把 Claude Code、Codex（GPT）、Antigravity（Gemini）三家的命令
 
 使用的是你電腦上已安裝的命令列工具和你自己的帳號。軟體只在本機執行，沒有自己的伺服器。你說的話和 AI 需要查看的檔案，會由各家的命令列工具直接傳給各家官方。
 
-![同題比較](../compare.jpg)
+![同題比較](compare.zh-TW.jpg)
 
 介面支援 10 種語言，預設跟隨系統，也可以在設定裡切換。只裝一家也能使用；群組聊天、同題比較、互相請教和複核需要兩家以上。
 
@@ -28,7 +28,7 @@ AI Hub 把 Claude Code、Codex（GPT）、Antigravity（Gemini）三家的命令
 - **Ctrl + K**：尋找對話、執行指令，或直接說要做什麼。
 - 10 種配色，每家都有一張會變換表情的臉。
 
-![狀態台](../board.jpg)
+![狀態台](board.zh-TW.jpg)
 
 ## 安裝
 

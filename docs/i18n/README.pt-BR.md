@@ -6,7 +6,7 @@ O AI Hub reúne em uma janela as ferramentas de linha de comando Claude Code, Co
 
 O AI Hub usa as ferramentas de linha de comando já instaladas no seu computador e as suas próprias contas. Ele só roda localmente e não tem servidor próprio. A ferramenta de cada provedor envia suas mensagens e os arquivos que a IA precisa consultar diretamente para a empresa responsável.
 
-![Comparação de respostas à mesma pergunta](../compare.jpg)
+![Comparação de respostas à mesma pergunta](compare.pt-BR.jpg)
 
 A interface está disponível em 10 idiomas, segue o sistema por padrão e pode ser alterada nas Configurações. Basta instalar uma das ferramentas. Para conversar em grupo, comparar respostas, pedir ajuda a outra IA ou solicitar uma revisão, você precisa de pelo menos dois provedores.
 
@@ -28,7 +28,7 @@ A interface está disponível em 10 idiomas, segue o sistema por padrão e pode 
 - **Ctrl + K**. Encontre conversas, execute comandos ou diga o que você quer fazer.
 - 10 esquemas de cores e um rosto que muda de expressão para cada provedor.
 
-![Painel de status](../board.jpg)
+![Painel de status](board.pt-BR.jpg)
 
 ## Instalação
 
