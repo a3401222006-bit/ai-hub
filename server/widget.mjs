@@ -6,7 +6,7 @@ import {showWidget,splitWidgets} from '../web/widget-markers.js'
 const limit=1024*1024
 const css=fs.readFileSync(new URL('../web/widget.css',import.meta.url),'utf8')
 const bridge=fs.readFileSync(new URL('../web/widget-frame.js',import.meta.url),'utf8')
-const cdn='https://cdnjs.cloudflare.com https://cdn.jsdelivr.net https://unpkg.com https://esm.sh https://fonts.googleapis.com https://fonts.gstatic.com https://fonts.bunny.net https://persistent.oaistatic.com/plugins/visualize/'
+export const cdn='https://cdnjs.cloudflare.com https://cdn.jsdelivr.net https://unpkg.com https://esm.sh https://fonts.googleapis.com https://fonts.gstatic.com https://fonts.bunny.net https://persistent.oaistatic.com/plugins/visualize/'
 export function widgetPolicy(parents){
   return "sandbox allow-scripts; default-src 'none'; script-src 'unsafe-inline' "+cdn+"; style-src 'unsafe-inline' "+cdn+
     "; font-src data: "+cdn+"; img-src data: blob: "+cdn+"; media-src data: blob:; connect-src 'none'; form-action 'none'; base-uri 'none'; frame-src 'none'; frame-ancestors 'self'"+(parents==="'none'"?'':' '+parents)

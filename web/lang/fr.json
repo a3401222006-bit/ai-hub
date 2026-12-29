@@ -1004,7 +1004,6 @@
  "第 {0} 列": "Colonne {0}",
  "输入网址": "Saisir une URL",
  "指一处，告诉 AI 改哪里": "Désigner un élément à modifier",
- "先点「运行脚本」": "Cliquez d'abord sur « Exécuter les scripts »",
  "请填本机地址或 HTTPS 网址。": "Saisissez une adresse locale ou une URL HTTPS.",
  "按多宽来看": "Largeur d'aperçu",
  "跟面板一样宽": "Largeur du volet",
@@ -1012,8 +1011,6 @@
  "平板宽度": "Largeur tablette",
  "电脑宽度": "Largeur bureau",
  "刷新": "Actualiser",
- "脚本先没跑。跑起来的网页能读这个文件夹里的文件、也能上网，来路不明的别点。": "Les scripts sont désactivés pour l'instant. Les exécuter permet à la page de lire les fichiers de ce dossier et d'accéder au web : ne lancez pas de pages inconnues.",
- "运行脚本": "Exécuter les scripts",
  "{0} 中的 <{1}> {2}\n选择器：{3}": "<{1}> {2} dans {0}\nSélecteur : {3}",
  "还没开始计时": "Décompte non démarré",
  "{0} 分钟后重置（{1}）": "Réinitialisation dans {0} min ({1})",
@@ -2332,5 +2329,9 @@
  "多": "Plus",
  "最近 7 天 {0}": "7 derniers jours : {0}",
  "现在": "Maintenant",
- "平均每天 {0}": "Moy. {0}/jour"
+ "平均每天 {0}": "Moy. {0}/jour",
+ "允许联网和读文件夹": "Autoriser le réseau et le dossier",
+ "不再联网和读文件夹": "Révoquer le réseau et le dossier",
+ "这个网页想联网，或者想读文件夹里的别的文件，现在显示的可能不全。来路不明的别放开。": "Cette page veut accéder à Internet ou à d'autres fichiers du dossier ; l'affichage peut être incomplet. N'autorisez pas une source inconnue.",
+ "放开": "Autoriser"
 }

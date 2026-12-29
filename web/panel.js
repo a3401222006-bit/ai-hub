@@ -127,9 +127,8 @@ export function sidePanel({ $, el, api, NAME, markdown, undoRun, readLocal, stor
   sections.forEach((b,i) => b.setAttribute('aria-controls','pane-'+i))
   tabs.setAttribute('aria-label',trr('面板内容'))
   const heading = el('div','panel-heading')
-  const header = row(heading,zoom,close)
+  const header = row(tabs,heading,zoom,close)
   tabs.hidden = true
-  root.before(tabs)
   root.append(grip,header)
   let current, opened = false, large = false, width = Number(readLocal('panel-width')) || 45
   let epoch = 0, narrow = false, picking
@@ -138,7 +137,7 @@ export function sidePanel({ $, el, api, NAME, markdown, undoRun, readLocal, stor
   menu.setAttribute('role','menu')
   document.body.append(menu)
   menu.addEventListener('click',e => {
-    if (heading.contains(menu.back) && e.target.closest('button') &&
+    if ((heading.contains(menu.back) || menu.back?.closest('.panel-bar')) && e.target.closest('button') && !e.target.closest('.panel-seg') &&
         !e.target.closest('[data-icon=close]') && menu.matches(':popover-open')) menu.hidePopover()
   })
   menu.onkeydown = e => {
@@ -160,12 +159,9 @@ export function sidePanel({ $, el, api, NAME, markdown, undoRun, readLocal, stor
 
   function layout() {
     const mobile = innerWidth <= 600
-    if (mobile && tabs.parentNode !== root) root.insertBefore(tabs,header)
-    if (!mobile && tabs.parentNode === root) root.before(tabs)
-    tabs.setAttribute('aria-orientation',mobile ? 'horizontal' : 'vertical')
-    const available = document.body.clientWidth - main.offsetLeft - (mobile ? 0 : tabs.offsetWidth)
+    const available = document.body.clientWidth - main.offsetLeft
     narrow = available < 900
-    const size = large || innerWidth <= 600 ? available : narrow ? available * .88 :
+    const size = large || mobile ? available : narrow ? available * .88 :
       Math.max(340, Math.min(available - 420, available * width / 100))
     document.body.style.setProperty('--panel-width',size+'px')
     document.body.classList.toggle('panel-open', opened)
@@ -192,7 +188,7 @@ export function sidePanel({ $, el, api, NAME, markdown, undoRun, readLocal, stor
   }
   grip.onpointerdown = e => grip.setPointerCapture(e.pointerId)
   grip.onpointermove = e => {
-    if (grip.hasPointerCapture(e.pointerId)) resize(100*(innerWidth-tabs.offsetWidth-e.clientX)/(innerWidth-tabs.offsetWidth-main.offsetLeft))
+    if (grip.hasPointerCapture(e.pointerId)) resize(100*(innerWidth-e.clientX)/(innerWidth-main.offsetLeft))
   }
   grip.ondblclick = () => resize(45)
   window.addEventListener('resize',layout)
@@ -207,8 +203,7 @@ export function sidePanel({ $, el, api, NAME, markdown, undoRun, readLocal, stor
     if (menu.matches(':popover-open')) menu.hidePopover()
     maximize(false)
     if (current && (root.contains(document.activeElement) || document.activeElement === document.body)) {
-      const target = innerWidth <= 600 ? toggle : sections[current.tab]
-      target.focus()
+      toggle.focus()
     }
   }
   function session(id) {
@@ -221,7 +216,7 @@ export function sidePanel({ $, el, api, NAME, markdown, undoRun, readLocal, stor
       if (![...current.docs.values()].some(d => d.dirty) && sessions.size > 12) sessions.delete(current.id)
     }
     current = null
-    tabs.hidden = toggle.hidden = !id
+    toggle.hidden = !id
     toggle.classList.remove('has-news','has-draft')
     if (!id) {
       heading.replaceChildren()
@@ -502,6 +497,10 @@ export function sidePanel({ $, el, api, NAME, markdown, undoRun, readLocal, stor
           b.onclick = () => current?.showImage(ref.path)
         }
         b.textContent = ref.label
+        if (/\.html?$/i.test(ref.path)) {
+          b.classList.add('panel-page')
+          b.dataset.icon = 'play'
+        }
         fileMenu(b,ref.path,true)
         fragment.append(raw.slice(pos,ref.index),b)
         pos = ref.index+ref.label.length
@@ -526,10 +525,29 @@ export function sidePanel({ $, el, api, NAME, markdown, undoRun, readLocal, stor
     tree.setAttribute('aria-label',trr('会话文件'))
     const strip = s.strip = el('div','panel-row panel-strip')
     const preview = s.preview = el('div','panel-column')
+    // 打开了文件就把地方全让给它，要找别的再把列表盖上来，选完自己收
+    const drawer = s.drawer = shown => {
+      s.panes[2].classList.toggle('browse',shown)
+      find.setAttribute('aria-expanded',shown)
+      if (shown) search.focus({preventScroll:true}) // 列表还在往外滑，跟着滚会把整栏推歪
+    }
+    const find = button(trr('找文件'),() => drawer(!s.panes[2].classList.contains('browse')),'folder')
+    find.setAttribute('aria-expanded',false)
+    const cover = el('div','panel-cover')
+    cover.onclick = () => drawer(false)
+    s.panes[2].addEventListener('keydown',e => {
+      if (e.key !== 'Escape' || !s.panes[2].classList.contains('browse') || !s.active) return
+      e.preventDefault()
+      e.stopPropagation()
+      drawer(false)
+      find.focus()
+    })
     strip.setAttribute('role','tablist')
     strip.setAttribute('aria-label',trr('打开的文件'))
     left.append(search,tree,results)
-    right.append(strip,preview)
+    const top = el('div','panel-row panel-top')
+    top.append(find,strip)
+    right.append(top,preview,cover)
     s.panes[2].classList.add('panel-files')
     s.panes[2].append(left,right)
     let timer
@@ -663,6 +681,7 @@ export function sidePanel({ $, el, api, NAME, markdown, undoRun, readLocal, stor
       s.docs.set(path,doc)
     }
     s.active = path
+    s.drawer(false)
     if (line) {
       doc.jump = line
       if (doc.data && !doc.scroll && !doc.dirty && doc.data.text != null) {
@@ -757,15 +776,20 @@ export function sidePanel({ $, el, api, NAME, markdown, undoRun, readLocal, stor
     d.box.replaceChildren(tools,d.note,area)
     d.editor = null
     d.scroll = null
+    const coded = f.text != null && (d.raw || d.jump || !(f.kind === 'html' && f.url))
     if (f.truncated) d.note.textContent = trr('只显示开头，不能改。')
-    else if (f.mixed) d.note.textContent = trr('这份文件里有两种换行，改了会弄乱，只能看。')
+    else if (f.mixed && coded) d.note.textContent = trr('这份文件里有两种换行，改了会弄乱，只能看。')
     if (f.text != null) {
       const rendered = ['markdown','html','csv','image'].includes(f.kind) && (f.url || ['markdown','csv'].includes(f.kind))
-      if (rendered) tools.append(button(d.raw ? trr('看预览') : trr('看原文'), () => {
+      const flip = () => {
         d.raw = !d.raw
         drawFile(s,d)
-      }))
-      if (!d.raw && rendered && !d.jump) { preview(s,area,f); return }
+      }
+      const shown = !d.raw && rendered && !d.jump
+      const swap = button(shown ? trr('看原文') : trr('看预览'),flip)
+      if (shown && f.kind === 'html') { browser(s,area,f,[swap]); return } // 网页上面只留一行，其余进「更多」
+      if (rendered) tools.append(swap)
+      if (shown) { preview(s,area,f); return }
       const showCode = () => {
         const code = codeView(f.text,d.path)
         d.scroll = () => {
@@ -1080,13 +1104,15 @@ export function sidePanel({ $, el, api, NAME, markdown, undoRun, readLocal, stor
   function renderHeading(s) {
     const t = s.tab === 0 && !s.listing && s.opened.get(s.chosen)
     if (!t) {
-      heading.replaceChildren(el('span','',labels[s.tab]))
+      tabs.hidden = false
+      heading.replaceChildren()
       if (s.tab === 0 && s.opened.size) {
         const list = button(trr('打开的'),() => productMenu(s,list),'chevron')
         heading.append(list)
       }
       return
     }
+    tabs.hidden = true // 看着一样东西时，这一行让给它的名字；左边的返回能回来
     const title = button(t.p.title,() => productMenu(s,title))
     title.className = 'product-picker'
     title.title = t.p.title
@@ -1358,29 +1384,30 @@ export function sidePanel({ $, el, api, NAME, markdown, undoRun, readLocal, stor
     filter.oninput = draw
     draw()
   }
-  // 网页一跑脚本，就能读这个文件夹里的文件，也能往外发，所以头一次先问一句，按文件夹记住
+  // 网页点开就跑，但先隔离着：读不到文件夹里别的文件，也连不出去。它要更多时才问一句，按文件夹记住
   const allowed = () => { try { return JSON.parse(localStorage.getItem('hub-run-pages')) || [] } catch { return [] } }
-  function browser(s,area,f) {
-    let run = false, own = true, loads = 0
-    const scripted = f.truncated || /<script|<iframe|<object|<embed|\son\w+\s*=|javascript:/i.test(f.text || '')
+  function browser(s,area,f,extra = []) {
+    let run = allowed().includes(f.root), own = true
     const frame = el('iframe'), address = field(trr('输入网址')), form = el('form','panel-row panel-bar')
     const choices = el('datalist'), origin = new URL(f.url).origin
-    let current = f.url
+    const home = () => run ? f.url : f.safe || f.url
+    let current = home()
     choices.id = 'panel-urls-'+crypto.randomUUID()
     for (const url of s.urls) choices.append(new Option(url,url))
     address.setAttribute('list',choices.id)
     const kept = area.view ??= { address:f.path, size:0 }
     address.value = kept.address // 真地址带一长串随机字，只在里面用
-    // 不许弹窗、不许把整个总管带走
-    const box = () => frame.setAttribute('sandbox','allow-same-origin'+(run || !own ? ' allow-scripts allow-forms allow-modals' : ''))
+    // 不许弹窗、不许把整个总管带走。隔离着的不给 allow-same-origin；远端总管太旧、没有隔离地址时，脚本先不跑
+    const box = () => frame.setAttribute('sandbox',run || !own ? 'allow-same-origin allow-scripts allow-forms allow-modals' :
+      f.safe ? 'allow-scripts allow-forms allow-modals' : 'allow-same-origin')
     frame.title = f.path
     frame.referrerPolicy = 'no-referrer'
     const external = button(trr('在浏览器里打开'), () => window.open(current,'_blank','noopener,noreferrer'),'outside')
-    const point = button(trr('指一处，告诉 AI 改哪里'), () => pick(picking?.frame === frame ? false : { frame,origin,point,path:f.path }),'target')
+    const point = button(trr('指一处，告诉 AI 改哪里'), () => pick(picking?.frame === frame ? false : { frame,origin:run || !f.safe ? origin : 'null',point,path:f.path }),'target')
     const load = () => {
       try {
         const text = address.value.trim()
-        const url = new URL(text === f.path ? f.url : text.includes('://') ? text : (/^(localhost|127\.0\.0\.1)(:|\/|$)/.test(text) ? 'http://' : 'https://')+text)
+        const url = new URL(text === f.path ? home() : text.includes('://') ? text : (/^(localhost|127\.0\.0\.1)(:|\/|$)/.test(text) ? 'http://' : 'https://')+text)
         if (url.origin !== origin && !embeddable(url)) {
           if (!['https:','http:'].includes(url.protocol)) throw new Error()
           window.open(url.href,'_blank','noopener,noreferrer')
@@ -1388,11 +1415,8 @@ export function sidePanel({ $, el, api, NAME, markdown, undoRun, readLocal, stor
         }
         pick(false)
         own = url.origin === origin
-        loads = 0
-        if (!run && allowed().includes(f.root)) run = ask.hidden = true // 别的标签里点过头了
-        point.hidden = !run || !own
-        external.disabled = own && !run && scripted // 浏览器里没有这层拦着，先在这里点头
-        external.title = external.disabled ? trr('先点「运行脚本」') : external.getAttribute('aria-label') || ''
+        ask.hidden = true
+        point.hidden = !own || !run && !f.safe
         box()
         frame.src = current = url.href
         kept.address = text
@@ -1422,34 +1446,48 @@ export function sidePanel({ $, el, api, NAME, markdown, undoRun, readLocal, stor
       b.setAttribute('aria-pressed',value === size)
       widths.append(b)
     }
-    form.append(button(trr('刷新'),load,'refresh'),address,choices,widths,point,external)
+    const free = button('',() => trust(!run))
+    const more = button(trr('更多'),() => {
+      free.textContent = run ? trr('不再联网和读文件夹') : trr('允许联网和读文件夹')
+      free.setAttribute('aria-label',free.textContent)
+      popup(more,own ? [...extra,widths,external,free] : [...extra,widths,external])
+    },'dots')
+    external.className = ''
+    delete external.dataset.icon
+    form.append(button(trr('刷新'),load,'refresh'),address,choices,point,more)
     viewport.append(frame)
     area.append(form)
-    const ask = el('div','panel-row panel-run')
-    ask.append(el('span','',trr('脚本先没跑。跑起来的网页能读这个文件夹里的文件、也能上网，来路不明的别点。')),button(trr('运行脚本'), () => {
-      run = ask.hidden = true
-      try { localStorage.setItem('hub-run-pages',JSON.stringify([...allowed().filter(x => x !== f.root),f.root].slice(-100))) } catch {}
+    const trust = value => {
+      run = value
+      const others = allowed().filter(x => x !== f.root)
+      try { localStorage.setItem('hub-run-pages',JSON.stringify(value ? [...others,f.root].slice(-100) : others)) } catch {}
       load()
-    }))
-    ask.hidden = !scripted
+    }
+    const ask = el('div','panel-row panel-run')
+    ask.append(el('span','',trr('这个网页想联网，或者想读文件夹里的别的文件，现在显示的可能不全。来路不明的别放开。')),
+      button(trr('放开'),() => trust(true)),button(trr('不用'),() => { kept.quiet = ask.hidden = true },'close'))
+    ask.hidden = true
+    frame.blocked = () => { if (own && !run && !kept.quiet) ask.hidden = false }
     area.append(ask)
-    frame.onload = () => { if (++loads > 1 && own && !run) ask.hidden = false } // 从静态页点进了别的页，那页可能有脚本
     area.append(viewport)
     new ResizeObserver(fit).observe(viewport)
     load()
   }
+  // 隔离着的网页没有自己的来源，只能写 *；内容只有「开始选」「别选了」，给谁看到都没事
+  const target = p => p.origin === 'null' ? '*' : p.origin
   function pick(value) {
     if (picking) {
-      picking.frame.contentWindow?.postMessage({hub:'pick-off'},picking.origin)
+      picking.frame.contentWindow?.postMessage({hub:'pick-off'},target(picking))
       picking.point.setAttribute('aria-pressed','false')
     }
     picking = value
     if (value) {
-      value.frame.contentWindow.postMessage({hub:'pick-on'},value.origin)
+      value.frame.contentWindow.postMessage({hub:'pick-on'},target(value))
       value.point.setAttribute('aria-pressed','true')
     }
   }
   window.addEventListener('message', e => {
+    if (e.data?.hub === 'blocked') return [...root.querySelectorAll('iframe')].find(x => x.contentWindow === e.source)?.blocked?.()
     if (!opened || !picking || !picking.frame.getClientRects().length ||
         e.source !== picking.frame.contentWindow || e.origin !== picking.origin) return
     const d = e.data

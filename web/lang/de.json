@@ -971,7 +971,6 @@
  "第 {0} 列": "Spalte {0}",
  "输入网址": "URL eingeben",
  "指一处，告诉 AI 改哪里": "Element zum Ändern wählen",
- "先点「运行脚本」": "Klicke zuerst auf „Skripte ausführen“",
  "请填本机地址或 HTTPS 网址。": "Bitte gib eine lokale Adresse oder eine HTTPS-URL ein.",
  "按多宽来看": "Vorschaubreite",
  "跟面板一样宽": "An Bereich anpassen",
@@ -979,8 +978,6 @@
  "平板宽度": "Tablet-Breite",
  "电脑宽度": "Desktop-Breite",
  "刷新": "Aktualisieren",
- "脚本先没跑。跑起来的网页能读这个文件夹里的文件、也能上网，来路不明的别点。": "Skripte sind vorerst deaktiviert. Wenn du sie ausführst, kann die Seite Dateien in diesem Ordner lesen und aufs Internet zugreifen – aktiviere sie nicht bei unbekannten Seiten.",
- "运行脚本": "Skripte ausführen",
  "{0} 中的 <{1}> {2}\n选择器：{3}": "<{1}> {2} in {0}\nSelektor: {3}",
  "还没开始计时": "Timer noch nicht gestartet",
  "{0} 分钟后重置（{1}）": {
@@ -2294,5 +2291,9 @@
  "多": "Mehr",
  "最近 7 天 {0}": "Letzte 7 Tage: {0}",
  "现在": "Jetzt",
- "平均每天 {0}": "Ø {0}/Tag"
+ "平均每天 {0}": "Ø {0}/Tag",
+ "允许联网和读文件夹": "Netzwerk & Ordnerzugriff erlauben",
+ "不再联网和读文件夹": "Netzwerk & Ordnerzugriff entziehen",
+ "这个网页想联网，或者想读文件夹里的别的文件，现在显示的可能不全。来路不明的别放开。": "Diese Seite möchte auf das Internet oder andere Dateien im Ordner zugreifen und wird evtl. unvollständig angezeigt. Unbekannten Seiten nicht erlauben.",
+ "放开": "Erlauben"
 }

@@ -989,7 +989,6 @@
  "第 {0} 列": "Column {0}",
  "输入网址": "Enter URL",
  "指一处，告诉 AI 改哪里": "Pick an element for AI to edit",
- "先点「运行脚本」": "Click \"Run scripts\" first",
  "请填本机地址或 HTTPS 网址。": "Enter a local address or an HTTPS URL.",
  "按多宽来看": "Preview width",
  "跟面板一样宽": "Fit panel",
@@ -997,8 +996,6 @@
  "平板宽度": "Tablet width",
  "电脑宽度": "Desktop width",
  "刷新": "Refresh",
- "脚本先没跑。跑起来的网页能读这个文件夹里的文件、也能上网，来路不明的别点。": "Scripts are off for now. Running them lets the page read files in this folder and access the web—don't run untrusted pages.",
- "运行脚本": "Run scripts",
  "{0} 中的 <{1}> {2}\n选择器：{3}": "<{1}> {2} in {0}\nSelector: {3}",
  "还没开始计时": "Timer hasn't started",
  "{0} 分钟后重置（{1}）": {
@@ -2324,5 +2321,9 @@
  "多": "More",
  "最近 7 天 {0}": "Last 7 days: {0}",
  "现在": "Now",
- "平均每天 {0}": "Avg {0}/day"
+ "平均每天 {0}": "Avg {0}/day",
+ "允许联网和读文件夹": "Allow network & folder access",
+ "不再联网和读文件夹": "Revoke network & folder access",
+ "这个网页想联网，或者想读文件夹里的别的文件，现在显示的可能不全。来路不明的别放开。": "This page wants to access the internet or other files in this folder, so it may look incomplete. Don't allow untrusted pages.",
+ "放开": "Allow"
 }

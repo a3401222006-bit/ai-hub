@@ -84,3 +84,24 @@ test('每个文件夹单独端口，别的端口认不出这边的令牌',async 
   assert.equal((await rawRequest(+ids[0].port,{path:ids[1].pathname})).status,404)
   assert.equal((await rawRequest(+ids[1].port,{path:ids[1].pathname})).status,200)
 })
+
+test('隔离地址：照跑脚本，断网，只给网页，猜不出放开的地址',async t=>{
+  const {view,html}=await preview(t)
+  const v=await view('网页.html'),full=new URL(v.url),safe=new URL(v.safe)
+  const token=u=>u.pathname.split('/')[1]
+  assert.notEqual(token(full),token(safe))
+  const get=(u,path=u.pathname)=>rawRequest(+u.port,{path})
+  const r=await get(safe),csp=r.headers['content-security-policy']
+  assert.equal(r.status,200)
+  assert.match(csp,/^sandbox allow-scripts allow-forms allow-modals;/)
+  assert.doesNotMatch(csp,/allow-same-origin|127\.0\.0\.1|'self'/)
+  assert.match(csp,/default-src 'none'/)
+  assert.equal(r.headers['content-type'],'text/html; charset=gbk')
+  // 排版声明还在最前面，我们那段紧跟着它，网页自己的内容一个字不少
+  assert.ok(r.text.startsWith('<!doctype html><script>'))
+  assert.ok(r.text.includes(html.slice('<!doctype html>'.length)))
+  assert.ok(!r.text.includes(token(full)))
+  assert.equal((await get(safe,'/'+token(safe)+'/'+encodeURIComponent('中文.mp4'))).status,403)
+  assert.equal((await get(safe,'/'+token(safe)+'/.env.local')).status,403)
+  assert.equal((await get(full)).headers['content-security-policy'],undefined)
+})

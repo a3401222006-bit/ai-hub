@@ -1,9 +1,11 @@
 import {createServer} from 'node:http'
 import {randomBytes} from 'node:crypto'
+import {isUtf8} from 'node:buffer'
 import {once} from 'node:events'
 import {pipeline} from 'node:stream/promises'
 import path from 'node:path'
 import fs from 'node:fs'
+import {cdn} from './widget.mjs'
 
 const types=new Map()
 for(const [kind,group] of Object.entries({
@@ -56,14 +58,56 @@ function picker(){
     }
   },true)
 }
-// 放到末尾，浏览器读到声明和原来的头部时，字节位置都没变。
-const script='<script>('+picker.toString()+')()</script>'
-function inject(data){
-  const mark=data.length>=2?data.readUInt16LE(0):0
-  const bytes=Buffer.from(script,mark===0xfeff||mark===0xfffe?'utf16le':'ascii')
-  if(mark===0xfffe)bytes.swap16()
-  return Buffer.concat([data,bytes])
+// 隔离着跑的网页没有自己的存储，一碰 localStorage 就报错停住：给它一份只存在内存里的，关掉就没了。
+// 还有东西被拦下时说一声，外面好问要不要放开。
+function shelter(){
+  for(const name of ['localStorage','sessionStorage']){
+    const map=new Map()
+    const store={getItem:k=>map.get(String(k))??null,setItem:(k,v)=>{map.set(String(k),String(v))},removeItem:k=>{map.delete(String(k))},
+      clear:()=>map.clear(),key:i=>[...map.keys()][i]??null}
+    const value=new Proxy(store,{
+      get:(o,k)=>k==='length'?map.size:k in o?o[k]:map.get(k),
+      set:(o,k,v)=>(map.set(k,String(v)),true),
+      has:(o,k)=>k in o||map.has(k),
+      deleteProperty:(o,k)=>(map.delete(k),true),
+      ownKeys:()=>[...map.keys()],
+      getOwnPropertyDescriptor:(o,k)=>map.has(k)?{value:map.get(k),writable:true,enumerable:true,configurable:true}:undefined
+    })
+    Object.defineProperty(window,name,{value,configurable:true})
+  }
+  let cookie=''
+  Object.defineProperty(document,'cookie',{get:()=>cookie,set:v=>{cookie=String(v).split(';')[0]},configurable:true})
+  let told=false
+  addEventListener('securitypolicyviolation',event=>{
+    if(told||/^font|^frame-anc/.test(event.effectiveDirective))return
+    told=true
+    parent.postMessage({hub:'blocked'},'*')
+  })
 }
+const tag=code=>'<script>('+code.toString().replace(/\n\s*/g,'\n')+')()</script>'
+const script=tag(picker),guard=tag(shelter)
+function inject(data,alone){
+  const mark=data.length>=2?data.readUInt16LE(0):0,wide=mark===0xfeff||mark===0xfffe
+  const encode=text=>{
+    const bytes=Buffer.from(text,wide?'utf16le':'ascii')
+    return mark===0xfffe?bytes.swap16():bytes
+  }
+  // 放到末尾，浏览器读到声明和原来的头部时，字节位置都没变。
+  const parts=[data,encode(script)]
+  if(alone){
+    // 这一段得抢在网页自己的脚本前面；又不能放到 <!doctype> 前面，不然排版规则会变。
+    // 前面这几个字都是 ASCII，按字节找就行；编码声明被往后挤，所以下面用响应头另说一遍。
+    const head=wide?(mark===0xfffe?Buffer.from(data.subarray(0,2048)).swap16():data.subarray(0,2048)).toString('utf16le'):data.subarray(0,4096).toString('latin1')
+    const at=/^(?:\ufeff|\xef\xbb\xbf)?(?:\s|<!--[\s\S]*?-->)*<!doctype[^>]*>/i.exec(head)?.[0].length??(wide?1:head.startsWith('\xef\xbb\xbf')?3:0)
+    const cut=wide?at*2:at
+    parts.splice(0,1,data.subarray(0,cut),encode(guard),data.subarray(cut))
+  }
+  return Buffer.concat(parts)
+}
+// 隔离着跑：脚本照跑，但读不到文件夹里别的文件，也连不出去（常用的公共组件库除外）
+const isolated="sandbox allow-scripts allow-forms allow-modals; default-src 'none'; script-src 'unsafe-inline' 'unsafe-eval' blob: "+cdn+
+  "; style-src 'unsafe-inline' "+cdn+"; img-src data: blob: "+cdn+"; font-src data: "+cdn+
+  "; media-src data: blob:; worker-src blob:; connect-src data: blob:; form-action 'none'; base-uri 'none'; frame-src 'none'; object-src 'none'"
 function range(header,size){
   if(header===undefined)return [0,size-1]
   const m=/^bytes=(\d*)-(\d*)$/i.exec(header)
@@ -85,7 +129,7 @@ export class Preview{
     let entry=this.folders.get(box.root)
     if(!entry){
       // 每个文件夹单独一个端口：浏览器按端口分开存网页的数据，一个项目的网页读不到另一个项目的。
-      entry={box,token:randomBytes(32).toString('hex'),blobs:new Map()}
+      entry={box,token:randomBytes(32).toString('hex'),alone:randomBytes(32).toString('hex'),blobs:new Map()}
       entry.server=createServer((req,res)=>this.serve(entry,req,res).catch(e=>{
         if(res.headersSent)return res.destroy()
         res.writeHead(e.status===403?403:404).end()
@@ -104,6 +148,11 @@ export class Preview{
       if(entry.blobs.size>60)entry.blobs.delete(entry.blobs.keys().next().value)
     }
     return 'http://127.0.0.1:'+(hub?hub+entry.slot:entry.server.address().port)+'/'+entry.token+'/'+file.split('/').map(encodeURIComponent).join('/')
+  }
+  // 同一份网页的另一个地址，从这里打开的一律隔离着跑。两个地址的随机字不一样，隔离着的网页猜不出放开的那个。
+  isolate(box,url){
+    const entry=this.folders.get(box.root)
+    return url&&entry&&url.replace(entry.token,entry.alone)
   }
   async place(entry){
     const used=new Set([...this.folders.values()].map(x=>x.slot))
@@ -136,13 +185,16 @@ export class Preview{
     if(!port||(this.sockets?Number(port)%10!==entry.slot:port!==String(req.socket.localPort)))return res.writeHead(403).end()
     if(!['GET','HEAD'].includes(req.method))return res.writeHead(405).end()
     const [,token,...parts]=req.url.split('?')[0].split('/')
-    if(token!==entry.token||!req.url.startsWith('/'))return res.writeHead(404).end()
+    const alone=token===entry.alone
+    if(token!==entry.token&&!alone||!req.url.startsWith('/'))return res.writeHead(404).end()
+    if(alone)res.setHeader('Content-Security-Policy',isolated)
     if(entry.fresh){entry.fresh=false;res.setHeader('Clear-Site-Data','"storage"')} // 这个位置上一个项目留下的网页数据，不给下一个看
     let file
     try{file=this.relative(decodeURIComponent(parts.join('/')))}catch{return res.writeHead(403).end()}
     if(this.hidden(file))return res.writeHead(403).end()
     const ext=path.extname(file).toLowerCase()
-    let fd,data,size
+    if(alone&&!/^\.html?$/.test(ext))return res.writeHead(403).end()
+    let fd,data,size,charset=''
     try{
       if(file.startsWith('.hub-blob/')){
         const load=entry.blobs.get(file)
@@ -162,7 +214,9 @@ export class Preview{
             if(!bytesRead)break
             pos+=bytesRead
           }
-          data=inject(bytes.subarray(0,pos))
+          // 隔离用的那段塞在最前面，会把网页自己写的编码挤到浏览器不看的地方，所以在响应头里说
+          if(alone)charset=/charset\s*=\s*["']?([\w-]+)/i.exec(bytes.subarray(0,1024).toString('latin1'))?.[1]??(isUtf8(bytes.subarray(0,pos))?'utf-8':'')
+          data=inject(bytes.subarray(0,pos),alone)
           size=data.length
         }
       }
@@ -170,7 +224,7 @@ export class Preview{
       if(!span)return res.writeHead(416,{'Content-Range':'bytes */'+size}).end()
       const [start,end]=span
       res.writeHead(req.headers.range?206:200,{
-        'Content-Type':media(ext)?.[1]??mime[ext]??'application/octet-stream',
+        'Content-Type':(media(ext)?.[1]??mime[ext]??'application/octet-stream')+(charset&&'; charset='+charset),
         'Content-Length':end-start+1,'Accept-Ranges':'bytes',
         ...req.headers.range&&{'Content-Range':'bytes '+start+'-'+end+'/'+size}
       })

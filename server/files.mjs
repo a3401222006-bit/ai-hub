@@ -234,7 +234,10 @@ async function read(box,file,preview){
     // 整个用户文件夹都在脚下时，不让网页跑起来
     if(preview&&!hidden(file)&&!(home&&kind==='html')&&(!decoded||kind==='html'||kind==='image')){
       view.url=await preview.url(box,file)
-      if(kind==='html')view.root=box.root // 「让这个文件夹里的网页跑脚本」按文件夹记
+      if(kind==='html'){
+        view.root=box.root // 「允许联网和读文件夹」按文件夹记
+        view.safe=preview.isolate(box,view.url)
+      }
     }
     return {view,info,data}
   }finally{await fd.close()}
@@ -327,7 +330,7 @@ export function panel(db,chat,home,sockets,full){
     stop:()=>previews.stop(),
     port:slot=>previews.port(slot),
     async handle(id,action,q,body,send,hub){
-      const preview={url:(box,file,load)=>previews.url(box,file,load,hub)}
+      const preview={url:(box,file,load)=>previews.url(box,file,load,hub),isolate:(box,url)=>previews.isolate(box,url)}
       try{
         const n=db.prepare('SELECT v.cwd FROM threads t JOIN natives v ON v.id=t.current_ref WHERE t.id=?').get(id)
         if(action==='products'||action==='product'){

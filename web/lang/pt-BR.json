@@ -1007,7 +1007,6 @@
  "第 {0} 列": "Coluna {0}",
  "输入网址": "Digite a URL",
  "指一处，告诉 AI 改哪里": "Aponte o que a IA deve mudar",
- "先点「运行脚本」": "Clique em \"Executar scripts\" primeiro",
  "请填本机地址或 HTTPS 网址。": "Informe um endereço local ou uma URL HTTPS.",
  "按多宽来看": "Largura da prévia",
  "跟面板一样宽": "Largura do painel",
@@ -1015,8 +1014,6 @@
  "平板宽度": "Largura de tablet",
  "电脑宽度": "Largura de computador",
  "刷新": "Atualizar",
- "脚本先没跑。跑起来的网页能读这个文件夹里的文件、也能上网，来路不明的别点。": "Os scripts estão desativados por enquanto. Executá-los permite que a página leia arquivos desta pasta e acesse a internet — não execute páginas desconhecidas.",
- "运行脚本": "Executar scripts",
  "{0} 中的 <{1}> {2}\n选择器：{3}": "<{1}> {2} em {0}\nSeletor: {3}",
  "还没开始计时": "Contagem ainda não começou",
  "{0} 分钟后重置（{1}）": "Redefine em {0} min ({1})",
@@ -2344,5 +2341,9 @@
  "多": "Mais",
  "最近 7 天 {0}": "Últimos 7 dias: {0}",
  "现在": "Agora",
- "平均每天 {0}": "Média {0}/dia"
+ "平均每天 {0}": "Média {0}/dia",
+ "允许联网和读文件夹": "Permitir rede e acesso à pasta",
+ "不再联网和读文件夹": "Revogar rede e acesso à pasta",
+ "这个网页想联网，或者想读文件夹里的别的文件，现在显示的可能不全。来路不明的别放开。": "Esta página quer acessar a internet ou outros arquivos da pasta, então pode aparecer incompleta. Não permita se não confiar na origem.",
+ "放开": "Permitir"
 }

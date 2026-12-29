@@ -77,3 +77,5 @@
 .u-month-sums b,.u-total b{font-weight:500}
 @container(max-width:720px){.u-col span,.u-scale span{font-size:10px}.u-week,.u-inset{--lane:62px;--sum:78px}.u-heat{gap:1px}.u-month-sums{grid-template-columns:repeat(2,minmax(0,1fr));margin-left:0}.u-legend{margin-left:0}}
 @container(max-width:720px){.u-seven{height:32px}.u-seven span{width:min-content;white-space:normal;text-align:center;line-height:1.4}}
+.u-tip{position:fixed;z-index:50;pointer-events:none;display:grid;gap:1px;padding:6px 10px;border:1px solid var(--bd);border-radius:var(--radius);background:var(--card);color:var(--tx);font-size:13px;line-height:1.45;white-space:nowrap;font-variant-numeric:tabular-nums}
+.u-tip b{font-weight:500}

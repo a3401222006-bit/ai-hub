@@ -170,8 +170,22 @@ export function usagePage({ $, el, api, NAME, PROVIDERS, shown = () => PROVIDERS
     if (!hit || !bars.contains(hit)) return;
     const i = Number(hit.dataset.i);
     if (i !== index) inspect(i);
+    if (e.pointerType === 'mouse') tell(e, i);
   };
+  // 鼠标旁边也说一句，不用低头看图下面
+  const tip = el('div', 'u-tip');
+  function tell(e, i) {
+    const day = data.days[i], all = PROVIDERS.reduce((sum, p) => sum + (day[p] ? day[p].new + day[p].out : 0), 0);
+    tip.replaceChildren(el('b', '', spanName(data.unit, day.at, endOf(i))), el('span'));
+    tip.lastChild.append(...all ? [number(all), ' token'] : [t('没有用 AI')]);
+    if (!tip.isConnected) document.body.append(tip);
+    const { width, height } = tip.getBoundingClientRect();
+    tip.style.left = (e.clientX + 14 + width > innerWidth ? e.clientX - 14 - width : e.clientX + 14) + 'px';
+    tip.style.top = (e.clientY - 12 - height < 0 ? e.clientY + 18 : e.clientY - 12 - height) + 'px';
+  }
+  bars.onpointerleave = () => tip.remove();
   function paint() {
+    tip.remove();
     if (!data) return;
     visible = PROVIDERS.filter(p => shown().includes(p) || data.days.some(d => Object.values(d[p] || {}).some(Number)));
     drawLegend();
