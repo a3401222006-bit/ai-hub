@@ -199,9 +199,15 @@ if(parentPort&&workerData?.sourceHome){
   const talks=path.join(workerData.home,'talks')
   fs.mkdirSync(talks,{recursive:true})
   const watches=new Map()
-  let timer,started=false,more
+  let timer,started=false,more,failed=0
+  // 数据库偶尔被别的程序占着：这一轮不算，过会儿再来，别让整个线程退出
+  function fail(e){
+    console.error('读会话出错',e.code??e.name)
+    if(++failed>1)parentPort.postMessage({scanning:false,filesDone:0,filesTotal:0,stuck:'retry'})
+    if(failed===1)more=setTimeout(run,3000) // 再不行就等每 30 秒那一轮
+  }
   function resume(){
-    if(backfill(db,chunks))more=setTimeout(resume,50)
+    try{if(backfill(db,chunks))more=setTimeout(resume,50)}catch(e){fail(e)}
   }
   function run(){
     for(const file of [talks,...roots.map(([dir])=>path.join(workerData.sourceHome,dir))]){
@@ -216,8 +222,12 @@ if(parentPort&&workerData?.sourceHome){
       }catch{}
     }
     clearTimeout(more)
-    if(scan(db,workerData.sourceHome,p=>parentPort.postMessage(p),started))more=setTimeout(resume,50)
-    started=true
+    try{
+      const rest=scan(db,workerData.sourceHome,p=>parentPort.postMessage(p),started&&!failed)
+      failed=0
+      started=true
+      if(rest)more=setTimeout(resume,50)
+    }catch(e){fail(e)}
   }
   parentPort.on('message',()=>{ // 只会收到「停」：这时手上没有做到一半的读写
     db.close()

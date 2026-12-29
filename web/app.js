@@ -2905,6 +2905,7 @@ async function renderStatus() {
     const [s, q] = await Promise.all([api('/api/state'), api('/api/quotas')]); S.scanning = s.scanning; if (setProjectNames(s.projectNames) && S.threads) { renderList(); if (S.thread?.project) $('meta').textContent = projectName(S.thread.project) } const f = $('status'); f.replaceChildren();
     const line = (a, b, bad) => { const d = el('div', bad ? 'bad' : ''); d.append(el('span', '', a), el('span', '', b)); f.append(d) };
     if (s.scanning) line(tr('正在读取会话'), `${s.filesDone} / ${s.filesTotal}`);
+    if (s.stuck) line(s.stuck === 'retry' ? tr('读会话出了问题，正在重试') : tr('读会话停了，重启 AI 总管可以恢复'), '', true);
     const errors = s.sources.reduce((n, x) => n + (x.errors || 0), 0), unknown = s.sources.reduce((n, x) => n + (x.unknown || 0), 0);
     if (errors) line(tr('读取出错'), tr('{0} 处', errors), true); if (unknown) line(tr('不认识的记录'), tr('{0} 条', unknown), true);
     setMembers(q.members, q.agents); S.quotas = q.quotas; S.meters = q.meters; S.resetCards = q.resetCards; refreshQuota(); board.setQuotas(S.quotas);

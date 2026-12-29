@@ -11,7 +11,7 @@ import {Chat} from './chat.mjs'
 import {mask} from './mask.mjs'
 import {Remotes} from './remote.mjs'
 import {Gate} from './gate.mjs'
-import {halt} from './halt.mjs'
+import {keep} from './keep.mjs'
 import {refreshPath} from './cli.mjs'
 
 export async function start({
@@ -37,16 +37,17 @@ export async function start({
     server.listen(socket)
   }else server.listen(port,'127.0.0.1')
   try{await once(server,'listening')}catch(e){gate?.close();app.stop();await remotes?.close();await chat.close();db.close();lock.close();throw e}
-  const worker=new Worker(new URL('./importer.mjs',import.meta.url),{workerData:{home,sourceHome}})
-  worker.on('message',app.update)
-  worker.on('error',e=>console.error(e))
+  const stopImport=keep(()=>new Worker(new URL('./importer.mjs',import.meta.url),{workerData:{home,sourceHome}}),{
+    onMessage:app.update,
+    onLost:again=>app.update({scanning:false,filesDone:0,filesTotal:0,stuck:again?'retry':'stopped'})
+  })
   return {
     url:socket??'http://127.0.0.1:'+server.address().port,
     async close(){
       gate?.close()
       await remotes?.close()
       await chat.close()
-      await halt(worker)
+      await stopImport()
       await app.stop()
       const closed=once(server,'close')
       server.close()
