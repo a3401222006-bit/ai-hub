@@ -195,7 +195,7 @@ h1:focus{outline:none}
  .top{padding:0 8px;gap:6px}
  .r-time,.row-more{display:block}
 }
-@container(max-width:480px){#context span,#context:not(:has(i)){display:none}}
+@container(max-width:480px){#context:has(i) span,#context b{display:none}}
 @container(max-width:640px){
  #meta,.page-top small{display:none}
  .page-top button[data-icon=plus]:not(.ico){font-size:0;gap:0;padding:8px}

@@ -17,6 +17,7 @@ import { drawQuota, reading as quotaReading, meterOf, spent } from '/quota.js';
 import { usagePage } from '/usage.js';
 import { sidePanel } from '/panel.js';
 import { filename } from '/filename.js';
+import { bindContext } from '/context.js';
 import * as steps from '/steps.js';
 import { face, setMood, setArt } from '/faces.js';
 import { GOOD_AT, initComposer } from '/composer.js';
@@ -1935,7 +1936,7 @@ function renderHead() {
     $('parent').textContent = tr('来自：《{0}》', cleanTitle(t.parent.title));
     $('parent').onclick = () => open(t.parent.id);
   }
-  drawContext(t?.context);
+  syncContext(t, lang);
   $('head').hidden = !t && !S.newChat;
   headFace();
   if (S.newChat) {
@@ -3351,25 +3352,8 @@ async function patch(body, id = S.cur) {
   } catch { notify(tr('没保存成功，再试一次。')) }
 }
 
-function drawContext(ctx) {
-  const box = $('context');
-  box.hidden = !ctx;
-  box.replaceChildren();
-  if (!ctx) return;
-  const { used, limit } = ctx;
-  const exact = tr('{0} 个词元', used.toLocaleString(lang === 'zh-CN' ? undefined : lang) + (limit ? ' / ' + limit.toLocaleString(lang === 'zh-CN' ? undefined : lang) : ''));
-  box.title = exact;
-  box.setAttribute('aria-label', tr('上下文 {0}', exact));
-  box.style.color = '';
-  const short = lang !== 'zh-CN' ? new Intl.NumberFormat(lang, { notation: 'compact', maximumFractionDigits: 1 }).format(used) :
-    used >= 10000 ? tr('{0} 万', (used / 10000).toFixed(1)) : used.toLocaleString();
-  if (!limit) { box.append(el('span', '', tr('上下文 {0}', short))); return }
-  const pct = Math.min(100, used / limit * 100), ring = el('i');
-  box.style.color = pct >= 90 ? 'var(--err)' : pct >= 75 ? 'var(--jev)' : '';
-  box.title = tr('上下文用了 {0}%（{1}）', Math.round(pct), exact);
-  ring.style.setProperty('--p', pct + '%');
-  box.append(ring, el('span', '', Math.round(pct) + '%'));
-}
+const syncContext = bindContext({ api, el, tr, tool: toolName => steps.stepLabel({ kind: 'tool', toolName }) });
+
 
 $('tags').onclick = () => {
   const draft = [...S.thread.tags], input = $('tag-input'), dialog = $('editor');
