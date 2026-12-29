@@ -2293,5 +2293,11 @@
  "窗口还开着。": "Das Fenster ist noch geöffnet.",
  "新版没打开成功，已经退回原来的版本，聊天记录没动。": "Die neue Version konnte nicht gestartet werden. Es wurde auf die vorherige Version zurückgesetzt, dein Chatverlauf bleibt unverändert.",
  "硬盘空间不够。": "Nicht genügend Speicherplatz.",
- "没换成，请在终端里运行 ai-hub update 看看原因。": "Aktualisierung fehlgeschlagen. Führe im Terminal ai-hub update aus, um die Ursache zu sehen."
+ "没换成，请在终端里运行 ai-hub update 看看原因。": "Aktualisierung fehlgeschlagen. Führe im Terminal ai-hub update aus, um die Ursache zu sehen.",
+ "现在备份一份": "Jetzt sichern",
+ "打开备份文件夹": "Backup-Ordner öffnen",
+ "上次备份 {0} · 共 {1} 份 · {2} MB": "Letztes Backup {0} · {1} gesamt · {2} MB",
+ "还没备份过": "Noch kein Backup",
+ "备份失败，请检查磁盘空间。": "Backup fehlgeschlagen. Bitte Speicherplatz prüfen.",
+ "{0}\n\n日志在 {1}": "{0}\n\nProtokoll: {1}"
 }

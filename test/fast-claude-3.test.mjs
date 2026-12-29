@@ -1,4 +1,4 @@
-import { test, assert, fs, path, root, cmd, starts, logs, alive, until, turn } from './fast-claude-helper.mjs'
+import { fake, work, test, assert, fs, path, root, cmd, starts, logs, alive, until, turn } from './fast-claude-helper.mjs'
 
 test('空闲时进程被外部杀掉：下一句自动换新进程',async()=>{
   const a=await turn({text:'一'});await a.handle.done

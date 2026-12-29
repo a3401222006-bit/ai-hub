@@ -2346,5 +2346,11 @@
  "窗口还开着。": "A janela ainda está aberta.",
  "新版没打开成功，已经退回原来的版本，聊天记录没动。": "A nova versão não conseguiu abrir. Voltamos para a versão anterior e seu histórico de conversas não foi alterado.",
  "硬盘空间不够。": "Espaço em disco insuficiente.",
- "没换成，请在终端里运行 ai-hub update 看看原因。": "Não foi possível atualizar. Execute ai-hub update no terminal para ver o motivo."
+ "没换成，请在终端里运行 ai-hub update 看看原因。": "Não foi possível atualizar. Execute ai-hub update no terminal para ver o motivo.",
+ "现在备份一份": "Fazer backup agora",
+ "打开备份文件夹": "Abrir pasta de backups",
+ "上次备份 {0} · 共 {1} 份 · {2} MB": "Último backup {0} · {1} no total · {2} MB",
+ "还没备份过": "Nenhum backup ainda",
+ "备份失败，请检查磁盘空间。": "Falha no backup. Verifique o espaço em disco.",
+ "{0}\n\n日志在 {1}": "{0}\n\nLog: {1}"
 }

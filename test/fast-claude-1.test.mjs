@@ -1,4 +1,4 @@
-import { test, assert, fs, claude, fileOf, cmd, starts, logs, alive, until, turn } from './fast-claude-helper.mjs'
+import { work, test, assert, fs, claude, fileOf, cmd, starts, logs, alive, until, turn } from './fast-claude-helper.mjs'
 
 test('迟到的建议跨轮丢弃，上一轮没出建议也只少一次，仍复用',async()=>{
   const got=[]

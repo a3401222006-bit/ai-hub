@@ -1,4 +1,4 @@
-import { test, assert, claude, cmd, starts, until, turn } from './fast-claude-helper.mjs'
+import { fake, work, test, assert, claude, cmd, starts, until, turn } from './fast-claude-helper.mjs'
 
 test('result 之后 steer 返回 false',async()=>{
   const a=await turn({text:'一'});await a.handle.done

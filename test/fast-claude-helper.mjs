@@ -91,4 +91,4 @@ test.beforeEach(async()=>{fs.rmSync(path.join(root,'noset'),{force:true});await 
 test.after(async()=>{await claude.close();fs.rmSync(root,{recursive:true,force:true,maxRetries:5})})
 
 
-export { test, assert, fs, os, path, randomUUID, claude, root, src, projDir, fileOf, cmd, starts, logs, alive, until, L0, turn }
+export { test, assert, fs, os, path, randomUUID, claude, root, src, work, fake, projDir, fileOf, cmd, starts, logs, alive, until, L0, turn }

@@ -1,4 +1,4 @@
-﻿// 「AI 总管」的窗口：拉起后台，用系统自带的 WebView2 显示界面，管托盘、标题栏颜色、通知和几件网页做不到的事。
+// 「AI 总管」的窗口：拉起后台，用系统自带的 WebView2 显示界面，管托盘、标题栏颜色、通知和几件网页做不到的事。
 // 后台（node）是独立的：关窗口、窗口崩了都不影响正在干的活和定时任务；托盘里点「退出」才一起停。
 using System;
 using System.Collections.Generic;
@@ -86,17 +86,14 @@ class Backend {
     var clock = Stopwatch.StartNew();
     if (Up()) return;
     using (var child = Start()) {
-      while (clock.ElapsedMilliseconds < 20000) {
+      long limit = 20000; bool gone = false;
+      while (clock.ElapsedMilliseconds < limit) {
+        // 起的这个退了：多半是起不来；也可能是别处同时在起、它让了路，所以再看 3 秒
+        if (!gone && child.HasExited) { gone = true; limit = Math.Min(limit, clock.ElapsedMilliseconds + 3000); }
         var probe = Task.Run(() => Up());
-        // 请求还没回来时也要看进程和总时间
-        while (!probe.IsCompleted) {
-          int left = 20000 - (int)clock.ElapsedMilliseconds;
-          if (left <= 0 || child.WaitForExit(Math.Min(50, left))) break;
-        }
-        if (child.HasExited || !probe.IsCompleted) break;
+        if (!probe.Wait((int)Math.Max(1, Math.Min(2000, limit - clock.ElapsedMilliseconds)))) continue;
         if (probe.Result) return;
-        int rest = 20000 - (int)clock.ElapsedMilliseconds;
-        if (rest <= 0 || child.WaitForExit(Math.Min(200, rest))) break;
+        Thread.Sleep(200);
       }
     }
     throw new Exception(Taken() ? L.T("后台没有启动成功：{0} 端口被占着，可能是别的程序，也可能是旧版还没退干净。", new Uri(url).Port) : L.T("后台没有启动成功。"));

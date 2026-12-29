@@ -794,7 +794,7 @@ export function memoryPage({ $, el, api, NAME, markdown, enter, notify, storeLoc
       if (histOpen) loadHistory();
       loadList();
     } catch (e) {
-      if (token !== fileReq) return;
+      if (token !== fileReq) { notify(e.message || tr('没保存成功，再试一次。')); return }
       if (e.status === 409 && e.data?.hash) {
         conflict = e.data;
         showDisk = false;

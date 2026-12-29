@@ -1,4 +1,4 @@
-import { test, assert, fs, randomUUID, claude, fileOf, cmd, starts, logs, alive, until, turn } from './fast-claude-helper.mjs'
+import { work, test, assert, fs, randomUUID, claude, fileOf, cmd, starts, logs, alive, until, turn } from './fast-claude-helper.mjs'
 
 test('空闲上限：最多留 max 个，超了关最旧的；空闲超时自己退',async()=>{
   claude.LIMITS.max=2

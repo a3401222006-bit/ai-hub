@@ -2323,5 +2323,11 @@
  "窗口还开着。": "The window is still open.",
  "新版没打开成功，已经退回原来的版本，聊天记录没动。": "The new version failed to start. Rolled back to the previous version; your chat history is untouched.",
  "硬盘空间不够。": "Not enough disk space.",
- "没换成，请在终端里运行 ai-hub update 看看原因。": "Couldn't update. Run ai-hub update in your terminal to see why."
+ "没换成，请在终端里运行 ai-hub update 看看原因。": "Couldn't update. Run ai-hub update in your terminal to see why.",
+ "现在备份一份": "Back up now",
+ "打开备份文件夹": "Open backup folder",
+ "上次备份 {0} · 共 {1} 份 · {2} MB": "Last backup {0} · {1} total · {2} MB",
+ "还没备份过": "No backups yet",
+ "备份失败，请检查磁盘空间。": "Backup failed. Please check disk space.",
+ "{0}\n\n日志在 {1}": "{0}\n\nLog: {1}"
 }
