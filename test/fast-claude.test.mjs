@@ -169,6 +169,7 @@ test('立即发送：打断手上这一步，插进来的话在同一轮里答�
   assert.equal(a.handle.hurry(),false)
   a.handle.steer('LATER')
   assert.equal(a.handle.hurry(),true)
+  assert.equal(a.handle.hurry(),false) // 连点不会再打断一次
   assert.equal((await a.handle.done).status,'done')
   assert.ok(a.blocks.join('').includes('read-now'))
   const b=await turn({text:'HOLD'})

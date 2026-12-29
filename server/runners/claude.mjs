@@ -157,7 +157,7 @@ export async function run(o){
     return user(prefix+text,o.images)
   }
   const sent=[await message()]
-  let result,hurried=false,stopped=false,got=false,over,graceT,stopT
+  let result,hurried=0,cutting=false,stopped=false,got=false,over,graceT,stopT
   const done=new Promise(r=>over=r)
   const end=()=>{clearTimeout(graceT);clearTimeout(stopT);e.turn=null;over?.();over=null}
   const settle=()=>{ // result 之后：插话可能让 CLI 紧接着再开一轮，等一小会儿；没有插话就立刻结束
@@ -176,7 +176,7 @@ export async function run(o){
     if(m.parent_tool_use_id)return // 子 agent 的细节不进主对话
     got=true
     if(result&&m.type!=='result'&&m.type!=='rate_limit_event'&&!(m.type==='system'&&m.subtype!=='init')){ // result 之后又有动静：插话开了新一轮，继续等它的 result
-      result=null;clearTimeout(graceT)
+      result=null;cutting=false;clearTimeout(graceT)
     }
     if(m.type==='stream_event'){
       const ev=m.event
@@ -223,8 +223,8 @@ export async function run(o){
       sent.push(msg);e.p.send(msg);return true
     },
     hurry(){ // 插过的话不等当前这一步：打断它，命令行会接着读那句，还在这一轮里
-      if(stopped||e.dead||e.turn!==onMsg||result||sent.length<2)return false
-      hurried=true
+      if(stopped||e.dead||e.turn!==onMsg||result||sent.length<2||hurried===sent.length)return false // 同一句只催一次，再打断就打断它的回答了
+      hurried=sent.length;cutting=true
       e.p.send({type:'control_request',request_id:randomUUID(),request:{subtype:'interrupt'}})
       return true
     },
@@ -236,7 +236,7 @@ export async function run(o){
       stopT=setTimeout(()=>{if(e.turn===onMsg)e.p.kill()},LIMITS.stopMs);stopT.unref()
     },
     kill:()=>e.p.kill(),
-    done:done.then(()=>stopped||hurried&&result?.is_error?{status:'interrupted'}:!result||result.is_error
+    done:done.then(()=>stopped||cutting&&result?.is_error?{status:'interrupted'}:!result||result.is_error
       ?{status:'error',error:result?.result||result?.errors?.join('\n')||e.p.errorText()||'Claude 没有返回结果就退出了'}:{status:'done'})
   }
 }
