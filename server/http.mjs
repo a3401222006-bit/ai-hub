@@ -258,7 +258,7 @@ export function api(db,chat,home,{remotes,gate,socket,parents:parentFile=socket&
         route==='reviews'&&action==='resolve'?'resolve':route==='threads'&&action==='seen'?'seen':
         route==='stop-all'&&!id?'stopAll':null
       const post=req.method==='POST'&&chat&&(comparePost||reviewPost||(
-        route==='threads'&&id==='batch'&&!action?'batch':route==='chats'&&!id?'create':route==='threads'&&['send','stop','branch','warm','group'].includes(action)?action:route==='runs'&&['undo','queue'].includes(action)?action:null))
+        route==='threads'&&id==='batch'&&!action?'batch':route==='chats'&&!id?'create':route==='threads'&&['send','stop','branch','warm','guess','group'].includes(action)?action:route==='runs'&&['undo','queue'].includes(action)?action:null))
       const treeWrite=chat?.trees&&req.method==='POST'&&route==='worktrees'&&!action&&['clean','restore'].includes(id)
       const agentWrite=chat&&req.method==='POST'&&route==='agents'&&(!id&&!action||id&&['allow','key','check','remove','draw','undraw','balance'].includes(action))
       const cardWrite=chat&&req.method==='POST'&&route==='quotas'&&id==='reset'&&!action
@@ -274,7 +274,7 @@ export function api(db,chat,home,{remotes,gate,socket,parents:parentFile=socket&
         chunks.push(chunk)
       }
       let body
-      try{body=!size&&(hostWrite&&action==='poke'||deviceWrite||phone||comparePost||reviewPost||post==='warm'||decisionWrite&&action==='delete'||scheduleWrite&&['run','pause','resume','delete'].includes(action))?{}:JSON.parse(Buffer.concat(chunks).toString())}catch(e){
+      try{body=!size&&(hostWrite&&action==='poke'||deviceWrite||phone||comparePost||reviewPost||post==='warm'||post==='guess'||decisionWrite&&action==='delete'||scheduleWrite&&['run','pause','resume','delete'].includes(action))?{}:JSON.parse(Buffer.concat(chunks).toString())}catch(e){
         if(agentWrite||cardWrite||hostWrite)return send(400,{message:'请提交 JSON 对象。'})
         if(settings)return send(400,{error:'bad_request',message:'设置内容的格式不对。'})
         throw e

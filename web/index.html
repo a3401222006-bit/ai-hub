@@ -24,6 +24,7 @@
 <link rel="stylesheet" href="/chat.css">
 <link rel="stylesheet" href="/extras.css">
 <link rel="stylesheet" href="/hosts.css">
+<link rel="stylesheet" href="/nextstep.css">
 </head>
 <body>
 <aside id="side" aria-label="会话">
@@ -176,7 +177,10 @@
       <label class="vh" for="input">输入消息</label>
       <div id="pics" class="pics" aria-live="polite"></div>
       <div id="mentions" class="bar" aria-label="点名" hidden></div>
-      <textarea id="input" rows="1" placeholder="发消息…（Enter 发送，Shift+Enter 换行）"></textarea>
+      <div class="input-row">
+        <textarea id="input" rows="1" placeholder="发消息…（Enter 发送，Shift+Enter 换行）"></textarea>
+        <button id="suggest-fill" type="button" hidden><kbd aria-hidden="true">Tab</kbd><span>填入</span></button>
+      </div>
       <div class="bar">
         <button id="mention" type="button" aria-label="点名" title="点名（打 @ 也行）" hidden>@</button>
         <button id="who-btn" class="pill" type="button" popovertarget="who-pop" aria-haspopup="menu"></button>

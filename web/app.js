@@ -1,5 +1,6 @@
 import { t as tr, lang, ts, sep } from './i18n.js';
 import { widgetNode, initWidgets, appendWidgetPrompt } from './widget.js';
+import { nextStep } from './nextstep.js';
 import { showWidget, splitWidgets, widgetText } from './widget-markers.js';
 import { folderProbe } from './trees.js';
 import { popup, closeMenu } from '/menu.js';
@@ -96,7 +97,7 @@ async function findLost() {
   if (lost.has(draftKey())) { saveDraft(); restoreDraft() }
 }
 S.newGroup = S.drafts.get('__new__')?.group;
-const reviewEl = el('div');
+const reviewEl = el('div'), nextEl = el('div'); nextEl.id = 'next-step';
 const liveEl = el('div'), pendEl = el('div'), runFootEl = el('div'); liveEl.id = 'live'; pendEl.id = 'pending'; runFootEl.id = 'run-foot';
 // 按 key 复用节点：sig 没变就原样留着（选中、展开、滚动都不受影响），变了才更新或重建。parent 里只放这里管的节点。
 function reconcile(parent, entries, cache) {
@@ -120,7 +121,7 @@ function reconcile(parent, entries, cache) {
 const views = new Map();
 const newView = () => ({ box: el('div', 'items'), cache: new Map() });
 let view = newView();
-const mount = () => { const m = $('msgs'); if (m.firstChild !== view.box || m.lastChild !== reviewEl) m.replaceChildren(view.box, liveEl, pendEl, runFootEl, reviewEl) };
+const mount = () => { const m = $('msgs'); if (m.firstChild !== view.box || m.lastChild !== nextEl) m.replaceChildren(view.box, liveEl, pendEl, runFootEl, reviewEl, nextEl) };
 function saveView() {
   if (!S.cur || S.newChat) return;
   views.delete(S.cur);
@@ -930,6 +931,7 @@ function openNewChat() {
   silence();
   ++S.token;
   Object.assign(S, { cur: null, thread: null, items: [], older: false, newer: false, run: null, newChat: true, fromFlow: null });
+  clearNext();
   document.body.classList.add('reading');
   $('stage').hidden = true; $('newbox').hidden = false; $('latest').hidden = true;
   $('hello').textContent = hello();
@@ -1562,7 +1564,8 @@ function renderPending() {
   const starting = shown.length && !act;
   if (starting) entries.push({ key: 'state', sig: '', make: () => ({ node: el('p', 'live-state', tr('正在启动…')) }) });
   reconcile(pendEl, entries, pendCache);
-  runFootEl.hidden = reviewEl.hidden = !!starting; // 旧的一轮小结先藏起来，免得夹在新话和回答之间
+  runFootEl.hidden = reviewEl.hidden = nextEl.hidden = !!starting; // 旧的一轮小结先藏起来，免得夹在新话和回答之间
+  renderNext();
 }
 function reviewAuthor(text) {
   const help = /^【帮忙结果 · (GPT|Claude|Gemini) · ([^】]+)】/.exec(text);
@@ -1664,15 +1667,155 @@ function recovery(box, run) {
     box.append(row);
   }
 }
+const isMac = /Mac|iPhone|iPad/i.test(navigator.platform || navigator.userAgent || '');
+let nextSig = '', nextPrimary = null, hasNextCard = false;
+function clearNext() {
+  nextEl.replaceChildren(); nextSig = ''; nextPrimary = null; hasNextCard = false;
+}
+function readNextOff() {
+  try {
+    const list = JSON.parse(localStorage.getItem('hub-next-off') || '[]');
+    return Array.isArray(list) ? list.filter(x => typeof x === 'string') : [];
+  } catch { return [] }
+}
+function dismissNext(id) {
+  if (!id) return;
+  const list = readNextOff().filter(x => x !== id);
+  list.push(id);
+  try { localStorage.setItem('hub-next-off', JSON.stringify(list.slice(-100))) } catch { }
+}
+function canShowNext() {
+  return !S.newChat && !!S.cur && !!S.thread && !S.flowView && !S.newer
+    && !S.run?.active && !S.running.has(S.cur)
+    && S.run?.canSend !== false
+    && !S.inflight.has(S.cur)
+    && !S.pending.some(p => p.key === S.cur)
+    && !(S.hold && S.hold.id === S.cur)
+    && !S.thread.grp && !S.thread.tree?.gone;
+}
+function runNextAction(text) {
+  const input = $('input'), pics = S.drafts.get(draftKey())?.pics || [];
+  if (!input.value.trim() && !pics.length) {
+    input.value = text;
+    saveDraft(); autoGrow(); renderSuggestion();
+    $('compose').requestSubmit();
+  } else {
+    input.value = appendWidgetPrompt(input.value, text);
+    input.setSelectionRange(input.value.length, input.value.length);
+    saveDraft(); autoGrow(); renderSuggestion();
+    input.focus();
+  }
+}
+function canTriggerNextPrimary(focus = document.activeElement) {
+  if (!nextPrimary || !nextPrimary.isConnected || nextEl.hidden || !canShowNext()) return false;
+  const input = $('input'), pics = S.drafts.get(draftKey())?.pics || [];
+  if (input.value.trim() || pics.length) return false;
+  if (!$('mentions').hidden || document.querySelector('[popover]:popover-open')) return false;
+  const otherInput = focus && focus !== input && (focus.matches?.('input,textarea,select') || focus.isContentEditable);
+  if (otherInput) return false;
+  return !!focus && (focus === input || focus === document.body || focus === document.documentElement || $('main').contains(focus));
+}
+function currentSuggestion() {
+  if (settings.suggest === false || hasNextCard || !canShowNext()) return '';
+  if ($('input').value) return '';
+  return typeof S.run?.suggestion === 'string' ? S.run.suggestion.trim() : '';
+}
+function baseHint() {
+  const g = groupInfo();
+  return g ? tr('说点什么，{0} 先答，打 @ 点别人', NAME[g.host]) : normalHint();
+}
+function renderSuggestion() {
+  const sug = currentSuggestion(), input = $('input'), btn = $('suggest-fill');
+  const hint = sug || baseHint();
+  if (input.placeholder !== hint) input.placeholder = hint;
+  if (!btn) return;
+  if (btn.hidden !== !sug) btn.hidden = !sug;
+  if (sug) {
+    const label = tr('填入建议：') + sug;
+    if (btn.getAttribute('aria-label') !== label) btn.setAttribute('aria-label', label);
+  }
+}
+let guessed = '';
+function askGuess() { // GPT 的要另外请它猜：只在正看着这个会话、刚答完时叫一次
+  const r = S.run?.runs?.[0];
+  if (settings.suggest === false || hasNextCard || document.hidden || !canShowNext() || r?.provider !== 'codex' || r.status !== 'done' || guessed === r.id || Date.now() - r.endedAt > 60000) return;
+  guessed = r.id;
+  api(`/api/threads/${S.cur}/guess`, {}, 'POST').catch(() => { });
+}
+function acceptSuggestion() {
+  const sug = currentSuggestion();
+  if (!sug) return;
+  const input = $('input');
+  input.value = sug;
+  input.setSelectionRange(sug.length, sug.length);
+  saveDraft(); autoGrow(); renderSuggestion();
+  input.focus();
+}
+function renderNext(wasAtEnd) {
+  const m = $('msgs'), end = wasAtEnd ?? atEnd();
+  let sig = '', data = null;
+  if (canShowNext()) {
+    const step = nextStep(S.items);
+    if (step?.ask && step.actions.length && !readNextOff().includes(String(step.id))) {
+      data = step;
+      sig = JSON.stringify(step);
+    }
+  }
+  hasNextCard = !!data;
+  if (sig !== nextSig) {
+    nextSig = sig;
+    nextPrimary = null;
+    nextEl.replaceChildren();
+    if (data) {
+      const card = el('section', 'next-card');
+      card.setAttribute('aria-label', tr('下一步'));
+      const close = el('button', 'next-close', '×');
+      close.type = 'button';
+      close.setAttribute('aria-label', tr('收起'));
+      close.title = tr('收起');
+      close.onclick = () => { dismissNext(String(data.id)); renderNext() };
+      card.append(close);
+      if (data.recap) card.append(el('p', 'next-recap', data.recap));
+      card.append(el('p', 'next-ask', data.ask));
+      const row = el('div', 'next-actions');
+      data.actions.forEach((a, idx) => {
+        const b = el('button', idx === 0 ? 'next-btn next-primary' : 'next-btn', a.label);
+        b.type = 'button';
+        b.onclick = () => runNextAction(a.text);
+        if (idx === 0) {
+          nextPrimary = b;
+          const lead = el('span', 'next-lead');
+          const kbd = el('kbd', 'next-kbd', isMac ? '⌘ ⏎' : 'Ctrl ⏎');
+          kbd.setAttribute('aria-hidden', 'true');
+          lead.append(b, kbd);
+          row.append(lead);
+        } else row.append(b);
+      });
+      const own = el('form', 'next-own'), line = el('input'), go = el('button', 'next-btn', tr('发送'));
+      line.type = 'text'; line.maxLength = 2000;
+      line.placeholder = tr('都不是？自己写…'); line.setAttribute('aria-label', tr('自己写回答'));
+      line.enterKeyHint = 'send';
+      go.type = 'submit'; go.disabled = true;
+      line.oninput = () => { go.disabled = !line.value.trim() };
+      line.onkeydown = e => { if (e.key === 'Enter' && (e.isComposing || e.keyCode === 229)) e.stopPropagation() };
+      own.onsubmit = e => { e.preventDefault(); const text = line.value.trim(); if (text) { line.value = ''; go.disabled = true; runNextAction(text) } };
+      own.append(line, go);
+      card.append(row, own);
+      nextEl.append(card);
+    }
+    if (end && sig) m.scrollTop = m.scrollHeight;
+  }
+  renderSuggestion(); askGuess();
+}
 function renderRunFoot() {
   updateTools();
   const m = $('msgs'), end = atEnd();
   runFootEl.replaceChildren();
   renderReview();
   if (end) m.scrollTop = m.scrollHeight;
-  if (S.newChat || S.newer || S.run?.active || !S.run?.runs?.length) return;
+  if (S.newChat || S.newer || S.run?.active || !S.run?.runs?.length) { renderNext(end); return }
   const r = S.run.runs[0], files = r.changedFiles || [];
-  if (S.run.runs.length === 1 && !('model' in r) && !r.pick && !files.length && !r.canUndo && !r.undone && r.status !== 'error' && r.status !== 'interrupted') return;
+  if (S.run.runs.length === 1 && !('model' in r) && !r.pick && !files.length && !r.canUndo && !r.undone && r.status !== 'error' && r.status !== 'interrupted') { renderNext(end); return }
   const card = el('div', 'run-card');
   const earlier = S.run.runs.slice(1);
   if (earlier.length) {
@@ -1728,6 +1871,7 @@ function renderRunFoot() {
   }
   m.querySelector('.empty')?.remove();
   runFootEl.append(card);
+  renderNext(end);
   if (end) m.scrollTop = m.scrollHeight;
 }
 let editing = null;
@@ -1777,6 +1921,19 @@ function headFace() {
   box.dataset.sig = sig; box.hidden = !who.length;
   box.replaceChildren(...who.filter(p => NAME[p] && p !== 'jev').map(p => face(p, act && t.grp && act.provider !== p ? 'listen' : mood, { size: 26, key: t.id, live: who.length === 1, label: NAME[p] + (stateLabels[marks.get(t.id)] ? sep.comma + stateLabels[marks.get(t.id)] : '') })));
 }
+// 屏幕外的消息先按估计的高度占位，滚过去才排出真高度，一次滚不到底：跟着补几帧，用户一动就松手
+function stickEnd() {
+  const m = $('msgs'), cur = S.cur, until = performance.now() + 1500, stop = new AbortController();
+  for (const t of ['wheel', 'touchstart', 'pointerdown', 'keydown']) window.addEventListener(t, () => stop.abort(), { signal: stop.signal, passive: true, capture: true });
+  const step = () => {
+    if (stop.signal.aborted) return;
+    if (S.cur !== cur || performance.now() > until) return stop.abort();
+    if (m.scrollHeight - m.scrollTop - m.clientHeight > 1) m.scrollTop = m.scrollHeight;
+    requestAnimationFrame(step);
+  };
+  m.scrollTop = m.scrollHeight;
+  requestAnimationFrame(step);
+}
 const atEnd = () => { const m = $('msgs'); return m.scrollHeight - m.scrollTop - m.clientHeight < 120 };
 let runVersion = 0;
 let liveSeq = 0; // 直播事件的计数：请求期间来过事件，事件比这次返回的更新
@@ -1823,7 +1980,7 @@ async function open(id, ord, fromFlow = null, initial = null, fromTalk = null) {
   Object.assign(S, { cur: id, fresh: false, newChat: false, run: null, items: cached?.items || [], older: cached?.older || false, newer: false, fromFlow: fromFlow || null, fromTalk, thread: cached?.thread || S.threads.find(t => t.id === id) || null });
   document.body.classList.add('reading');
   $('newbox').hidden = true; $('stage').hidden = false; $('latest').hidden = true;
-  liveEl.replaceChildren(); lv = { run: null, cache: new Map() }; runFootEl.replaceChildren(); reviewEl.replaceChildren();
+  liveEl.replaceChildren(); lv = { run: null, cache: new Map() }; runFootEl.replaceChildren(); reviewEl.replaceChildren(); clearNext();
   mount();
   setErr(''); renderList(); renderHead(); restoreDraft(); renderComposer(); renderPending();
   if (cached) { const m = $('msgs'); m.scrollTop = cached.end ? m.scrollHeight : cached.y } // 先用上次画好的，下面再更新
@@ -1835,9 +1992,9 @@ async function open(id, ord, fromFlow = null, initial = null, fromTalk = null) {
     renderHead(); renderItems(); renderModels(); renderComposer(); renderLive(); renderRunFoot();
     markSeen();
     const m = $('msgs'), hit = ord != null && m.querySelector(`[data-ord="${ord}"]`);
-    if (hit) { hit.classList.add('hit'); hit.scrollIntoView({ block: 'center' }) } else if (!cached || cached.end) m.scrollTop = m.scrollHeight;
+    if (hit) { hit.classList.add('hit'); hit.scrollIntoView({ block: 'center' }) } else if (!cached || cached.end) stickEnd();
     latest();
-  } catch { if (token === S.token) { S.thread = null; S.run = null; renderHead(); renderComposer(); view = newView(); mount(); view.box.append(el('p', 'empty', tr('没读到这个会话，再点一次试试。'))) } }
+  } catch { if (token === S.token) { S.thread = null; S.run = null; clearNext(); renderHead(); renderComposer(); view = newView(); mount(); view.box.append(el('p', 'empty', tr('没读到这个会话，再点一次试试。'))) } }
 }
 async function more(dir) {
   if (S.busy || !S.items.length) return; S.busy = true; const token = S.token, version = itemsVersion, m = $('msgs');
@@ -1854,7 +2011,7 @@ let itemsVersion = 0; // 重排前发出的分页和增量请求，回来就丢�
 function setThread(thread) {
   const changed = JSON.stringify(thread.grp) !== JSON.stringify(S.thread?.grp) || thread.provider !== S.thread?.provider || thread.role !== S.thread?.role || !!thread.tree?.gone !== !!S.thread?.tree?.gone;
   S.thread = thread; renderHead();
-  if (changed) { renderModels(); renderComposer() } // 下拉必须和实际要发给谁一致；没换人就别重建，免得正点着就收起来
+  if (changed) { renderModels(); renderComposer(); renderNext() } // 下拉必须和实际要发给谁一致；没换人就别重建，免得正点着就收起来
 }
 async function reloadItems() {
   itemsVersion++;
@@ -1881,6 +2038,7 @@ async function refresh() {
   decisions.onItemsRefresh(r.thread, S.items);
   renderItems(); renderLive(); // 按 key 原地更新，选中的字和展开的块不受影响
   if (grew || !opened) renderRunFoot(); // 用户正展开着东西、又没有新内容，就别重画小结
+  else renderNext(end);
   if (end) $('msgs').scrollTop = $('msgs').scrollHeight; else { $('msgs').scrollTop = y; latest(grew) }
 }
 
@@ -1974,7 +2132,7 @@ function renderGroup() {
   $('tray').hidden = !S.newChat;
   $('mention').hidden = !g;
   composer.sync(g ? g.host : comparing() ? '' : curProvider());
-  $('input').placeholder = g ? tr('说点什么，{0} 先答，打 @ 点别人', NAME[g.host]) : normalHint();
+  renderSuggestion();
   $('group-state').hidden = !g || !act;
   if (!g) { $('mentions').hidden = true; return }
   head.disabled = !!act || reviewBusy(S.run?.review) || S.inflight.has(draftKey());
@@ -2007,7 +2165,7 @@ function mentionMenu() {
     button.onclick = () => {
       if (ta.selectionStart !== caret) return mentionMenu(); // 光标挪走了，别盖掉中间的字
       ta.setRangeText('@' + NAME[id] + ' ', mentionStart, ta.selectionEnd, 'end');
-      menu.hidden = true; ta.focus(); saveDraft(); autoGrow();
+      menu.hidden = true; ta.focus(); saveDraft(); autoGrow(); renderSuggestion();
     };
     menu.append(button);
   }
@@ -2218,6 +2376,7 @@ function restoreDraft() {
   $('input').value = d.text || '';
   autoGrow();
   renderModels();
+  renderSuggestion();
 }
 function renderModels() {
   const sel = $('model'), pId = curProvider(), d = S.drafts.get(draftKey());
@@ -2313,7 +2472,7 @@ function giveBack(key, text, msg) {
   if (theirs && theirs !== own) text = [text, theirs].filter(Boolean).join('\n');
   if (draftKey() === key) {
     const cur = $('input').value;
-    $('input').value = mergeDraft({ text: cur }, text).text; autoGrow(); saveDraft();
+    $('input').value = mergeDraft({ text: cur }, text).text; autoGrow(); saveDraft(); renderSuggestion();
     if (msg) setErr(msg);
   } else {
     const d = mergeDraft(S.drafts.get(key), text); if (msg) d.err = msg; S.drafts.set(key, d); remember(key);
@@ -2346,13 +2505,14 @@ async function takeQueued(runId, id, edit) {
   }
 }
 function putBack(key, text) {
-  if (draftKey() === key) { $('input').value = [$('input').value, text].filter(Boolean).join('\n\n'); saveDraft(); autoGrow(); $('input').focus() }
+  if (draftKey() === key) { $('input').value = [$('input').value, text].filter(Boolean).join('\n\n'); saveDraft(); autoGrow(); renderSuggestion(); $('input').focus() }
   else { const d = S.drafts.get(key) || {}; d.text = [d.text, text].filter(Boolean).join('\n\n'); S.drafts.set(key, d); remember(key) }
 }
 const dropPending = p => { S.pending = S.pending.filter(x => x !== p); renderPending() };
 // 新会话要等命令行启动才有编号：先切到对话区，画上这句话
 function showCreating() {
   $('newbox').hidden = true; $('stage').hidden = false;
+  clearNext();
   view = newView(); mount(); liveEl.replaceChildren(); lv = { run: null, cache: new Map() }; shownUsers = new Map();
 }
 async function send(e) {
@@ -2590,7 +2750,7 @@ $('branch-form').onsubmit = async e => {
       if (S.cur === source.id) showPics();
       if (S.cur === source.id && same && $('input').value === source.text) {
         $('input').value = '';
-        renderModels();
+        renderModels(); renderSuggestion();
       }
     }
     setRunning(res.threadId, true); lazyThreads();
@@ -2697,6 +2857,7 @@ function enterFlows(view, id) {
   storeLocal('thread', '');
   saveDraft(); saveView(); leaveFlows(); dropHold();
   Object.assign(S, { cur: null, thread: null, items: [], older: false, newer: false, run: null, newChat: false, fromFlow: null, flowView: view, flowId: view === 'compare' ? null : id || null, flow: null });
+  clearNext(); renderSuggestion();
   document.body.classList.add('reading');
   finishName(false); actions.hidePopover();
   $('head').hidden = $('newbox').hidden = $('stage').hidden = $('foot').hidden = $('latest').hidden = true;
@@ -3072,6 +3233,7 @@ function connect() {
     latest(active && active.live.some((b, i) => b.text !== was?.live[i]?.text));
     renderRunControls(); scheduleLive();
     if (!active) { renderRunFoot(); refresh().catch(() => { }) } // 记录一到就换上，不等 250ms
+    else renderNext();
   });
   // 增量：给 live[i].text 从 at 处接上 text；对不上就重取整份
   let resyncing = false;
@@ -3245,6 +3407,11 @@ document.addEventListener('keydown', e => {
   if (e.repeat && (e.altKey || !/^Arrow(Up|Down)$/.test(e.key))) return; // 只有在列表里走可以按住
   const input = $('input'), stop = $('stop'), focus = document.activeElement;
   const mod = e.ctrlKey || e.metaKey, key = e.key.toLowerCase();
+  if (mod && !e.altKey && !e.shiftKey && key === 'enter' && canTriggerNextPrimary(focus)) {
+    e.preventDefault();
+    if (!e.repeat) nextPrimary.click();
+    return;
+  }
   if (mod && !e.altKey && !e.shiftKey && key === 'k') {
     e.preventDefault();
     $('pal-btn').click(); return;
@@ -3376,17 +3543,27 @@ $('providers').onpointerout = e => {
   const seat = e.target.closest('.seat');
   if (seat && !seat.contains(e.relatedTarget)) { seat.style.removeProperty('--lx'); seat.style.removeProperty('--ly') }
 };
-$('input').oninput = () => { mentionMenu(); autoGrow(); saveDraft(); setErr(''); if ($('input').value) warm() };
+$('input').oninput = () => { mentionMenu(); autoGrow(); saveDraft(); renderSuggestion(); setErr(''); if ($('input').value) warm() };
 initWidgets(() => S.newChat ? null : S.cur, prompt => {
   const input = $('input');
   if (input.value.length > 8000 || input.value.includes(prompt.slice(0, 2000))) return; // 反复点不重复塞
   input.value = appendWidgetPrompt(input.value, prompt);
-  saveDraft(); autoGrow(); // 不抢光标：免得在演示里按的回车把话发出去
+  saveDraft(); autoGrow(); renderSuggestion(); // 不抢光标：免得在演示里按的回车把话发出去
   notify(tr('已放进输入框，看过再发。'));
 });
+$('suggest-fill').onclick = acceptSuggestion;
 $('input').onkeydown = e => {
   if (e.defaultPrevented || e.isComposing || e.keyCode === 229 || mentionKey(e)) return;
+  if (e.key === 'Tab' && !e.shiftKey && !e.ctrlKey && !e.metaKey && !e.altKey && $('mentions').hidden && currentSuggestion()) {
+    e.preventDefault();
+    acceptSuggestion();
+    return;
+  }
   if (e.key === 'Enter' && !e.shiftKey) {
+    if ((e.ctrlKey || e.metaKey) && !e.altKey && !document.querySelector('dialog[open]') && canTriggerNextPrimary($('input'))) {
+      e.preventDefault(); if (!e.repeat) nextPrimary.click();
+      return;
+    }
     if (settings.sendKey === 'ctrl-enter' && !e.ctrlKey && !e.metaKey) return;
     e.preventDefault(); if (!e.repeat) $('compose').requestSubmit(); // 按住回车不连发，也不留空行
   }
@@ -3783,7 +3960,7 @@ document.addEventListener('visibilitychange', markSeen);
 const devices = desktop.embedded ? null : devicesUi({ api, el });
 const machines = desktop.embedded ? null : hostsUi({ api, el, $ });
 const { openRoles, openAgents, refreshAgents, reload: reloadSettings, optionsChanged, save: saveSetting, open: openSettingsPage, place: settingsPlace, restore: restoreSettings } = initSettings(api, $, el, () => {
-  $('input').placeholder = normalHint();
+  renderSuggestion();
   if (S.newChat) { S.newProvider = curProvider(); renderNewChat() }
   if (draftKey()) { renderModels(); renderRunControls(); autoGrow() }
   if ($('branch').open && !branch.saving) {

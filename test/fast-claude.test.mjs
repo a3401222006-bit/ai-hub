@@ -32,7 +32,7 @@ const res=(o={})=>out({type:'result',subtype:'success',is_error:false,result:'ok
 const bump=()=>fs.appendFileSync(file,'{"x":1}\\n')
 L({ev:'start',args:a})
 if(a.includes('--resume')){setTimeout(()=>{try{const t=new Date();fs.utimesSync(file,t,t)}catch{}},150)} // 真命令行启动后会 touch 一下
-let busy=null,model=val('--model')
+let busy=null,suggest=false,model=val('--model')
 const rl=readline.createInterface({input:process.stdin})
 rl.on('close',()=>process.exit(0))
 rl.on('line',line=>{
@@ -40,6 +40,7 @@ rl.on('line',line=>{
   if(m.type==='control_request'){
     const s=m.request.subtype
     L({ev:'ctl',s,model:m.request.model})
+    if(s==='initialize'){suggest=m.request.promptSuggestions;out({type:'control_response',response:{subtype:'success',request_id:m.request_id,response:{}}});return}
     if(s==='interrupt'){
       if(process.env.FAKEC_NOINTR)return
       if(busy){clearInterval(busy.t);busy=null;bump();res({is_error:true,subtype:'error_during_execution',result:'interrupted'})}
@@ -65,6 +66,7 @@ rl.on('line',line=>{
   out({type:'system',subtype:'init'})
   if(t.includes('SLOW')||t.includes('HOLD')){text('start');busy={msgs:[t],t:setInterval(()=>text('.'),30)};return}
   text('echo:'+t);bump();res()
+  if(suggest)setTimeout(()=>out({type:'prompt_suggestion',suggestion:'接着问 '+t}),30)
 })
 `)
 fs.mkdirSync(path.join(root,'proj'),{recursive:true})
@@ -282,4 +284,15 @@ test('一个会话的停止/kill 不误伤别的会话的进程',async()=>{
   assert.ok(alive(starts()[0].pid))
   await (await turn({text:'二',nativeId:a.id})).handle.done
   assert.equal(starts().length,2)
+})
+test('猜下一句：答完后才来也收得到，复用的进程交给当轮，没开就不握手',async()=>{
+  const got=[]
+  const a=await turn({text:'一',suggest:true,onSuggest:t=>got.push(['a',t])});assert.equal((await a.handle.done).status,'done')
+  assert.ok(await until(()=>got.length===1))
+  const b=await turn({text:'二',nativeId:a.id,suggest:true,onSuggest:t=>got.push(['b',t])});await b.handle.done
+  assert.ok(await until(()=>got.length===2))
+  assert.deepEqual(got,[['a','接着问 一'],['b','接着问 二']])
+  assert.equal(starts().length,1)
+  const c=await turn({text:'三'});await c.handle.done
+  assert.equal(logs('ctl').filter(x=>x.s==='initialize').length,1)
 })

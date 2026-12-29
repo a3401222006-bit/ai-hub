@@ -2232,5 +2232,19 @@
  "互动演示": "Interactive demo",
  "演示显示不了，原文件可能已经删了。": "Can't display the demo—the original file may have been deleted.",
  "演示想打开这个网址，要打开吗？": "The demo wants to open this link. Open it?",
- "已放进输入框，看过再发。": "Added to the input box—review before sending."
+ "已放进输入框，看过再发。": "Added to the input box—review before sending.",
+ "填入建议：": "Insert suggestion: ",
+ "下一步": "Next steps",
+ "都不是？自己写…": "None of these? Write your own…",
+ "自己写回答": "Write your own reply",
+ "提交这次改动": "Commit these changes",
+ "开一个 PR": "Open a PR",
+ "合并这个 PR": "Merge this PR",
+ "修好没过的检查": "Fix failing checks",
+ "处理评审意见": "Address review comments",
+ "解决合并冲突": "Resolve merge conflicts",
+ "在界面里实际验证一遍": "Verify it in the UI",
+ "猜我下一句想说什么": "Suggest my next message",
+ "Claude 和 GPT 答完后，在空的输入框里显示，按 Tab 填入。每轮会多花一点它自己的额度。": "Shown in an empty input box after Claude or GPT replies—press Tab to insert. Uses a bit of that AI's quota each turn.",
+ "填入": "Insert"
 }

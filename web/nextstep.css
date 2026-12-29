@@ -1,0 +1,42 @@
+/* 会话末尾「下一步」卡和输入框提示词建议 */
+#next-step{margin-top:14px}
+#next-step:empty{display:none}
+
+.next-card{position:relative;display:flex;flex-direction:column;gap:8px;padding:12px 14px;background:var(--card);border:1px solid var(--bd);border-radius:var(--radius)}
+[data-style=chart] .next-card{border-color:var(--mu)}
+.next-close{position:absolute;top:6px;right:6px;width:28px;height:28px;min-height:0;padding:0;display:grid;place-items:center;background:transparent;border-color:transparent;border-radius:var(--radius);color:var(--mu);font-size:16px;line-height:1}
+.next-close:hover:not(:disabled){background:var(--hover);color:var(--tx)}
+
+.next-recap{margin:0;padding-right:26px;font-size:12.5px;line-height:1.5;color:var(--mu);overflow-wrap:anywhere}
+.next-ask{margin:0;padding-right:26px;font-size:14px;line-height:1.55;color:var(--tx);overflow-wrap:anywhere}
+
+.next-actions{display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin-top:2px}
+.next-lead{display:inline-flex;align-items:center;gap:6px;max-width:100%}
+.next-btn{font-size:13.5px;line-height:1.35;padding:6px 13px;background:var(--btn);border:1px solid var(--line);border-radius:var(--pill);color:var(--tx);text-align:left;white-space:normal;overflow-wrap:anywhere;max-width:100%}
+.next-btn:hover:not(:disabled){background:var(--on)}
+.next-btn.next-primary{background:var(--accent);color:var(--accent-tx,var(--bg));border-color:transparent;font-weight:500}
+.next-btn.next-primary:hover:not(:disabled){background:color-mix(in srgb,var(--accent) 88%,var(--tx));color:var(--accent-tx,var(--bg))}
+.next-own{display:flex;gap:8px;margin:2px 0 0}
+.next-own input{flex:1;min-width:0;font-size:13.5px;padding:6px 12px;background:var(--bg);border:1px solid var(--line);border-radius:var(--pill);color:var(--tx)}
+.next-own:not(:focus-within) button:disabled{display:none}
+.next-kbd{flex:none;font:11.5px/1.2 var(--f-mono);color:var(--mu);background:var(--hover);border:1px solid var(--line);border-radius:var(--radius);padding:3px 6px;white-space:nowrap;user-select:none}
+
+
+/* 输入框行的「Tab 填入」小按钮 */
+.input-row{display:flex;align-items:flex-start;gap:8px;min-width:0}
+.input-row>#input{flex:1;min-width:0;width:auto}
+#suggest-fill{flex:none;display:inline-flex;align-items:center;gap:5px;padding:4px 9px;font-size:12px;line-height:1.2;background:var(--hover);border:1px solid var(--line);border-radius:var(--pill);color:var(--mu);white-space:nowrap}
+#suggest-fill:hover:not(:disabled){background:var(--on);color:var(--tx)}
+#suggest-fill kbd{font:11px/1 var(--f-mono);color:var(--tx)}
+
+@container (max-width:560px){.next-kbd{display:none}}
+@media (max-width:759px),(pointer:coarse),(hover:none){
+  .next-kbd{display:none}
+  #suggest-fill kbd{display:none}
+}
+@media (max-width:759px),(pointer:coarse){
+  .next-btn,.next-own input,#suggest-fill{min-height:40px}
+  .next-own input{font-size:16px}
+  .next-close{width:40px;height:40px;top:2px;right:2px}
+  .next-recap,.next-ask{padding-right:34px}
+}

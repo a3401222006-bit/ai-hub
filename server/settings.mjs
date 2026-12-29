@@ -95,7 +95,7 @@ const choices={
   fontSize:['normal','small','large','xlarge'],density:['comfy','compact'],sendKey:['enter','ctrl-enter'],
   busyMode:['steer','queue','interrupt'],autoPick:[true,false],claudePick:['fixed','auto'],lowQuota:[70],snapshotDays:[30],
   notify:[false,true],delegate:[false,true],autoReview:[false,true],reviewer:['auto'],
-  decisionHint:[true,false]
+  decisionHint:[true,false],suggest:[true,false]
 }
 const defaults=Object.fromEntries(Object.entries(choices).map(([k,v])=>[k,v[0]]))
 function valid(k,v){

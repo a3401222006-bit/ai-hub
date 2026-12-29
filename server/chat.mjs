@@ -1,4 +1,5 @@
 // 发话、排队、插话、停止、撤回。每轮启动一次原厂命令行，跑完就退。
+import {guess} from './suggest.mjs'
 import {Worktrees} from './worktrees.mjs'
 import {Compares} from './compare.mjs'
 import {Schedules} from './schedule.mjs'
@@ -52,7 +53,7 @@ function missed(run,reason,queue=waitingWords(run.queue)){
 }
 export class Chat{
   constructor(db,{home,sourceHome,classify,cli={},runners:injected,agents,keys,check:agentCheck,now,minuteMs,treeBase}){ // injected：测试里换假的 runner
-    Object.assign(this,{db,sourceHome,cli,runners:injected??runners,active:new Map(),starts:new Set(),asking:new Set(),folders:new Set(),emit:()=>{}})
+    Object.assign(this,{db,sourceHome,cli,runners:injected??runners,active:new Map(),suggestions:new Map(),guesser:guess,starts:new Set(),asking:new Set(),folders:new Set(),emit:()=>{}})
     this.trees=new Worktrees({home,base:treeBase,chat:this})
     this.classify=classify
     this.attachDir=path.join(home,'attachments')
@@ -592,7 +593,8 @@ export class Chat{
       const intro=key===(had||null)?'':key?rolePrefix(name,off+instructions):roleOff()
       const undone=o.nativeId||o.card?undoneText(this.db,o.threadId,o.provider):''
       if(undone)run.told='undone:'+o.threadId+':'+o.provider
-      run.handle=await runner.run({...o,text:intro+(o.card??'')+undone+(o.decisions??'')+(o.scheduleIntro??'')+o.text,readOnly,live,onProc,onNative:id=>{o.fresh(id);if(!saved)save()}})
+      run.handle=await runner.run({...o,text:intro+(o.card??'')+undone+(o.decisions??'')+(o.scheduleIntro??'')+o.text,readOnly,live,onProc,onNative:id=>{o.fresh(id);if(!saved)save()},
+        ...this.settings.values.suggest&&!o.compare&&!o.scheduleId&&!o.job&&!o.grp&&{suggest:true,onSuggest:t=>this.suggested(o.threadId,run.id,t)}})
       tx(this.db,()=>{
         this.remember(run)
         if(run.told&&!run.handle.desktop)P('INSERT OR REPLACE INTO meta VALUES(?,?)').run(run.told,String(run.startedAt)) // 一个字没答就被打断，也算说过了。桌面版可能还没取走，不算：宁可多说一遍
@@ -788,7 +790,28 @@ export class Chat{
     const latest=this.reviews.latest(id)
     const seenAt=Math.max(this.reviews.last(id)?.ended_at??0,latest?.updated_at??0)
     const helper=[...this.active.values()].find(r=>r.quietAt&&r.threadId!==id&&r.o.job?.row.thread_id===id) // 复核的那家卡住了，在原会话里说
-    return {...compareId&&{compareId},seenAt,review:this.reviews.view(id,latest),...helper&&{quietAt:helper.quietAt},canSend:!reason,reason,active:run?(this.mark(run),this.shape(run)):null,runs}
+    const hint=this.suggestions.get(id),suggestion=!run&&hint?.runId===runs[0]?.id&&runs[0]?.status==='done'?hint?.text:undefined
+    return {...compareId&&{compareId},...suggestion&&{suggestion},seenAt,review:this.reviews.view(id,latest),...helper&&{quietAt:helper.quietAt},canSend:!reason,reason,active:run?(this.mark(run),this.shape(run)):null,runs}
+  }
+  // 用户正开着刚答完的 GPT 会话时，界面来叫一声；一轮只猜一次，额度紧就不猜。总是回 202
+  async guess(id){
+    const run=this.db.prepare('SELECT id,provider,status,ended_at,answer FROM runs WHERE thread_id=? ORDER BY started_at DESC,rowid DESC LIMIT 1').get(id)
+    if(this.closing||!this.settings.values.suggest||this.active.has(id)||run?.provider!=='codex'||run.status!=='done'||!run.answer
+      ||Date.now()-run.ended_at>600000||this.suggestions.get(id)?.runId===run.id)return [202,{}]
+    const used=this.db.prepare("SELECT used_pct u FROM quotas WHERE provider='codex' AND pool='codex/300m' AND resets_at>? ORDER BY taken_at DESC,rowid DESC LIMIT 1").get(Date.now())?.u
+    if(used>=this.settings.values.lowQuota)return [202,{}]
+    const q=this.db.prepare("SELECT text FROM items WHERE thread_id=? AND kind='message' AND author='user' ORDER BY ord DESC LIMIT 1").get(id)?.text??''
+    this.suggestions.set(id,{runId:run.id})
+    this.guesser(this.cmd('codex'),mask(q),mask(run.answer)).then(t=>{if(this.suggestions.get(id)?.runId===run.id)this.suggested(id,run.id,t)},()=>{})
+    return [202,{}]
+  }
+  // 猜到的下一句：只留在内存里，新的一轮开始就作废
+  suggested(threadId,runId,text){
+    text=typeof text==='string'?mask(text.replace(/\s+/g,' ').trim()):''
+    if(!text||text.length>200||this.closing)return
+    this.suggestions.delete(threadId);this.suggestions.set(threadId,{runId,text})
+    if(this.suggestions.size>50)this.suggestions.delete(this.suggestions.keys().next().value)
+    this.emit('run',{threadId})
   }
   // 提前备好命令行（不发话、不花额度）；备不成也不影响正常发送
   warmUp(o,model,effort,readOnly,signal){
@@ -797,7 +820,7 @@ export class Chat{
       if(external(o.provider))return this.runner(o.provider).then(r=>{
         if(!signal?.aborted)return r.warm?.({...this.connection(o.provider,readOnly),cwd:o.cwd,nativeId:o.nativeId,readOnly:!!readOnly,model,effort,signal})
       }).catch(()=>{})
-      return Promise.resolve(this.runners[o.provider].warm?.({cmd:o.cmd,cwd:o.cwd,nativeId:o.nativeId,desktop:o.desktop,readOnly:!!readOnly,model:model??null,effort:effort??null,signal})).catch(()=>{})
+      return Promise.resolve(this.runners[o.provider].warm?.({cmd:o.cmd,cwd:o.cwd,nativeId:o.nativeId,desktop:o.desktop,readOnly:!!readOnly,model:model??null,effort:effort??null,signal,suggest:this.settings.values.suggest})).catch(()=>{})
     }catch{}
   }
   // 用户点开会话时，界面先叫一声；总是回 202，备不备得成都不报错

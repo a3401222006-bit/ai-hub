@@ -2246,5 +2246,19 @@
  "互动演示": "Demo interactiva",
  "演示显示不了，原文件可能已经删了。": "No se puede mostrar la demo; puede que se haya borrado el archivo original.",
  "演示想打开这个网址，要打开吗？": "La demo quiere abrir este enlace. ¿Abrir?",
- "已放进输入框，看过再发。": "Puesto en el cuadro de texto; revísalo antes de enviar."
+ "已放进输入框，看过再发。": "Puesto en el cuadro de texto; revísalo antes de enviar.",
+ "填入建议：": "Insertar sugerencia: ",
+ "下一步": "Siguiente paso",
+ "都不是？自己写…": "¿Ninguna? Escribe tu respuesta…",
+ "自己写回答": "Escribir tu propia respuesta",
+ "提交这次改动": "Hacer commit de los cambios",
+ "开一个 PR": "Abrir un PR",
+ "合并这个 PR": "Fusionar este PR",
+ "修好没过的检查": "Corregir checks fallidos",
+ "处理评审意见": "Atender comentarios de revisión",
+ "解决合并冲突": "Resolver conflictos de fusión",
+ "在界面里实际验证一遍": "Verificarlo en la interfaz",
+ "猜我下一句想说什么": "Sugerir mi próximo mensaje",
+ "Claude 和 GPT 答完后，在空的输入框里显示，按 Tab 填入。每轮会多花一点它自己的额度。": "Se muestra en el cuadro de entrada vacío cuando responde Claude o GPT; pulsa Tab para insertarla. Consume un poco de la cuota de esa IA en cada turno.",
+ "填入": "Insertar"
 }

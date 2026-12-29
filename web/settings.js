@@ -23,7 +23,7 @@ export const settings = {
   style: Object.hasOwn(styles, root.style) ? root.style : 'claude-dark',
   fontSize: root.fontSize || 'normal', density: root.density || 'comfy',
   sendKey: 'enter', busyMode: 'steer', claudePick: 'fixed', autoPick: false, // 没读到设置前不自动选：自动选会把话发给 Jev
-  lowQuota: 70, snapshotDays: 30, decisionHint: true, roles: defaults, customRoles: []
+  lowQuota: 70, snapshotDays: 30, decisionHint: true, suggest: true, roles: defaults, customRoles: []
 };
 
 export function mergeRole(roles, { key, change }) {
@@ -310,6 +310,7 @@ export function initSettings(api, $, el, changed, show, providers, openMemory, s
   field(chat, 'sendKey', t('按哪个键发送'), '', { enter: 'Enter', 'ctrl-enter': 'Ctrl / ⌘ + Enter' });
   field(chat, 'busyMode', t('AI 忙时再发一句'), '', { steer: t('插话'), queue: t('排队'), interrupt: t('打断') });
   field(chat, 'decisionHint', t('定完事提醒我记成决定'), t('同题对比选好、回答完 AI 提问后，在输入框上面问你要不要记下来。'));
+  field(chat, 'suggest', t('猜我下一句想说什么'), t('Claude 和 GPT 答完后，在空的输入框里显示，按 Tab 填入。每轮会多花一点它自己的额度。'));
   const notifications = section(t('通知'));
   const toggle = field(notifications, 'notify', t('做完、出错、等我决定时通知我'), t('没在看这条会话时，弹出通知。'));
   const trial = el('button', '', t('试试浏览器通知')), message = el('div', 'bad');

@@ -39,9 +39,11 @@ async function spawnEntry(o,id,resume){
   p.exited.then(()=>{e.dead=true;all.delete(e);idle.delete(e);clearTimeout(e.timer)})
   p.onMessage(m=>{
     if(m.type==='control_response'){const f=e.pending.get(m.response?.request_id);if(f){e.pending.delete(m.response.request_id);f(m.response)}return}
+    if(m.type==='prompt_suggestion')return e.suggest?.(m.suggestion) // 答完后才来，这时可能已经放回空闲池
     if(e.turn)return e.turn(m)
     if(['result','assistant','stream_event'].includes(m.type))p.kill() // 空闲时自己开了一轮（比如后台任务通知）：状态不明，不再复用
   })
+  if(o.suggest)p.send({type:'control_request',request_id:randomUUID(),request:{subtype:'initialize',promptSuggestions:true}}) // 走握手，不加命令行参数：旧版不认识会忽略，加参数会直接起不来
   return e
 }
 function park(e){ // 放进空闲池
@@ -146,7 +148,7 @@ export async function run(o){
   }
   const attach=()=>{
     const pe=e
-    pe.turn=onMsg
+    pe.turn=onMsg;pe.suggest=o.onSuggest
     pe.p.exited.then(()=>{
       if(pe.turn!==onMsg)return
       if(reused&&!got&&!stopped){ // 复用的进程在出声前就死了：换新进程重发，不把错误甩给用户
