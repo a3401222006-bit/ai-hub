@@ -148,7 +148,7 @@ export class Agents{
       const next=new Map(names.map(n=>[n.slice(0,-5),this.files.get(n.slice(0,-5))]))
       for(const id of this.files.keys())if(!next.has(id))this.changed(id)
       this.files=next
-      this.time=fresh?undefined:time
+      this.time=fresh?null:time
     }
     for(const [id,old] of this.files){
       const src=path.join(this.dir,id+'.json')
@@ -271,7 +271,11 @@ export class Agents{
       if(!a.hash||a.hash!==body.hash)throw conflict('说明文件变了，请刷新后重新允许。')
       if(this.state[id]?.allowed!==a.hash){
         const {keyFor}=this.state[id]??{}
-        if(a.kind==='openai'&&keyFor!==a.baseUrl&&this.keys?.has(this.home,id))try{await this.keys.drop(this.home,id)}catch{throw new HubError(500,'key_failed','网址变了，旧密钥没删掉，请重试。')} // 旧密钥不能发给新网址
+        if(a.kind==='openai'&&keyFor!==a.baseUrl&&this.keys?.has(this.home,id)){
+          this.writing.add(id)
+          try{await this.keys.drop(this.home,id)}catch{throw new HubError(500,'key_failed','网址变了，旧密钥没删掉，请重试。')}
+          finally{this.writing.delete(id)}
+        }
         this.persist(id,{allowed:a.hash,...keyFor===a.baseUrl&&{keyFor}})
       }
     }else if(action==='check'){
