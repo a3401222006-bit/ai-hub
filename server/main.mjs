@@ -1,4 +1,5 @@
 import fs from 'node:fs'
+import {cleanupChildren} from './children.mjs'
 import {createServer} from 'node:http'
 import {Worker} from 'node:worker_threads'
 import {once} from 'node:events'
@@ -28,6 +29,7 @@ export async function start({
   fs.mkdirSync(home,{recursive:true})
   const lock=new DatabaseSync(path.join(home,'lock.db'))
   try{lock.exec('PRAGMA busy_timeout='+lockMs+'; BEGIN EXCLUSIVE')}catch{lock.close();throw Object.assign(new Error('已经有一个后台在用这份数据了。'),{code:'already_running'})}
+  await cleanupChildren(home,label=>logEvent(home,label))
   let db
   try{db=open(home)}catch(e){lock.close();throw e}
   const chat=new Chat(db,{home,sourceHome,cli,classify,now,minuteMs})
