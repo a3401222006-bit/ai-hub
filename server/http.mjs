@@ -540,7 +540,7 @@ export function api(db,chat,home,{remotes,gate,socket,parents:parentFile=socket&
     }
     if(route==='threads'&&id&&action==='context'&&!extra){
       if(req.headers['x-ai-hub']!=='1')return send(403)
-      const data=await threadContext(db,id,chat)
+      const data=await threadContext(db,id,chat,q.has('quick'))
       return data?send(200,data):send(404)
     }
     if(route==='threads'&&['items','export'].includes(action)){

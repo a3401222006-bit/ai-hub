@@ -39,20 +39,21 @@ export function breakdown(r){
     compactAt:r.isAutoCompactEnabled===false?null:r.autoCompactThreshold??null,compactedAt:r.lastCompactedAt??null}
 }
 
-export async function threadContext(db,id,chat){
+export async function threadContext(db,id,chat,quick){
+  if(quick)return readContext(db,id,chat,true)
   if(pending.has(id))return pending.get(id)
   const result=readContext(db,id,chat).finally(()=>pending.delete(id))
   pending.set(id,result)
   return result
 }
 
-async function readContext(db,id,chat){
+async function readContext(db,id,chat,quick){
   const P=s=>db.prepare(s)
   const n=P('SELECT n.* FROM threads t LEFT JOIN natives n ON n.id=t.current_ref WHERE t.id=?').get(id)
   if(!n)return
   const turn=P('SELECT context_used used,context_limit "limit",model FROM turns WHERE native_ref=? AND context_used IS NOT NULL ORDER BY started_at DESC,rowid DESC LIMIT 1').get(n.id)
   const busy=()=>chat.active?.has(id)||chat.sending?.has(id)
-  if(n.provider==='claude'&&!busy()&&n.state!=='missing'){
+  if(!quick&&n.provider==='claude'&&!busy()&&n.state!=='missing'){
     const job=async()=>{
       const o={nativeId:n.native_id,nativePath:n.path,cwd:await chat.cwdOf(n),cmd:chat.cmd('claude')}
       if(busy())return

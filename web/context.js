@@ -89,8 +89,12 @@ export function bindContext({api, el, tr, tool}) {
     card.setAttribute('aria-label', button.getAttribute('aria-label'));
     card.showPopover({source:button});
     button.setAttribute('aria-expanded','true');
+    const url = '/api/threads/' + encodeURIComponent(current.id) + '/context';
+    let done = false;
+    api(url + '?quick').then(r => { if (version === token && !done) render(r) }, () => {}); // 精确的要等几秒，先给估算
     try {
-      const result = await api('/api/threads/' + encodeURIComponent(current.id) + '/context');
+      const result = await api(url);
+      done = true;
       if (version === token) render(result);
     } catch {
       if (version === token) render(current.context ?? {}, 'error');
