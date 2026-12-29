@@ -1,6 +1,15 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { preview, modified, matches, hint } from '../web/settings.js'
+import { preview, modified, matches, hint, needsReload } from '../web/settings.js'
+
+test('另一窗口已写入新语言时，本页仍要重新载入', () => {
+  const storage = { language: 'en' }
+  const tab = { removeItem(key) { delete this[key] } }
+  assert.equal(needsReload('en', 'zh-CN', storage, tab), true)
+  assert.equal(needsReload('en', 'zh-CN', storage, tab), false)
+  assert.equal(needsReload('en', 'en', storage, tab), false)
+  assert.equal(tab.languageReload, undefined)
+})
 
 test('移除失败的角色改动后，下一笔只改自己的字段并保留其他窗口的新值', () => {
   const saved = { roles: { do: { prompt: '旧', model: 'm' }, review: { prompt: '新' } } }
