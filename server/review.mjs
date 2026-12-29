@@ -92,7 +92,7 @@ export class Reviews{
   minor(r){
     if(r.kind!=='review'||r.status!=='passed'||!r.opinion||/已按你的选择修改。$/.test(r.note??'')||verdict(r.opinion)!=='小问题')return 0
     const last=this.last(r.thread_id)
-    return last&&(last.id===r.run_id||last.review_id===r.id)?Math.max(1,count(r.opinion,'次要')):0
+    return last&&!last.undone_at&&(last.id===r.run_id||last.review_id===r.id)?Math.max(1,count(r.opinion,'次要')):0
   }
   update(j,status,note){
     const r=j.row
