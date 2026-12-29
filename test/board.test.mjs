@@ -38,6 +38,22 @@ function seedExternal(db, {
   })
 }
 
+test('派活参数 task 格式异常时仍能打开状态台', t => {
+  const env = makeEnv('ai-hub-board-task-')
+  const db = open(env.home)
+  t.after(() => {
+    db.close()
+    env.cleanup()
+  })
+  const now = Date.now()
+  seedExternal(db, {
+    threadId: 'a', nativeRef: 'n-a', nativeId: 'root', provider: 'claude', updatedAt: now,
+    items: [{ kind: 'tool', author: 'claude', toolName: 'mcp__gpt__ask_gpt',
+      toolStatus: 'running', toolInput: '{"task":{"text":"检查文件"}}' }],
+  })
+  assert.equal(board(db, {}, now).running[0].threadId, 'a')
+})
+
 test('没有东西时返回四个空数组', async t => {
   const env = makeEnv('ai-hub-board-empty-')
   const app = await startApp(env, { cli: makeCli() })
