@@ -1,6 +1,7 @@
 import { t as tr, lang, ts, sep } from './i18n.js';
 import { widgetNode, initWidgets, appendWidgetPrompt } from './widget.js';
 import { nextStep } from './nextstep.js';
+import { todoCard } from './todo.js';
 import { showWidget, splitWidgets, widgetText } from './widget-markers.js';
 import { folderProbe } from './trees.js';
 import { popup, closeMenu } from '/menu.js';
@@ -97,7 +98,7 @@ async function findLost() {
   if (lost.has(draftKey())) { saveDraft(); restoreDraft() }
 }
 S.newGroup = S.drafts.get('__new__')?.group;
-const reviewEl = el('div'), nextEl = el('div'); nextEl.id = 'next-step';
+const reviewEl = el('div'), todoEl = el('div'), nextEl = el('div'); todoEl.id = 'todo'; nextEl.id = 'next-step';
 const liveEl = el('div'), pendEl = el('div'), runFootEl = el('div'); liveEl.id = 'live'; pendEl.id = 'pending'; runFootEl.id = 'run-foot';
 // 按 key 复用节点：sig 没变就原样留着（选中、展开、滚动都不受影响），变了才更新或重建。parent 里只放这里管的节点。
 function reconcile(parent, entries, cache) {
@@ -121,7 +122,7 @@ function reconcile(parent, entries, cache) {
 const views = new Map();
 const newView = () => ({ box: el('div', 'items'), cache: new Map() });
 let view = newView();
-const mount = () => { const m = $('msgs'); if (m.firstChild !== view.box || m.lastChild !== nextEl) m.replaceChildren(view.box, liveEl, pendEl, runFootEl, reviewEl, nextEl) };
+const mount = () => { const m = $('msgs'); if (m.firstChild !== view.box || m.lastChild !== nextEl || todoEl.parentNode !== m) m.replaceChildren(view.box, liveEl, pendEl, runFootEl, reviewEl, todoEl, nextEl) };
 function saveView() {
   endWatch?.abort();
   if (!S.cur || S.newChat) return;
@@ -256,6 +257,7 @@ function setRunning(id, on) {
   runningChanges?.set(id, on);
   if (S.running.has(id) === on) return;
   if (on) S.running.add(id); else S.running.delete(id);
+  if (on && id === S.cur) todo.markRunning(id);
   marks = currentMarks();
   updateBusy(); renderList(); renderRail(); lensMarks();
   const row = listCache.get('r:' + id)?.node;
@@ -1578,7 +1580,7 @@ function renderPending() {
   const starting = shown.length && !act;
   if (starting) entries.push({ key: 'state', sig: '', make: () => ({ node: el('p', 'live-state', tr('正在启动…')) }) });
   reconcile(pendEl, entries, pendCache);
-  runFootEl.hidden = reviewEl.hidden = nextEl.hidden = !!starting; // 旧的一轮小结先藏起来，免得夹在新话和回答之间
+  runFootEl.hidden = reviewEl.hidden = todoEl.hidden = nextEl.hidden = !!starting; // 旧的一轮小结先藏起来，免得夹在新话和回答之间
   renderNext();
 }
 function reviewAuthor(text) {
@@ -1685,7 +1687,22 @@ const isMac = /Mac|iPhone|iPad/i.test(navigator.platform || navigator.userAgent 
 let nextSig = '', nextPrimary = null, hasNextCard = false;
 const nextDrafts = new Map(), dismissedNext = new Set(), skippedSuggestions = new Set();
 let itemsReady = -1, runReady = -1;
+function lastUserAt() {
+  for (let k = S.items.length - 1; k >= 0; k--) {
+    const i = S.items[k];
+    if (i?.kind === 'message' && i.author === 'user' && Number.isFinite(i.createdAt)) return i.createdAt;
+  }
+  return null;
+}
+const todo = todoCard({
+  el, api, root: todoEl, msgs: () => $('msgs'), atEnd: () => atEnd(),
+  canShow: () => !S.newChat && !!S.cur && !S.flowView && !S.newer && (itemsReady === S.token || S.items.length > 0),
+  isRunning: () => !S.newChat && !!S.cur && (!!S.run?.active || S.running.has(S.cur)),
+  isHolding: () => !!S.hold && S.hold.id === S.cur,
+  lastUserAt
+});
 function clearNext() {
+  todo.clear();
   nextEl.replaceChildren(); nextSig = ''; nextPrimary = null; hasNextCard = false;
 }
 function readNextOff() {
@@ -1778,6 +1795,7 @@ function acceptSuggestion() {
 }
 function renderNext(wasAtEnd) {
   const m = $('msgs'), end = wasAtEnd ?? atEnd();
+  todo.render(end);
   let sig = '', data = null;
   if (canShowNext()) {
     const step = nextStep(S.items);
@@ -1996,6 +2014,9 @@ async function loadRun(id, token) {
     runReady = token;
     const latestRun = r.runs?.[0];
     if (!r.active && latestRun) panel.finished(latestRun.id, latestRun.changedFiles?.length);
+    if (r.active) todo.markRunning(id);
+    else if (latestRun) todo.finished(id, latestRun.id);
+    else if (was) todo.onDone(id);
     $('back-compare').hidden = !r.compareId;
     if (was && !r.active) holdLive(id, was); else if (r.active) dropHold(); // 事件漏了也不让内容一下子消失
     markSeen();
@@ -2032,6 +2053,7 @@ async function open(id, ord, fromFlow = null, initial = null, fromTalk = null) {
   mount();
   setErr(''); renderList(); renderHead(); restoreDraft(); renderComposer(); renderPending();
   if (cached) { const m = $('msgs'); m.scrollTop = cached.end ? m.scrollHeight : cached.y } // 先用上次画好的，下面再更新
+  todo.open(id);
   const loading = loadRun(id, token);
   try {
     const r = initial || await api(`/api/threads/${id}/items?limit=100${ord != null ? '&around=' + ord : ''}`); if (token !== S.token) return watch.abort(); // 期间又点了别的会话
@@ -2086,8 +2108,10 @@ async function refresh() {
   const from = S.items.length ? S.items[Math.max(0, S.items.length - 60)].ord - 1 : -1; // 最近几条的工具结果可能刚补上，一起重取
   const r = await api(`/api/threads/${S.cur}/items?limit=300&after=${from}`); if (token !== S.token || version !== itemsVersion) return;
   const before = S.items.at(-1)?.ord ?? -1, grew = r.items.some(i => i.ord > before);
+  const hasNewTool = r.items.some(i => i.ord > before && i.kind === 'tool');
   S.items = [...S.items.filter(i => i.ord <= from), ...r.items]; S.newer = r.hasNewer; setThread(r.thread);
   decisions.onItemsRefresh(r.thread, S.items);
+  if (hasNewTool) todo.onTool(S.cur);
   renderItems(); renderLive(); // 按 key 原地更新，选中的字和展开的块不受影响
   if (grew || !opened) renderRunFoot(); // 用户正展开着东西、又没有新内容，就别重画小结
   else renderNext(end);
@@ -3297,6 +3321,7 @@ function connect() {
     const was = S.run.active;
     if (was && !active) holdLive(threadId, was); else if (active) dropHold();
     S.run.active = active || null;
+    if (active) todo.markRunning(threadId);
     latest(active && active.live.some((b, i) => b.text !== was?.live[i]?.text));
     renderRunControls(); scheduleLive();
     if (!active) { renderRunFoot(); refresh().catch(() => { }) } // 记录一到就换上，不等 250ms
