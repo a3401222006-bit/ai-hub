@@ -142,7 +142,8 @@ test('Codex 改动和计划，长记录从原文件只读补齐',async t=>{
     event({type:'task_started',turn_id:'round'}),
     event({type:'item_completed',item:{type:'UserMessage',id:'u',text:'修改'}}),
     event({type:'item_completed',item:{type:'FileChange',id:'f',changes:[
-      {path:target,kind:{type:'update'},diff:'@@ -3 +3 @@\n-原\n+'+'新'.repeat(4100)}
+      {path:target,kind:{type:'update'},diff:'@@ -3 +3 @@\n-原\n+'+'新'.repeat(4100)},
+      {path:path.join(cwd,'b.js'),kind:{type:'update'},diff:'-旧\n+const marker = "@@"'}
     ]}}),
     event({type:'item_completed',item:{type:'FunctionCallOutput',id:'p',arguments:JSON.stringify({plan:[{step:'核对',status:'in_progress'}]})}})
   ])
@@ -153,7 +154,7 @@ test('Codex 改动和计划，长记录从原文件只读补齐',async t=>{
   const id=(await app.req({path:'/api/threads'})).json().threads[0].id
   const get=async action=>(await app.req({path:'/api/threads/'+id+'/'+action})).json()
   const [r]=(await get('changes')).changes
-  assert.deepEqual(r.files,[{path:'a.js',status:'edit',add:1,del:1}])
+  assert.deepEqual(r.files,[{path:'a.js',status:'edit',add:1,del:1},{path:'b.js',status:'edit',add:1,del:1}])
   assert.equal((await get('diff?run='+r.runId+'&path=a.js')).hunks[0].oldStart,3)
   assert.deepEqual((await get('tasks')).items,[{text:'核对',status:'doing'}])
   assert.deepEqual(fs.readFileSync(log),original)

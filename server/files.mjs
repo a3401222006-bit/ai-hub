@@ -449,7 +449,7 @@ function tools(map,i,x,{root,given}){
     if(i.tool_name==='Write'||['add','create','new'].includes(type))d.status='new'
     if(['delete','remove','gone'].includes(type))d.status='gone'
     const patch=c.diff??c.unified_diff??c.kind?.unified_diff
-    if(typeof patch==='string'&&patch.includes('@@'))parsePatch(d,patch)
+    if(typeof patch==='string'&&/^@@ -\d+(?:,\d+)? \+\d+/m.test(patch))parsePatch(d,patch)
     else if(typeof patch==='string'&&/^[+-]/m.test(patch))parsePatch(d,'@@ -1 +1 @@\n'+patch)
     else for(const e of Array.isArray(c.edits)?c.edits:[c]){
       if(!e)continue
