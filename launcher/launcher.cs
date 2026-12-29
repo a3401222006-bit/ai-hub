@@ -283,7 +283,8 @@ class Shell : Form {
       case "ready": ready = true; Updater.Shown(root); Tell(); break;
       case "theme": Theme(Str(m, "bg")); break;
       case "folder": var at = Str(m, "path"); BeginInvoke((Action)delegate { Pick(at); }); break;
-      case "terminal": Terminal(Str(m, "cwd")); break;
+      case "terminal": Terminal(Str(m, "cwd"), false); break;
+      case "terminal-admin": Terminal(Str(m, "cwd"), true); break;
       case "reveal":
         var file1 = Str(m, "path").Replace('/', '\\');
         if (file1.IndexOf('"') < 0 && (File.Exists(file1) || Directory.Exists(file1))) try { Process.Start(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Windows), "explorer.exe"), "/select,\"" + Path.GetFullPath(file1) + "\""); } catch { }
@@ -314,10 +315,18 @@ class Shell : Form {
       if (p != null) Say(new { @event = "folder", path = p });
     } finally { picking = false; }
   }
-  static void Terminal(string cwd) {
+  static void Terminal(string cwd, bool admin) {
     if (!Directory.Exists(cwd)) cwd = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
     string wt = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Microsoft", "WindowsApps", "wt.exe");
     string ps = Path.Combine(Environment.SystemDirectory, "WindowsPowerShell", "v1.0", "powershell.exe");
+    if (admin) {
+      // runas 忽略工作目录，路径只放在编码后的脚本里。
+      string script = "Set-Location -LiteralPath '" + cwd.Replace("'", "''") + "'";
+      string args = "-NoExit -EncodedCommand " + Convert.ToBase64String(Encoding.Unicode.GetBytes(script));
+      try { Process.Start(new ProcessStartInfo(ps, args) { UseShellExecute = true, Verb = "runas" }); }
+      catch (System.ComponentModel.Win32Exception e) { if (e.NativeErrorCode != 1223) throw; }
+      return;
+    }
     foreach (var t in new[] { new[] { wt, "-d ." }, new[] { ps, "-NoLogo" } }) // 都写全路径，免得开到那个文件夹里的同名程序；文件夹走工作目录，不拼进命令行
       try { Process.Start(new ProcessStartInfo(t[0], t[1]) { WorkingDirectory = cwd, UseShellExecute = true }); return; } catch { }
   }

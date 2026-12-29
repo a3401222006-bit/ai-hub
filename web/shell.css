@@ -200,7 +200,7 @@ h1:focus{outline:none}
 }
 @container(max-width:480px){#context:has(i) span,#context b{display:none}}
 @container(max-width:640px){
- #meta,.page-top small{display:none}
+ #terminal,#meta,.page-top small{display:none}
  .page-top button[data-icon=plus]:not(.ico){font-size:0;gap:0;padding:8px}
  .page-top .mob-back:not(.ico){font-size:0;width:36px;padding:0}
 }

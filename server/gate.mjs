@@ -280,7 +280,7 @@ export class Gate{
       this.changed()
     }
     if(get&&pathname==='/gate/hello')return json(res,200,{hub:true,version:this.version,ok:true})
-    if(/^\/api\/(?:(?:quit|hello|open|update|backup)(?:\/|$)|devices|hosts)/i.test(pathname)||!get&&/^\/api\/agents(?:\/|$)/i.test(pathname))
+    if(/^\/api\/(?:(?:quit|hello|terminal|open|update|backup)(?:\/|$)|devices|hosts)/i.test(pathname)||!get&&/^\/api\/agents(?:\/|$)/i.test(pathname))
       return json(res,403,{message:'这个只能在那台电脑上改'})
     this.forward(req,res,pathname,query,bearer)
   }

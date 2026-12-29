@@ -750,7 +750,7 @@ async function loadOptions(force) {
   if (optReq) return optReq;
   S.optErr = '';
   optReq = api('/api/options').then(o => {
-    S.options = o; setMembers(o.members, o.agents); optionsChanged(); schedules.onOptions();
+    S.options = o; terminalButtons(); setMembers(o.members, o.agents); optionsChanged(); schedules.onOptions();
     if ($('branch').open) { fillWho($('branch-who'), $('branch-who').value || currentWho()); previewBranch() }
     const dl = $('folders'); dl.replaceChildren();
     for (const f of o.folders || []) {
@@ -1995,6 +1995,7 @@ function renderHead() {
   renderPins();
   if (editing && editing !== S.thread?.id) finishName(false);
   $('more').hidden = !S.thread;
+  terminalButtons();
   const t = S.thread;
   $('tags').hidden = $('export').hidden = !t;
   $('another').hidden = !t;
@@ -3615,6 +3616,9 @@ document.addEventListener('keydown', e => {
   if (e.repeat && (e.altKey || !/^Arrow(Up|Down)$/.test(e.key))) return; // 只有在列表里走可以按住
   const input = $('input'), stop = $('stop'), focus = document.activeElement;
   const mod = e.ctrlKey || e.metaKey, key = e.key.toLowerCase();
+  if (e.ctrlKey && !e.metaKey && !e.altKey && !e.shiftKey && (key === '`' || e.code === 'Backquote') && !$('terminal').hidden && !$('head').hidden) {
+    e.preventDefault(); openTerminal(); return;
+  }
   if (mod && !e.altKey && !e.shiftKey && key === 'enter' && canTriggerNextPrimary(focus)) {
     e.preventDefault();
     if (!e.repeat) nextPrimary.click();
@@ -4275,6 +4279,20 @@ function renderWelcome() {
   box.hidden = false;
 }
 // 远程的文件夹没法用本机的选择窗口，边输边列出那一层的子文件夹
+function terminalButtons() {
+  const show = !!S.thread && !desktop.embedded && (desktop.inApp || S.options?.terminal);
+  $('terminal').hidden = $('in-terminal').hidden = !show;
+  $('terminal-admin').hidden = !show || !desktop.inApp;
+}
+async function openTerminal(admin = false) {
+  actions.hidePopover();
+  if (desktop.inApp) return desktop.ask(admin ? 'terminal-admin' : 'terminal', { cwd: S.thread?.cwd || '' });
+  try { await api('/api/terminal', { threadId: S.cur }, 'POST') }
+  catch (e) { setErr(e.message) }
+}
+$('terminal').onclick = $('in-terminal').onclick = () => openTerminal();
+$('terminal-admin').onclick = () => openTerminal(true);
+
 if (desktop.embedded) {
   let asked = 0;
   const list = later(async () => {
@@ -4290,8 +4308,7 @@ if (desktop.inApp) {
   $('dictate').hidden = $('browse').hidden = false;
   $('dictate').onclick = () => { $('input').focus(); desktop.ask('dictate') };
   $('browse').onclick = () => { $('folder-pop').hidePopover(); desktop.ask('folder', { path: $('cwd').value.trim() }) };
-  $('in-terminal').onclick = () => { actions.hidePopover(); desktop.ask('terminal', { cwd: currentProject() || '' }) };
-  actions.addEventListener('beforetoggle', () => { $('in-terminal').hidden = !currentProject() });
+
   desktop.on('folder', ({ path }) => { if (!S.newChat) return; $('cwd').value = path; $('cwd').oninput(); $('input').focus() });
   desktop.on('paths', ({ paths }) => {
     const ta = $('input'); if (!ta.getClientRects().length || ta.disabled) return;
