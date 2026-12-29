@@ -650,13 +650,18 @@ export function decisionsFeature({
   async function loadPickerItems() {
     if (!pickerCtx) return;
     const token = ++pickerReq;
+    pOk.disabled = true;
     pList.replaceChildren(el('p', 'd-why', t('正在读取…')));
     const q = new URLSearchParams();
     if (!pScope.checked && pickerCtx.project) q.set('project', pickerCtx.project);
     try {
       const { items } = await api('/api/decisions?' + q);
       if (token !== pickerReq) return;
-      pickerCtx.items = items || [];
+      const visible = items || [];
+      const ids = new Set(visible.map(i => i.id));
+      // 缩小范围时仍显示已选的决定，方便取消。
+      const kept = pickerCtx.items.filter(i => pickerCtx.selected.has(i.id) && !ids.has(i.id));
+      pickerCtx.items = visible.concat(kept);
       drawPickerList(pickerCtx.items, pickerCtx.selected);
     } catch (e) {
       if (token !== pickerReq) return;
@@ -682,7 +687,7 @@ export function decisionsFeature({
 
   function openPicker({ mode, threadId = null, project = null, initial = [] }) {
     pickerCtx = { mode, threadId, project, selected: new Set(initial), items: [] };
-    pScope.checked = !project;
+    pScope.checked = !project || (mode === 'thread' && initial.length > 0);
     pScopeLabel.hidden = mode === 'new' && !!project;
     picker.showModal();
     loadPickerItems();
