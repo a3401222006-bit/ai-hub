@@ -83,7 +83,7 @@ export function parseMeta(text){
   let title=null
   const fm=/^---\r?\n([\s\S]*?)\r?\n---(?:\r?\n|$)/.exec(s)
   if(fm){
-    const desc=/^description\s*:\s*(.+)$/mi.exec(fm[1])
+    const desc=/^description[ \t]*:[ \t]*(.+)$/mi.exec(fm[1])
     if(desc){
       let v=desc[1].trim()
       if((v.startsWith('"')&&v.endsWith('"'))||(v.startsWith("'")&&v.endsWith("'")))v=v.slice(1,-1).trim()
@@ -720,7 +720,7 @@ export function memoryApi(db,{home,sourceHome=os.homedir(),emit=()=>{}}={}){
     if(entry){
       if(typeof body.hash!=='string'||!body.hash)throw bad('缺少当前版本哈希。')
       const cur=await readSafe(entry.baseReal,entry.relFromBase)
-      if(cur.hasSecret||cur.truncated)throw new HubError(403,'read_only',cur.why)
+      if(cur.readOnly)throw new HubError(403,'read_only',cur.why)
       if(cur.hash!==body.hash)throw conflictError(cur)
       await writeBackup(entry,cur.data,false)
       await replace(entry,cur,backupBytes)
