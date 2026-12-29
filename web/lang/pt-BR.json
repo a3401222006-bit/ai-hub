@@ -2191,5 +2191,10 @@
  "提灯小鱼": "Lumina",
  "金线流鲤": "Áurea",
  "双角箱鲀": "Cubinho",
- "霞帆旗鱼": "Aurora"
+ "霞帆旗鱼": "Aurora",
+ "好像卡住了": "parece travado",
+ "很久没动静了。可能在跑很慢的命令，也可能卡住了。": "Sem atividade há um tempo. Pode estar rodando um comando lento ou ter travado.",
+ "{0} 已经 {1} 分钟没动静了。可能在跑很慢的命令，也可能卡住了；不想等就点停止。": "{0} está há {1} minutos sem atividade. Pode estar rodando um comando lento ou ter travado; clique em Parar se não quiser esperar.",
+ "{0} 分钟没动静了": "{0}m sem atividade",
+ "告诉了它：改动已撤回": "Avisado: alterações desfeitas"
 }

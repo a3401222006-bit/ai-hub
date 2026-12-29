@@ -5,7 +5,7 @@ import {Reviews,lastAnswer} from './review.mjs'
 import {mask} from './mask.mjs'
 import {busy,missing} from './both.mjs'
 import {Settings,roleOf,roleName,roleNames,needsRead,effectiveRole} from './settings.mjs'
-import {card,repair,rolePrefix,roleOff,roleKey,sinceFor} from './card.mjs'
+import {card,repair,undoneText,rolePrefix,roleOff,roleKey,sinceFor} from './card.mjs'
 import {validate,route,rules,relay} from './group.mjs'
 import {auto} from './auto.mjs'
 import {health} from './health.mjs'
@@ -37,6 +37,7 @@ function check(b,dir){
   if(b.model!=null&&!/^\w[\w.:[\]/@-]{0,79}$/.test(b.model))throw bad('模型名不对')
   if(b.effort!=null&&!/^[a-z]{1,10}$/.test(b.effort))throw bad('强度不对')
 }
+const QUIET_MS=600000 // 这么久一点输出都没有，提醒用户看一眼
 const START_MS=120000 // 命令行这么久还没准备好就算启动失败
 const inside=(a,b)=>a===b||b.startsWith(a.endsWith(path.sep)?a:a+path.sep)
 // 后续点名和接力只是转发，草稿只收回用户自己排的那一份。
@@ -66,6 +67,7 @@ export class Chat{
   }
   listen(f,watched){
     this.emit=f
+    this.quietTimer=setInterval(()=>this.checkQuiet(),30000).unref()
     this.agents.timer=setInterval(()=>this.agents.scan(),1500).unref()
     this.schedules.start()
     this.firstClean=setTimeout(()=>{
@@ -76,6 +78,19 @@ export class Chat{
     // 有人开着界面才查，每 5 分钟一次
     const tick=()=>{if(watched()&&Date.now()-(this.quotaAt??0)>300000)this.quotas()}
     this.quotaTimer=setInterval(tick,5000)
+  }
+  // 十分钟一点输出都没有：只提醒，不替用户停，可能真是在跑很慢的命令
+  checkQuiet(now=Date.now()){
+    if(now-(this.quietTick??now)>120000)this.wokeAt=now // 电脑睡过一觉，睡着的时间不算
+    this.quietTick=now
+    for(const run of this.active.values()){
+      const at=Math.max(run.startedAt,run.proc?.at??now,this.wokeAt??0) // 没有进程的（直连 API）自己有超时
+      const quiet=run.status==='running'&&now-at>=QUIET_MS?at:null
+      if(quiet===(run.quietAt??null))continue
+      run.quietAt=quiet
+      this.push(run)
+      this.emit('run',{threadId:run.o.job?.row.thread_id??run.threadId,quiet:quiet&&run.id})
+    }
   }
   clean(){
     if(this.closing||this.cleaning)return this.cleaning
@@ -547,7 +562,7 @@ export class Chat{
       const key=o.reviewId&&o.nativeId?had||null:run.canAsk?'help:'+hash:hash||null
       const off=!run.canAsk&&!o.reviewId&&had?.startsWith('help:')?'之前互相请教的说明不再适用。\n':''
       const intro=key===(had||null)?'':key?rolePrefix(name,off+instructions):roleOff()
-      run.handle=await runner.run({...o,text:intro+(o.card??'')+(o.decisions??'')+(o.scheduleIntro??'')+o.text,readOnly,live,onProc,onNative:id=>{o.fresh(id);if(!saved)save()}})
+      run.handle=await runner.run({...o,text:intro+(o.card??'')+(o.nativeId||o.card?undoneText(this.db,o.threadId,o.provider):'')+(o.decisions??'')+(o.scheduleIntro??'')+o.text,readOnly,live,onProc,onNative:id=>{o.fresh(id);if(!saved)save()}})
       tx(this.db,()=>{
         this.remember(run)
         if(o.grp){o.relay.given=true;P('UPDATE runs SET relay=? WHERE id=?').run(JSON.stringify(o.relay),run.id)} // 真送到了，没答完也要让别家知道说过这句
@@ -683,7 +698,7 @@ export class Chat{
     } // 答完存快照时 halt 只记一笔，不改状态
     return [200,{}]
   }
-  shape(run){return {provider:run.o.provider,role:run.o.role,runId:run.id,startedAt:run.startedAt,status:run.status,model:run.o.model,effort:run.o.effort,pick:run.o.pick,auto:!!run.o.auto,...(run.o.decisions&&{decisions:run.o.decisions}),live:this.shown(run),relay:run.o.relay,queued:run.queue.filter(q=>!q.relay?.hidden).map(q=>({id:q.id,text:q.text||'[图片]',editable:!q.reviewId&&!run.o.reviewId}))}}
+  shape(run){return {provider:run.o.provider,role:run.o.role,runId:run.id,startedAt:run.startedAt,status:run.status,model:run.o.model,effort:run.o.effort,pick:run.o.pick,auto:!!run.o.auto,...run.quietAt&&{quietAt:run.quietAt},...(run.o.decisions&&{decisions:run.o.decisions}),live:this.shown(run),relay:run.o.relay,queued:run.queue.filter(q=>!q.relay?.hidden).map(q=>({id:q.id,text:q.text||'[图片]',editable:!q.reviewId&&!run.o.reviewId}))}}
   // 记下客户端手里有的是什么（遮盖后的字），之后的 delta 才接得上
   mark(run){const b=run.block,l=run.live;run.sent=b&&l[l.length-1]===b?{i:l.length-1,m:mask(b.text.slice(0,this.safe(run,b.text)))}:null}
   shown(run){
@@ -740,7 +755,8 @@ export class Chat{
     }).filter(r=>r.status!=='running')
     const latest=this.reviews.latest(id)
     const seenAt=Math.max(this.reviews.last(id)?.ended_at??0,latest?.updated_at??0)
-    return {...compareId&&{compareId},seenAt,review:this.reviews.view(id,latest),canSend:!reason,reason,active:run?(this.mark(run),this.shape(run)):null,runs}
+    const helper=[...this.active.values()].find(r=>r.quietAt&&r.threadId!==id&&r.o.job?.row.thread_id===id) // 复核的那家卡住了，在原会话里说
+    return {...compareId&&{compareId},seenAt,review:this.reviews.view(id,latest),...helper&&{quietAt:helper.quietAt},canSend:!reason,reason,active:run?(this.mark(run),this.shape(run)):null,runs}
   }
   // 提前备好命令行（不发话、不花额度）；备不成也不影响正常发送
   warmUp(o,model,effort,readOnly,signal){
@@ -840,6 +856,7 @@ export class Chat{
     clearTimeout(this.firstClean)
     clearInterval(this.cleanTimer)
     clearInterval(this.quotaTimer)
+    clearInterval(this.quietTimer)
     for(const r of this.active.values())if(r.handle)r.handle.kill();else{r.cancel=true;r.proc?.kill()}
     for(const p of this.asking)p.kill()
     await Promise.allSettled([...this.starts,...[...this.asking].map(p=>p.exited)]) // 还在启动的也等它退干净

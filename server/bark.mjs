@@ -45,7 +45,7 @@ function notice(items,summary,{t}){
   const wait=items.some(x=>x.kind==='needs_you')
   const first=items[0]
   const who={claude:'Claude',codex:'GPT',antigravity:'Gemini'}[first.provider]||'AI'
-  const action={done:'做完了',error:'没做成',needs_you:'等你处理'}[first.kind]
+  const action={done:'做完了',error:'没做成',needs_you:first.quiet?'好像卡住了':'等你处理'}[first.kind]
   // 自动起的标题是从你的原话里截的，不带到手机上：只写哪个项目。自己起的名字才写。
   const title=summary?t('有 {0} 件事等你看',items.length):first.compareId?t('同题对比出结果了'):who+' '+t(action)
   return {title,body:summary||first.compareId?'':mask((first.named===false?first.project:first.title)||''),...wait&&{level:'timeSensitive'}}

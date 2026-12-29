@@ -7,7 +7,7 @@ import { relativeTime, speechText, quoteText, undoMatch } from '/ui.js';
 import { NAME, PROVIDERS, BUILTINS, updateRoster, canRead } from '/roster.js';
 import { settings, initSettings, roleConfig, roleTitles, styles, visibleRole } from '/settings.js';
 import { whereAmI, comeBack, uncover } from '/relang.js';
-import { comparePage } from '/compare.js';
+import { comparePage, quietMinutes } from '/compare.js';
 import { markdown, copyButton, codeBlock, closesFence } from '/md.js';
 import { drawQuota, reading as quotaReading, meterOf, spent } from '/quota.js';
 import { usagePage } from '/usage.js';
@@ -975,14 +975,14 @@ function userMessage(raw, article, after) {
       text = text.slice(sched[0].length);
       continue;
     }
-    const part = /^【(角色|交接卡|已定下的事) · ([^\n]+?)】[\s\S]*?【(角色说明|交接卡|已定下的事)到此】(?:\r?\n){0,2}/.exec(text);
+    const part = /^【(角色|交接卡|已定下的事|已撤回) · ([^\n]+?)】[\s\S]*?【(角色说明|交接卡|已定下的事|已撤回)到此】(?:\r?\n){0,2}/.exec(text);
     if (!part || !part[3].startsWith(part[1])) return text;
     if (part[1] === '已定下的事') {
       const node = after && carriedNode(part[0]);
       if (node) after.append(node);
     } else if (article) {
       const info = el('details', 'intro'), name = part[2];
-      const label = part[1] === '角色' ? (name === '无' ? tr('取消了角色') : name === '群规' ? tr('群规') : tr('角色：{0}', ts(name))) : name.startsWith('从《') ?
+      const label = part[1] === '角色' ? (name === '无' ? tr('取消了角色') : name === '群规' ? tr('群规') : tr('角色：{0}', ts(name))) : part[1] === '已撤回' ? tr('告诉了它：改动已撤回') : name.startsWith('从《') ?
         tr('{0}来 · 看摘要', ts(name)) : tr('换成 {0} 接着答 · 看摘要', name.split('→').pop().trim());
       info.append(el('summary', '', label), el('pre', '', part[0].trim()));
       article.append(info);
@@ -2149,6 +2149,12 @@ function renderEfforts(wantEffort) {
   ef.value = list.includes(prev) ? prev : '';
   composer.sync();
 }
+function renderQuiet() {
+  const run = !S.newChat && S.run, at = run && (run.active ? run.active.status === 'running' && run.active.quietAt : run.quietAt);
+  $('quiet').hidden = !at;
+  if (at) $('quiet').textContent = tr('{0} 已经 {1} 分钟没动静了。可能在跑很慢的命令，也可能卡住了；不想等就点停止。', NAME[run.active ? run.active.provider || S.thread?.provider : run.review?.reviewer] || 'AI', quietMinutes(at));
+}
+setInterval(renderQuiet, 30000);
 function renderRunControls() {
   const run = !S.newChat && S.run?.active || null, act = run?.status === 'finishing' && !run.queued?.length ? null : run, stop = $('stop'), mode = $('mode'), qbox = $('queued');
   stop.hidden = !act && !reviewBusy(S.run?.review); mode.hidden = !act;
@@ -2165,7 +2171,7 @@ function renderRunControls() {
       mode.value = isGem && settings.busyMode === 'steer' ? 'queue' : settings.busyMode;
     }
   } else delete mode.dataset.kind;
-  renderSwitch();
+  renderSwitch(); renderQuiet();
   const q = act?.queued || [];
   qbox.hidden = !q.length; qbox.replaceChildren();
   if (q.length) {
@@ -2980,9 +2986,9 @@ function connect() {
     lazyInbox();
     board.schedule();
     if (S.flowId) scheduleFlowRefresh();
-    const { threadId, ended } = JSON.parse(e.data);
+    const { threadId, ended, quiet } = JSON.parse(e.data);
     if (compare.id) compare.schedule(threadId);
-    if (ended) notifyEnd(ended);
+    if (ended || quiet) notifyEnd(ended || quiet);
     lazyThreads();
     if (threadId === S.cur && !S.newChat) { loadRun(threadId, S.token); lazyRefresh() }
     else api(`/api/threads/${threadId}/run`).then(r => setRunning(threadId, !!r.active)).catch(() => { });
@@ -3596,7 +3602,7 @@ new MutationObserver(updateTitle).observe(document.querySelector('title'), { chi
 
 function notificationBody(kind, enabled, watching, seen) {
   if (!enabled || watching || seen) return;
-  return { done: tr('做完了'), error: tr('出错了'), needs_you: tr('等你来定') }[kind];
+  return { done: tr('做完了'), error: tr('出错了'), needs_you: tr('等你来定'), quiet: tr('好像卡住了') }[kind];
 }
 // 只有实时结束事件会叫这里，重连时只刷新待处理数。
 const notified = new Set();
@@ -3608,8 +3614,9 @@ async function notifyEnd(id) {
     if (!item) return;
     const watching = !document.hidden && !machines?.away() && document.hasFocus() && (item.compareId ? compare.id === id :
       S.cur === item.threadId && !$('stage').hidden && $('stage').getClientRects().length);
-    const body = notificationBody(item.kind, settings.notify, !!watching, notified.has(id + item.kind));
-    notified.add(id + item.kind); // 做完之后又要你定，还得再说一声
+    const kind = item.quiet ? 'quiet' : item.kind, key = id + kind + (item.quiet ? item.at : '');
+    const body = notificationBody(kind, settings.notify, !!watching, notified.has(key));
+    notified.add(key); // 做完之后又要你定，还得再说一声
     if (notified.size > 500) notified.delete(notified.values().next().value);
     if (!body) return;
     const n = new Notification(item.title || tr('新会话'), { body, tag: id });

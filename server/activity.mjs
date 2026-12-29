@@ -397,7 +397,7 @@ export function board(db,chat,now=Date.now()){
   for(const item of inboxItems){
     if(item.kind==='done'&&!shown.has(item))continue
     if(item.kind==='needs_you'){
-      const rv=getReview.get(item.threadId)
+      const rv=item.quiet?null:getReview.get(item.threadId)
       waiting.push({
         ...item,
         ...(rv?{reviewId:rv.id,canFix:Boolean(rv.opinion)}:{})

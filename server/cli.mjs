@@ -85,7 +85,9 @@ export async function launch(cmd,args,cwd,env){
   p.stderr.on('data',d=>{tail=(tail+d).slice(-2000)})
   p.stdin.on('error',()=>{})
   const lines=[]
+  let at=Date.now() // 最后一次有输出的时间：太久没动静要提醒用户
   readline.createInterface({input:p.stdout}).on('line',l=>{
+    at=Date.now()
     let m
     try{m=JSON.parse(l)}catch{return}
     if(m&&typeof m==='object')for(const f of lines)f(m)
@@ -96,6 +98,7 @@ export async function launch(cmd,args,cwd,env){
     p.on('close',c=>{gone=true;done(c)})
   })
   return {
+    get at(){return at},
     exited,onMessage:f=>lines.push(f),send:o=>p.stdin.write(JSON.stringify(o)+'\n'),end:s=>p.stdin.end(s),
     errorText:()=>tail.trim().split('\n').slice(-3).join('\n'),
     kill(){

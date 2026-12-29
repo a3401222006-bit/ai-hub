@@ -276,14 +276,14 @@ export function boardPage({
     waitCount.textContent = items.length ? String(items.length) : '';
     const entries = items.map(item => {
       const key = item.kind === 'needs_you' ? 'ny:' + (item.reviewId || item.threadId) : 'ask:' + item.threadId;
-      const sig = JSON.stringify([item.kind, item.provider, item.title, item.text, item.at, item.reviewId, item.canFix, item.outside]);
+      const sig = JSON.stringify([item.kind, item.provider, item.title, item.text, item.at, item.reviewId, item.canFix, item.outside, item.quiet]);
       return {
         key, sig,
         make: () => {
           const card = el('article', 'b-card b-wait' + (item.provider ? ' p-' + item.provider : ''));
           const head = el('div', 'b-card-head');
           head.append(whoBadge(item.provider));
-          const tag = el('span', 'b-tag', item.kind === 'ask' ? (item.outside ? tr('别的应用在问你') : tr('在问你')) : tr('要你定'));
+          const tag = el('span', 'b-tag', item.kind === 'ask' ? (item.outside ? tr('别的应用在问你') : tr('在问你')) : item.quiet ? tr('好像卡住了') : tr('要你定'));
           const titleBtn = el('button', 'b-title', cleanTitle(item.title));
           titleBtn.type = 'button';
           titleBtn.onclick = () => item.scheduleId ? openSchedule(item.scheduleId) : open(item.threadId);
@@ -292,7 +292,8 @@ export function boardPage({
           head.append(tag, titleBtn, tm);
           card.append(head);
 
-          if (item.text) card.append(el('p', 'b-clamp', item.text));
+          const text = item.quiet ? tr('很久没动静了。可能在跑很慢的命令，也可能卡住了。') : item.text;
+          if (text) card.append(el('p', 'b-clamp', text));
 
           const acts = el('div', 'b-acts');
           if (item.kind === 'needs_you') {

@@ -119,6 +119,7 @@ export function states(items, running) {
     if (rank.indexOf(kind) > rank.indexOf(result.get(threadId))) result.set(threadId, kind);
   }
   for (const id of running) result.set(id, 'running');
+  for (const i of items) if (i.quiet) result.set(i.threadId, 'needs_you'); // 还在跑，但很久没动静，要人看一眼
   return result;
 }
 

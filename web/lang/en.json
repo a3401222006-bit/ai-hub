@@ -2168,5 +2168,10 @@
  "提灯小鱼": "Lumi",
  "金线流鲤": "Aurelia",
  "双角箱鲀": "Kubo",
- "霞帆旗鱼": "Vela"
+ "霞帆旗鱼": "Vela",
+ "好像卡住了": "seems stuck",
+ "很久没动静了。可能在跑很慢的命令，也可能卡住了。": "No activity for a while. It may be running a slow command, or it may be stuck.",
+ "{0} 已经 {1} 分钟没动静了。可能在跑很慢的命令，也可能卡住了；不想等就点停止。": "{0} has been quiet for {1} minutes. It may be running a slow command, or it may be stuck—click Stop if you don't want to wait.",
+ "{0} 分钟没动静了": "Quiet {0}m",
+ "告诉了它：改动已撤回": "Told it: changes undone"
 }

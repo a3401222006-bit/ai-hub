@@ -2138,5 +2138,10 @@
  "提灯小鱼": "Laternchen",
  "金线流鲤": "Goldfaden",
  "双角箱鲀": "Hörnchen",
- "霞帆旗鱼": "Rotsegel"
+ "霞帆旗鱼": "Rotsegel",
+ "好像卡住了": "scheint zu hängen",
+ "很久没动静了。可能在跑很慢的命令，也可能卡住了。": "Schon lange keine Rückmeldung. Vielleicht läuft ein langsamer Befehl, oder es hängt.",
+ "{0} 已经 {1} 分钟没动静了。可能在跑很慢的命令，也可能卡住了；不想等就点停止。": "{0} meldet sich seit {1} Minuten nicht. Vielleicht läuft ein langsamer Befehl, oder es hängt – klicke auf Stopp, wenn du nicht warten willst.",
+ "{0} 分钟没动静了": "Seit {0} Min. still",
+ "告诉了它：改动已撤回": "Mitgeteilt: Änderungen rückgängig gemacht"
 }

@@ -12,6 +12,7 @@ import {mask} from './mask.mjs'
 import {Remotes} from './remote.mjs'
 import {Gate} from './gate.mjs'
 import {keep} from './keep.mjs'
+import {schedule} from './backup.mjs'
 import {refreshPath} from './cli.mjs'
 
 export async function start({
@@ -19,13 +20,14 @@ export async function start({
   home=process.env.AI_HUB_HOME||path.join(os.homedir(),'.ai-hub'),
   sourceHome=process.env.AI_HUB_SOURCE_HOME||os.homedir(),
   ssh,parents,gate:options,link,socket=process.env.AI_HUB_SOCKET, // 在远程机器上：不开端口，只听这个文件，由 SSH 接回去
-  classify,cli,now,minuteMs,lockMs=8000 // 测试用：{claude:[程序,...参数],…}
+  classify,cli,now,minuteMs,lockMs=8000,backupDelayMs,backupIntervalMs // 测试用：{claude:[程序,...参数],…}
 }={}){
   // 同一份数据只许一个后台：第二个会把第一个正在干的活记成失败，定时任务也会跑两遍。进程没了锁自动放开
   fs.mkdirSync(home,{recursive:true})
   const lock=new DatabaseSync(path.join(home,'lock.db'))
   try{lock.exec('PRAGMA busy_timeout='+lockMs+'; BEGIN EXCLUSIVE')}catch{lock.close();throw Object.assign(new Error('已经有一个后台在用这份数据了。'),{code:'already_running'})}
-  const db=open(home)
+  let db
+  try{db=open(home)}catch(e){lock.close();throw e}
   const chat=new Chat(db,{home,sourceHome,cli,classify,now,minuteMs})
   let server
   const remotes=socket?null:new Remotes({home,ssh,...link,root:path.dirname(import.meta.dirname),port:()=>server.address()?.port})
@@ -41,14 +43,15 @@ export async function start({
     onMessage:app.update,
     onLost:again=>app.update({scanning:false,filesDone:0,filesTotal:0,stuck:again?'retry':'stopped'})
   })
+  const stopBackup=schedule(home,backupDelayMs,backupIntervalMs)
   return {
     url:socket??'http://127.0.0.1:'+server.address().port,
     async close(){
-      const importing=stopImport() // 先说停，免得关到一半又把线程拉起来
+      const importing=stopImport(),saving=stopBackup() // 先说停，免得关到一半又把线程拉起来
       gate?.close()
       await remotes?.close()
       await chat.close()
-      await importing
+      await Promise.all([importing,saving])
       await app.stop()
       const closed=once(server,'close')
       server.close()

@@ -3,7 +3,7 @@ import {mask} from './mask.mjs'
 
 import {BUILTIN} from './agents.mjs'
 const defaults=Object.fromEntries(Object.entries(BUILTIN).map(([id,b])=>[id,b.name]))
-export const safe=s=>mask(s).replace(/【(交接卡到此|角色说明到此|帮忙结果到此|材料到此|交代到此|已定下的事到此|定时任务到此)】/g,'〔$1〕')
+export const safe=s=>mask(s).replace(/【(交接卡到此|角色说明到此|帮忙结果到此|材料到此|交代到此|已定下的事到此|定时任务到此|已撤回到此)】/g,'〔$1〕')
 const feedback=text=>text.startsWith('【帮忙结果 · ')?'帮忙结果':text.startsWith('【复核意见 · ')?'复核意见':null
 const words=s=>s.replace(/^(\s*\[图片\])+\s*|(\s*\[图片\])+\s*$/g,'').trim()||s // 有字就不留「[图片]」，免得和发送时记的原话对不上
 // 只认系统自己加在最前面的那段，用户正文里提到的不算
@@ -13,7 +13,7 @@ const line=s=>s.replace(/\s+/g,' ').trim()
 export function strip(text){
   let s=(text??'').trim().replace(/^<USER_REQUEST>\s*|\s*<\/USER_REQUEST>[\s\S]*$/g,'').replace(/^\/plan\s+/,'').trim()
   while(true){
-    const end=s.startsWith('【角色 · ')?'【角色说明到此】':s.startsWith('【交接卡 · ')?'【交接卡到此】':s.startsWith('【已定下的事 · ')?'【已定下的事到此】':(s.startsWith('【定时任务】')||s.startsWith('【定时任务 · '))?'【定时任务到此】':null
+    const end=s.startsWith('【角色 · ')?'【角色说明到此】':s.startsWith('【交接卡 · ')?'【交接卡到此】':s.startsWith('【已定下的事 · ')?'【已定下的事到此】':s.startsWith('【已撤回 · ')?'【已撤回到此】':(s.startsWith('【定时任务】')||s.startsWith('【定时任务 · '))?'【定时任务到此】':null
     const i=end?s.indexOf(end):-1
     if(i<0)return s
     s=s.slice(i+end.length).trimStart()
@@ -24,6 +24,14 @@ export function rolePrefix(name,prompt){
 }
 export function roleOff(){
   return rolePrefix('无','之前的角色说明不再适用。')
+}
+// 用户撤回了几轮改动，而这家 AI 从那以后还没收到过话：告诉它一次，不然它以为改动还在
+export function undoneText(db,threadId,provider){
+  const rows=db.prepare(`SELECT changed_files f FROM runs WHERE thread_id=? AND undone_at>
+    coalesce((SELECT max(started_at) FROM runs WHERE thread_id=? AND provider=? AND sent=1),0) ORDER BY started_at`).all(threadId,threadId,provider)
+  if(!rows.length)return ''
+  const files=[...new Set(rows.flatMap(r=>JSON.parse(r.f)).map(f=>line(safe(typeof f==='string'?f:f.path))))]
+  return `【已撤回 · ${rows.length} 轮】\n用户把前面 ${rows.length} 轮对文件的改动撤回了，这些文件已经退回到改之前：\n${files.slice(0,30).map(f=>'- '+f).join('\n')}${files.length>30?`\n还有 ${files.length-30} 个。`:''}\n别当那些改动还在。要用到这些文件，先重新读。\n【已撤回到此】\n\n`
 }
 export function roleKey(role){
   return createHash('sha256').update(JSON.stringify([role.name,role.prompt])).digest('hex')

@@ -366,6 +366,11 @@ export class Reviews{
   }
   inbox(unreadOnly=false){
     const items=[...this.chat.compares.inbox(),...(this.chat.schedules?.inbox()??[])]
+    for(const run of this.chat.active.values()){
+      if(!run.quietAt||run.o.compare||run.o.scheduleId)continue // 对比页自己写明；定时任务到点会停
+      const t=this.sql('SELECT id threadId,title,title_by_user named,project FROM threads WHERE id=?').get(run.o.job?.row.thread_id??run.threadId)
+      if(t)items.push({...t,runId:run.id,named:!!t.named,provider:run.o.provider,kind:'needs_you',quiet:true,text:'',at:run.quietAt})
+    }
     for(const r of this.sql(`SELECT t.id threadId,t.title,t.title_by_user named,t.project,n.provider,u.id runId,u.status,u.ended_at,substr(u.answer,1,200) answer,substr(u.error,1,200) error,s.at seen,
       v.kind,v.status review,v.updated_at,v.note,v.opinion FROM threads t JOIN natives n ON n.id=t.current_ref
       JOIN runs u ON u.rowid=(SELECT rowid FROM runs WHERE thread_id=t.id ORDER BY started_at DESC,rowid DESC LIMIT 1)

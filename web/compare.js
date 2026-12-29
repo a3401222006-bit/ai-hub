@@ -2,6 +2,7 @@ import { t as tr, sep } from './i18n.js';
 import { canRead } from './roster.js';
 import { face, setMood } from './faces.js';
 import { modelName, plainError } from './steps.js';
+export const quietMinutes = at => Math.max(10, Math.floor((Date.now() - at) / 60000));
 export const busy = m => ['starting', 'running'].includes(m.status);
 export const answerOf = m => m.answer || (m.live?.live || []).filter(b => b.kind === 'text').map(b => b.text).join('\n\n');
 export function otherAnswers(members, provider, names) {
@@ -229,7 +230,7 @@ export function comparePage({ $, el, api, NAME, markdown, copyButton, enter, ope
       c.f.classList.toggle('live', busy(m));
       setMood(c.f, m.provider, busy(m) ? writing ? 'write' : 'think' : m.status === 'done' ? 'done' : m.status === 'error' ? 'error' : 'idle', page.id);
       c.tab.setAttribute('aria-label', name + sep.comma + state);
-      c.meta.replaceChildren(el('b', '', name), [m.model ? modelName(m.model) : tr('默认模型'), m.picked ? tr('已选') : state, m.status === 'done' && m.answer ? tr('{0} 字', Array.from(m.answer).length) : ''].filter(Boolean).join(' · '));
+      c.meta.replaceChildren(el('b', '', name), [m.model ? modelName(m.model) : tr('默认模型'), m.picked ? tr('已选') : m.live?.quietAt ? tr('{0} 分钟没动静了', quietMinutes(m.live.quietAt)) : state, m.status === 'done' && m.answer ? tr('{0} 字', Array.from(m.answer).length) : ''].filter(Boolean).join(' · '));
       const blocks = m.live?.live || [], answer = answerOf(m);
       c.tools.textContent = blocks.at(-1)?.kind === 'tool' ? tr('正在看文件…') : '';
       const text = [answer, plainError(m.error) || (!busy(m) && !answer ? tr('没有收到回答。') : '')];

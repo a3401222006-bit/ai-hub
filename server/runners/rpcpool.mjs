@@ -116,6 +116,7 @@ export function mkTurn(e,extra){
   const t={killed:false,released,
     end(){if(e.turn===t)e.turn=null;over()},
     proxy:{
+      get at(){return e.p.at},
       kill(){if(e.turn===t){t.killed=true;e.kill()}},
       exited:Promise.race([e.p.exited,released]),
       errorText:()=>e.p.errorText()
