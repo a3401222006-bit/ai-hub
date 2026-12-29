@@ -4,7 +4,7 @@ import { memoryPage } from '../web/memory.js'
 
 const tick = () => new Promise(resolve => setImmediate(resolve))
 
-async function setup(t) {
+async function setup(t, group = 'global') {
   const nodes = []
   const noop = () => {}
   function el(tag, cls, textContent) {
@@ -22,13 +22,19 @@ async function setup(t) {
     delete globalThis.confirm
   })
   const files = ['a', 'b'].map(id => ({ id, size: 1, name: id, path: id, group: 'global', providers: ['claude'], text: id, hash: id, mtime: Date.now() }))
+  files[0].group = group
   let finish
   function api(url, body) {
+    if (url.endsWith('/history')) return { items: [{ at: Date.now(), text: 'old' }] }
+    if (url.endsWith('/restore') || url.endsWith('/delete')) return new Promise(resolve => {
+      finish = () => resolve({ ...files[0], text: 'old', backupAt: Date.now() })
+    })
     if (url.includes('/search?')) return { results: [{ ...files[0], line: 1 }] }
     if (body) return new Promise(resolve => { finish = () => resolve({ ...files[0], ...body, hash: 'new' }) })
     return url === '/api/memory' ? { files } : { ...files.find(f => url.endsWith('/' + f.id)) }
   }
-  const page = memoryPage({ $: el, el, api, NAME: {}, enter: noop, notify: noop, storeLocal: noop, markdown: noop })
+  let undo
+  const page = memoryPage({ $: el, el, api, NAME: {}, enter: noop, notify: (_, opts) => { undo = opts?.action }, storeLocal: noop, markdown: noop })
   page.show()
   await tick()
   const select = id => nodes.findLast(n => n.dataset.id === id).onclick()
@@ -41,8 +47,60 @@ async function setup(t) {
   }
   type('first')
   const saved = nodes.findLast(n => n.textContent === '保存').onclick()
-  return { nodes, select, editor, type, page, finish: async () => { finish(); await saved } }
+  return { nodes, select, editor, type, page, undo: () => undo(), finish: async () => { finish(); await saved; await tick() } }
 }
+
+async function restoring(t) {
+  const ui = await setup(t)
+  await ui.finish()
+  ui.nodes.findLast(n => n.textContent === '历史').onclick()
+  await tick()
+  ui.nodes.findLast(n => n.textContent === '恢复到这一版').onclick()
+  return ui
+}
+
+test('恢复历史时切到另一份文件，保留新文件的草稿', async t => {
+  const ui = await restoring(t)
+  await ui.select('b')
+  ui.type('draft')
+  await ui.finish()
+  assert.equal(ui.editor().value, 'draft')
+})
+
+test('恢复期间继续输入，保留草稿', async t => {
+  const ui = await restoring(t)
+  ui.type('draft')
+  await ui.finish()
+  assert.equal(ui.editor().value, 'draft')
+  assert.equal(ui.page.confirmLeave(), false)
+})
+
+test('删除期间切到另一份文件，离开时仍提醒保存', async t => {
+  const ui = await setup(t, 'memory')
+  await ui.finish()
+  globalThis.confirm = () => true
+  ui.nodes.findLast(n => n.cls === 'm-del').onclick()
+  await ui.select('b')
+  ui.type('draft')
+  await ui.finish()
+  globalThis.confirm = () => false
+  assert.equal(ui.page.confirmLeave(), false)
+})
+
+test('撤销删除时取消切换，保留另一份文件的草稿', async t => {
+  const ui = await setup(t, 'memory')
+  await ui.finish()
+  globalThis.confirm = () => true
+  ui.nodes.findLast(n => n.cls === 'm-del').onclick()
+  await ui.finish()
+  await ui.select('b')
+  ui.type('draft')
+  globalThis.confirm = () => false
+  const undone = ui.undo()
+  await ui.finish()
+  await undone
+  assert.equal(ui.editor().value, 'draft')
+})
 
 test('保存期间继续输入，保留新草稿并提醒离开', async t => {
   const ui = await setup(t)
