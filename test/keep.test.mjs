@@ -46,7 +46,7 @@ test('数据库被别的程序占住十几秒：放开后新会话照样读进�
   say('11111111-1111-4111-8111-111111111111','alpha')
   const app=await start({port:0,home:env.home,sourceHome:env.sourceHome})
   try{
-    const db=new DatabaseSync(path.join(env.home,'hub.db'))
+    const db=new DatabaseSync(path.join(env.home,'hub.db'),{timeout:5000}) // 软件可能还在写，等它写完再占
     const texts=()=>db.prepare('SELECT text FROM items').all().map(x=>x.text)
     await waitUntil(()=>texts().includes('alpha'))
     db.exec('BEGIN IMMEDIATE')
