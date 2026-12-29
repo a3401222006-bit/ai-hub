@@ -178,10 +178,14 @@ export function boardPage({
   lanesSec.hidden = true;
   lanesHead.append(el('h2', '', tr('线路图')));
   lanesSec.append(lanesHead);
-  let lanesText = '', lanesOpen = null, lanesAt = 0, lanesBusy = false;
+  let lanesText = '', lanesOpen = null, lanesAt = 0, lanesBusy = false, lanesAgain = false;
   const trees = actions({ api, notify, desktop, refresh: () => { lanesText = ''; loadLanes(true) } });
   async function loadLanes(now) {
-    if (lanesBusy || !now && Date.now() - lanesAt < 10000) return;
+    if (lanesBusy) {
+      if (now) lanesAgain = true;
+      return;
+    }
+    if (!now && Date.now() - lanesAt < 10000) return;
     lanesBusy = true;
     try {
       const next = await api('/api/lanes'), busy = new Set(data.running.map(r => r.threadId));
@@ -197,7 +201,14 @@ export function boardPage({
       lanesSec.append(lanesView({ data: next, trees, open: lanesOpen, onToggle: o => { lanesOpen = o }, onOpen: open,
         faces: id => face(id, 'think', { size: 24, live: true, label: NAME[id] || id }),
         onFiles: (repo, branch) => api('/api/lanes/' + repo + '/files?branch=' + encodeURIComponent(branch)) }));
-    } catch {} finally { lanesBusy = false; lanesAt = Date.now() }
+    } catch {} finally {
+      lanesBusy = false;
+      lanesAt = Date.now();
+      if (lanesAgain) {
+        lanesAgain = false;
+        if (isOpen) loadLanes(true);
+      }
+    }
   }
 
   root.append(top, statusLine, provStrip, waitSec, cols, lanesSec);
