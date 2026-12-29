@@ -151,6 +151,17 @@ test('首次失败停下，连上后断线再探测，指纹和登录错误停�
     assert.equal(calls().length,count)
   }
 })
+test('手动断开再连，首次被拒就停下',async t=>{
+  const {add,act,state,host,scenario}=await fixture(t)
+  await add()
+  await act('connect')
+  await state('connected')
+  await act('disconnect')
+  scenario({error:'Connection refused'})
+  await act('connect')
+  await until(()=>['error','retrying'].includes(host().state))
+  assert.equal(host().state,'error')
+})
 test('断开能中止安装，移除后名单为空',async t=>{
   const {add,act,state,calls,r,live}=await fixture(t,{info:{app:'no'},hang:'upload'})
   await add()

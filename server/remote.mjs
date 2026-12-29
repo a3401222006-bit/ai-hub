@@ -391,7 +391,7 @@ export class Remotes{
   }
   async connect(h,task,install,stop){
     const {signal}=task
-    let retries=0
+    let retries=0,connected=false
     while(!signal.aborted){
       try{
         if(h.state!=='checking')this.change(h,'checking')
@@ -442,7 +442,7 @@ export class Remotes{
         try{
           await Promise.race([tunnel,hello(h.base,polling.signal)])
           signal.throwIfAborted()
-          h.connected=true
+          connected=true
           retries=0
           this.change(h,'connected',extra)
           await Promise.race([tunnel,this.watch(h.base,polling.signal)])
@@ -453,7 +453,7 @@ export class Remotes{
       }catch(e){
         if(signal.aborted)return
         const extra={message:e.message,fix:e.fix??''}
-        if(stop||!h.connected||!e.retry){
+        if(stop||!connected||!e.retry){
           this.change(h,'error',extra)
           return
         }
