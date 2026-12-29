@@ -783,11 +783,12 @@ export function sidePanel({ $, el, api, NAME, markdown, undoRun, readLocal, stor
     else if (f.mixed && coded) d.note.textContent = trr('这份文件里有两种换行，改了会弄乱，只能看。')
     if (f.text != null) {
       const rendered = ['markdown','html','csv','image'].includes(f.kind) && (f.url || ['markdown','csv'].includes(f.kind))
+      if (rendered && d.jump) d.raw = true
       const flip = () => {
         d.raw = !d.raw
         drawFile(s,d)
       }
-      const shown = !d.raw && rendered && !d.jump
+      const shown = !d.raw && rendered
       const swap = button(shown ? trr('看原文') : trr('看预览'),flip)
       if (shown && f.kind === 'html') { browser(s,area,f,[swap]); return } // 网页上面只留一行，其余进「更多」
       if (rendered) tools.append(swap)
