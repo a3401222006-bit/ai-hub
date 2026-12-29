@@ -309,23 +309,23 @@ class Shell : Form {
   /* ---- 桌面水滴：单独一个进程，崩了不影响窗口；跟着窗口一起开关 ---- */
   Process drops; EventWaitHandle dropsStop; bool up, dropsLeaving; int dropsTurn; readonly Queue<DateTime> falls = new Queue<DateTime>();
   void SetDrops(bool on) {
-    prefs.Drops = on; falls.Clear(); dropsTurn++; Drops();
-    if (on && up && drops == null) prefs.Drops = false; // 没开起来，开关别骗人
-    prefs.Save(home);
+    prefs.Drops = on; prefs.Save(home); falls.Clear(); dropsTurn++; Drops();
   }
   // 要关就只发信号，等它真退了（DropsGone）再看要不要重开；不然新旧两个会撞上
   void Drops() {
     bool want = !quitting && prefs.Drops && up;
     if (drops != null) { if (!want && !dropsLeaving) { dropsLeaving = true; dropsStop.Set(); } return; }
     string exe = Path.Combine(root, "launcher", "drops.exe");
-    if (!want || !File.Exists(exe)) return;
+    if (!want) return;
+    if (!File.Exists(exe)) { NoDrops(); return; }
     string stop = "Local\\AIHubDrops." + Guid.NewGuid().ToString("N");
     dropsStop = new EventWaitHandle(false, EventResetMode.ManualReset, stop); dropsLeaving = false;
     var p = new Process { EnableRaisingEvents = true, StartInfo = new ProcessStartInfo(exe, "--url " + url + " --home \"" + home.TrimEnd('\\') + "\" --parent " + Process.GetCurrentProcess().Id + " --stop " + stop) { UseShellExecute = false, WorkingDirectory = root } };
     p.Exited += delegate { try { BeginInvoke((Action)delegate { DropsGone(p); }); } catch (InvalidOperationException) { } };
     drops = p;
-    try { p.Start(); } catch (System.ComponentModel.Win32Exception) { drops = null; p.Dispose(); dropsStop.Dispose(); dropsStop = null; }
+    try { p.Start(); } catch (System.ComponentModel.Win32Exception) { drops = null; p.Dispose(); dropsStop.Dispose(); dropsStop = null; NoDrops(); }
   }
+  void NoDrops() { prefs.Drops = false; prefs.Save(home); Tell(); } // 开不起来，开关别骗人
   // 退出码 5 = 在水滴自己的菜单里关的；别的都算意外，两秒后重开，十分钟内最多三次
   async void DropsGone(Process p) {
     if (drops != p) return;
