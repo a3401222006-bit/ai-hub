@@ -208,6 +208,23 @@ test('桌面版清单的「往前一步」接在上一份后面算',async t=>{
   const id=(await app.req({path:'/api/threads'})).json().threads[0].id
   assert.deepEqual((await app.req({path:'/api/threads/'+id+'/tasks'})).json().items.map(x=>x.status),['done','done','doing'])
 })
+test('桌面版清单的「收尾」算全做完',async t=>{
+  const env=makeEnv(),cwd=path.join(env.root,'planend')
+  writeFile(path.join(cwd,'a.txt'),'a')
+  const use=(id,input)=>({type:'tool_use',id,name:'mcp__ccd_turn__update_plan',input})
+  writeLines(claudePath(env.sourceHome,'work','planend.jsonl'),[
+    {type:'user',uuid:'u',promptId:'p',cwd,timestamp:'2026-01-01T00:00:00Z',message:{content:'做'}},
+    {type:'assistant',uuid:'a',cwd,timestamp:'2026-01-01T00:00:01Z',message:{content:[
+      use('1',{items:[{content:'一',status:'in_progress'},{content:'二',status:'pending'},{content:'三',status:'pending'}]}),
+      use('2',{advance:true}),use('3',{done:[2],start:3}),{type:'tool_use',id:'4',name:'mcp__ccd_turn__wrap_up',input:{recap:'好'}}
+    ]}}
+  ])
+  let app
+  t.after(async()=>{await app?.close();env.cleanup()})
+  app=await startApp(env)
+  const id=(await app.req({path:'/api/threads'})).json().threads[0].id
+  assert.deepEqual((await app.req({path:'/api/threads/'+id+'/tasks'})).json().items.map(x=>x.status),['done','done','done'])
+})
 
 test('一份文件里两种换行混着，只给看，不让存',async t=>{
   const {put,req}=await project(t)

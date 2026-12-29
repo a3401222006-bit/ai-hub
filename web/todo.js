@@ -29,7 +29,7 @@ export function shouldShowTodo({ items, at, running = false, lastUserAt = null, 
   if (!Array.isArray(items) || !items.length) return false;
   const old = Number.isFinite(lastUserAt) && (!Number.isFinite(at) || at < lastUserAt);
   if (!items.some(i => normalizeStatus(i?.status) !== 'done')) return running && !old;
-  return running || !old || now - at < 6 * 3600e3; // 中途插话不算换了件事
+  return running || now - at < 6 * 3600e3; // 中途插话不算换了件事
 }
 
 function cleanItems(raw) {

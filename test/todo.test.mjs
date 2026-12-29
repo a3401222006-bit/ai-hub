@@ -31,30 +31,30 @@ test('currentStep：空清单、只有 doing、没有 doing、全完成、未知
 });
 
 test('shouldShowTodo：空清单和全完成', () => {
-  assert.equal(shouldShowTodo({ items: [], at: 200, running: true, lastUserAt: 100 }), false);
-  assert.equal(shouldShowTodo({ items: [], at: 200, running: false, lastUserAt: 100 }), false);
+  assert.equal(shouldShowTodo({ items: [], at: 200, running: true, lastUserAt: 100, now: 300 }), false);
+  assert.equal(shouldShowTodo({ items: [], at: 200, running: false, lastUserAt: 100, now: 300 }), false);
   const allDone = [item('一', 'done'), item('二', 'done')];
-  assert.equal(shouldShowTodo({ items: allDone, at: 200, running: false, lastUserAt: 100 }), false);
-  assert.equal(shouldShowTodo({ items: allDone, at: 200, running: true, lastUserAt: 100 }), true);
+  assert.equal(shouldShowTodo({ items: allDone, at: 200, running: false, lastUserAt: 100, now: 300 }), false);
+  assert.equal(shouldShowTodo({ items: allDone, at: 200, running: true, lastUserAt: 100, now: 300 }), true);
 });
 
 test('shouldShowTodo：只有 doing、没有 doing、未知状态', () => {
   const onlyDoing = [item('一', 'doing')];
-  assert.equal(shouldShowTodo({ items: onlyDoing, at: 200, running: true, lastUserAt: 100 }), true);
-  assert.equal(shouldShowTodo({ items: onlyDoing, at: 200, running: false, lastUserAt: 100 }), true);
-  assert.equal(shouldShowTodo({ items: onlyDoing, at: 100, running: false, lastUserAt: 100 }), true);
+  assert.equal(shouldShowTodo({ items: onlyDoing, at: 200, running: true, lastUserAt: 100, now: 300 }), true);
+  assert.equal(shouldShowTodo({ items: onlyDoing, at: 200, running: false, lastUserAt: 100, now: 300 }), true);
+  assert.equal(shouldShowTodo({ items: onlyDoing, at: 100, running: false, lastUserAt: 100, now: 300 }), true);
 
   const noDoing = [item('一', 'done'), item('二', 'todo')];
-  assert.equal(shouldShowTodo({ items: noDoing, at: 200, running: false, lastUserAt: 100 }), true);
-  assert.equal(shouldShowTodo({ items: noDoing, at: null, running: false, lastUserAt: null }), true);
+  assert.equal(shouldShowTodo({ items: noDoing, at: 200, running: false, lastUserAt: 100, now: 300 }), true);
+  assert.equal(shouldShowTodo({ items: noDoing, at: null, running: false, lastUserAt: null, now: 300 }), true);
 
   const unknown = [item('一', 'done'), item('二', 'weird')];
-  assert.equal(shouldShowTodo({ items: unknown, at: 200, running: false, lastUserAt: 100 }), true);
+  assert.equal(shouldShowTodo({ items: unknown, at: 200, running: false, lastUserAt: 100, now: 300 }), true);
 });
 
 test('shouldShowTodo：旧清单不显示', () => {
   const unfinished = [item('一', 'done'), item('二', 'doing')];
-  assert.equal(shouldShowTodo({ items: unfinished, at: 99, running: false, lastUserAt: 100 }), false);
-  assert.equal(shouldShowTodo({ items: unfinished, at: null, running: false, lastUserAt: 100 }), false);
-  assert.equal(shouldShowTodo({ items: [item('一', 'todo')], at: 50, running: false, lastUserAt: 100 }), false);
+  assert.equal(shouldShowTodo({ items: unfinished, at: 99, running: false, lastUserAt: 100, now: 3e7 }), false);
+  assert.equal(shouldShowTodo({ items: unfinished, at: null, running: false, lastUserAt: 100, now: 3e7 }), false);
+  assert.equal(shouldShowTodo({ items: [item('一', 'todo')], at: 50, running: false, lastUserAt: 100, now: 3e7 }), false);
 });

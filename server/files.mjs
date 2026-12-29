@@ -465,7 +465,7 @@ function taskStatus(s){
 }
 async function tasks(db,id){
   const records=db.prepare(`SELECT i.*,v.provider,v.path log FROM items i JOIN natives v ON i.native_ref=v.id
-    WHERE i.thread_id=? AND i.tool_name IN ('TodoWrite','mcp__ccd_turn__update_plan','TaskCreate','TaskUpdate','update_plan','UpdatePlan','PlanUpdate','FunctionCallOutput','McpToolCall')
+    WHERE i.thread_id=? AND i.tool_name IN ('TodoWrite','mcp__ccd_turn__update_plan','mcp__ccd_turn__wrap_up','TaskCreate','TaskUpdate','update_plan','UpdatePlan','PlanUpdate','FunctionCallOutput','McpToolCall')
     AND coalesce(i.tool_status,'') NOT IN ('error','failed') ORDER BY ord DESC LIMIT 1000`).all(id)
   const created=new Map()
   let last
@@ -478,6 +478,10 @@ async function tasks(db,id){
     if(!x)continue
     const at=i.created_at,provider=i.provider
     // 桌面版的清单平时只报「往前一步」「第几条做完了」，要接在上一份完整清单后面算。
+    if(i.tool_name==='mcp__ccd_turn__wrap_up'){ // 收尾就是全做完了，它不会再单独勾一遍
+      if(last)last={provider,at,items:last.items.map(t=>({...t,status:'done'}))}
+      continue
+    }
     const list=i.tool_name==='mcp__ccd_turn__update_plan'
     if(list&&!x.items&&last){
       const items=last.items.map(t=>({...t}))

@@ -2127,6 +2127,31 @@ async function open(id, ord, fromFlow = null, initial = null, fromTalk = null) {
   } catch { watch.abort(); if (token === S.token) { S.thread = null; S.run = null; clearNext(); renderHead(); renderComposer(); view = newView(); mount(); view.box.append(el('p', 'empty', tr('没读到这个会话，再点一次试试。'))) } }
 }
 const pageFailures = new Set();
+// 上面插进更早的内容后，图片还会陆续撑高：盯住正在看的那条，几秒内它在屏幕上的位置不变
+let placeWatch;
+function keepPlace(m) {
+  placeWatch?.disconnect();
+  const line = m.getBoundingClientRect().top;
+  const seen = [...view.box.children].map(e => [e, e.getBoundingClientRect()]).filter(([, b]) => b.bottom > line).slice(0, 8)
+    .sort((a, b) => (a[1].top < line) - (b[1].top < line)).map(([e, b]) => [e, b.top]); // 先挑开头就在屏幕里的：跨在顶上的那条自己也会变高
+  let y = m.scrollTop;
+  return () => {
+    const found = seen.find(([e]) => e.isConnected);
+    if (!found) return false;
+    let [node, top] = found;
+    m.scrollTop += node.getBoundingClientRect().top - top;
+    top = node.getBoundingClientRect().top; y = m.scrollTop;
+    const watch = placeWatch = new ResizeObserver(() => {
+      if (!node.isConnected) return watch.disconnect();
+      const moved = node.getBoundingClientRect().top - (top - (m.scrollTop - y)); // 用户自己滚的不算
+      if (Math.abs(moved) >= 1) m.scrollTop += moved;
+      top = node.getBoundingClientRect().top; y = m.scrollTop;
+    });
+    for (let e = node.previousElementSibling; e; e = e.previousElementSibling) watch.observe(e); // 外框是 display:contents，量不到
+    setTimeout(() => watch.disconnect(), 8000);
+    return true;
+  };
+}
 async function more(dir) {
   if (S.busy || !S.items.length) return;
   S.busy = true;
@@ -2137,10 +2162,11 @@ async function more(dir) {
   pageFailures.delete(request);
   try {
     const r = await api(`/api/threads/${S.cur}/items?limit=100&${dir === 'older' ? 'before=' + S.items[0].ord : 'after=' + S.items.at(-1).ord}`); if (token !== S.token || version !== itemsVersion) return;
-    const h = m.scrollHeight, y = m.scrollTop;
+    const h = m.scrollHeight, y = m.scrollTop, stay = dir === 'older' && keepPlace(m);
     if (dir === 'older') { S.items = [...r.items, ...S.items]; S.older = r.hasOlder } else { S.items.push(...r.items); S.newer = r.hasNewer }
     S.thread = r.thread; renderHead(); renderModels(); renderComposer();
-    renderItems(); renderLive(); renderRunFoot(); latest(); m.scrollTop = dir === 'older' ? y + m.scrollHeight - h : y;
+    renderItems(); renderLive(); renderRunFoot(); latest();
+    if (!stay || !stay()) m.scrollTop = stay ? y + m.scrollHeight - h : y;
     if (!r.items.length) pageFailures.add(request);
   } catch (err) {
     pageFailures.add(request);
