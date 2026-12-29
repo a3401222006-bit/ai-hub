@@ -258,9 +258,11 @@ export class Remotes{
       h.base=base
       this.hosts.set(h.id,h)
       try{
-        this.save()
+        fs.mkdirSync(this.home,{recursive:true})
         fs.writeFileSync(this.usedFile,JSON.stringify(this.used),{mode:0o600})
+        this.save()
       }catch(e){
+        delete this.used[base]
         if(!old)this.hosts.delete(h.id)
         h.base=old
         throw e
