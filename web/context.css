@@ -1,0 +1,14 @@
+#context:hover,#context[aria-expanded=true]{background:var(--hover)}
+.ctx-card{position:fixed;inset:var(--top) var(--right) auto auto;margin:0;width:min(320px,calc(100vw - 16px));max-height:calc(100dvh - var(--top) - 8px);overflow:auto;padding:18px;border:1px solid var(--bd);border-radius:16px;background:var(--card);box-shadow:0 10px 36px #0002;font-size:14px}
+.ctx-line{display:flex;align-items:center;gap:9px;padding:4px 0;font-variant-numeric:tabular-nums}
+.ctx-line span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.ctx-line>:last-child{margin-left:auto;flex:none}
+.ctx-line strong{font-size:26px}
+.ctx-card small{display:block;color:var(--mu)}
+.ctx-card b{display:block;margin:14px 0 5px}
+.ctx-line i{width:10px;height:10px;border-radius:3px}
+.ctx-bar{display:flex;height:8px;background:var(--on);overflow:hidden;border-radius:5px;margin:10px 0}
+@media(max-width:540px){
+ .ctx-card{inset:auto 0 0;width:100%;max-height:90dvh;border-radius:16px 16px 0 0;padding-bottom:calc(18px + env(safe-area-inset-bottom))}
+}
+.top #context .ctx-short{display:none}@container(max-width:480px){.top #context:not(:has(i)) .ctx-short{display:inline}}

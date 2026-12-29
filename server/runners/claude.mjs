@@ -33,12 +33,12 @@ const spawnArgs=(o,id,resume)=>['-p','--input-format','stream-json','--output-fo
   ...o.readOnly?['--tools','Read,Grep,Glob','--strict-mcp-config']:['--permission-mode','bypassPermissions'],resume?'--resume':'--session-id',id,...o.model?['--model',o.model]:[],...o.effort?['--effort',o.effort]:[]]
 
 async function spawnEntry(o,id,resume){
-  const p=await launch(o.cmd,spawnArgs(o,id,resume),o.cwd)
+  const p=await launch(o.cmd,spawnArgs(o,id,resume).concat(o.inspectOnly?['--no-session-persistence']:[]),o.cwd)
   const e={p,cmd:JSON.stringify(o.cmd),cwd:o.cwd,readOnly:!!o.readOnly,suggest:!!o.suggest,model:o.model,effort:o.effort,nativeId:id,turned:false,turn:null,sig:'',timer:null,dead:false,pending:new Map()}
   all.add(e)
   p.exited.then(()=>{e.dead=true;all.delete(e);idle.delete(e);clearTimeout(e.timer)})
   p.onMessage(m=>{
-    if(m.type==='control_response'){const f=e.pending.get(m.response?.request_id);if(f){e.pending.delete(m.response.request_id);f(m.response)}return}
+    if(m.type==='control_response'){const f=e.pending.get(m.response?.request_id??m.request_id);if(f){e.pending.delete(m.response.request_id??m.request_id);f(m.response)}return}
     if(m.type==='prompt_suggestion'){
       // 没有轮次标识，跨轮的第一条宁可丢掉。若只有本轮出了建议，也算收过了。
       if(e.ambiguous){e.ambiguous=false;e.waiting=false;return}
@@ -99,6 +99,40 @@ export async function release({nativeId,cwd}){
   await Promise.allSettled(spawning.values())
   await Promise.all([...idle].filter(e=>e.nativeId===nativeId||e.cwd===cwd).map(e=>{idle.delete(e);e.p.kill();return e.p.exited}))
 }
+export const contextSignature=o=>sig({...o,turned:true})
+
+export async function inspectContext(o){
+  const id=o.nativeId,g=gen,deadline=Date.now()+20000
+  if(spawning.has(id)||[...all].some(e=>e.nativeId===id&&!idle.has(e)))return
+  const pooled=[...idle].find(e=>e.nativeId===id&&!e.dead&&sig(e)===e.sig)
+  const e=pooled??await spawnEntry({...o,readOnly:true,inspectOnly:true,suggest:false},id,true)
+  if(pooled)clearTimeout(e.timer)
+  async function ask(subtype){
+    const rid=randomUUID()
+    let timer
+    try{
+      const reply=new Promise(resolve=>{
+        e.pending.set(rid,resolve)
+        timer=setTimeout(()=>resolve(null),Math.max(0,deadline-Date.now()))
+        e.p.send({type:'control_request',request_id:rid,request:{subtype}})
+      })
+      const r=await Promise.race([reply,e.p.exited.then(()=>null)])
+      if(r?.subtype==='success')return r.response??{}
+    }finally{clearTimeout(timer);e.pending.delete(rid)}
+  }
+  try{
+    if(g!==gen)return
+    if(!pooled&&!await ask('initialize'))return
+    return await ask('get_context_usage')
+  }finally{
+    if(!pooled&&!e.dead){
+      e.p.end()
+      const force=setTimeout(()=>e.p.kill(),100)
+      e.p.exited.then(()=>clearTimeout(force))
+    }else if(idle.has(e))park(e)
+  }
+}
+
 export async function close(){
   gen++
   await Promise.allSettled(spawning.values())

@@ -2,6 +2,7 @@ import {searchTerm} from './changed.mjs'
 import {kept} from './db.mjs'
 import {projects} from './names.mjs'
 import fs from 'node:fs'
+import {threadContext} from './context.mjs'
 import {builtin} from './agents.mjs'
 import path from 'node:path'
 import {meters} from './meter.mjs'
@@ -536,6 +537,11 @@ export function api(db,chat,home,{remotes,gate,socket,parents:parentFile=socket&
         else if(t.parentId)t.nestId=t.parentId
         return threadInfo(t)
       })})
+    }
+    if(route==='threads'&&id&&action==='context'&&!extra){
+      if(req.headers['x-ai-hub']!=='1')return send(403)
+      const data=await threadContext(db,id,chat)
+      return data?send(200,data):send(404)
     }
     if(route==='threads'&&['items','export'].includes(action)){
       const format=q.get('format')
