@@ -28,6 +28,12 @@ test('搜索：中文 2 字与 3 字可命中，含 " % * 的查询返回 200', 
         timestamp: '2026-01-01T00:00:03.000Z',
         message: { role: 'user', content: '普通英文消息 hello world' },
       },
+      {
+        type: 'user',
+        uuid: 'u3',
+        timestamp: '2026-01-01T00:00:04.000Z',
+        message: { role: 'user', content: '😀'.repeat(31)+'甲摘要定位'+'乙'.repeat(135)+'😀' },
+      },
     ])
 
     app = await startApp(env)
@@ -37,6 +43,8 @@ test('搜索：中文 2 字与 3 字可命中，含 " % * 的查询返回 200', 
     const d2 = r2.json()
     assert.equal(d2.results.length, 1)
     assert.match(d2.results[0].snippet, /数据/)
+    const hit = await app.req({ path: '/api/search?q='+encodeURIComponent('摘要定位') })
+    assert.equal(hit.json().results[0].snippet, '😀'.repeat(29)+'甲摘要定位'+'乙'.repeat(135))
 
     const r3 = await app.req({ path: `/api/search?q=${encodeURIComponent('数据库')}` })
     assert.equal(r3.status, 200)
