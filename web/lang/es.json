@@ -1478,12 +1478,9 @@
  "我聊的": "Mis chats",
  "AI 自己跑的": "Ejecutado por IA",
  "指标": "Métrica",
- "处理量": "Tokens procesados",
- "回复次数": "Respuestas",
  "用左右键看每一栏的数字": "Usa las flechas izquierda y derecha para ver el valor de cada barra",
  "收起表格": "Ocultar tabla",
  "花在哪了": "En qué se usó",
- "处理量 = 新输入 + 输出，不含反复读取的缓存。它和订阅额度不是一回事，还剩多少以上面的额度为准。": "Tokens procesados = entrada nueva + salida, sin contar las lecturas repetidas de caché. No es lo mismo que tu cuota de suscripción; consulta la cuota de arriba para ver cuánto te queda.",
  "按公开价格估的，只算在总管里聊的": "Estimado según tarifas públicas; solo incluye chats en AI Hub",
  "每周还剩多少，从 {0} 开始记": "Cuota semanal restante, registrada desde el {0}",
  "近 7 天，每周额度还剩多少": "Cuota semanal restante en los últimos 7 días",
@@ -1494,13 +1491,8 @@
  },
  "这段时间没有记录": "No hay actividad en este periodo",
  "{0} 起的一周": "Semana del {0}",
- "{0}　处理 {1}，回复 {2} 次，读缓存 {3}": "{0}: {1} procesados, {2} respuestas, {3} lecturas de caché",
  "到现在一共": "En total",
  "这 {0} 天": "Últimos {0} días",
- "{0}回了 {1} 次，处理 {2} token": {
-  "one": "{0}: {1} respuesta, {2} tokens procesados",
-  "other": "{0}: {1} respuestas, {2} tokens procesados"
- },
  "，和昨天差不多": ", casi igual que ayer",
  "，比昨天多 {0}%": ", {0}% más que ayer",
  "，比昨天少 {0}%": ", {0}% menos que ayer",
@@ -1517,9 +1509,6 @@
   "other": ", {1}% menos que los {0} días anteriores"
  },
  "哪家": "IA",
- "新输入": "Entrada nueva",
- "输出": "Salida",
- "读缓存": "Caché leída",
  "正在整理旧记录 {0}/{1}": "Organizando registros antiguos {0}/{1}",
  "没读到新的，下面还是之前的数字。": "No se pudieron cargar datos nuevos; abajo siguen las cifras anteriores.",
  "没读到用量，稍后再试。": "No se pudo cargar el consumo. Inténtalo más tarde.",
@@ -2343,5 +2332,15 @@
  "上次备份 {0} · 共 {1} 份 · {2} MB": "Última copia {0} · {1} en total · {2} MB",
  "还没备份过": "Sin copias aún",
  "备份失败，请检查磁盘空间。": "Error en la copia. Comprueba el espacio en disco.",
- "{0}\n\n日志在 {1}": "{0}\n\nRegistro: {1}"
+ "{0}\n\n日志在 {1}": "{0}\n\nRegistro: {1}",
+ "读写量": "Leído y escrito",
+ "步数": "Pasos",
+ "新读": "Leído nuevo",
+ "写出": "Escrito",
+ "重看前文": "Releído",
+ "{0} AI 读写了 {1} token，走了 {2} 步": "{0}: la IA leyó y escribió {1} tokens en {2} pasos",
+ "是其他日子平均的 {0} 倍": "{0} veces el promedio de otros días",
+ "没有用 AI": "Sin uso de IA",
+ "{0} 占 {1}：新读 {2}，写出 {3}，重看前文 {4}，走了 {5} 步": "{0} ({1}): Leído nuevo {2}, Escrito {3}, Releído {4}, {5} pasos",
+ "token 是 AI 数字数的单位。新读：第一次看到的内容。写出：AI 写的字和它的思考。重看前文：AI 每走一步都要把前面的对话再看一遍，所以数字特别大；它单价便宜得多，图里没算进去。一步：AI 想一次或动一次手。这些都不是订阅额度，还剩多少看上面。": "Los tokens son la unidad con la que la IA cuenta el texto. Leído nuevo: texto visto por primera vez. Escrito: respuestas y pensamientos de la IA. Releído: en cada paso la IA vuelve a leer la charla anterior, por eso el número es tan grande; cuesta mucho menos y no sale en el gráfico. Un paso: una idea o acción de la IA. Nada de esto es tu límite del plan; mira arriba cuánto te queda."
 }

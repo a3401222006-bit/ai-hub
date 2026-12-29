@@ -1469,12 +1469,9 @@
  "我聊的": "My chats",
  "AI 自己跑的": "Run by AI",
  "指标": "Metric",
- "处理量": "Tokens processed",
- "回复次数": "Replies",
  "用左右键看每一栏的数字": "Use left and right arrow keys to inspect each bar",
  "收起表格": "Hide table",
  "花在哪了": "Where it went",
- "处理量 = 新输入 + 输出，不含反复读取的缓存。它和订阅额度不是一回事，还剩多少以上面的额度为准。": "Tokens processed = new input + output, excluding repeated cache reads. This is separate from your subscription quota—check the quota above for what's left.",
  "按公开价格估的，只算在总管里聊的": "Estimated from public pricing; includes chats in AI Hub only",
  "每周还剩多少，从 {0} 开始记": "Weekly quota remaining, tracked since {0}",
  "近 7 天，每周额度还剩多少": "Weekly quota remaining over the last 7 days",
@@ -1485,15 +1482,10 @@
  },
  "这段时间没有记录": "No activity in this period",
  "{0} 起的一周": "Week of {0}",
- "{0}　处理 {1}，回复 {2} 次，读缓存 {3}": "{0}: {1} processed, {2} replies, {3} cache reads",
  "到现在一共": "All time",
  "这 {0} 天": {
   "one": "Last {0} day",
   "other": "Last {0} days"
- },
- "{0}回了 {1} 次，处理 {2} token": {
-  "one": "{0}: {1} reply, {2} tokens processed",
-  "other": "{0}: {1} replies, {2} tokens processed"
  },
  "，和昨天差不多": ", about the same as yesterday",
  "，比昨天多 {0}%": ", {0}% more than yesterday",
@@ -1511,9 +1503,6 @@
   "other": ", {1}% less than the previous {0} days"
  },
  "哪家": "AI",
- "新输入": "New input",
- "输出": "Output",
- "读缓存": "Cache read",
  "正在整理旧记录 {0}/{1}": "Organizing old records {0}/{1}",
  "没读到新的，下面还是之前的数字。": "Couldn't load new data; showing previous numbers below.",
  "没读到用量，稍后再试。": "Couldn't load usage. Try again later.",
@@ -2329,5 +2318,15 @@
  "上次备份 {0} · 共 {1} 份 · {2} MB": "Last backup {0} · {1} total · {2} MB",
  "还没备份过": "No backups yet",
  "备份失败，请检查磁盘空间。": "Backup failed. Please check disk space.",
- "{0}\n\n日志在 {1}": "{0}\n\nLog: {1}"
+ "{0}\n\n日志在 {1}": "{0}\n\nLog: {1}",
+ "读写量": "Read & write",
+ "步数": "Steps",
+ "新读": "New read",
+ "写出": "Written",
+ "重看前文": "Re-read",
+ "{0} AI 读写了 {1} token，走了 {2} 步": "{0}: AI read & wrote {1} tokens in {2} steps",
+ "是其他日子平均的 {0} 倍": "{0}× the average of other days",
+ "没有用 AI": "No AI used",
+ "{0} 占 {1}：新读 {2}，写出 {3}，重看前文 {4}，走了 {5} 步": "{0} ({1}): New read {2}, Written {3}, Re-read {4}, {5} steps",
+ "token 是 AI 数字数的单位。新读：第一次看到的内容。写出：AI 写的字和它的思考。重看前文：AI 每走一步都要把前面的对话再看一遍，所以数字特别大；它单价便宜得多，图里没算进去。一步：AI 想一次或动一次手。这些都不是订阅额度，还剩多少看上面。": "Tokens are how AI counts words. New read: text seen for the first time. Written: AI's replies and thinking. Re-read: AI re-reads past messages at every step, so the number is huge; it costs much less and isn't in the chart. A step: one AI thought or action. None of this is your plan limit—check above for what's left."
 }
