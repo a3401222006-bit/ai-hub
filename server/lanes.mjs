@@ -13,7 +13,7 @@ const missing=()=>Object.assign(Error('找不到仓库或分支'),{status:404})
 async function read(cwd,args){
   const {stdout}=await exec('git',['-c','core.quotepath=off','-c','core.fsmonitor=false',...args],{
     cwd,windowsHide:true,timeout:5000,maxBuffer:32*1024*1024,
-    env:{...process.env,GIT_OPTIONAL_LOCKS:'0',GIT_NO_LAZY_FETCH:'1'}
+    env:{...Object.fromEntries(Object.entries(process.env).filter(([k])=>!/^GIT_/i.test(k))),GIT_TERMINAL_PROMPT:'0',GIT_OPTIONAL_LOCKS:'0',GIT_NO_LAZY_FETCH:'1',GIT_NO_REPLACE_OBJECTS:'1'}
   })
   return stdout
 }
@@ -32,7 +32,8 @@ function changes(raw,committed){
   return out
 }
 
-export function createLanes({db,now=Date.now,ttl=15000,days=7,git=read,changed,
+export const mainBranch=(heads,origin,first)=>heads.get(origin)??heads.get('main')??heads.get('master')??heads.get(first)
+export function createLanes({db,worktrees,now=Date.now,ttl=15000,days=7,git=read,changed,
   skip=p=>inside(key(os.tmpdir()),key(p))}){
   const rows=db.prepare("SELECT t.id threadId,t.title,n.provider,n.cwd,t.updated_at updatedAt,"+
     " EXISTS(SELECT 1 FROM runs r WHERE r.thread_id=t.id AND r.status='running') running"+
@@ -69,12 +70,16 @@ export function createLanes({db,now=Date.now,ttl=15000,days=7,git=read,changed,
         heads.set(branch,{branch,path:trees.find(w=>w.branch===branch)?.path??null,head,subject,at:Number(time)*1000,dirty:0})
       }
     }
-    const main=heads.get(origin)??heads.get('main')??heads.get('master')??heads.get(trees[0].branch)
-    if(!main||heads.size<2)return
+    const main=mainBranch(heads,origin,trees[0].branch)
+    const removed=worktrees?.recent(root,heads)??[]
+    if(!main||heads.size<2&&!removed.length)return
     main.tag=(await run(cwd,'tag','--points-at',ref(main.branch))).split('\n')[0]||null
     const rest=[]
     await Promise.all([...heads.values()].map(async b=>{
-      if(b.path)b.dirty=changes(await status(b.path),false).length
+      if(b.path)try{b.dirty=changes(await status(b.path),false).length}catch(e){
+        if(await stat(b.path).catch(()=>null))throw e
+        b.dirty=null
+      }
       if(b===main)return
       const pair=[ref(main.branch),ref(b.branch)]
       // 两头的提交没变，岔开多少就不会变，不用再问一遍
@@ -89,14 +94,17 @@ export function createLanes({db,now=Date.now,ttl=15000,days=7,git=read,changed,
       }
       rest.push({...b,...fork})
     }))
-    return {id,name:path.basename(root),root,main,worktrees:trees.length,branches:heads.size,
+    return {id,removed,name:path.basename(root),root,main,worktrees:trees.length,branches:heads.size,
       rest:rest.sort((a,b)=>b.at-a.at||(a.branch<b.branch?-1:1)),trees,cwd,dir}
   }
 
   const newest=r=>Math.max(r.main.at,r.rest[0]?.at??0)
   async function scan(){
     const dirs=new Map(),repos=new Map()
-    for(const {cwd} of sessions())dirs.set(key(cwd),cwd)
+    for(const {cwd} of sessions()){
+      const p=worktrees?.treeOf(cwd)?.root??cwd
+      dirs.set(key(p),p)
+    }
     await Promise.all([...dirs.values()].map(async cwd=>{
       try{
         if(!(await stat(cwd)).isDirectory())return
@@ -135,7 +143,8 @@ export function createLanes({db,now=Date.now,ttl=15000,days=7,git=read,changed,
       for(const b of rest.map(attach)){
         // 刚合完、主线还没往前走的仍算在用；落后了又没新东西的就是旧分支
         const using=b.behind?b.sessions.some(s=>s.running):b.sessionCount
-        if(!b.ahead&&!b.dirty&&!using)merged.push({branch:b.branch,path:b.path})
+        if(!b.ahead&&b.dirty===0&&!using)merged.push({branch:b.branch,path:b.path,head:b.head,at:b.at,behind:b.behind,
+          pick:!b.path&&b.behind>0&&!/^(?:(?:main|master|dev|develop|development|next|staging|stage|test|release|prod|production)$|release\/)/i.test(b.branch)})
         else lanes.push(b)
       }
       return {...info,main:attach(main),lanes,merged}
@@ -157,5 +166,12 @@ export function createLanes({db,now=Date.now,ttl=15000,days=7,git=read,changed,
       files.push(...changes(await status(b.path),false))
     return {files:files.slice(0,200),more:Math.max(0,files.length-200)}
   }
-  return {list,files}
+  async function refresh(){
+    await pending
+    cache=null
+    expires=0
+    await list()
+    changed?.()
+  }
+  return {list,files,refresh,repo:id=>last.get(id)}
 }

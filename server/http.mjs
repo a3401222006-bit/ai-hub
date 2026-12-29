@@ -25,7 +25,7 @@ import {widgetText} from '../web/widget-markers.js'
 
 const web=fileURLToPath(new URL('../web/',import.meta.url))
 const types={'.json':'application/json','.html':'text/html','.js':'text/javascript','.mjs':'text/javascript','.css':'text/css','.svg':'image/svg+xml','.png':'image/png','.ico':'image/x-icon'}
-const threadSQL=`SELECT t.id,t.grp,t.title,t.project,v.provider,v.origin,t.role,t.parent_thread_id parentId,
+const threadSQL=`SELECT t.id,t.grp,t.title,t.project,v.cwd treeCwd,v.provider,v.origin,t.role,t.parent_thread_id parentId,
   (SELECT title FROM threads WHERE id=t.parent_thread_id) parentTitle,
   (SELECT json_group_array(provider) FROM (SELECT provider FROM natives WHERE thread_id=t.id ORDER BY rowid)) providers,t.created_at createdAt,updated_at updatedAt,
   (SELECT count(*) FROM items WHERE thread_id=t.id AND kind='message') messageCount,
@@ -136,8 +136,14 @@ export function api(db,chat,home,{remotes,gate,socket,parents:parentFile=socket&
       res.write(msg)
     }
   }
-  const decisions=decisionsApi(db,emit,chat?.agents)
-  const lanes=createLanes({db,changed:()=>emit('lanes',{})})
+  function threadInfo(row){
+    const tree=chat?.trees?.info(row.treeCwd)
+    delete row.treeCwd
+    if(tree)row.tree=tree
+    return boolThread(row)
+  }
+  const decisions=decisionsApi(db,emit,chat?.agents,chat?.trees)
+  const lanes=createLanes({db,worktrees:chat?.trees,changed:()=>emit('lanes',{})})
   const laneTimer=setTimeout(()=>lanes.list().catch(()=>{}),5000).unref() // 先备好，第一次点开状态台就不用等
   const dataHome=home??(chat&&path.dirname(chat.settings.file))
   const memory=dataHome&&memoryApi(db,{home:dataHome,sourceHome:chat?.sourceHome,emit})
@@ -253,12 +259,13 @@ export function api(db,chat,home,{remotes,gate,socket,parents:parentFile=socket&
         route==='stop-all'&&!id?'stopAll':null
       const post=req.method==='POST'&&chat&&(comparePost||reviewPost||(
         route==='threads'&&id==='batch'&&!action?'batch':route==='chats'&&!id?'create':route==='threads'&&['send','stop','branch','warm','group'].includes(action)?action:route==='runs'&&['undo','queue'].includes(action)?action:null))
+      const treeWrite=chat?.trees&&req.method==='POST'&&route==='worktrees'&&!action&&['clean','restore'].includes(id)
       const agentWrite=chat&&req.method==='POST'&&route==='agents'&&(!id&&!action||id&&['allow','key','check','remove','draw','undraw','balance'].includes(action))
       const cardWrite=chat&&req.method==='POST'&&route==='quotas'&&id==='reset'&&!action
       const hostWrite=remotes&&req.method==='POST'&&route==='hosts'&&(!id&&!action||id&&['connect','disconnect','stop','remove','poke'].includes(action))
       const deviceWrite=gate&&req.method==='POST'&&route==='devices'&&(!id&&!action||id&&['approve','deny','remove'].includes(action))
       const settings=route==='settings'&&!id&&chat
-      if(!agentWrite&&!cardWrite&&!hostWrite&&!deviceWrite&&!openPost&&!decisionWrite&&!scheduleWrite&&!memoryWrite&&!phone&&!post&&(req.method!=='PATCH'||!settings&&(route!=='threads'||!id||action)))return send(405)
+      if(!treeWrite&&!agentWrite&&!cardWrite&&!hostWrite&&!deviceWrite&&!openPost&&!decisionWrite&&!scheduleWrite&&!memoryWrite&&!phone&&!post&&(req.method!=='PATCH'||!settings&&(route!=='threads'||!id||action)))return send(405)
       const chunks=[]
       let size=0
       for await(const chunk of req){
@@ -273,6 +280,25 @@ export function api(db,chat,home,{remotes,gate,socket,parents:parentFile=socket&
         throw e
       }
       if(res.remoteHub&&localOnly(route,req.method,body))return send(403,{error:'local_only',message:'这个只能在那台电脑上改'})
+      if(treeWrite){
+        if(!body||typeof body!=='object')return send(400)
+        try{
+          if(id==='restore')return send(200,await chat.trees.restore(body.id))
+          const repo=lanes.repo(body.repo)
+          if(!repo)return send(404)
+          if(!Array.isArray(body.items)||body.items.length>50)return send(400)
+          const results=[]
+          for(const item of body.items){
+            const branch=item?.branch
+            try{
+              if(typeof branch!=='string'||!repo.rest.some(b=>b.branch===branch))throw Error()
+              results.push(await chat.trees.remove({root:repo.root,branch,head:item.head,path:item.path,caches:item.caches}))
+            }catch(e){results.push({branch,ok:false,message:e.status?e.message:'清理失败，请重新检查分支。'})}
+          }
+          return send(200,{results})
+        }catch(e){return send(409,{message:e.status?e.message:'没能恢复，请检查是否已有同名分支。'})}
+        finally{await lanes.refresh().catch(()=>{})}
+      }
       if(agentWrite){
         try{return send(...await chat.agents.request(id,action,body))}
         catch(e){return send(e.status??500,{error:e.status?e.code:'agent_error',message:e.status?e.message:'保存失败，请检查文件权限。'})}
@@ -422,7 +448,7 @@ export function api(db,chat,home,{remotes,gate,socket,parents:parentFile=socket&
         }
       })
       flush()
-      return thread?send(200,boolThread(thread)):send(404)
+      return thread?send(200,threadInfo(thread)):send(404)
     }
     if(route==='usage'&&!action&&(!id||id==='quota')){
       const quota=id==='quota',days=q.get('days')??'7',who=q.get('who')??'all'
@@ -433,6 +459,20 @@ export function api(db,chat,home,{remotes,gate,socket,parents:parentFile=socket&
     }
     if(route==='inbox'&&!id&&chat)return send(200,chat.reviews.inbox())
     if(route==='board'&&!id&&!action&&chat)return send(200,board(db,chat))
+    if(route==='worktrees'&&chat?.trees&&!action){
+      if(id==='probe'){
+        const {ok,message,branch,dirty}=await chat.trees.probe(q.get('cwd'))
+        return send(200,{ok,message,branch,dirty})
+      }
+      if(id==='check'){
+        const repo=lanes.repo(q.get('repo')),branches=q.getAll('branch')
+        if(!repo)return send(404)
+        if(!branches.length||branches.length>50)return send(400)
+        const items=[]
+        for(let i=0;i<branches.length;i+=4)items.push(...await Promise.all(branches.slice(i,i+4).map(branch=>chat.trees.check({root:repo.root,branch}))))
+        return send(200,{items})
+      }
+    }
     if(route==='lanes'&&(!id&&!action||id&&action==='files'&&extra===undefined)){
       if(!id)return send(200,await lanes.list())
       try{return send(200,await lanes.files(id,q.get('branch')))}
@@ -492,7 +532,7 @@ export function api(db,chat,home,{remotes,gate,socket,parents:parentFile=socket&
         const parent=nest&&typeof nest==='object'&&!Array.isArray(nest)&&nest[t.id]
         if(typeof parent==='string'&&parent)t.nestId=parent
         else if(t.parentId)t.nestId=t.parentId
-        return boolThread(t)
+        return threadInfo(t)
       })})
     }
     if(route==='threads'&&['items','export'].includes(action)){
@@ -507,7 +547,7 @@ export function api(db,chat,home,{remotes,gate,socket,parents:parentFile=socket&
       t.context=P(`SELECT context_used used,context_limit "limit" FROM turns
         WHERE native_ref=(SELECT current_ref FROM threads WHERE id=?) AND context_used IS NOT NULL
         ORDER BY started_at DESC,rowid DESC LIMIT 1`).get(id)??null
-      if(action==='export')return exportThread(db,res,boolThread(t),format)
+      if(action==='export')return exportThread(db,res,threadInfo(t),format)
       const num=(key,d)=>q.has(key)?Number(q.get(key)):d
       const limit=Math.min(300,num('limit',100))
       if(!Number.isInteger(limit)||limit<1)return send(400)
@@ -517,7 +557,7 @@ export function api(db,chat,home,{remotes,gate,socket,parents:parentFile=socket&
       if(q.has('around'))start=Math.max(1,Math.min(max-limit+1,num('around',1)-Math.floor(limit/2)))
       if(!Number.isSafeInteger(start))return send(400)
       const items=readItems(db,id,start,start+limit)
-      return send(200,{thread:boolThread(t),items,hasOlder:start>1&&max>0,hasNewer:start+limit<=max})
+      return send(200,{thread:threadInfo(t),items,hasOlder:start>1&&max>0,hasNewer:start+limit<=max})
     }
     if(route==='items'&&action==='full'){
       const i=P(`SELECT i.*,v.provider,v.path,tool_input toolInput,tool_output toolOutput

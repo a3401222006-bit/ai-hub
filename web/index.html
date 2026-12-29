@@ -203,11 +203,14 @@
     <div id="who-pop" class="pick" popover role="menu" aria-label="谁来答"></div>
     <div id="model-pop" class="pick" popover role="menu" aria-label="选择模型"></div>
     <div id="mode-pop" class="pick" popover role="menu" aria-label="忙时怎么发"></div>
+    <div id="tree-note" hidden></div>
     <div id="tray" hidden>
       <button id="folder-btn" class="pill" data-icon="folder" type="button" popovertarget="folder-pop"></button>
+      <label id="tree-switch" class="pill" hidden><input type="checkbox" id="tree-on"><span></span></label>
       <button id="role-btn" class="pill" data-icon="role" type="button" popovertarget="role-pop"></button>
       <span id="starters"></span>
     </div>
+    <div id="tree-dirty" role="status" hidden></div>
     <div id="folder-pop" class="pick" popover aria-label="选文件夹">
       <label class="pick-head" for="cwd">在哪个文件夹里干活</label>
       <input id="cwd" type="text" list="folders" placeholder="粘贴完整路径" autocomplete="off">

@@ -3,6 +3,7 @@
 import {fullName} from './files.mjs'
 import fs from 'node:fs/promises'
 import {constants} from 'node:fs'
+import {treeOf} from './worktrees.mjs'
 import path from 'node:path'
 import os from 'node:os'
 import {createHash,randomUUID} from 'node:crypto'
@@ -265,7 +266,7 @@ export function memoryApi(db,{home,sourceHome=os.homedir(),emit=()=>{}}={}){
     const recent=[],seen=new Set(),rejectedProjects=[]
     for(const r of rows){
       if(recent.length>=MAX_PROJECTS)break
-      const cwd=r.cwd
+      const cwd=treeOf(home,r.cwd)?.root??r.cwd
       if(!cwd||!path.isAbsolute(cwd))continue
       if(WIN&&!/^[a-z]:[\\/]/i.test(cwd))continue
       if(/[\\/]\.chatgpt-projects[\\/]/i.test(cwd))continue // ChatGPT 桌面版自己建的内部文件夹
