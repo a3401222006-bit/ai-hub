@@ -311,6 +311,18 @@ test('备份与恢复、只留 20 份', async t => {
   const histAfter = (await app.req({ path: `/api/memory/${f.id}/history` })).json().items
   assert.equal(histAfter.length, 20)
   assert.equal(histAfter[0].text, '版本 23')
+
+  const binary = Buffer.from([0, 1, 2, 3])
+  fs.writeFileSync(ruleFile, binary)
+  const current = (await app.req({ path: `/api/memory/${f.id}` })).json()
+  assert.equal(current.readOnly, true)
+  const blocked = await app.req({ method: 'POST', path: `/api/memory/${f.id}/restore`, headers: H, body: { at: v10.at, hash: current.hash } })
+  assert.equal(blocked.status, 403)
+  assert.deepEqual(fs.readFileSync(ruleFile), binary)
+})
+
+test('记忆描述留空时取正文标题', () => {
+  assert.equal(parseMeta('---\ndescription:\ntype: user\n---\n# 正文标题'), '正文标题')
 })
 
 test('删除只限记忆（可 restore 撤销），新建只限名单', async t => {
