@@ -28,6 +28,27 @@ function setup(t,options={}){
   return {env,agents,file,update,allow,check,events}
 }
 
+test('刚添加就删掉说明目录，列表也要清空',t=>{
+  const {agents}=setup(t)
+  agents.add({spec})
+  fs.renameSync(agents.dir,agents.dir+'-old')
+  assert.deepEqual(agents.list().map(a=>a.id),[])
+})
+
+test('换网址删除旧密钥时，不能同时给旧网址存新密钥',async t=>{
+  const {agents,update,allow,env}=setup(t,{keys:{has:()=>true,drop:async()=>{},save:async()=>{}}})
+  t.after(async()=>{await agents.close();env.cleanup()})
+  const api={id:'demo',name:'测试',kind:'openai',model:'test',baseUrl:'https://old.example'}
+  update(api)
+  await allow()
+  update({...api,baseUrl:'https://new.example'})
+  const pending=allow()
+  update(api)
+  const saving=agents.request('demo','key',{key:'new'})
+  await pending
+  await assert.rejects(saving,{status:409})
+})
+
 test('换参数重新允许后，第一次点自检就检查新命令',async t=>{
   const {agents,update,allow}=setup(t,{check:({signal})=>new Promise(resolve=>{
     signal.addEventListener('abort',()=>resolve(result()))
