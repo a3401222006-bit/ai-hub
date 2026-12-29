@@ -66,3 +66,25 @@ test('ChatGPT 项目显示真名；读不到就照旧',t=>{
   assert.equal(projectName(id),'学校事务')
   setProjectNames()
 })
+
+import {claudeNest} from '../server/names.mjs'
+test('桌面版去重、跳过坏文件和缺失父级、刷新缓存',()=>{
+  const env=makeEnv(),root=env.sourceHome
+  const file=(id,base='.config/Claude')=>path.join(root,base,'claude-code-sessions/a/b/local_'+id+'.json')
+  const data=(id,parent)=>JSON.stringify({sessionId:'local_'+id,cliSessionId:id,spawnedFrom:parent&&{sessionId:'local_'+parent}})
+  try{
+    writeFile(file('a'),data('a'))
+    writeFile(file('b'),data('b','missing'))
+    writeFile(file('bad'),'{')
+    writeFile(file('c'),data('c','b'))
+    fs.utimesSync(file('c'),1,1)
+    const copy=writeFile(file('c','AppData/Local/Claude-Data/x'),data('c','a'))
+    assert.deepEqual([...claudeNest(root)],[['c','a']])
+    writeFile(copy,data('c','b')+' ')
+    assert.deepEqual([...claudeNest(root)],[['c','b']])
+    writeFile(copy,'{"sessionId":') // 正好写到一半：先用上次的
+    assert.deepEqual([...claudeNest(root)],[['c','b']])
+    fs.rmSync(copy)
+    assert.deepEqual([...claudeNest(root)],[['c','b']]) // 还有旧目录里那份
+  }finally{env.cleanup()}
+})

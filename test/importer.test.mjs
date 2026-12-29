@@ -241,3 +241,31 @@ test('单行 5 MB 的消息能完整导入', () => {
     env.cleanup()
   }
 })
+
+import { api } from '../server/http.mjs'
+import { createServer } from 'node:http'
+test('扫描后列表带父级，重复扫描不发事件', async () => {
+  const env = makeEnv(), db = open(env.home)
+  const app = api(db, null, env.home), server = createServer(app.handle)
+  try {
+    for (const id of ['a','b']) {
+      writeLines(claudePath(env.sourceHome,'p',id+'.jsonl'), [{ type:'user', uuid:id, timestamp:'2026-01-01T00:00:01.000Z', message:{ role:'user', content:id } }])
+      writeFile(env.sourceHome+'/.config/Claude/claude-code-sessions/x/y/local_'+id+'.json', JSON.stringify({ sessionId:id, cliSessionId:id, spawnedFrom:id==='b'?{sessionId:'a'}:null }))
+    }
+    scan(db,env.sourceHome)
+    const seq = () => db.prepare('SELECT max(seq) n FROM events').get().n
+    const before = seq()
+    scan(db,env.sourceHome)
+    assert.equal(seq(),before)
+    await new Promise(ok => server.listen(0,'127.0.0.1',ok))
+    const res = await fetch('http://127.0.0.1:'+server.address().port+'/api/threads')
+    const {threads} = await res.json()
+    assert.equal(threads.find(t=>t.nestId).nestId,threads.find(t=>!t.nestId).id)
+  } finally {
+    await app.stop()
+    server.close()
+    server.closeAllConnections()
+    db.close()
+    env.cleanup()
+  }
+})

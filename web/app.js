@@ -1,6 +1,6 @@
 import { t as tr, lang, ts, sep } from './i18n.js';
 import { popup, closeMenu } from '/menu.js';
-import { mergedPrefs, projectOrder, reorder, rangeIds, groupSections, moveThread, deleteSection, restoreSection, shiftSection, projectRows, visibleThread, changeProject } from '/sidebar.js';
+import { families, mergedPrefs, projectOrder, reorder, rangeIds, groupSections, moveThread, deleteSection, restoreSection, shiftSection, projectRows, visibleThread, changeProject } from '/sidebar.js';
 import { projectName as originalName, legacyProjectName, setProjectNames, flowProjects, flowSections, flowHighlights, foldedGroups, flowGroups, hiddenSteps, noticeDelay } from '/ui.js';
 import { otherTool, states, canStop, clean, decodeDrafts, mergeDraft, mergeRunning, afterSend, recent, canResume, rowIndex } from '/ui.js';
 import { relativeTime, speechText, quoteText, undoMatch } from '/ui.js';
@@ -180,8 +180,28 @@ function row(t, sub, onclick, hide = []) {
   if (!hide.includes('tags') && t.tags?.length) b.append(el('span', 'tags', t.tags.map(tag => '#' + tag).join(' ')));
   const text = sub.filter(Boolean);
   if (text.length) { const s = el('small'); s.append(...text); b.append(s) }
+  if (t.child) b.classList.add('kid');
+  function foldKids(close) {
+    if (close === t.closed) return;
+    if (close) foldedKids.add(t.id); else foldedKids.delete(t.id);
+    storeLocal('foldedKids', JSON.stringify([...foldedKids]));
+    const focused = document.activeElement === b;
+    renderList();
+    if (focused) listCache.get('r:' + t.id)?.node.focus({ preventScroll: true });
+  }
+  if (t.closed !== undefined) {
+    const arrow = el('span', 'kids-toggle');
+    arrow.dataset.icon = 'chevron';
+    name.querySelector('.t-name').after(arrow);
+    b.setAttribute('aria-expanded', String(!t.closed));
+    b.onkeydown = e => {
+      if (e.altKey || e.ctrlKey || e.metaKey || e.shiftKey || !['ArrowLeft', 'ArrowRight'].includes(e.key)) return;
+      e.preventDefault(); e.stopPropagation(); foldKids(e.key === 'ArrowLeft');
+    };
+  }
   b.setAttribute('aria-haspopup', 'menu');
   b.onclick = e => {
+    if (e.target.closest('.kids-toggle')) { e.stopPropagation(); return foldKids(!t.closed) }
     if (e.target.closest('.row-more')) return rowMenuAt(b, e.clientX, e.clientY);
     if (b.closest('#list') && (picked.size || e.ctrlKey || e.metaKey || e.shiftKey)) {
       e.stopPropagation(); return toggleRow(t.id, e.shiftKey);
@@ -260,6 +280,7 @@ const prefsFor = key => {
 };
 const projectName = key => prefsFor(key || '').name || originalName(key);
 const important = id => id === (S.cur || compare.id) || ['running', 'needs_you', 'error'].includes(marks.get(id));
+const foldedKids = foldedGroups(readLocal('foldedKids'));
 const listCache = new Map(), folded = foldedGroups(readLocal('folded'));
 // 旧版按中文标题存折叠状态。
 const oldDates = { 今天: 'today', '近 7 天': 'week', '近 30 天': 'month', 更早: 'older' }; // 不翻
@@ -439,7 +460,8 @@ function placeProject(key, target, after) {
 function groupMenu(trigger, key, section, record, e) {
   const { ids, rows } = record;
   const entries = [], project = !section && key !== null;
-  const targets = rows.filter(t => !t.members && !t.archived && inLens(t)).map(t => t.id);
+  // 挂在这里但属于别的项目的子会话，不跟着这个项目一起归档、删除
+  const targets = rows.flatMap(t => [t, ...t.kids]).filter(t => (!project || (t.project || '') === key) && !t.members && !t.archived && inLens(t)).map(t => t.id);
   if (section) {
     const i = sections().findIndex(s => s.id === section.id), saved = sections()[i];
     const move = step => editSections(sidebar => shiftSection(sidebar, section.id, step));
@@ -503,13 +525,13 @@ function renderList() {
     }
     if (S.loaded && !S.scanning && allRows.length) storeLocal('foldedRaw', JSON.stringify([...rawFolds]));
   }
-  const { groups: custom, rest } = groupSections(shown, special ? [] : sections());
+  const { groups: custom, rest } = groupSections(families(shown, allRows, sections()), special ? [] : sections());
   const owners = new Map((special ? [] : sections()).map(s => [custom.get(s.id), s]));
   for (const rows of custom.values()) {
     if (rows.length || !(S.tag || S.filter || onlyProject !== null)) groups.set(rows, rows);
   }
   for (const t of rest) {
-    const k = t.pinned ? null : byTime ? dateBucket(t.updatedAt, now) : t.project || '';
+    const k = t.pinned ? null : byTime ? dateBucket(t.latest ?? t.updatedAt, now) : t.project || '';
     if (!groups.has(k)) groups.set(k, []);
     groups.get(k).push(t);
   }
@@ -520,14 +542,14 @@ function renderList() {
     const section = owners.get(k);
     const dated = !section && byTime && k !== null, project = !section && !byTime && k !== null;
     const title = section ? section.name : project ? projectName(k) : dated ? dateLabels[k] : tr('置顶'), prefs = special ? {} : project ? mergedPrefs(settings.sidebar || { projects: {} }, k) : viewPrefs();
-    const rows = groups.get(k), ids = rows.map(t => t.id), expanded = expandedProjects.has(k) || showEvery || !!special;
-    const { visible, count, more } = projectRows(rows, prefs, now, !project || expanded, important);
+    const rows = groups.get(k), ids = rows.flatMap(t => [t.id, ...t.kids.map(k => k.id)]), expanded = expandedProjects.has(k) || showEvery || !!special;
+    const { visible, count, more } = projectRows(rows, prefs, now, !project || expanded, important, foldedKids);
     if (!section && !count) continue;
     const label = count === ids.length ? count : count + '/' + ids.length;
     const key = section ? section.id : project ? 'p:' + k : 'h:' + (k ?? 'pinned');
     const foldKey = section ? section.id : k ?? 'pinned';
     const bucket = section ? sectionFolds : project ? rawFolds : dated ? dates : folded, closed = bucket.has(foldKey);
-    headers.set(key, { rows, bucket, foldKey, ids: projectRows(rows, prefs, now, true).visible.map(t => t.id),
+    headers.set(key, { rows, bucket, foldKey, ids: projectRows(rows, prefs, now, true, important, foldedKids).visible.map(t => t.id),
       storage: section ? 'foldedSections' : project ? 'foldedRaw' : dated ? 'foldedDates' : 'folded',
       expand: () => { bucket.delete(foldKey); if (project) expandedProjects.add(k); renderList() } });
     const update = c => {
@@ -555,7 +577,7 @@ function renderList() {
         entries.push({ key: 'c:' + t.id, sig: JSON.stringify([t, hide, title]), make: () => compare.entry(t, hide) });
         continue;
       }
-      entries.push({ key: 'r:' + t.id, sig: [projectName(t.project), hide, t.title, t.provider, NAME[t.provider], t.grp?.members?.map(id => [id, NAME[id]]), t.tags, t.origin, t.archived, t.updatedAt, shortTime(t.updatedAt)].join('\0'), make: () => ({ node: row(t, [[t.grp && t.grp.members.map(id => NAME[id] || id).join(' / '), t.origin === 'scheduled' && tr('定时'), t.archived && tr('已归档')].filter(Boolean).join(' · ')], () => open(t.id), hide) }) });
+      entries.push({ key: 'r:' + t.id, sig: [t.child, String(t.closed), projectName(t.project), hide, t.title, t.provider, NAME[t.provider], t.grp?.members?.map(id => [id, NAME[id]]), t.tags, t.origin, t.archived, t.updatedAt, shortTime(t.updatedAt)].join('\0'), make: () => ({ node: row(t, [[t.grp && t.grp.members.map(id => NAME[id] || id).join(' / '), t.origin === 'scheduled' && tr('定时'), t.archived && tr('已归档')].filter(Boolean).join(' · ')], () => open(t.id), hide) }) });
     }
     if (project && more && !special) entries.push({ key: 'more:' + k, sig: [expanded, count].join(), make: () => {
       const node = el('button', 'project-more', expanded ? tr('收起') : tr('查看全部（{0}）', count));
@@ -3218,7 +3240,7 @@ document.addEventListener('pointerdown', e => {
   if (document.body.classList.contains('side-over') && !e.target.closest('#side,dialog,[popover]')) showSide(false);
 });
 $('side').addEventListener('click', e => {
-  if (document.body.classList.contains('side-over') && e.target.closest('.row,#nav button,#newchat,#pal-btn,#settings-btn,#health-link,#busy-go') && !picked.size && !e.ctrlKey && !e.metaKey && !e.shiftKey && !e.target.closest('.row-more')) showSide(false);
+  if (document.body.classList.contains('side-over') && e.target.closest('.row,#nav button,#newchat,#pal-btn,#settings-btn,#health-link,#busy-go') && !picked.size && !e.ctrlKey && !e.metaKey && !e.shiftKey && !e.target.closest('.row-more,.kids-toggle')) showSide(false);
 });
 $('busy-go').onclick = () => board.show();
 $('pal-btn').onclick = () => palette.show();
@@ -3324,7 +3346,7 @@ function clearDrop() {
 const dragList = $('list');
 dragList.onpointerdown = e => {
   const row = e.target.closest('.row');
-  if (row) row.draggable = e.pointerType === 'mouse' && e.button === 0 && !e.target.closest('.row-more');
+  if (row) row.draggable = e.pointerType === 'mouse' && e.button === 0 && !e.target.closest('.row-more,.kids-toggle');
   const head = e.target.closest('h2');
   if (head) head.draggable = e.pointerType === 'mouse' && e.button === 0 && !special && !e.target.closest('.ico,input') && sortHeads(head).length > 1;
 };

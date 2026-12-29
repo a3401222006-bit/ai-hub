@@ -480,7 +480,14 @@ export function api(db,chat,home,{remotes,gate,socket,parents:parentFile=socket&
       const trash=q.get('trash')==='1'
       const filter=trash?'':all?(mine?" AND origin IN ('app','scheduled')":''):" AND origin='app' AND archived=0"
       const hide=mine?flow.dispatched():new Set()
-      return send(200,{threads:P(threadSQL+" WHERE "+(trash?"NOT ("+kept+")":kept)+" AND t.kind!='compare' AND messageCount>0"+filter+' ORDER BY updatedAt DESC').all().filter(t=>!hide.has(t.id)).map(boolThread)})
+      let nest
+      try{nest=JSON.parse(P("SELECT value FROM meta WHERE key='nest'").get()?.value)}catch{}
+      return send(200,{threads:P(threadSQL+" WHERE "+(trash?"NOT ("+kept+")":kept)+" AND t.kind!='compare' AND messageCount>0"+filter+' ORDER BY updatedAt DESC').all().filter(t=>!hide.has(t.id)).map(t=>{
+        const parent=nest&&typeof nest==='object'&&!Array.isArray(nest)&&nest[t.id]
+        if(typeof parent==='string'&&parent)t.nestId=parent
+        else if(t.parentId)t.nestId=t.parentId
+        return boolThread(t)
+      })})
     }
     if(route==='threads'&&['items','export'].includes(action)){
       const format=q.get('format')

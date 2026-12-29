@@ -269,3 +269,9 @@ h1:focus{outline:none}
 .ask .ask-error:empty{display:none}
 .ask div{display:flex;justify-content:flex-end;gap:8px}
 .ask .danger{color:var(--err)}
+
+#list .row.kid{margin-left:18px;width:calc(100% - 18px)}
+.kids-toggle{flex:none;width:20px;height:22px;cursor:pointer}
+.kids-toggle::before{content:"";display:block;width:16px;height:16px;margin:3px auto;background:var(--mu);mask:var(--i) center/contain no-repeat}
+.row[aria-expanded=true] .kids-toggle{transform:rotate(90deg)}
+.kids-toggle:hover{background:var(--on)}
