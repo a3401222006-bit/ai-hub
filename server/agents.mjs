@@ -276,6 +276,13 @@ export class Agents{
       }
     }else if(action==='check'){
       if(!['ready','needs_check'].includes(a.state))throw conflict(a.message)
+      const job=this.jobs.get(id)
+      if(job&&job.hash!==a.hash){
+        job.controller.abort()
+        await job.done
+        if(this.get(id)?.hash!==a.hash)throw conflict('说明文件变了，请刷新后重新允许。')
+        return this.request(id,action,body)
+      }
       if(!this.jobs.has(id))this.start(a)
       return [202,{agent:this.get(id)}]
     }else if(action==='draw'){
