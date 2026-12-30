@@ -22,8 +22,11 @@ The interface is available in 10 languages. It follows your system language by d
 - **More than three providers**: Add Grok, Qwen, Kimi, DeepSeek, and others under Settings → Add an AI (设置 → 加一家 AI). They work the same way. For one not on the list, give [ADDING-AI.md](../../ADDING-AI.md) to your AI. It will follow the instructions to add it; review the result and click Allow (允许).
 - **Compare answers**: Send the same question to two or three providers, view their answers side by side, and choose one to continue with.
 - **See what it's doing**: Get a plain-language sentence explaining which file changed or which test ran. You can undo changes to files (Git must be installed). Other consequences of commands cannot be undone, such as deleting things outside the folder or pushing code.
-- **Side panel**: View files, code, images, web previews, and diffs, and edit directly.
-- **Status board**: See who is busy, who is waiting for you, and what failed.
+- **Side panel**: On the right, an overview and a row of closable tabs let you view files, code, images, web pages, and diffs, or edit directly. Web pages run as soon as you open them and are isolated by default. The Windows app's right sidebar also includes a terminal that can be detached into its own window, with an "Open Terminal" button in the top bar.
+- **Status board**: See who is busy, who is waiting on you, and what failed. The map at the bottom shows project branches and folders, and lets you clean up eligible old branches.
+- **Mid-conversation**: Send a follow-up right away while the AI is working; the step checklist and next-step box help you track progress and continue. Click the context indicator to view usage details.
+- **Isolated copy**: New sessions can work in a separate copy of the project without touching the original folder.
+- **Desktop droplet**: In the Windows app, turn it on from Settings or the tray menu to keep an eye on the AI's status on your desktop. Off by default.
 - **Between AIs**: See who delegated work to whom and the results in a separate flowchart, apart from your own sessions.
 - **Quotas and usage**: See each provider's remaining quota, reset time, and daily usage.
 - **Scheduled tasks, decision wall, memory, and rules**.
@@ -103,9 +106,11 @@ Linux: `ai-hub stop` stops the background service, and `ai-hub update` applies a
 
 Your data is in `%USERPROFILE%\.ai-hub` on Windows and `~/.ai-hub` on Linux (indexes, settings, drafts, and snapshots from before changes). Delete it too if you don't want to keep it. The providers' own session files are stored elsewhere.
 
+Chat history is automatically backed up to `backups` in the data folder: one per day, keeping three copies; an extra backup is also saved before a database upgrade.
+
 ## What you should know
 
-- **In one-on-one chats, the AI directly edits files and runs commands without asking at every step.** It has the same permissions as your account and is not limited to the selected folder. Try it first in a folder with Git. Comparisons, reviews, and scheduled tasks are read-only by default; group chats can make changes just like one-on-one chats.
+- **Switch AI permissions below the input box**: Read-only, Ask first (default), and Full access. With Full access, the AI can edit files and run commands directly with the same permissions as your own account, not limited to the selected folder. Try it on a Git-tracked folder first. Side-by-side comparisons, reviews, and scheduled tasks are read-only by default. This setting does not apply to group chats: in group chats, AI will directly edit files and run commands without asking first.
 - Each additional provider in a group chat, comparison, or review uses that provider's quota. Scheduled tasks use quota even when nobody is watching.
 - Group chats, comparisons, and handoffs send the same content to the providers involved. Think carefully before using company or sensitive data.
 - The interface accepts only local connections (`127.0.0.1:4777`); other web pages cannot call it, but other programs on your computer are not blocked. Keys with common patterns are masked when displayed, but not every key is guaranteed to be recognized. The local index is not encrypted.

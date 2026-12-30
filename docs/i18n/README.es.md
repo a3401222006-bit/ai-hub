@@ -20,8 +20,11 @@ La interfaz está disponible en 10 idiomas, sigue el idioma del sistema por defe
 - **Más de tres proveedores**. Añade Grok, Qwen, Kimi, DeepSeek y otros en Ajustes → Añadir una IA (设置 → 加一家 AI). Se usan igual. Si falta alguno en la lista, envía [ADDING-AI.md](../../ADDING-AI.md) a tu IA. Seguirá las instrucciones para conectarlo. Comprueba el resultado y pulsa Permitir (允许).
 - **Comparar respuestas**. Envía la misma pregunta a dos o tres proveedores, lee las respuestas una al lado de otra y elige con cuál seguir hablando.
 - **Ver qué hace la IA**. Una frase sencilla te indica qué archivo modificó o qué prueba ejecutó. Con Git instalado puedes deshacer los cambios en los archivos. No puedes revertir otros efectos de los comandos, como borrar algo fuera de la carpeta o subir código al repositorio remoto.
-- **Panel lateral**. Consulta archivos, código, imágenes, vistas previas de páginas web y diferencias entre versiones. También puedes editar directamente.
-- **Panel de estado**. Mira quién está trabajando, quién espera tu respuesta y qué ha fallado.
+- **Panel lateral**: A la derecha tienes una vista general y una fila de pestañas cerrables para ver archivos, código, imágenes, páginas web y diferencias, y también editarlos directamente. Las páginas web se ejecutan al abrirlas y están aisladas por defecto. En la aplicación de Windows, la barra lateral derecha incluye además una terminal que se puede separar en su propia ventana, con un botón «Abrir terminal» en la barra superior.
+- **Panel de estado**: Muestra quién está ocupado, quién te está esperando y qué ha fallado. El mapa inferior enseña las ramas y carpetas del proyecto y permite limpiar ramas antiguas que cumplan los requisitos.
+- **A mitad de conversación**: Puedes intervenir y enviar un mensaje al instante mientras la IA trabaja; la lista de pasos y el cuadro de siguiente paso te ayudan a seguir el progreso y continuar. Haz clic en el contexto para ver el detalle de uso.
+- **Copia independiente**: Las nuevas sesiones pueden trabajar en una copia separada del proyecto sin tocar la carpeta original.
+- **Gota de escritorio**: En la aplicación de Windows se puede activar desde los ajustes o el menú de la bandeja para ver el estado de la IA en el escritorio. Desactivada por defecto.
 - **Entre IAs**. Un diagrama de flujo aparte muestra quién encargó qué a quién y con qué resultado, sin mezclarlo con tus conversaciones.
 - **Cuotas y consumo**. Consulta cuánto te queda con cada proveedor, cuándo se renueva la cuota y cuánto usas cada día.
 - **Tareas programadas, mural de decisiones, memoria y reglas**.
@@ -101,9 +104,11 @@ En Linux, `ai-hub stop` detiene el servicio en segundo plano y `ai-hub update` a
 
 Tus datos (índices, ajustes, borradores e instantáneas previas a los cambios) están en `%USERPROFILE%\.ai-hub` en Windows y en `~/.ai-hub` en Linux. Si no quieres conservarlos, bórralos también. Los archivos de conversación de los proveedores se guardan aparte.
 
+El historial de chat se respalda automáticamente en `backups` dentro de la carpeta de datos: una copia al día, conservando tres; también se guarda una copia antes de actualizar la base de datos.
+
 ## Lo que debes saber
 
-- **En los chats individuales, la IA modifica archivos y ejecuta comandos directamente sin pedirte permiso en cada paso.** Tiene los mismos permisos que tu cuenta y puede actuar fuera de la carpeta seleccionada. Prueba primero con una carpeta bajo control de Git. Las comparaciones, las revisiones y las tareas programadas son de solo lectura por defecto. En los grupos puede hacer cambios igual que en los chats individuales.
+- **Cambia los permisos de la IA debajo del cuadro de texto**: Solo lectura, Preguntar antes de cambiar (por defecto) y Acceso total. Con Acceso total, la IA puede editar archivos y ejecutar comandos directamente con los mismos permisos que tu cuenta, sin limitarse a la carpeta elegida. Pruébalo primero en una carpeta con Git. Las comparaciones sobre una misma tarea, las revisiones y las tareas programadas son de solo lectura por defecto. Esta configuración no se aplica a los chats grupales: en los chats grupales, la IA editará archivos y ejecutará comandos directamente sin preguntar antes.
 - Cada proveedor adicional en un grupo, comparación o revisión consume su propia cuota. Las tareas programadas consumen cuota aunque nadie las supervise.
 - Al crear un grupo, comparar respuestas o pasar el trabajo a otra IA, se envía el mismo contenido a las empresas implicadas. Piénsalo bien antes de usar información de tu empresa o datos sensibles.
 - La interfaz solo acepta conexiones locales (`127.0.0.1:4777`). Otras páginas web no pueden acceder a ella, pero no se puede impedir el acceso de otros programas de tu equipo. Las claves con formatos habituales se ocultan en pantalla, aunque podrían pasar algunas inadvertidas. El índice local se guarda sin cifrar.

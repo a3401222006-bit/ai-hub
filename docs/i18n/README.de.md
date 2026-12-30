@@ -20,8 +20,11 @@ Die Oberfläche ist in 10 Sprachen verfügbar, richtet sich standardmäßig nach
 - **Weitere Anbieter**. Unter Einstellungen → KI hinzufügen (设置 → 加一家 AI) kannst du Grok, Qwen, Kimi, DeepSeek und weitere hinzufügen. Die Bedienung ist gleich. Fehlt ein Anbieter in der Liste, schick deiner KI [ADDING-AI.md](../../ADDING-AI.md). Sie richtet ihn nach der Anleitung ein. Prüfe das Ergebnis und klicke auf Zulassen (允许).
 - **Antworten vergleichen**. Stelle zwei oder drei Anbietern dieselbe Frage, lies die Antworten nebeneinander und wähle aus, mit wem du weiterschreibst.
 - **Arbeit verfolgen**. Ein leicht verständlicher Satz zeigt, welche Datei die KI geändert oder welchen Test sie ausgeführt hat. Mit installiertem Git kannst du Dateiänderungen rückgängig machen. Andere Folgen von Befehlen lassen sich hier nicht rückgängig machen, etwa wenn die KI etwas außerhalb des Ordners gelöscht oder Code bereits ins Remote-Repository gepusht hat.
-- **Seitenbereich**. Sieh dir Dateien, Code, Bilder, Webseitenvorschauen und Unterschiede zwischen Versionen an. Du kannst Inhalte auch direkt bearbeiten.
-- **Statusübersicht**. Sieh nach, wer arbeitet, wer auf dich wartet und was fehlgeschlagen ist.
+- **Seitenpanel**: Rechts gibt es eine Übersicht und eine Reihe schließbarer Tabs für Dateien, Code, Bilder, Webseiten und Änderungsvergleiche – auch zum direkten Bearbeiten. Webseiten starten sofort beim Öffnen und laufen standardmäßig isoliert. In der Windows-App bietet die rechte Seitenleiste zusätzlich ein Terminal, das sich in ein eigenes Fenster abdocken lässt; in der oberen Leiste gibt es die Schaltfläche „Terminal öffnen“.
+- **Statusübersicht**: Wer gerade arbeitet, wer auf dich wartet und was nicht geklappt hat. Die Verlaufskarte unten zeigt Branches und Ordner des Projekts und kann geeignete alte Branches aufräumen.
+- **Mitten im Gespräch**: Du kannst jederzeit direkt nachhaken, während die KI arbeitet; die Schrittliste und das Feld für den nächsten Schritt helfen dir, den Fortschritt im Blick zu behalten und weiterzumachen. Ein Klick auf den Kontext zeigt die Nutzungsdetails.
+- **Eigene Kopie**: Neue Sitzungen können in einer separaten Kopie des Projekts arbeiten, ohne den ursprünglichen Ordner zu blockieren.
+- **Desktop-Tropfen**: Lässt sich in der Windows-App über die Einstellungen oder das Tray-Menü einschalten, um den KI-Status direkt auf dem Desktop zu sehen. Standardmäßig aus.
 - **Zwischen den KIs**. Ein separates Flussdiagramm zeigt, wer wem welche Aufgabe übertragen hat und was dabei herauskam. Deine eigenen Chats bleiben davon getrennt.
 - **Kontingente und Verbrauch**. Prüfe für jeden Anbieter, wie viel übrig ist, wann das Kontingent zurückgesetzt wird und wie viel du täglich verbrauchst.
 - **Geplante Aufgaben, Pinnwand für Entscheidungen, Gedächtnis und Regeln**.
@@ -101,9 +104,11 @@ Unter Linux stoppt `ai-hub stop` den Hintergrunddienst und `ai-hub update` wende
 
 Deine Daten (Indizes, Einstellungen, Entwürfe und Momentaufnahmen vor Änderungen) liegen unter Windows in `%USERPROFILE%\.ai-hub` und unter Linux in `~/.ai-hub`. Lösche sie ebenfalls, wenn du sie nicht behalten möchtest. Die Chatdateien der Anbieter liegen woanders.
 
+Chatverläufe werden automatisch im Ordner `backups` im Datenverzeichnis gesichert: eine Sicherung pro Tag, maximal drei Stück; vor einem Datenbank-Upgrade wird ebenfalls eine Kopie angelegt.
+
 ## Was du wissen solltest
 
-- **Im Einzelchat ändert die KI direkt Dateien und führt Befehle aus, ohne dich bei jedem Schritt zu fragen.** Sie hat dieselben Rechte wie dein Konto und kann auch außerhalb des ausgewählten Ordners arbeiten. Probiere es zuerst in einem Ordner mit Git aus. Vergleiche, Prüfungen und geplante Aufgaben haben standardmäßig nur Lesezugriff. Im Gruppenchat kann die KI wie im Einzelchat Änderungen vornehmen.
+- **KI-Berechtigungen unter dem Eingabefeld umschalten**: Nur lesen, Vorher fragen (Standard) und Vollzugriff. Bei Vollzugriff kann die KI Dateien direkt ändern und Befehle ausführen – mit denselben Rechten wie dein eigenes Konto, nicht nur im ausgewählten Ordner. Probier es zuerst in einem Git-Ordner aus. Vergleiche zur selben Aufgabe, Prüfungen und geplante Aufgaben laufen standardmäßig im Nur-lesen-Modus. Diese Einstellung gilt nicht für Gruppenchats: Dort bearbeitet die KI Dateien und führt Befehle direkt aus, ohne vorher zu fragen.
 - Jeder weitere Anbieter bei Gruppenchats, Vergleichen und Prüfungen verbraucht eigenes Kontingent. Geplante Aufgaben verbrauchen auch dann Kontingent, wenn niemand zusieht.
 - Bei Gruppenchats, Vergleichen und Übergaben erhalten die beteiligten Unternehmen dieselben Inhalte. Überlege dir vorher gut, ob du Firmendaten oder sensible Informationen verwenden möchtest.
 - Die Oberfläche akzeptiert nur lokale Verbindungen (`127.0.0.1:4777`). Andere Webseiten können sie nicht aufrufen. Andere Programme auf deinem Rechner lassen sich aber nicht daran hindern. Schlüssel in gängigen Formaten werden bei der Anzeige verdeckt. Es gibt keine Garantie, dass alle erkannt werden. Der lokale Index ist unverschlüsselt.

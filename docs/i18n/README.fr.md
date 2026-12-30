@@ -20,8 +20,11 @@ L’interface est disponible en 10 langues, suit la langue du système par défa
 - **Ajouter d’autres fournisseurs**. Ajoutez Grok, Qwen, Kimi, DeepSeek ou d’autres dans Paramètres → Ajouter une IA (设置 → 加一家 AI). Le fonctionnement est le même. Si un fournisseur manque à la liste, envoyez [ADDING-AI.md](../../ADDING-AI.md) à votre IA. Elle suivra les instructions pour le connecter. Vérifiez le résultat et cliquez sur Autoriser (允许).
 - **Comparer les réponses**. Posez la même question à deux ou trois fournisseurs, lisez leurs réponses côte à côte et choisissez avec qui poursuivre.
 - **Suivre le travail**. Une phrase simple indique quel fichier l’IA a modifié ou quel test elle a lancé. Si Git est installé, vous pouvez annuler les modifications apportées aux fichiers. Les autres effets des commandes sont irréversibles, par exemple la suppression d’éléments hors du dossier ou l’envoi de code vers un dépôt distant.
-- **Volet latéral**. Consultez les fichiers, le code, les images, les aperçus de pages web et les différences entre versions. Vous pouvez aussi modifier le contenu directement.
-- **Tableau de suivi**. Voyez qui travaille, qui attend votre réponse et ce qui a échoué.
+- **Panneau latéral** : à droite, vous trouvez une vue d'ensemble et une rangée d'onglets fermables pour consulter des fichiers, du code, des images, des pages web et des diffs, ainsi que les modifier directement. Les pages web s'exécutent dès leur ouverture et sont isolées par défaut. L'application Windows inclut également un terminal dans le panneau droit, détachable dans une fenêtre séparée, avec un bouton « Ouvrir le terminal » dans la barre supérieure.
+- **Tableau d'état** : voyez qui est occupé, qui attend votre réponse et ce qui n'a pas abouti. Le schéma en bas affiche les branches et les dossiers du projet, et permet de nettoyer les anciennes branches éligibles.
+- **En cours de discussion** : vous pouvez intervenir et envoyer un message immédiatement pendant que l'IA travaille ; la liste d'étapes et le champ « Étape suivante » aident à suivre l'avancement et à continuer. Cliquez sur le contexte pour voir le détail de l'utilisation.
+- **Copie séparée** : une nouvelle session peut travailler dans une copie indépendante du projet sans occuper le dossier d'origine.
+- **Goutte de bureau** : dans l'application Windows, vous pouvez l'activer depuis les paramètres ou le menu de la barre d'état système pour suivre l'état de l'IA sur le bureau. Désactivée par défaut.
 - **Entre IA**. Un organigramme à part indique qui a confié quelle tâche à qui et avec quel résultat, sans se mêler à vos conversations.
 - **Quotas et consommation**. Consultez le solde, l’heure de renouvellement et la consommation quotidienne de chaque fournisseur.
 - **Tâches planifiées, mur des décisions, mémoire et règles**.
@@ -101,9 +104,11 @@ Sous Linux, `ai-hub stop` arrête le service d’arrière-plan et `ai-hub update
 
 Vos données (index, paramètres, brouillons et instantanés avant modification) se trouvent dans `%USERPROFILE%\.ai-hub` sous Windows et dans `~/.ai-hub` sous Linux. Supprimez-les aussi si vous ne souhaitez pas les garder. Les fichiers de conversation des fournisseurs sont stockés ailleurs.
 
+L'historique des discussions est sauvegardé automatiquement dans le dossier `backups` du répertoire de données : une sauvegarde par jour, les trois dernières conservées, plus une avant toute mise à niveau de la base de données.
+
 ## À savoir
 
-- **En tête-à-tête, l’IA modifie directement les fichiers et exécute des commandes sans vous demander votre accord à chaque étape.** Elle dispose des mêmes droits que votre compte et peut agir hors du dossier choisi. Faites un premier essai dans un dossier suivi par Git. Les comparaisons, vérifications et tâches planifiées sont en lecture seule par défaut. En groupe, l’IA peut faire les mêmes modifications qu’en tête-à-tête.
+- **Sélecteur d'autorisations de l'IA sous la zone de saisie** : lecture seule, demander avant de modifier (par défaut) ou accès complet. En mode accès complet, l'IA peut modifier des fichiers et exécuter des commandes directement avec les mêmes droits que votre compte, pas seulement dans le dossier sélectionné. Essayez d'abord sur un dossier géré par Git. Les comparaisons sur un même sujet, les revues et les tâches planifiées sont en lecture seule par défaut. Ce paramètre ne s'applique pas aux discussions de groupe : dans les discussions de groupe, l'IA modifie directement les fichiers et exécute les commandes sans demander au préalable.
 - Chaque fournisseur ajouté à un groupe, à une comparaison ou à une vérification consomme son propre quota. Les tâches planifiées en consomment même sans surveillance.
 - Les discussions de groupe, les comparaisons et les passages de relais envoient le même contenu aux entreprises concernées. Réfléchissez avant d’utiliser des données professionnelles ou sensibles.
 - L’interface accepte uniquement les connexions locales (`127.0.0.1:4777`). Les autres pages web ne peuvent pas l’appeler, mais rien ne bloque les autres programmes de votre ordinateur. Les clés de format courant sont masquées à l’écran, sans garantie de toutes les reconnaître. L’index local est stocké en clair.

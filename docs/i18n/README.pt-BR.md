@@ -20,8 +20,11 @@ A interface está disponível em 10 idiomas, segue o sistema por padrão e pode 
 - **Mais de três provedores**. Adicione Grok, Qwen, Kimi, DeepSeek e outros em Configurações → Adicionar uma IA (设置 → 加一家 AI). O uso é o mesmo. Se o provedor não estiver na lista, envie [ADDING-AI.md](../../ADDING-AI.md) à sua IA. Ela vai seguir as instruções para fazer a integração. Confira o resultado e clique em Permitir (允许).
 - **Comparar respostas**. Envie a mesma pergunta a dois ou três provedores, leia as respostas lado a lado e escolha com quem continuar.
 - **Acompanhar o trabalho**. Uma frase simples informa qual arquivo a IA alterou ou qual teste executou. Com o Git instalado, você pode desfazer alterações nos arquivos. Não dá para desfazer outros efeitos dos comandos, como excluir itens fora da pasta ou enviar código para um repositório remoto.
-- **Painel lateral**. Veja arquivos, código, imagens, prévias de páginas da web e diferenças entre versões. Você também pode editar diretamente.
-- **Painel de status**. Veja quem está trabalhando, quem espera por você e o que deu errado.
+- **Painel lateral**: à direita há uma visão geral e uma fileira de abas fecháveis para ver arquivos, código, imagens, páginas web e comparações de alterações, além de editar diretamente. Páginas web abrem e executam na hora, isoladas por padrão. No aplicativo para Windows, a barra lateral direita também inclui um terminal que pode ser destacado em uma janela independente; a barra superior tem o botão "Abrir terminal".
+- **Painel de status**: mostra quem está ocupado, quem está esperando por você e o que falhou. O mapa de linhas na parte inferior exibe as branches e pastas do projeto e também permite limpar branches antigas elegíveis.
+- **No meio da conversa**: você pode interromper e enviar mensagens imediatamente enquanto a IA trabalha; a lista de etapas e a caixa de próximos passos ajudam a acompanhar o progresso e continuar. Clique no contexto para ver o detalhamento do uso.
+- **Cópia isolada**: novas sessões podem trabalhar em uma cópia independente do projeto, sem ocupar a pasta original.
+- **Gota na área de trabalho**: no aplicativo para Windows, pode ser ativada nas configurações ou no menu da bandeja para acompanhar o status da IA na área de trabalho. Desativada por padrão.
 - **Entre as IAs**. Um fluxograma separado mostra quem passou qual tarefa para quem e qual foi o resultado, sem misturar esses dados com as suas conversas.
 - **Cotas e consumo**. Confira quanto resta da cota de cada provedor, quando ela é renovada e quanto você usa por dia.
 - **Tarefas agendadas, mural de decisões, memória e regras**.
@@ -101,9 +104,11 @@ No Linux, `ai-hub stop` para o serviço em segundo plano e `ai-hub update` aplic
 
 Seus dados (índices, configurações, rascunhos e cópias do estado anterior às alterações) ficam em `%USERPROFILE%\.ai-hub` no Windows e em `~/.ai-hub` no Linux. Se não quiser guardá-los, apague-os também. Os arquivos de conversa de cada provedor ficam em outro local.
 
+O histórico de conversas é salvo automaticamente na pasta `backups` dentro da pasta de dados: um backup por dia, mantendo três cópias; também é feita uma cópia antes de atualizações do banco de dados.
+
 ## O que você precisa saber
 
-- **Nas conversas individuais, a IA altera arquivos e executa comandos diretamente, sem pedir sua autorização a cada passo.** Ela tem as mesmas permissões da sua conta e pode agir fora da pasta escolhida. Teste primeiro em uma pasta com Git. Por padrão, comparações, revisões e tarefas agendadas têm acesso somente para leitura. Nos grupos, a IA pode fazer alterações como nas conversas individuais.
+- **Alterne as permissões da IA abaixo da caixa de texto**: somente leitura, perguntar antes de alterar (padrão) e acesso total. No modo de acesso total, a IA pode editar arquivos e executar comandos diretamente com as mesmas permissões da sua conta, não se limitando à pasta selecionada. Teste primeiro em uma pasta com Git. Comparações lado a lado, revisões e tarefas agendadas são somente leitura por padrão. Esta configuração não se aplica a chats em grupo: nos chats em grupo, a IA editará arquivos e executará comandos diretamente, sem perguntar antes.
 - Cada provedor a mais em um grupo, comparação ou revisão consome a própria cota. Tarefas agendadas consomem cota mesmo sem ninguém acompanhando.
 - Ao reunir IAs em grupo, comparar respostas ou passar o trabalho adiante, você envia o mesmo conteúdo às empresas envolvidas. Pense bem antes de usar dados da empresa ou informações sensíveis.
 - A interface só aceita conexões locais (`127.0.0.1:4777`). Outras páginas da web não conseguem acessá-la, mas não dá para bloquear outros programas do seu computador. Chaves em formatos comuns ficam ocultas na tela, sem garantia de que todas sejam reconhecidas. O índice local fica sem criptografia.
