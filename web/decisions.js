@@ -705,8 +705,13 @@ export function decisionsFeature({
       cb.type = 'checkbox';
       cb.checked = newChatChecked && count > 0;
       cb.onchange = () => {
+        if (cb.checked && !count) {
+          cb.checked = false;
+          openPicker({ mode: 'new', project: newChatCwd, initial: newChatPool.slice(0, 20).map(i => i.id) });
+          return;
+        }
         newChatChecked = cb.checked;
-        if (cb.checked && !count) openPicker({ mode: 'new', project: newChatCwd, initial: newChatPool.slice(0, 20).map(i => i.id) });
+        if (cb.checked) newChatPicked = selected;
       };
       const pickLink = el('button', 'd-carry-link', t('{0} 条', count));
       pickLink.type = 'button';

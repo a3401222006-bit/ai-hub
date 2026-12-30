@@ -12,7 +12,10 @@ const flat=s=>strip(s).replace(/\s+/g,'')
 const cut=s=>s==null||s===''?null:s.length>3000?mask(s).slice(0,3000)+'…':s // 先遮再截，截断的半个密钥认不出来
 // 入参超过 4000 字时库里只有开头，不是完整 JSON，要能从半截里取字段
 function field(json,key){
-  try{return JSON.parse(json)[key]}catch{}
+  try{
+    const value=JSON.parse(json)[key]
+    return typeof value==='string'?value:undefined
+  }catch{}
   const m=(json??'').match(new RegExp('"'+key+'"\\s*:\\s*"((?:[^"\\\\]|\\\\.)*)'))
   if(!m)return
   try{return JSON.parse('"'+m[1].replace(/\\u[0-9a-f]{0,3}$/i,'')+'"')}catch{return m[1]}
@@ -168,7 +171,8 @@ export function flows(db){
   const target=s=>s.to??s.kid?.provider??(s.call.name===JEV?'jev':s.call.name===GPT?'codex':s.call.name===GEM?'antigravity':'claude')
   function shape(g,from,s,seen){
     const {call:c,out,kid}=s,to=target(s)
-    const step={id:c.id,from:g.byRef.get(c.native_ref)?.provider??from,to,label:'',createdAt:c.at,ask:null,answer:null,jev:null,childThreadId:kid?.thread_id??null,status:c.status==='error'?'error':'done',steps:[]}
+    const failed=c.status==='error'||c.status==='failed'
+    const step={id:c.id,from:g.byRef.get(c.native_ref)?.provider??from,to,label:'',createdAt:c.at,ask:null,answer:null,jev:null,childThreadId:kid?.thread_id??null,status:failed?'error':'done',steps:[]}
     if(s.review){
       const r=s.review
       step.label=r.kind==='help'?'请帮忙':(s.fix?'发回复核意见':'复核')+' · 第 '+r.review_round+' 次'
@@ -207,7 +211,7 @@ export function flows(db){
     if(kid){
       const turn=kid.provider==='codex'&&P('SELECT status FROM turns t JOIN threads v ON v.current_ref=t.native_ref WHERE v.id=? ORDER BY t.started_at DESC LIMIT 1').get(kid.thread_id)?.status
       const quiet=Date.now()-kid.updated_at
-      if(turn==='interrupted')step.status='error'
+      if(failed||turn==='interrupted')step.status='error'
       else if(turn?turn!=='done'&&quiet<600000:quiet<(last?60000:600000))step.status='running'
       if(!seen.has(kid.thread_id)&&seen.size<200){
         seen.add(kid.thread_id)

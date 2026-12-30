@@ -1,7 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import {createServer} from 'node:http'
-import {mkdirSync,writeFileSync} from 'node:fs'
+import {mkdirSync,rmdirSync,writeFileSync} from 'node:fs'
 import {scan} from '../server/importer.mjs'
 import {makeEnv,waitUntil,writeLines,claudePath} from './helper.mjs'
 import {open,uid} from '../server/db.mjs'
@@ -191,6 +191,21 @@ test('带图的能重试；看过一会儿再选也能马上接着聊；按旧�
   await waitUntil(()=>!chat.active.size)
   const sent=await req('threads/'+b.threadId+'/send',{text:'继续'})
   assert.equal(sent.status,202,sent.message)
+})
+
+test('工作目录已删时重试保留原回答',async t=>{
+  const {chat,req,calls,question,create,env}=await rig(t)
+  question.cwd=env.root+'/work'
+  mkdirSync(question.cwd)
+  const url=await create()
+  await waitUntil(()=>calls.length===3)
+  for(const c of calls)c.finish('已有回答','interrupted')
+  await waitUntil(()=>!chat.active.size)
+  assert.equal((await req(url)).members[0].answer,'已有回答')
+  rmdirSync(question.cwd)
+  const retry=await req(url+'/retry',{provider:'claude'})
+  assert.equal((await req(url)).members[0].answer,'已有回答')
+  assert.equal(retry.status,400)
 })
 
 test('结果没存成时不会一直显示在跑，能重试',async t=>{

@@ -17,7 +17,8 @@ export function reading(quotas, id, w) {
   return q && { ...q, used: q.resetsAt && q.resetsAt <= Date.now() ? 0 : Math.round(q.usedPct), resetsAt: q.resetsAt > Date.now() ? q.resetsAt : null };
 }
 // 按量计费的没有额度，看花了多少；没有价格的只报 token
-const priced = m => m.unit && (m.unpriced < m.month.count || !m.month.count);
+// 未知价格次数包含上月末，不能盖掉本月已算出的费用
+const priced = m => m.unit && (m.month.cost > 0 || m.unpriced < m.month.count || !m.month.count);
 export function spent(m, d) {
   if (!priced(m)) return compact(d.tokens) + ' token';
   return d.cost > 0 && d.cost < .01 ? t('不到 {0}0.01', m.unit) : m.unit + d.cost.toFixed(d.cost < 100 ? 2 : 0);

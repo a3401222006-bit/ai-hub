@@ -111,3 +111,42 @@ test('新会话改目录后立即发送不会带上旧项目决定', async t => 
   feature.onNewChatCwd('B')
   assert.deepEqual(feature.getCarried('__new__'), [])
 })
+
+test('勾选后刷新不自动带上新增决定', async t => {
+  const { feature, nodes, requests } = setup(t)
+  feature.onNewChatCwd('A', true)
+  const items = [{ id: 'a1', text: 'A' }]
+  requests[0].resolve({ items })
+  await requests[0].promise
+  const box = nodes['decision-carry']
+  const cb = box.children[0].children[0]
+  cb.checked = true
+  cb.onchange()
+  feature.onUpdate()
+  const more = [...items, { id: 'a2', text: 'B' }]
+  requests[1].resolve({ items: more })
+  await requests[1].promise
+  assert.deepEqual(feature.getCarried('__new__'), ['a1'])
+})
+
+test('清空决定后重新勾选再取消，勾选状态和发送一致', async t => {
+  const { feature, nodes, requests } = setup(t)
+  feature.onNewChatCwd('A', true)
+  const items = [{ id: 'a1', text: 'A' }]
+  requests[0].resolve({ items })
+  await requests[0].promise
+  const box = nodes['decision-carry']
+  box.children[1].onclick({ preventDefault() {} })
+  requests[1].resolve({ items })
+  await requests[1].promise
+  const row = nodes['d-pick-list'].children[0].children[0]
+  row.checked = false
+  row.onchange()
+  nodes['d-dialog'].children[0].onsubmit({ preventDefault() {} })
+  const cb = box.children[0].children[0]
+  cb.checked = true
+  cb.onchange()
+  feature.closeDialogs()
+  assert.equal(cb.checked, false)
+  assert.deepEqual(feature.getCarried('__new__'), [])
+})

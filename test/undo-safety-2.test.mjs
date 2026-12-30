@@ -1,5 +1,16 @@
 import { fs, path, spawn, execFileSync, test, assert, win, setup } from './undo-safety-helper.mjs'
 
+test('撤回不覆盖后来被忽略的已修改文件', () => setup(async ({ dir, snaps, put, read }) => {
+  put('x', 'old')
+  const a = await snaps.take(dir)
+  put('x', 'ai')
+  const b = await snaps.take(dir)
+  put('.gitignore', 'x\n')
+  put('x', 'private')
+  const r = await snaps.undo(dir, a, b, true)
+  assert.deepEqual([read('x'), r.kept], ['private', ['x']])
+}))
+
 test('有文件被别的程序占着时，撤回要么全做要么不动', { skip: !win }, () => setup(async ({ dir, snaps, put, read, has }) => {
   put('c.txt', 'old')
   const a = await snaps.take(dir)

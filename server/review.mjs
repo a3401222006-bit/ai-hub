@@ -187,10 +187,13 @@ export class Reviews{
       if(first.before_ref&&b){a=first.before_ref;files=await this.chat.snaps.diff(cwd,a,b)}
     }
     if(text==null||answer==null){
-      const rows=this.sql(`SELECT author,text FROM items WHERE thread_id=? AND kind='message'
+      const rows=this.sql(`SELECT author,text,created_at FROM items WHERE thread_id=? AND kind='message'
         AND created_at BETWEEN ? AND ? ORDER BY ord`).all(run.thread_id,run.started_at-2000,run.ended_at+2000)
-      text??=rows.find(x=>x.author==='user')?.text??''
-      answer??=rows.findLast(x=>x.author===this.chat.native(run.thread_id)?.provider)?.text??''
+      // 优先取本轮，时间有偏差时才用前后两秒的消息
+      const current=rows.filter(x=>x.created_at>=run.started_at&&x.created_at<=run.ended_at)
+      const byOwner=x=>x.author===this.chat.native(run.thread_id)?.provider
+      text??=current.find(x=>x.author==='user')?.text??rows.find(x=>x.author==='user')?.text??''
+      answer??=current.findLast(byOwner)?.text??rows.findLast(byOwner)?.text??''
     }
     const diff=a&&b?await this.chat.snaps.patch(cwd,a,b):'快照已过期或没有存成。'
     return materials({text,answer,files,diff,round})

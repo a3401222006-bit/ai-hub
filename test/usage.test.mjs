@@ -21,6 +21,14 @@ const old=event('event_msg',{type:'token_count',info:{last_token_usage:usage,tot
 const modern=id=>event('token_usage_record',{response_id:id,usage})
 const context=event('turn_context',{model:'gpt-6.2-sol',effort:'high'})
 
+test('不同提供方的响应编号相同也各算一次',t=>{
+  const {db,sourceHome,run}=setup(t)
+  writeLines(claudePath(sourceHome,'p','a.jsonl'),[assistant('same')])
+  writeLines(codexPath(sourceHome,'c.jsonl'),[context,modern('same')])
+  run()
+  assert.equal(summarize(db,1,'all',now).totals.replies,2)
+})
+
 test('三家各算各的，重复行只留较大值，旧读数遇到新格式会让位',t=>{
   const {db,sourceHome,run,rows}=setup(t)
   writeLines(claudePath(sourceHome,'p','a.jsonl'),[assistant('c'),assistant('c',5),assistant('c',1),

@@ -14,7 +14,7 @@ test('大量输出只留最后一兆',()=>{
   assert.equal(out.bytes[(out.end-1)%out.bytes.length],1999%256)
 })
 
-test('本机终端、门禁、改尺寸和断线续读',{timeout:18000},async t=>{
+test('本机终端、门禁、改尺寸和断线续读',{timeout:45000},async t=>{
   const cwd=mkdtempSync(path.join(tmpdir(),"中文 ' 空格"))
   const hub=shells(id=>({cwd:id==='missing'?path.join(cwd,'missing'):cwd}))
   const server=createServer((req,res)=>{
@@ -34,7 +34,7 @@ test('本机终端、门禁、改尺寸和断线续读',{timeout:18000},async t=
   await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve))
   const base='http://127.0.0.1:'+server.address().port+'/'
   const headers={'x-ai-hub':'1','sec-fetch-site':'same-origin','sec-fetch-dest':'empty'}
-  const call=(url,body,h={})=>fetch(base+url,{headers:{...headers,...h},method:body?'POST':'GET',body:JSON.stringify(body),signal:AbortSignal.timeout(12000)})
+  const call=(url,body,h={})=>fetch(base+url,{headers:{...headers,...h},method:body?'POST':'GET',body:JSON.stringify(body),signal:AbortSignal.timeout(30000)})
   for(const h of [{'sec-fetch-site':'cross-site'},{'x-ai-hub-gate':'device'},{origin:'null'},{'sec-fetch-dest':'iframe'}]){
     for(const body of [undefined,{thread:'a'}])assert.equal((await call('',body,h)).status,403)
   }

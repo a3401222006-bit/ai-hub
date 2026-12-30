@@ -88,8 +88,9 @@ export function comparePage({ $, el, api, NAME, markdown, copyButton, enter, ope
   // 人真的在看才算看过
   function seen() {
     if (!data?.unseen || document.hidden || !document.hasFocus()) return;
-    data.unseen = false;
-    api('/api/compares/' + page.id + '/seen', { at: data.updatedAt }, 'POST').then(reload).catch(() => { });
+    const current = data;
+    current.unseen = false;
+    api('/api/compares/' + page.id + '/seen', { at: current.updatedAt }, 'POST').then(reload).catch(() => { current.unseen = true });
   }
   window.addEventListener('focus', seen);
   // 读的途中又有更新，就在读完后再取一份。

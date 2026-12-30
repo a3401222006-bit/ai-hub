@@ -213,6 +213,22 @@ test('strip 认得定时任务说明块，导入后保留 origin 与标题，接
   assert.equal((await app.req({ path: '/api/threads?mine=1&all=0' })).json().threads.some(x => x.id === threadId), true)
 })
 
+test('完成通知发出时已经可以再次运行', async t => {
+  const { chat, cwd, calls } = mockRig(t)
+  const s = chat.schedules.create({ name: '检查', text: '检查', provider: 'claude', cwd, rule: { type: 'every', hours: 1 } })[1]
+  const emit = chat.emit.bind(chat)
+  let running
+  chat.emit = (type, data) => {
+    if (type === 'schedules' && data.id === s.id) running = chat.schedules.one(s.id).running
+    emit(type, data)
+  }
+  chat.schedules.runNow(s.id)
+  await waitUntil(() => calls.length)
+  calls[0].finish()
+  await chat.schedules.idle()
+  assert.equal(running, false)
+})
+
 test('到点跑一次且只一次、同时只跑一个并排队、同任务未完跳过', async t => {
   const { chat, cwd, calls, advance } = mockRig(t)
   const s1 = chat.schedules.create({ name: '任务甲', text: '做甲', provider: 'claude', cwd, rule: { type: 'every', hours: 1 } })[1]

@@ -119,6 +119,7 @@ export class Compares{
       if(!failed(m.status)||m.picked)throw busy('只能重试出错或停下来的那一家。')
       const next=uid(),body={text:row.question,images:JSON.parse(row.images)}
       this.check(body,this.chat.attachDir)
+      this.chat.dir(row.cwd)
       this.sql('UPDATE compare_members SET thread_id=?,error=NULL WHERE thread_id=?').run(next,threadId)
       this.launch(id,{threadId:next,provider},body,row.cwd)
       return [202,{threadId:next}]

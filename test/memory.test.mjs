@@ -326,6 +326,15 @@ test('备份与恢复、只留 20 份', async t => {
   assert.deepEqual(fs.readFileSync(ruleFile), binary)
 })
 
+test('记忆标题保留 C# 末尾的井号', () => {
+  assert.equal(parseMeta('# 学习 C#'), '学习 C#')
+  assert.equal(parseMeta('# 学习 C# ##'), '学习 C#')
+})
+
+test('记忆标题跳过围栏代码里的注释', () => {
+  assert.equal(parseMeta('~~~sh\n# 示例注释\n~~~\n## 正文标题'), '正文标题')
+})
+
 test('空标题下的正文不当作记忆标题', () => {
   assert.equal(parseMeta('#\n正文\n## 真正的标题'), '真正的标题')
 })

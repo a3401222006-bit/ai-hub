@@ -3,6 +3,7 @@ import assert from 'node:assert/strict'
 import fs from 'node:fs'
 import http from 'node:http'
 import net from 'node:net'
+import {EventEmitter} from 'node:events'
 import path from 'node:path'
 import {randomBytes} from 'node:crypto'
 import {makeEnv,writeFile} from './helper.mjs'
@@ -51,6 +52,20 @@ test('拉起、沿用、停掉远程后台',async t=>{
   assert.equal(fs.readFileSync(path.join(base,'run','parents'),'utf8'),'4888\n4777')
   assert.equal(await quit(socket),true)
   assert.equal(await ask(socket,'/api/hello?n=1'),null)
+})
+test('远程后台进程创建失败时立即结束等待',async t=>{
+  const env=makeEnv(),base=env.root,app=path.join(base,'app','0123456789ab')
+  t.after(env.cleanup)
+  const launch=()=>{
+    const child=new EventEmitter()
+    child.unref=()=>{}
+    process.nextTick(()=>child.emit('error',Error('spawn EAGAIN')))
+    return child
+  }
+  const before=Date.now()
+  const result=await start({base,app,socket:sock(base),platform:'linux',launch})
+  assert.equal(result.ok,false)
+  assert.ok(Date.now()-before<10000)
 })
 test('旧版本只删放久了又没在用的',t=>{
   const env=makeEnv(),old=new Date(Date.now()-8*86400000)

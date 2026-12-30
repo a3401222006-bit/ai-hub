@@ -10,9 +10,11 @@ test('时间跨日和分钟', () => {
   assert.match(relativeTime(now - 86400000, now), /5月1日 12:00/);
 });
 test('跳过代码和地址', () => {
+  assert.equal(speechText('开头\n~~~js\nx\n~~~~\n结尾'), '开头\n\n结尾');
   assert.equal(speechText('**读**[这里](https://a)\n~~~js\nx\n~~~\n结尾'), '读这里\n\n结尾');
 });
 test('引用保留原稿', () => {
+  assert.equal(quoteText('甲\r\n乙'), '> 甲\n> 乙\n\n');
   assert.equal(quoteText('全文', '甲\n乙'), '> 甲\n> 乙\n\n');
   assert.equal(quoteText('字'.repeat(201)), '> ' + '字'.repeat(200) + '\n\n');
 });

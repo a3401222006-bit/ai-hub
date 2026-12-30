@@ -6,6 +6,7 @@ import { fileURLToPath } from 'node:url'
 import { syncBuiltinESMExports } from 'node:module'
 import { EventEmitter } from 'node:events'
 import test from 'node:test'
+import { DatabaseSync } from 'node:sqlite'
 import assert from 'node:assert/strict'
 import { Chat } from '../server/chat.mjs'
 import { childEnv } from '../server/cli.mjs'
@@ -42,6 +43,17 @@ test('命令行启动后不应答时关总管，不留进程', () => hung(async 
   await close()
   assert.equal(alive(pid), false)
 }))
+
+test('普通会话排队后后台中断，能找回没发出的原话', () => {
+  const db = new DatabaseSync(':memory:')
+  try {
+    db.exec("CREATE TABLE runs(id TEXT,unsent TEXT); INSERT INTO runs VALUES('A',NULL)")
+    const c = Object.assign(Object.create(Chat.prototype), { db, push() {} })
+    const run = { id:'A', o:{ provider:'codex', text:'已发' }, saved:true, handle:{}, queue:[] }
+    c.enqueue(run, { text:'等一下再做', images:[] })
+    assert.deepEqual(JSON.parse(db.prepare('SELECT unsent FROM runs').get().unsent), ['等一下再做'])
+  } finally { db.close() }
+})
 
 test('排队的第一句没启动成功，后面几句也记下来', async () => {
   const saved = [], c = Object.create(Chat.prototype)

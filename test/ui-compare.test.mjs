@@ -1,7 +1,29 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import {answerOf,otherAnswers,busy,elapsed} from '../web/compare.js'
+import {answerOf,otherAnswers,busy,elapsed,comparePage} from '../web/compare.js'
 import {clean} from '../web/ui.js'
+
+test('标为已读失败后，窗口再次聚焦能重试',async t=>{
+  const win=new EventTarget(), nodes={}
+  globalThis.window=win
+  globalThis.document={addEventListener(){},hasFocus:()=>true}
+  t.after(()=>{delete globalThis.window; delete globalThis.document})
+  const el=()=>({dataset:{},append(){},replaceChildren(){},setAttribute(){}})
+  const $=id=>nodes[id]??=el()
+  const calls=[]
+  const api=async(path,body)=>{
+    if(!body)return {title:'问',question:'问',images:[],members:[],unseen:true,updatedAt:123}
+    calls.push(body.at)
+    if(calls.length===1)throw Error('断线')
+  }
+  const noop=()=>{}
+  const page=comparePage({$,el,api,enter:noop,renderList:noop,storeLocal:noop,pageHead:noop,markdown:noop,reload:noop})
+  t.after(page.leave)
+  page.show('a')
+  await new Promise(resolve=>setImmediate(resolve))
+  win.dispatchEvent(new Event('focus'))
+  assert.deepEqual(calls,[123,123])
+})
 
 test('只带已答完的其他家正文，不把草稿发出去',()=>{
   const names={claude:'Claude',codex:'GPT',antigravity:'Gemini'}

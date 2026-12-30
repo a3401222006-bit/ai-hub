@@ -8,7 +8,7 @@ import {Snapshots} from '../server/snapshot.mjs'
 import {Chat} from '../server/chat.mjs'
 import {panel} from '../server/files.mjs'
 
-async function project(t){
+async function project(t,extra=[],answer='**已完成**\n\n下一段'){
   const env=makeEnv()
   const cwd=path.join(env.root,'中文项目')
   const put=(name,data)=>writeFile(path.join(cwd,name),data)
@@ -19,7 +19,8 @@ async function project(t){
     {type:'assistant',uuid:'a',cwd,timestamp:'2026-01-01T00:00:01Z',message:{content:[
       use('Edit',{file_path:path.join(cwd,'中文.txt'),old_string:'原文',new_string:'旧文'}),
       use('TodoWrite',{todos:[{content:'改字',status:'completed'}]}),
-      {type:'text',text:'**已完成**\n\n下一段'}
+      ...extra,
+      {type:'text',text:answer}
     ]}}
   ])
   let app
@@ -29,6 +30,18 @@ async function project(t){
   const req=(action,body)=>app.req({path:'/api/threads/'+id+'/'+action,...body&&{method:'POST',headers:{'x-ai-hub':'1'},body}})
   return {env,cwd,id,put,req}
 }
+
+test('改动摘要保留文件名里的下划线',async t=>{
+  const {req}=await project(t,[],'改了 `user_name.js`')
+  const [r]=(await req('changes')).json().changes
+  assert.equal(r.summary,'改了 user_name.js')
+})
+
+test('一条编辑记录的内容格式不对，仍能看同轮其他文件',async t=>{
+  const {req}=await project(t,[{type:'tool_use',id:'bad',name:'Edit',input:{file_path:'bad.txt',new_string:123}}])
+  const [r]=(await req('changes')).json().changes
+  assert.deepEqual(r.files,[{path:'中文.txt',status:'edit',add:1,del:1}])
+})
 
 test('列目录、找文件、中文名、从操作记录还原改动和任务',async t=>{
   const {put,req}=await project(t)

@@ -18,8 +18,34 @@ function fixture(t){
   function call(id,at,name,input,output){
     db.prepare("INSERT INTO items(id,thread_id,native_ref,native_key,kind,author,tool_name,tool_input,tool_output,created_at,ord) VALUES(?,?,?,?,'tool','claude',?,?,?,?,?)").run(id+at,id,id,id+at,name,JSON.stringify(input),output,at,at)
   }
-  return {env,thread,say,call,flow:flows(db)}
+  return {env,db,thread,say,call,flow:flows(db)}
 }
+
+test('工具返回 failed 时派活显示错误',t=>{
+  const {db,thread,call,flow}=fixture(t)
+  thread('root')
+  call('root',1,'mcp__gpt__ask_gpt',{task:'检查文件'},'失败')
+  db.prepare("UPDATE items SET tool_status='failed'").run()
+  assert.equal(flow.one('root').steps[0].status,'error')
+})
+
+test('派活报错后，子会话刚更新也应显示错误',t=>{
+  const {db,thread,call,flow}=fixture(t)
+  thread('root')
+  thread('root/agent-abc',null,'subagent')
+  call('root',1,'Agent',{prompt:'检查文件'},'agentId: abc')
+  db.prepare("UPDATE items SET tool_status='error'").run()
+  db.prepare('UPDATE threads SET updated_at=?').run(Date.now())
+  assert.equal(flow.one('root').steps[0].status,'error')
+})
+
+test('派活参数误传对象时仍能查看其他步骤',t=>{
+  const {thread,call,flow}=fixture(t)
+  thread('root')
+  call('root',1,'Agent',{prompt:{text:'检查文件'}},'参数错误')
+  call('root',2,'Agent',{prompt:'检查项目'},'完成')
+  assert.equal(flow.one('root').steps[1].answer,'完成')
+})
 
 test('子会话按最上层项目归并，只取最近命中，排除普通聊天和密钥',t=>{
   const {thread,say,flow}=fixture(t)

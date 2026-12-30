@@ -3,7 +3,7 @@ const ms=t=>t==null?null:typeof t==='number'?t:Date.parse(t)||null;
 const txt=c=>typeof c==='string'?c:Array.isArray(c)?c.map(x=>x.type==='image'?'[图片]':x.text??'').join(''):'';
 
 export default function claude(o,off,{S,add,res,turn,ign,unk,ctx,end,turnGet,n,quota,nid,uid}){const t=ms(o.timestamp);
-    if(o.cwd) S.cwd=o.cwd
+    if(o.cwd&&typeof o.cwd==='string') S.cwd=o.cwd
     if(o.type==='custom-title') S.custom=o.customTitle
     if(o.type==='ai-title') S.ai=o.aiTitle
     if(o.type==='user'){if(o.promptId)turn(o.promptId,t);const c=typeof o.message.content==='string'?[{type:'text',text:o.message.content}]:o.message.content;

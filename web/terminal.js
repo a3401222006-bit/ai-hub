@@ -204,6 +204,9 @@ export async function mount(box,thread,attach) {
   return {focus,dispose,ready,
     get handle() { return session?.active() ? session.result : null },
     pause(value) { paused = value },
-    accept() { attach = null },
+    accept() {
+      if (attach) session?.resize?.()
+      attach = null
+    },
     get running() { return opening }}
 }

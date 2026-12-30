@@ -57,7 +57,7 @@ function inline(parent, s) {
 const PIECE = new RegExp(MATH + /|`[^`]*`|\\\||[\s\S]/.source, 'g');
 export function cells(l) {
   const out = [''];
-  for (const [c] of l.trim().replace(/^\||\|$/g, '').matchAll(PIECE)) if (c === '|') out.push(''); else out[out.length - 1] += c === '\\|' ? '|' : c;
+  for (const [c] of l.trim().replace(/^\||(?<!\\)\|$/g, '').matchAll(PIECE)) if (c === '|') out.push(''); else out[out.length - 1] += c === '\\|' ? '|' : c;
   return out.map(c => c.trim());
 }
 

@@ -98,7 +98,7 @@ function shield(data){
   let text=found?.text
   if(!found?.bom&&!found?.encoding.startsWith('utf-16')){
     const top=data.subarray(0,1024).toString('latin1').replace(/<!--[\s\S]*?(?:-->|$)/g,'')
-    const label=/<meta\s[^>]*?charset\s*=\s*["']?\s*([\w-]+)/i.exec(top)?.[1]
+    const label=/<meta(?=\s)[^>]*?[\s;]charset\s*=\s*["']?\s*([\w-]+)/i.exec(top)?.[1]
     if(label&&!/^utf-?16/i.test(label))try{text=new TextDecoder(label).decode(data)}catch{}
   }
   text??=new TextDecoder().decode(data)

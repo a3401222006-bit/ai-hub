@@ -131,3 +131,23 @@ test('点击当前文件的搜索结果时保留未保存内容', async t => {
   await ui.nodes.findLast(n => n.cls === 'm-hit').onclick()
   assert.equal(ui.editor().value, 'draft')
 })
+
+test('重新进入时，列表返回前输入的草稿不能被自动重读覆盖', async t => {
+  const ui = await setup(t)
+  await ui.finish()
+  ui.page.leave()
+  ui.page.show()
+  ui.type('draft')
+  await tick()
+  assert.equal(ui.editor().value, 'draft')
+  assert.equal(ui.page.confirmLeave(), false)
+})
+
+test('确认删除后到响应返回前，编辑器应禁止输入以免丢稿', async t => {
+  const ui = await setup(t, 'memory')
+  await ui.finish()
+  globalThis.confirm = () => true
+  ui.nodes.findLast(n => n.cls === 'm-del').onclick()
+  assert.equal(ui.editor().readOnly, true)
+  await ui.finish()
+})

@@ -39,3 +39,23 @@ test('同一会话能展开多处结果，每处都保留原来的位置', () =>
   const details = [hit, { ...hit, ord: 9 }];
   assert.deepEqual(items({ ...hit, details }).map(o => o.hit.ord), [3, 9]);
 });
+
+test('按住 Ctrl+K 打开面板，重复按键不会立即关闭它', async t => {
+  const { commandPalette } = await import('../web/palette.js');
+  let box;
+  globalThis.document = { body: { append(d) { box = d } }, querySelector: () => null };
+  t.after(() => { delete globalThis.document });
+  const el = () => ({
+    append() {}, replaceChildren() {}, setAttribute() {}, removeAttribute() {}, focus() {},
+    showModal() { this.open = true }, close() { this.open = false },
+    addEventListener(name, fn) { this[name] = fn }
+  });
+  commandPalette({
+    el, enabled: () => ['claude'], scope: () => '', inLens: () => true, threads: () => [], waiting: () => [], commands: () => []
+  }).show();
+  const press = repeat => box.keydown({ key: 'k', ctrlKey: true, repeat, stopPropagation() {}, preventDefault() {} });
+  press(true);
+  assert.equal(box.open, true);
+  press(false);
+  assert.equal(box.open, false);
+});

@@ -35,7 +35,7 @@ async function grab(key,id,model){
 }
 export async function warm({cmd,cwd,nativeId,desktop,readOnly,permission,signal}){
   try{
-    const a=readOnly?['acp']:permission==='ask'?args(desktop).filter(x=>x!=='--dangerously-skip-permissions'):args(desktop),key=keyOf(cmd,a,cwd)
+    const a=readOnly||permission==='ask'?args(desktop).filter(x=>x!=='--dangerously-skip-permissions'):args(desktop),key=keyOf(cmd,a,cwd)
     if(pool.has('agy',x=>x.key===key&&(!nativeId||x.sessions.has(nativeId))))return
     await pool.prewarm('agy',key,()=>open(cmd,a,cwd,true,async e=>{
       if(nativeId)try{await e.c.call('session/load',{sessionId:nativeId,cwd,mcpServers:[]});e.sessions.set(nativeId,{});note(e,nativeId,desktop)}catch{}
@@ -49,7 +49,7 @@ function prompt(text,images=[]){
   return images.length?[text,'【图片】',...images.map(p=>p.path),'【图片到此】'].filter(Boolean).join('\n'):text
 }
 export async function run({cmd,cwd,readOnly,approve,reviewId,help,nativeId,desktop,text,images,model,onNative,onProc,live}){
-  const a=readOnly?['acp']:approve?args(desktop).filter(x=>x!=='--dangerously-skip-permissions'):args(desktop),key=keyOf(cmd,a,cwd)
+  const a=readOnly||approve?args(desktop).filter(x=>x!=='--dangerously-skip-permissions'):args(desktop),key=keyOf(cmd,a,cwd)
   let e=await grab(key,nativeId,model),reused=!!e
   for(;;){
     e??=await open(cmd,a,cwd)

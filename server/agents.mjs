@@ -211,7 +211,7 @@ export class Agents{
   async refreshBalances(ids){
     await Promise.all(this.list().filter(a=>!ids||ids.includes(a.id)).map(async a=>{
       const slot=this.balanceSlot(a)
-      if(!slot||!this.keys?.has(slot,a.id))return
+      if(!slot||!a.hash||this.state[a.id]?.allowed!==a.hash||!this.keys?.has(slot,a.id))return
       const turn=(this.asks.get(a.id)??0)+1
       this.asks.set(a.id,turn)
       const load=async()=>{try{return await this.keys.load(slot,a.id)}catch{return null}}
@@ -301,6 +301,7 @@ export class Agents{
     }else if(action==='balance'){
       const slot=this.balanceSlot(a),key=body.key
       if(!slot||slot===this.home)throw bad('这家不用另填查余额的密钥。')
+      if(key&&(!a.hash||this.state[id]?.allowed!==a.hash))throw conflict(messages.needs_allow)
       if(typeof key!=='string'||key.length>300||/[^\x21-\x7e]/.test(key))throw bad('密钥里不能有空格、换行或中文。')
       this.writing.add(id)
       try{

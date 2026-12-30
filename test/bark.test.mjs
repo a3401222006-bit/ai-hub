@@ -66,6 +66,29 @@ test('只连本机，接口、报错、设置和日志里都看不到密钥，�
   assert.equal((await call('bark/test',{})).status,400)
 })
 
+test('改为只推待处理和失败后，完成通知不再重试',async t=>{
+  const {bark,add,step,sent}=rig(t,{},()=>false)
+  add()
+  await step()
+  await step(20)
+  bark.settings.patch({barkEvents:'wait'})
+  await step(30)
+  assert.equal(sent.length,1)
+})
+
+test('关闭再开启通知，跳过关闭前失败的重试',async t=>{
+  const {bark,add,step,sent}=rig(t,{},()=>false)
+  add()
+  await step()
+  await step(20)
+  for(const enabled of [false,true]){
+    bark.settings.patch({bark:enabled})
+    bark.reset()
+  }
+  await step(30)
+  assert.equal(sent.length,1)
+})
+
 function rig(t,options={},send=()=>true){
   const env=makeEnv(),settings=new Settings(env.home),items=[],sent=[]
   settings.values.language='zh-CN' // 文案按中文核对，别跟着系统语言变

@@ -468,8 +468,8 @@ export class Chat{
   }
   // 后台意外退出时也能领回排队的话。只存遮盖后的用户原话，重开时不会自动启动。
   remember(run,queue=run.queue){
-    if(!run.o.grp||!run.saved)return
-    if(!run.handle)queue=[run.o,...queue]
+    if(!run.saved)return
+    if(run.o.grp&&!run.handle)queue=[run.o,...queue]
     const pending=missed(run,null,waitingWords(queue))
     this.db.prepare('UPDATE runs SET unsent=? WHERE id=?').run(pending.json,run.id)
   }

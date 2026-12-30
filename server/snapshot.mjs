@@ -196,7 +196,7 @@ export class Snapshots{
     // 记下当时就在、但没进快照的东西（被忽略的、内嵌仓库、链接里的）：撤回时不许删
     const outside=[...hidden,...fresh.filter(f=>f.endsWith('/')||!now.has(f))]
     this.outside(dir,ref,outside) // 撤回前的快照没有 runs 记录，空清单也留下时间戳
-    return {ref,outside:[...outside,...[...want].filter(f=>!now.has(f))]}
+    return {ref,hidden,outside:[...outside,...[...want].filter(f=>!now.has(f))]}
   }
   outside(dir,ref,list){
     const f=path.join(dir,'outside',ref+'.json')
@@ -213,13 +213,18 @@ export class Snapshots{
     return list
   }
   async undo(cwd,before,after,force){
-    const {ref:now,outside}=await this.scan(cwd) // 撤回前的状态也留底
+    const {ref:now,outside,hidden}=await this.scan(cwd) // 撤回前的状态也留底
     const dir=await this.init(cwd),at=f=>path.join(cwd,f)
     const all=await this.diff(cwd,before,after)
     // 改动前就在的、现在被忽略的，都不删
     const safe=[...this.outside(dir,before),...outside].map(fold),files=new Set(safe),dirs=safe.filter(f=>f.endsWith('/'))
-    const keep=f=>files.has(fold(f))||dirs.some(d=>fold(f).startsWith(d))
-    const kept=all.filter(f=>f.status==='A'&&keep(f.path)).map(f=>f.path),skip=new Set(kept)
+    const ignored=new Set(hidden.map(fold)),ignoredDirs=[...ignored].filter(f=>f.endsWith('/'))
+    const keep=({status,path})=>{
+      const f=fold(path)
+      if(status==='A')return files.has(f)||dirs.some(d=>f.startsWith(d))
+      return ignored.has(f)||ignoredDirs.some(d=>f.startsWith(d))
+    }
+    const kept=all.filter(keep).map(f=>f.path),skip=new Set(kept)
     const changes=all.filter(f=>!skip.has(f.path))
     const added=new Set(changes.filter(f=>f.status==='A').map(f=>fold(f.path)))
     const later=new Set((await this.diff(cwd,after,now)).map(f=>f.path))

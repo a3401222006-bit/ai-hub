@@ -250,6 +250,24 @@ test('并发替代只成一次', async t => {
   assert.equal(all.find(x => x.id === old.id).replacedBy, winner.id)
 })
 
+test('用工作树路径也能选到原项目的决定', async t => {
+  const env = makeEnv('ai-hub-dec-tree-')
+  const dir = path.join(env.root, 'tree')
+  fs.mkdirSync(dir)
+  writeFile(path.join(env.home, 'worktrees.json'), JSON.stringify({
+    version: 1, trees: [{ path: dir, root: env.root, branch: 'dev', byApp: true, createdAt: 1 }], removed: [], checking: []
+  }))
+  const app = await startApp(env, { cli: makeCli() })
+  t.after(async () => {
+    await app.close()
+    env.cleanup()
+  })
+  const item = (await app.req({ method: 'POST', path: '/api/decisions', headers: H, body: { project: dir, text: '用原生模块' } })).json()
+  assert.equal(item.project, env.root)
+  const list = (await app.req({ path: '/api/decisions?project=' + encodeURIComponent(dir) })).json()
+  assert.deepEqual(list.items, [item])
+})
+
 test('项目归属与搜索（含通配符转义）', async t => {
   const env = makeEnv('ai-hub-dec-proj-')
   const alphaDir = path.join(env.root, 'alpha-proj')

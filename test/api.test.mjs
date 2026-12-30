@@ -45,6 +45,9 @@ test('搜索：中文 2 字与 3 字可命中，含 " % * 的查询返回 200', 
     assert.match(d2.results[0].snippet, /数据/)
     const hit = await app.req({ path: '/api/search?q='+encodeURIComponent('摘要定位') })
     assert.equal(hit.json().results[0].snippet, '😀'.repeat(29)+'甲摘要定位'+'乙'.repeat(135))
+    const phrase = '😀'.repeat(8)+'甲摘要定位'+'乙'.repeat(135)
+    const long = await app.req({ path: '/api/search?q='+encodeURIComponent(phrase) })
+    assert.ok(long.json().results[0].snippet.includes(phrase))
 
     const r3 = await app.req({ path: `/api/search?q=${encodeURIComponent('数据库')}` })
     assert.equal(r3.status, 200)

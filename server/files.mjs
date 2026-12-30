@@ -381,7 +381,7 @@ export function panel(db,chat,home,sockets,full){
 const runGit=promisify(execFile)
 const absent=()=>new HubError(404,'not_found','没找到这次改动。')
 const summary=s=>widgetText(s??'').trim().split(/\r?\n\s*\r?\n/,1)[0].slice(0,4096)
-  .replace(/!?\[([^\]]*)\]\([^)]*\)/g,'$1').replace(/<[^>]*>/g,'').replace(/[*_~#>\x60]/g,'').replace(/\s+/g,' ').trim().slice(0,160)
+  .replace(/!?\[([^\]]*)\]\([^)]*\)/g,'$1').replace(/<[^>]*>/g,'').replace(/(?<!\w)_|_(?!\w)|[*~#>\x60]/g,'').replace(/\s+/g,' ').trim().slice(0,160)
 const rows=s=>s?s.replace(/\n$/,'').split('\n'):[]
 function delta(file){
   return {path:file,status:'edit',hunks:[],binary:false,truncated:false}
@@ -448,7 +448,7 @@ function tools(map,i,x,{root,given}){
     }
     try{file=relative(file)}catch{continue}
     const d=map.get(file)??delta(file)
-    map.set(file,d)
+    let invalid=false
     const type=c.kind?.type??c.kind??c.type
     if(i.tool_name==='Write'||['add','create','new'].includes(type))d.status='new'
     if(['delete','remove','gone'].includes(type))d.status='gone'
@@ -459,8 +459,12 @@ function tools(map,i,x,{root,given}){
     else for(const e of Array.isArray(c.edits)?c.edits:[c]){
       if(!e)continue
       const content=e.content??e.kind?.content??''
-      addEdit(d,e.old_string??(d.status==='gone'?content:''),e.new_string??(d.status==='gone'?'':content))
+      const oldText=e.old_string??(d.status==='gone'?content:'')
+      const newText=e.new_string??(d.status==='gone'?'':content)
+      if(typeof oldText==='string'&&typeof newText==='string')addEdit(d,oldText,newText)
+      else invalid=true
     }
+    if(!invalid||d.hunks.length)map.set(file,d)
   }
 }
 function taskStatus(s){

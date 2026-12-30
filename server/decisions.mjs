@@ -55,7 +55,7 @@ export function decisionsApi(db,emit,agents,trees){
     const where=[],params=[]
     if(!all)where.push("d.state='on'")
     if(proj==='__none__')where.push('d.project IS NULL')
-    else if(proj){where.push('d.project=?');params.push(proj)}
+    else if(proj){where.push('d.project=?');params.push(original(proj))}
     if(term){
       const pat='%'+term.replace(/[%_\\]/g,'\\$&')+'%'
       where.push("(d.text LIKE ? ESCAPE '\\' OR d.why LIKE ? ESCAPE '\\')")

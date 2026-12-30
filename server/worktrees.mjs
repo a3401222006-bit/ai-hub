@@ -183,7 +183,7 @@ export class Worktrees{
       const head=(await git(root,'rev-parse','--verify','HEAD^{commit}')).trim()
       const sub=path.relative(root,fs.realpathSync.native(cwd)).split(path.sep).join('/')
       if(sub&&(sub.startsWith('../')||(await git(root,'cat-file','-t',head+':'+sub)).trim()!=='tree'))throw Error()
-      const branch=(await git(root,'rev-parse','--abbrev-ref','HEAD')).trim()
+      const branch=(await git(root,'rev-parse','--symbolic-full-name','HEAD')).trim().replace(/^refs\/heads\//,'')
       const dirty=changedFiles(await status(root)).length
       return {ok:true,branch:branch==='HEAD'?null:branch,dirty,root,head,sub}
     }catch{return {ok:false,message:'请选择已有存档的项目文件夹。',branch:null,dirty:0}}

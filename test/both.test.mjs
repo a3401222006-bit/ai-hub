@@ -62,6 +62,17 @@ test('GPT 两分钟内也能发送，桌面版分两次写进一个汉字，界�
   assert.deepEqual(r.live.filter(b=>b.kind==='text').map(b=>b.text),['桌面回答'])
 })
 
+test('GPT 桌面版先报进度，结束时补上只在完成事件里的答案',async t=>{
+  const {run,file,logs}=rig(t)
+  const out=[]
+  const h=await run({live:{tool(){},text:s=>out.push(s)}})
+  fs.appendFileSync(file,picked(logs().find(x=>x.event==='add').params.clientUserMessageId)+
+    response({type:'message',role:'assistant',phase:'commentary',content:[{type:'output_text',text:'正在检查'}]})+
+    event({type:'task_complete',turn_id:'t',last_agent_message:'检查完了'}))
+  assert.equal((await h.done).status,'done')
+  assert.deepEqual(out,['正在检查','检查完了'])
+})
+
 test('没人接就撤回，删除时被接走就继续等',async t=>{
   const {run,log,logs}=rig(t)
   const r=await (await run({queueMs:0})).done

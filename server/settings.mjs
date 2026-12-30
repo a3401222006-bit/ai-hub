@@ -129,7 +129,7 @@ export class Settings{
     this.file=path.join(home,'settings.json')
     this.values=structuredClone(defaults)
     try{
-      const values=merge(structuredClone(defaults),JSON.parse(fs.readFileSync(this.file,'utf8')))
+      const values=merge(structuredClone(defaults),JSON.parse(fs.readFileSync(this.file,'utf8').replace(/^\uFEFF/,'')))
       if(!values)throw Error()
       this.values=values
     }catch(e){

@@ -109,3 +109,27 @@ test('默认连总管，核对六位数，回到页面和恢复联网只敲总�
   document.hidden = false; events.visibilitychange(); events.online();
   assert.deepEqual(calls.filter(c => c[0].endsWith('/poke')), Array(2).fill(['/api/hosts/h1/poke', {}, 'POST']));
 });
+
+test('主机刷新晚到时保留推送的配对码', async t => {
+  const pending = Promise.withResolvers();
+  const { ui, section } = mount(t, hostsUi, () => pending.promise);
+  const h = { id: 'h1', kind: 'hub', name: '家', target: '100.64.1.2' };
+  ui.update({ hosts: [{ ...h, state: 'pairing', code: '001234' }] });
+  pending.resolve({ hosts: [{ ...h, state: 'checking' }] });
+  await pending.promise;
+  assert.ok(find(section, '001234'));
+});
+
+test('加完 SSH 后回到默认总管方式，隐藏端口并更新地址提示', async t => {
+  const { section } = mount(t, hostsUi, async () => ({ hosts: [] }));
+  const kind = tag(section, 'select'), form = tag(section, 'form');
+  const [target, , port] = all(form).filter(n => n.tag === 'input');
+  kind.value = 'ssh';
+  kind.onchange();
+  target.value = 'me@mac';
+  form.reset = () => { target.value = '' };
+  await form.onsubmit({ preventDefault() {} });
+  assert.equal(kind.value, 'hub');
+  assert.equal(port.parentNode.hidden, true);
+  assert.equal(target.placeholder, '100.开头的地址');
+});

@@ -69,6 +69,7 @@ export function overlay(db,pending,now=Date.now(),providers=[...all]){
   // 正在等别家回话的派活，一等可能十几分钟
   for(const r of P(`SELECT i.thread_id id,i.tool_name name,t.title,n.provider FROM items i JOIN threads t ON t.id=i.thread_id JOIN natives n ON n.id=i.native_ref
     WHERE i.kind='tool' AND i.tool_name IN (?,?) AND i.created_at>? AND i.tool_status='running'
+    AND NOT EXISTS (SELECT 1 FROM runs r WHERE r.thread_id=i.thread_id AND r.ended_at>=i.created_at AND r.status!='running')
     AND NOT EXISTS (SELECT 1 FROM items u WHERE u.thread_id=i.thread_id AND u.ord>i.ord AND u.kind='message' AND u.author='user')`).all(...Object.keys(ASK),now-30*MIN)){
     add(r.id,r.provider,r.title)
     Object.defineProperty(running.find(x=>x.threadId===r.id&&x.provider===r.provider),'to',{value:ASK[r.name],configurable:true})

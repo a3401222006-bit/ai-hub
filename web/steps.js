@@ -61,19 +61,26 @@ export function toolUse(name) {
 }
 
 export function summary(items) {
-  const files = { read: new Set(), edit: new Set() }, n = {}, others = [];
+  const files = { read: new Map(), edit: new Map() }, n = {}, others = [];
   let think = 0;
   for (const i of items) {
     if (i.kind === 'thinking') { think++; continue }
     const k = kindOf(i.toolName);
     n[k] = (n[k] || 0) + 1;
-    if (files[k]) { const f = filesOf(i); f.length ? f.forEach(x => files[k].add(x.replaceAll('\\', '/').toLowerCase())) : files[k].add('?' + n[k]) }
+    if (files[k]) {
+      const f = filesOf(i);
+      if (!f.length) files[k].set(n[k], '');
+      for (const x of f) {
+        const key = x.replaceAll('\\', '/').toLowerCase();
+        if (!files[k].has(key)) files[k].set(key, x);
+      }
+    }
     if (k === 'ask' || k === 'other') others.push(toolId(i.toolName));
   }
-  for (const f of files.edit) files.read.delete(f); // 改之前总要先读，不必说两遍
+  for (const f of files.edit.keys()) files.read.delete(f); // 改之前总要先读，不必说两遍
   const file = (k, one, many) => {
     if (!files[k].size) return '';
-    const only = files[k].size === 1 && items.filter(i => kindOf(i.toolName) === k).flatMap(filesOf)[0];
+    const only = files[k].size === 1 && files[k].values().next().value;
     return only ? one(base(only)) : many(files[k].size);
   };
   const parts = [

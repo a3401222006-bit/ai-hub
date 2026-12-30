@@ -92,7 +92,8 @@ function ingest(db,{file,provider,origin,size},fd,name,home){
       const title=strip(raw).replace(/\s+/g,' ').trim()
       if(title&&!title.startsWith('<'))S.first=Array.from(title.slice(0,100)).slice(0,40).join('')
     }
-    if(at!=null)S.latest=Math.max(S.latest??at,at)};
+    if(at!=null)S.latest=Math.max(S.latest??at,at)
+    else untimed=true};
   const res=(key,o,s,off)=>{const[v,a]=cut(preview(o));if(!upd.run(v,s,off,a,n.id,key).changes)S.errors++};
   const ign=()=>{},unk=(k,off)=>{S.unknown++;add('@'+off,'unknown','system',k,off,null)};
   
@@ -101,7 +102,7 @@ function ingest(db,{file,provider,origin,size},fd,name,home){
   S.unknown??=0
   S.line??=0
   const api={S,add,res,turn,ign,unk,ctx,end,turnGet,n,quota,nid,uid}
-  let first=true,offset=n.read_offset
+  let first=true,offset=n.read_offset,untimed=false
   function save(rows){
     tx(db,()=>{
       if(first){
@@ -120,6 +121,7 @@ function ingest(db,{file,provider,origin,size},fd,name,home){
       }
       event(db,n.thread_id)
       const before=ord
+      untimed=false
       for(const [line,next] of rows){
         try{if(line.length)(Object.hasOwn(adapters,provider)?adapters[provider]:generic)(JSON.parse(line.toString()),offset,api)}
         catch(e){if(e.code==='ERR_SQLITE_ERROR')throw e;S.errors++}
@@ -132,7 +134,7 @@ function ingest(db,{file,provider,origin,size},fd,name,home){
       if(sources.length>1){
         // 新行都不早于旧行就是正常追加，不用整个会话重排
         const t=P('SELECT max(CASE WHEN ord<=? THEN created_at END) old,min(CASE WHEN ord>? THEN created_at END) new FROM items WHERE thread_id=?').get(before,before,n.thread_id)
-        if(t.new<=t.old)reorder(db,n.thread_id)
+        if(untimed||t.new<=t.old)reorder(db,n.thread_id)
         P('UPDATE threads SET updated_at=? WHERE id=? AND (updated_at IS NULL OR updated_at<?)').run(S.latest??null,n.thread_id,S.latest??null)
         if(sources[0].id!==n.id)return
       }

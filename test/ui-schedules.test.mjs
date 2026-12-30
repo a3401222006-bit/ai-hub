@@ -50,6 +50,33 @@ test('刷新失败后计时器不会恢复旧卡片', async t => {
   assert.equal(find('s-grid').children.length, 0);
 });
 
+test('清空每天的时间后不能按默认时间保存', async t => {
+  let saved = false;
+  const find = mount(t, async () => { saved = true });
+  find('s-add').onclick();
+  find('textarea').value = '检查项目';
+  const time = find('s-row').children[1];
+  time.value = '';
+  time.oninput();
+  await find('form').onsubmit({ preventDefault() {} });
+  assert.equal(saved, false);
+});
+
+test('修改已过期的一次性任务要重新选时间才能保存', async t => {
+  t.mock.timers.enable({ apis: ['setInterval'] });
+  const past = Date.now() - 3600000;
+  let saved = false;
+  const find = mount(t, async (_, body, method) => {
+    if (method === 'PATCH') saved = true;
+    return { schedules: [{ ...item, rule: { type: 'once', at: past } }] };
+  });
+  find.show();
+  await Promise.resolve();
+  find('s-acts').children[1].onclick();
+  await find('form').onsubmit({ preventDefault() {} });
+  assert.equal(saved, false);
+});
+
 test('模型选项未加载时修改任务保留原强度', async t => {
   t.mock.timers.enable({ apis: ['setInterval'] });
   let saved;

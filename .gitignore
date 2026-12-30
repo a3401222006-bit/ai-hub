@@ -10,3 +10,6 @@ dist/
 frames-face/
 frames-card/
 .update/
+
+# 测试没收干净的临时目录
+/fast-*/

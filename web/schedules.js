@@ -518,8 +518,8 @@ export function schedulesFeature({
 
   function buildRuleFromForm() {
     const type = modalCtx?.ruleType || 'daily';
-    if (type === 'daily') return { type: 'daily', time: mTime.value || '08:30' };
-    if (type === 'weekly') return { type: 'weekly', days: [...(modalCtx.days || [1])].sort((a, b) => a - b), time: mTime.value || '09:00' };
+    if (type === 'daily') return { type: 'daily', time: mTime.value };
+    if (type === 'weekly') return { type: 'weekly', days: [...(modalCtx.days || [1])].sort((a, b) => a - b), time: mTime.value };
     if (type === 'every') return { type: 'every', hours: Number(mHours.value) };
     if (type === 'once') {
       const m = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})$/.exec(mOnce.value || '');
@@ -533,6 +533,7 @@ export function schedulesFeature({
     if (!modalCtx) return;
     const rule = buildRuleFromForm();
     const now = Date.now();
+    if (rule.time === '') { mPreview.textContent = tr('请选择时间。'); return }
     if (rule.type === 'weekly' && !rule.days.length) {
       mPreview.textContent = tr('请至少选一天。');
       return;
@@ -689,7 +690,7 @@ export function schedulesFeature({
     mCwd.value = edit ? edit.cwd : fallbackCwd;
     mTime.value = rule.time || (modalCtx.ruleType === 'weekly' ? '09:00' : '08:30');
     mHours.value = String(rule.type === 'every' ? rule.hours : 6);
-    mOnce.value = toDatetimeLocal(rule.type === 'once' && rule.at > Date.now() ? rule.at : +nextHour);
+    mOnce.value = toDatetimeLocal(rule.type === 'once' ? rule.at : +nextHour);
     mWrite.checked = !!edit?.canWrite;
     writeNote.hidden = !mWrite.checked;
     mLimit.value = String(edit?.limitMin ?? 20);
@@ -717,6 +718,7 @@ export function schedulesFeature({
     const cwd = mCwd.value.trim();
     if (!cwd) { mErr.textContent = tr('请选择或填写文件夹路径。'); mCwd.focus(); return }
     const rule = buildRuleFromForm();
+    if (rule.time === '') { mErr.textContent = tr('请选择时间。'); mTime.focus(); return }
     if (rule.type === 'weekly' && !rule.days.length) { mErr.textContent = tr('请至少选一天。'); return }
     if (rule.type === 'every' && (!Number.isInteger(rule.hours) || rule.hours < 1 || rule.hours > 168)) {
       mErr.textContent = tr('间隔要填 1 到 168 小时之间的整数。'); mHours.focus(); return

@@ -95,6 +95,7 @@ export class Bark{
   presence(){this.activeAt=this.now()}
   reset(){
     this.enabled=!!this.target&&this.settings.values.bark
+    if(!this.enabled)this.retries=this.retries.filter(r=>r.test)
     this.pending.clear()
     this.windowStart=null
     this.sentCount=0
@@ -130,7 +131,7 @@ export class Bark{
       if(r.test){jobs.push(this.deliver(r.message,false,true));return false}
       if(!allowed)return false
       // 这半分钟里可能已经处理掉了，只补还没看的；赶上安静时段，等你处理的留到结束再说
-      const left=r.ids.filter(id=>current.has(id))
+      const left=r.ids.filter(id=>current.has(id)&&(s.barkEvents==='all'||current.get(id).kind!=='done'))
       if(silent){for(const id of left)if(current.get(id).kind==='needs_you')this.pending.set(id,{since:r.at-30000,held:true})}
       else if(left.length)jobs.push(this.deliver(notice(left.map(id=>current.get(id)),left.length>1,this.words),false))
       return false

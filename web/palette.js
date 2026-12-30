@@ -164,7 +164,7 @@ export function commandPalette({ $, el, api, NAME, enabled, scope, inLens, proje
       const all = usable(); if (!all.length) return;
       target = all[(all.indexOf(target) + (e.shiftKey ? all.length - 1 : 1)) % all.length];
       const i = rows.findIndex(r => 'send' in r.o); draw(); if (i >= 0) mark(i);
-    } else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') { e.preventDefault(); box.close() }
+    } else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') { e.preventDefault(); if (!e.repeat) box.close() }
   });
   box.onclick = e => { if (e.target === box) box.close() };
   return {

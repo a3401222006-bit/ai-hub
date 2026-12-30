@@ -193,6 +193,20 @@ test('加预设、允许、存删密钥和自检，接口与状态文件不泄�
   assert.ok(fs.existsSync(path.join(agents.dir,'removed','deepseek.json')))
 })
 
+test('未允许时不能收余额密钥，改命令后也不能自动查余额',async t=>{
+  const used=[]
+  const {agents,req,secret}=await rig(t,async(id,key)=>{used.push(key);return []})
+  const dsh={...spec,id:'dsh'}
+  const a=agents.add({spec:dsh})
+  await req('agents/dsh/balance',{key:secret},409)
+  assert.equal(used.length,0)
+  await req('agents/dsh/allow',{hash:a.hash})
+  await req('agents/dsh/balance',{key:secret})
+  writeFile(path.join(agents.dir,'dsh.json'),JSON.stringify({...dsh,command:[process.execPath]}))
+  await agents.refreshBalances()
+  assert.equal(used.length,1)
+})
+
 test('查余额：先查成再存，密钥不外泄，只发给官方地址，移除一起删',async t=>{
   let answer=()=>[{unit:'¥',left:12.345}]
   const used=[]

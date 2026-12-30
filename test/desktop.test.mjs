@@ -98,3 +98,10 @@ test('拆窗命令固定，独立窗口复用主窗口的初始化和环境', ()
   assert.match(cs,/child.InitWeb\(\)/)
   assert.match(cs,/Navigate\(url \+ "\?panel=1"\)/)
 })
+
+test('shot capability defaults off and uses WebView capture', async () => {
+  assert.equal((await import('../web/desktop.js')).screenshot,false)
+  const src = fs.readFileSync(new URL('../launcher/launcher.cs',import.meta.url),'utf8')
+  assert.match(src,/pages\[id\]\.View[\s\S]*CapturePreviewAsync[\s\S]*bitmap\.Clone/)
+  assert.doesNotMatch(src,/CopyFromScreen/)
+})

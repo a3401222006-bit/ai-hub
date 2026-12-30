@@ -51,3 +51,28 @@ test('发送失败退回图片后，新贴的图片传完也要刷新预览', as
   await pic.ready
   assert.deepEqual(Array.from(preview), ['old', 'new'])
 })
+
+test('路径已改、下一次查询还在等时，旧目录不能填入建议', async () => {
+  const src = fs.readFileSync(new URL('../web/app.js', import.meta.url), 'utf8')
+  let query, respond, input
+  const cwd = {value: 'D:/a', addEventListener(name, fn) { if (name === 'input') input = fn }}
+  const folders = {replaceChildren(...options) { this.values = options.map(o => o.value) }}
+  const ctx = {
+    desktop: {embedded: true}, tr: s => s, el: () => ({}),
+    $: id => id === 'cwd' ? cwd : folders,
+    later: fn => () => { query = fn },
+    api: () => new Promise(resolve => { respond = resolve }),
+  }
+  vm.runInNewContext(src.slice(src.indexOf('if (desktop.embedded) {'), src.indexOf('// 在自己的窗口里')), ctx)
+  input()
+  const first = query()
+  cwd.value = 'D:/ab'
+  input()
+  respond({dirs: ['D:/a/b']})
+  await first
+  assert.equal(folders.values, undefined)
+  const second = query()
+  respond({dirs: ['D:/ab/c']})
+  await second
+  assert.deepEqual(folders.values, ['D:/ab/c'])
+})

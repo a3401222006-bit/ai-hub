@@ -152,10 +152,13 @@ export async function run(o){
   if(!e)e=await spawnEntry(o,id,!!o.nativeId)
   e.nativePath=o.nativePath
   onProc(e.p)
-  const message=async()=>{
+  const message=async previous=>{
     let prefix=''
     if(o.repair&&!e.turned)try{prefix=await o.repair()}catch{}
-    return user(prefix+text,o.images)
+    if(!previous)return user(prefix+text,o.images)
+    const msg=user(prefix+text)
+    msg.message.content.unshift(...previous.message.content.filter(c=>c.type==='image'))
+    return msg
   }
   const sent=[await message()]
   let result,hurried=0,cutting=false,stopped=false,got=false,over,graceT,stopT
@@ -219,7 +222,7 @@ export async function run(o){
         spawnEntry(o,id,true).then(async n=>{
           e=n;onProc(n.p)
           n.nativePath=o.nativePath
-          if(o.repair)sent[0]=await message()
+          if(o.repair)sent[0]=await message(sent[0])
           if(stopped){n.p.kill();return n.p.exited.then(end)} // 重开的空当里点了停止：不发了
           attach();for(const msg of sent)n.p.send(msg)
         },()=>end())

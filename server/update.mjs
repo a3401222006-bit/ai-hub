@@ -151,9 +151,8 @@ export class Update{
   }
   async tick(){
     try{
-      if(this.auto()&&this.state==='idle'&&!(this.now()-this.saved.checkedAt<DAY)){
-        await this.check(true)
-        if(this.state==='available'&&this.asset&&this.saved.failed!==this.latest)await this.download(true)
+      if(this.auto()&&['idle','available'].includes(this.state)&&!(this.now()-this.saved.checkedAt<DAY)){
+        if(await this.check(true)&&this.asset&&this.saved.failed!==this.latest)await this.download(true)
       }
     }catch{}
     if(this.closed)return
@@ -175,8 +174,9 @@ export class Update{
       const is=newer(version,this.version)
       this.asset=is?asset:null
       this.set({state:is?'available':'idle',latest:version})
+      return true
     }catch(e){
-      this.set({state:'idle',error:quiet?'':e.known?e.message:'没查成，请稍后再试。'})
+      this.set({state:newer(this.latest,this.version)?'available':'idle',error:quiet?'':e.known?e.message:'没查成，请稍后再试。'})
     }finally{this.busy=false}
   }
   async download(quiet=false){

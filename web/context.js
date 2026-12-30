@@ -120,6 +120,7 @@ export function bindContext({api, el, tr, tool}) {
     box.hidden = !thread;
     if (!thread) return;
     box.replaceChildren();
+    box.style.color = '';
     if (!ctx) {
       box.title = tr('上下文 {0}', '—');
       box.setAttribute('aria-label', box.title);
@@ -130,12 +131,11 @@ export function bindContext({api, el, tr, tool}) {
     const exact = tr('{0} 个词元', used.toLocaleString(lang === 'zh-CN' ? undefined : lang) + (limit ? ' / ' + limit.toLocaleString(lang === 'zh-CN' ? undefined : lang) : ''));
     box.title = exact;
     box.setAttribute('aria-label', tr('上下文 {0}', exact));
-    box.style.color = '';
     const short = lang !== 'zh-CN' ? new Intl.NumberFormat(lang, { notation: 'compact', maximumFractionDigits: 1 }).format(used) :
       used >= 10000 ? tr('{0} 万', (used / 10000).toFixed(1)) : used.toLocaleString();
     if (!limit) { box.append(el('b', '', tr('上下文 {0}', short)), el('span', 'ctx-short', short)); return }
     const pct = Math.min(100, used / limit * 100), ring = el('i');
-    box.style.color = pct >= 90 ? 'var(--err)' : pct >= 75 ? 'var(--jev)' : '';
+    box.style.color = pct >= 90 ? 'var(--err)' : pct >= 70 ? 'var(--jev)' : '';
     box.title = tr('上下文用了 {0}%（{1}）', Math.round(pct), exact);
     ring.style.setProperty('--p', pct + '%');
     box.append(ring, el('span', '', Math.round(pct) + '%'));

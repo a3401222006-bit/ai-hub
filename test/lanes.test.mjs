@@ -79,4 +79,15 @@ test('线路图只读扫描、会话刷新和改名路径',async t=>{
   for(let i=0;i<200&&!told;i++)await new Promise(ok=>setTimeout(ok,50))
   assert.equal(told,1)
   assert.equal((await lazy.list()).repos[0].lanes[0].behind,2)
+
+  // 正在运行的会话排在前八条之外
+  fs.unlinkSync(path.join(tree,'草稿'))
+  git('-C',tree,'reset','--hard','main')
+  git('commit','--allow-empty','-m','主线继续')
+  for(let i=0;i<8;i++)session('新'+i,tree)
+  db.prepare("UPDATE threads SET updated_at=? WHERE id='子'").run(Date.now()-60000)
+  await api.refresh()
+  const active=(await api.list()).repos[0].lanes.find(b=>b.branch==='中文')
+  assert.equal(active?.sessionCount,9)
+  assert.equal(active.sessions.length,8)
 })

@@ -3,7 +3,17 @@ import assert from 'node:assert/strict'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
-import {find,addDirs,refreshPath} from '../server/cli.mjs'
+import {find,addDirs,refreshPath,launch} from '../server/cli.mjs'
+
+test('命令行报错：分两次写出的汉字也显示完整',async()=>{
+  const p=await launch([process.execPath],['-e',`
+    const b=Buffer.from('登录失败')
+    process.stderr.write(b.subarray(0,2))
+    setTimeout(()=>process.stderr.end(b.subarray(2)),200)
+  `])
+  await p.exited
+  assert.equal(p.errorText(),'登录失败')
+})
 
 const win=process.platform==='win32'
 function sandbox(t){ // 假装一台什么都没装的电脑
@@ -12,6 +22,12 @@ function sandbox(t){ // 假装一台什么都没装的电脑
   Object.assign(process.env,{PATH:path.join(root,'bin'),LOCALAPPDATA:path.join(root,'local'),USERPROFILE:root,HOME:root})
   return (...p)=>{const f=path.join(root,...p);fs.mkdirSync(path.dirname(f),{recursive:true});fs.writeFileSync(f,'');return f}
 }
+test('PATH 前面的同名目录不挡住后面的程序',t=>{
+  const put=sandbox(t),name=win?'codex.exe':'codex'
+  put('bin',name,'占位')
+  const f=put('.local','bin',name)
+  assert.deepEqual(find('codex'),[f])
+})
 test('用 npm 装的 Claude 和 Codex 都找得到',{skip:!win},t=>{
   const put=sandbox(t)
   assert.equal(find('claude'),undefined)

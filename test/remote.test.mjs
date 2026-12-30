@@ -82,6 +82,20 @@ test('拒绝危险地址和不合法的字段',async t=>{
     await assert.rejects(r.request(null,null,{target:'box',...fields}),{status:400})
   }
 })
+test('安装记录没存成，下次缺程序时仍要确认',async t=>{
+  const {r,add,act,state,scenario,file}=await fixture(t,{info:{app:'no'}})
+  await add()
+  const rows=fs.readFileSync(file('hosts.json'))
+  fs.writeFileSync(file('hosts.json'),'[')
+  await act('connect',{install:true})
+  assert.match((await state('error')).message,/机器名单/)
+  fs.writeFileSync(file('hosts.json'),rows)
+  scenario({info:{app:'no'}})
+  await act('connect')
+  await until(()=>!['checking','starting'].includes(r.view().hosts[0].state))
+  assert.equal(r.view().hosts[0].state,'confirm')
+})
+
 test('确认后安装，核对打包内容、版本和 SSH 参数',async t=>{
   const {scenario,calls,state,act,add,write,file,r,live}=await fixture(t,{info:{node:'',app:'no'}})
   const long='web/'+'a'.repeat(80)

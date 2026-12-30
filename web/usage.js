@@ -161,7 +161,7 @@ export function usagePage({ $, el, api, NAME, PROVIDERS, shown = () => PROVIDERS
   }
   bars.onkeydown = e => {
     if (['ArrowLeft', 'ArrowRight'].includes(e.key)) {
-      e.preventDefault(); inspect(index + (e.key === 'ArrowLeft' ? -1 : 1));
+      e.preventDefault(); tip.remove(); inspect(index + (e.key === 'ArrowLeft' ? -1 : 1));
     }
   };
   bars.onpointermove = bars.onpointerdown = e => {
@@ -198,8 +198,6 @@ export function usagePage({ $, el, api, NAME, PROVIDERS, shown = () => PROVIDERS
     }
     summary.append(sep.stop);
     if (data.first > data.days[0].at && ['week', 'year'].includes(unit)) summary.append(' ', el('small', '', t('{0} 才开始有记录', new Date(data.first).toLocaleDateString(lang, { month: 'long', day: 'numeric' }))));
-    year.replaceChildren(...data.years.map(y => new Option(yearName(y), y)));
-    if (unit === 'year') year.value = data.year;
     heading.textContent = { hour: t('每小时'), day: t('每天'), week: t('每周'), year: t('每天') }[unit];
     const sums = drawPlot({ el, bars, scale, note, foot, data, visible, value, NAME });
     const rows = [], header = el('tr');
@@ -229,6 +227,8 @@ export function usagePage({ $, el, api, NAME, PROVIDERS, shown = () => PROVIDERS
       status.textContent = done < total ? t('正在整理旧记录 {0}/{1}', done, total) : '';
       const signature = JSON.stringify({ ...result, members: shown(), backfill: null });
       if (url !== loadedUrl || signature !== previous) {
+        year.replaceChildren(...result.years.map(y => new Option(yearName(y), y)));
+        if (result.unit === 'year') year.value = result.year;
         data = { ...result, range }; paint(); previous = signature; loadedUrl = url;
       }
     } catch { if (token === request) status.textContent = data ? t('没读到新的，下面还是之前的数字。') : t('没读到用量，稍后再试。') }
@@ -248,7 +248,7 @@ export function usagePage({ $, el, api, NAME, PROVIDERS, shown = () => PROVIDERS
     else timer = setTimeout(update, 30000 - (Date.now() - last));
   }
   function leave() {
-    root.hidden = true; clearTimeout(timer); ++request; ++quotaRequest;
+    tip.remove(); root.hidden = true; clearTimeout(timer); ++request; ++quotaRequest;
   }
   function membersChanged() {
     last = 0;

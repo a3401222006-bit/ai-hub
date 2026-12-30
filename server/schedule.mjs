@@ -468,6 +468,7 @@ export class Schedules{
       // 结果没存进库（比如磁盘满了）也不能带倒整个后台
       job.promise=this.execute(job).catch(e=>console.error('定时任务的结果没存成',e?.message)).then(()=>{
         this.current=null
+        this.chat.emit('schedules',{id:job.scheduleId,paused:!!job.autoPaused})
         this.drain()
       }).catch(e=>console.error('定时任务没接上',e?.message))
       return
@@ -570,7 +571,7 @@ export class Schedules{
         }
       }
     })
-    this.chat.emit('schedules',{id:job.scheduleId,paused:autoPaused})
+    job.autoPaused=autoPaused
     if(autoPaused)this.chat.emit('run',{threadId:'schedule:'+job.scheduleId,ended:job.runId})
   }
   drop(which,status,note){

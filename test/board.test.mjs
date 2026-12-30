@@ -12,7 +12,7 @@ import { makeEnv, writeFile, writeLines, claudePath, antigravityPath, startApp, 
 const fakeCliPath = fileURLToPath(new URL('./fake-cli.mjs', import.meta.url))
 const H = { 'x-ai-hub': '1' }
 
-async function showBoard(t, api, notify) {
+async function showBoard(t, api, notify, reconcile = () => {}) {
   const old = globalThis.document
   globalThis.document = { addEventListener() {} }
   t.after(() => { globalThis.document = old })
@@ -23,14 +23,36 @@ async function showBoard(t, api, notify) {
     if (cls === 'b-seen-all') button = node
     return node
   }
-  const page = boardPage({ $: el, el, shown: () => [], PROVIDERS: [], settings: {},
-    recent: () => null, enabled: () => [], enter() {}, storeLocal() {}, reconcile() {},
+  const page = boardPage({ $: el, el, shown: () => [], NAME: {}, PROVIDERS: [], settings: {},
+    recent: () => null, enabled: () => [], enter() {}, storeLocal() {}, reconcile,
     api, notify, reloadInbox() {} })
   t.after(() => page.leave())
   page.show()
   await new Promise(resolve => setImmediate(resolve))
   return { page, button }
 }
+
+test('同一会话换了任务，停止要重新确认', async t => {
+  let since = 1, stops = 0, button
+  const { page } = await showBoard(t, async url => {
+    if (url === '/api/board') return { waiting: [], running: [{ threadId: 'a', title: '任务', mine: true, since }], failed: [], done: [] }
+    if (url.endsWith('/stop')) stops++
+    return { repos: [] }
+  }, assert.fail, (_, entries, cache) => {
+    for (const entry of entries) {
+      if (entry.key !== 'run:a') continue
+      if (!cache.has(entry.key)) cache.set(entry.key, entry.make())
+      else entry.update(cache.get(entry.key))
+      button = cache.get(entry.key).stopBtn
+    }
+  })
+  await button.onclick()
+  since++
+  page.show()
+  await new Promise(resolve => setImmediate(resolve))
+  await button.onclick()
+  assert.equal(stops, 0)
+})
 
 test('线路图读取中收到变更，读完后再取一次', async t => {
   let finish, reads = 0
@@ -411,6 +433,11 @@ test('提问算等你、回答后消失（区分总管发和别的应用发）',
   const b2 = board(db, null, now)
   assert.equal(b2.waiting.length, 0)
   assert.equal(b2.running.length, 0)
+  assert.equal(board(db, fakeChat, now).waiting.length, 0)
+})
+
+test('摘要去掉地址里带括号的 Markdown 链接标记', () => {
+  assert.equal(summary('已更新 [文档](https://example.com/a(b)) 的说明。'), '已更新 文档 的说明。')
 })
 
 test('summary 取句规则、刚交卷带改动文件数、标为看过不误伤后到的', async t => {

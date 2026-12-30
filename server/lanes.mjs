@@ -133,16 +133,18 @@ export function createLanes({db,worktrees,now=Date.now,ttl=15000,days=7,git=read
       const p=key(cwd),items=roots.find(w=>inside(w.dir,p))?.items
       if(items&&!items.has(s.threadId))items.set(s.threadId,{...s,running:!!running})
     }
-    function attach(b){
+    function attach(b,limit=8){
       const items=b.path&&roots.find(w=>w.dir===key(b.path))?.items
-      return {...b,sessionCount:items?.size??0,sessions:items?[...items.values()].slice(0,8):[]}
+      return {...b,sessionCount:items?.size??0,sessions:items?[...items.values()].slice(0,limit):[]}
     }
     last=new Map(cache.map(r=>[r.id,r]))
     const repos=cache.map(({cwd,dir,trees,rest,main,...info})=>{
       const lanes=[],merged=[]
-      for(const b of rest.map(attach)){
+      for(const branch of rest){
+        const b=attach(branch,Infinity)
         // 刚合完、主线还没往前走的仍算在用；落后了又没新东西的就是旧分支
         const using=b.behind?b.sessions.some(s=>s.running):b.sessionCount
+        b.sessions=b.sessions.slice(0,8)
         if(!b.ahead&&b.dirty===0&&!using)merged.push({branch:b.branch,path:b.path,head:b.head,at:b.at,behind:b.behind,
           pick:!b.path&&b.behind>0&&!/^(?:(?:main|master|dev|develop|development|next|staging|stage|test|release|prod|production)$|release\/)/i.test(b.branch)})
         else lanes.push(b)

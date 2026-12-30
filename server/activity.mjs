@@ -97,8 +97,7 @@ function askQuestion(toolInput,liveDetail){
 
 function stripMd(s){
   return s
-    .replace(/!\[([^\]]*)\]\([^)]*\)/g,'$1')
-    .replace(/\[([^\]]*)\]\([^)]*\)/g,'$1')
+    .replace(/!?\[([^\]]*)\]\((?:[^()]|\([^()]*\))*\)/g,'$1')
     .replace(/^ {0,3}(?:#{1,6}\s+|>\s*|[-*+]\s+|\d+\.\s+)/gm,'')
     .replace(/(^|[^\w])_+([^_\n]+?)_+(?=[^\w]|$)/g,'$1$2')
     .replace(/[*`~]/g,'')
@@ -136,7 +135,7 @@ function liveActivity(run){
     const sep=raw.indexOf('：')
     const name=(sep>=0?raw.slice(0,sep):raw).trim()
     const detail=sep>=0?raw.slice(sep+1).trim():''
-    if(ASK_USER.has(name))return {activity:'想着',note:'',ask:{detail},askTo:null}
+    if(ASK_USER.has(name))return {activity:'想着',note:'',ask:{name,detail},askTo:null}
     const act=activityOfTool(name)
     return {activity:act,note:shortNote(act,detail),ask:null,askTo:ASK[name]||null}
   }
@@ -169,6 +168,7 @@ export function activity(db,chat,now=Date.now()){
   const threadMeta=P(`SELECT t.id,t.title,t.project,v.provider,v.origin,v.native_id nativeId,v.parent_native_id parentNativeId
     FROM threads t LEFT JOIN natives v ON v.id=t.current_ref WHERE ${kept} AND t.id=?`)
   const latestItem=P('SELECT kind,author,tool_name toolName,tool_status toolStatus,tool_input toolInput,created_at at FROM items WHERE thread_id=? ORDER BY ord DESC LIMIT 1')
+  const latestAsk=P("SELECT tool_status status FROM items WHERE thread_id=? AND kind='tool' AND tool_name=? AND created_at>=? ORDER BY ord DESC LIMIT 1")
   const firstUser=P("SELECT text FROM items WHERE thread_id=? AND kind='message' AND author='user' ORDER BY ord LIMIT 1")
 
   const compareThreads=new Set(),comparesOut=[]
@@ -217,7 +217,9 @@ export function activity(db,chat,now=Date.now()){
     const la=liveActivity(run)
     const dbLast=latestItem.get(run.threadId)
     const dbAsk=dbLast&&dbLast.kind==='tool'&&ASK_USER.has(dbLast.toolName)&&dbLast.toolStatus==='running'&&dbLast.at>=run.startedAt-2000
-    if(run.approval||la.ask||dbAsk){
+    // 回答已入库时，实时记录可能还停在提问上
+    const answered=la.ask&&['done','error'].includes(latestAsk.get(run.threadId,la.ask.name,run.startedAt)?.status)
+    if(run.approval||(la.ask&&!answered)||dbAsk){
       asking.push({
         threadId:run.threadId,title,provider:run.o.provider,kind:'ask',
         text:run.approval?.title??askQuestion(dbAsk?dbLast.toolInput:null,la.ask?.detail),

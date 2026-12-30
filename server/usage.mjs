@@ -163,8 +163,9 @@ export function summarize(db,days,who,now=Date.now(),year){
     let project=projects.get(folder)
     for(const [key,at,model,input,cache,out] of rows.iterate(n.id,since,end)){
       // 先定归属再筛来源，否则分叉里的旧消息会跑到另一边去。
-      if(seen.has(key))continue
-      seen.add(key)
+      const response=p+'/'+key
+      if(seen.has(response))continue
+      seen.add(response)
       if(!include)continue
       if(at<start){if(at<until)add(prev,input,cache,out);continue}
       const day=result[starts.findLastIndex(s=>s<=at)]

@@ -14,7 +14,9 @@ export function agentPanel({ api, el, agents, recheck }) {
   const list = el('div', 'preference agent-list'), notice = el('div', 'agent-note'), cards = el('div');
   notice.setAttribute('role', 'status');
   cards.setAttribute('aria-live', 'polite');
-  list.append(notice, cards);
+  const reading = el('div', 'agent-note');
+  reading.setAttribute('role', 'status');
+  list.append(notice, reading, cards);
   agents.append(list);
   let version = 0, loaded = false;
   const pending = new Set(), rows = new Map();
@@ -174,16 +176,16 @@ export function agentPanel({ api, el, agents, recheck }) {
   }
   async function refresh() {
     const token = ++version;
-    if (!loaded) notice.textContent = t('正在读取…');
+    if (!loaded) reading.textContent = t('正在读取…');
     try {
       const result = await api('/api/agents');
       if (token !== version) return;
       draw(result);
       loaded = true;
-      notice.textContent = '';
+      reading.textContent = '';
     } catch {
       if (token !== version) return;
-      notice.replaceChildren(t('没读到名单。'), button(t('重试'), refresh));
+      reading.replaceChildren(t('没读到名单。'), button(t('重试'), refresh));
     }
   }
   return { refresh };

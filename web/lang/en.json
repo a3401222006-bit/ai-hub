@@ -2418,5 +2418,8 @@
  "问题已经显示给用户，先停在这里，等用户下一句回答。": "The question has been shown to the user. Stop here and wait for the user's next reply.",
  "，请先登录再试": ", please sign in first and try again",
  "，请先运行 {0}": ", please run {0} first",
- "，这个模型可能看不了图": ", this model may not support images"
+ "，这个模型可能看不了图": ", this model may not support images",
+ "截图问 AI": "Snap & Ask AI",
+ "截图失败或超过 10 MB。": "Screenshot failed or exceeds 10 MB.",
+ "请选择时间。": "Please select a time."
 }

@@ -12,6 +12,9 @@ test('一段过程说成人话，同一个文件只算一次', () => {
   assert.equal(summary([t('Bash', { command: 'x' }, { toolStatus: 'failed' })]).bad, 1);
   assert.equal(summary([t('没见过的')]).text, '没见过的');
 });
+test('先读两个文件再改第一个，摘要写出另一个读过的文件', () => {
+  assert.equal(summary([t('Read', { path: 'a.js' }), t('Read', { path: 'b.js' }), t('Edit', { path: 'a.js' })]).text, '改了 a.js，读了 b.js');
+});
 test('每一步写清对着什么，截断的记录也认得', () => {
   assert.equal(noteOf(t('CommandExecution', ['pwsh.exe', '-Command', 'git status'])), 'git status');
   assert.equal(noteOf({ toolName: 'Write', toolInput: '{"file_path":"C:\\\\a\\\\b.md","content":"没写完' }), 'b.md');

@@ -110,6 +110,8 @@ export function hostsUi({ api, el, $ }) {
         if (name.value.trim()) data.name = name.value.trim();
         await post('', '', data);
         form.reset();
+        kind.value = 'hub';
+        kind.onchange();
         const h = hosts.find(h => !old.has(h.id));
         if (h) await post(h.id, 'connect');
       } catch (e) { note.textContent = e.data?.message || t('没加上，请再试一次。') } finally { add.disabled = false }
@@ -167,9 +169,15 @@ export function hostsUi({ api, el, $ }) {
     if (!live) wait.replaceChildren(el('h2', '', h.name), el('p', 'host-state', said[h.state]), detail(h).box);
   }
   function update(v) { if (!available) visibility?.(available = true); hosts = v?.hosts || []; draw() }
-  const refresh = () => api('/api/hosts').then(update).catch(e => {
-    if (e.status === 403) { available = false; visibility?.(false); hosts = []; draw() }
-  });
+  async function refresh() {
+    const before = hosts;
+    try {
+      const v = await api('/api/hosts');
+      if (hosts === before) update(v); // 请求期间可能已收到新名单
+    } catch (e) {
+      if (e.status === 403) { available = false; visibility?.(false); hosts = []; draw() }
+    }
+  }
   function poke() {
     for (const h of hosts) if (h.kind === 'hub') api('/api/hosts/' + h.id + '/poke', {}, 'POST').catch(() => {});
   }

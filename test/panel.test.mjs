@@ -20,6 +20,32 @@ test('首次按行号打开 Markdown，点一次就能切回预览', () => {
   assert.equal(rendered,true)
 })
 
+test('文件正在显示且没有编辑时自动换成磁盘新版', () => {
+  const src = fs.readFileSync(new URL('../web/panel.js', import.meta.url),'utf8')
+  const d = {path:'a.txt',box:{hidden:false},data:{hash:'旧'}}
+  let shown
+  const ctx = {encode:encodeURIComponent,document:{activeElement:{}},
+    request:(s,path,box,done)=>done({hash:'新'}),conflict:()=>{},
+    drawFile:(s,doc)=>{ shown = doc.data.hash }}
+  vm.runInNewContext(src.slice(src.indexOf('  function checkFile('),src.indexOf('  function conflict(')),ctx)
+  ctx.checkFile({docs:new Map([[d.path,d]])},d)
+  assert.equal(shown,'新')
+})
+
+test('保存途中继续输入，旧请求成功时不能提示已保存', async () => {
+  const src = fs.readFileSync(new URL('../web/panel.js', import.meta.url),'utf8')
+  const d = {path:'a.txt',box:{querySelector:()=>null},data:{hash:'旧'},dirty:true,
+    editor:{value:'第一版'},save:{},note:{}}
+  const current = {docs:new Map([[d.path,d]])}
+  const ctx = {current,opened:true,api:async()=>({hash:'新'}),titles:()=>{},trr:t=>t}
+  vm.runInNewContext(src.slice(src.indexOf('  async function save('),src.indexOf('  function drawFile(')),ctx)
+  const saving = ctx.save(current,d)
+  d.editor.value = '第二版'
+  await saving
+  assert.equal(d.dirty,true)
+  assert.notEqual(d.note.textContent,'已保存')
+})
+
 test('着色只分文字，保留原字符和空白', () => {
   for (const ext of 'js ts json css html py c cpp java go rs sh ps1 sql yaml toml m'.split(' ')) {
     for (const line of ['  if (a < 10) return "<script>&\\""; // 注释', '中文 😀\t<svg onload="x">', '', 'x = 2 # 注']) {
@@ -136,4 +162,11 @@ test('交接失败、超时、旧确认都不能让原窗口放手', () => {
   assert.equal(acceptedTransfer(event,origin,crypto.randomUUID()),false)
   assert.equal(acceptedTransfer({...event,origin:'null'},origin,token),false)
   assert.equal(acceptedTransfer({origin,data:{type:'cancel',token}},origin,token),false)
+})
+
+import { validShot } from '../web/panel.js'
+test('shot attachment limits', () => {
+  const png = size => new Blob([new Uint8Array(size)], {type:'image/png'})
+  assert.ok(validShot(png(10485760)))
+  for (const value of [png(0), png(10485761), new Blob(['x']), {type:'image/png',size:1}]) assert.equal(validShot(value),false)
 })

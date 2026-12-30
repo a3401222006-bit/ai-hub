@@ -1,6 +1,7 @@
 // 跑在远程机器上：把总管后台拉起来、停掉。由本机的 remote.mjs 经 SSH 调用，最后一行输出 JSON。
 import fs from 'node:fs'
 import http from 'node:http'
+import {once} from 'node:events'
 import os from 'node:os'
 import path from 'node:path'
 import {spawn,execFile} from 'node:child_process'
@@ -92,8 +93,10 @@ export async function start({base,app,parent,socket=path.join(base,'run','hub.so
   if(plain)env.AI_HUB_PLAIN='1'
   if(!ok){
     const out=fs.openSync(log,'w',0o600)
-    try{launch(args[0],args.slice(1),{cwd:base,env,detached:true,windowsHide:true,stdio:['ignore',out,out]}).on('error',()=>{}).unref()}finally{fs.closeSync(out)}
-    ok=await up(15000)
+    let child
+    try{child=launch(args[0],args.slice(1),{cwd:base,env,detached:true,windowsHide:true,stdio:['ignore',out,out]})}finally{fs.closeSync(out)}
+    child.unref()
+    if(await once(child,'spawn').then(()=>true,()=>false))ok=await up(15000)
   }
   if(!ok){
     let tail=''

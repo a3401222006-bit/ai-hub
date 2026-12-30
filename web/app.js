@@ -3114,7 +3114,12 @@ const schedules = schedulesFeature({ shown, $, el, api, NAME, PROVIDERS, enter: 
   open, notify, storeLocal, readLocal, currentProject, getOptions: () => S.options, loadOptions });
 const memory = memoryPage({ $, el, api, NAME, markdown, enter: () => enterFlows('memory', null),
   notify, storeLocal, openSettings: () => openSettingsPage() });
-const panel = sidePanel({ $, el, api, NAME, markdown, undoRun, readLocal, storeLocal,
+function attachShot(blob) {
+  const file = new File([blob], 'shot.png', { type: 'image/png' });
+  attach({ clipboardData: { files: [file] }, preventDefault() {} });
+  $('input').focus();
+}
+const panel = sidePanel({ attachShot, $, el, api, NAME, markdown, undoRun, readLocal, storeLocal,
   jump: async (id, ord) => {
     ord = Number(ord);
     if (!S.items.some(i => i.ord === ord)) await open(id, ord);
@@ -4385,8 +4390,9 @@ $('terminal-admin').onclick = () => openTerminal(true);
 if (desktop.embedded) {
   let asked = 0;
   const list = later(async () => {
-    const n = ++asked, { dirs } = await api('/api/dirs?path=' + encodeURIComponent($('cwd').value.trim())).catch(() => ({ dirs: [] }));
-    if (n === asked && dirs.length) $('folders').replaceChildren(...dirs.map(d => { const o = el('option'); o.value = d; return o }));
+    const n = ++asked, path = $('cwd').value.trim();
+    const { dirs } = await api('/api/dirs?path=' + encodeURIComponent(path)).catch(() => ({ dirs: [] }));
+    if (n === asked && path === $('cwd').value.trim() && dirs.length) $('folders').replaceChildren(...dirs.map(d => { const o = el('option'); o.value = d; return o }));
   }, 150);
   $('cwd').placeholder = tr('输入路径，会列出子文件夹');
   $('cwd').addEventListener('input', list); $('cwd').addEventListener('focus', list);

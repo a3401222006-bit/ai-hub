@@ -90,7 +90,7 @@ export function memoryPage({ $, el, api, NAME, markdown, enter, notify, storeLoc
   const root = $('memory');
   let opened = false, listReq = 0, fileReq = 0, histReq = 0, searchReq = 0;
   let files = [], projects = [], searchResults = null, searchTimer = null;
-  let activeId = null, doc = null, dirty = false, saving = false;
+  let activeId = null, doc = null, dirty = false, saving = false, deletingReq = null;
   let viewMode = 'edit'; // 'edit' | 'preview'
   let conflict = null, showDisk = false;
   let histOpen = false, histItems = [], histSelected = null;
@@ -592,7 +592,7 @@ export function memoryPage({ $, el, api, NAME, markdown, enter, notify, storeLoc
 
     editorEl = el('textarea', 'm-editor');
     editorEl.value = doc._draft ?? (doc.text ?? '');
-    editorEl.readOnly = !!doc.readOnly || doc.text == null;
+    editorEl.readOnly = deletingReq === fileReq || !!doc.readOnly || doc.text == null;
     editorEl.spellcheck = false;
     editorEl.setAttribute('aria-label', tr('{0} 正文', doc.name));
     editorEl.oninput = () => {
@@ -716,7 +716,8 @@ export function memoryPage({ $, el, api, NAME, markdown, enter, notify, storeLoc
   }
 
   /* ---- 数据交互 ---- */
-  async function loadList(selectId = null) {
+  async function loadList(selectId = null, opening = false) {
+    const selection = fileReq;
     const token = ++listReq;
     try {
       const data = await api('/api/memory');
@@ -724,6 +725,7 @@ export function memoryPage({ $, el, api, NAME, markdown, enter, notify, storeLoc
       files = data.files || [];
       projects = data.projects || [];
       drawList();
+      if (opening && (dirty || selection !== fileReq)) return;
       if (selectId && files.some(f => f.id === selectId)) {
         await selectFile(selectId, 0, true);
       } else if (activeId && !files.some(f => f.id === activeId) && !dirty) {
@@ -873,6 +875,8 @@ export function memoryPage({ $, el, api, NAME, markdown, enter, notify, storeLoc
     if (!doc || doc.group !== 'memory' || saving) return;
     if (!confirm(tr('确定删掉记忆「{0}」？删前会自动留一份备份，8 秒内可以撤销。', doc.title || doc.name))) return;
     const deletedId = doc.id, deletedHash = doc.hash, token = fileReq;
+    deletingReq = token;
+    editorEl.readOnly = true;
     saving = true;
     updateDirtyUI();
     try {
@@ -907,6 +911,8 @@ export function memoryPage({ $, el, api, NAME, markdown, enter, notify, storeLoc
         notify(e.message || tr('没删成。'));
       }
     } finally {
+      deletingReq = null;
+      if (token === fileReq && doc) editorEl.readOnly = !!doc.readOnly || doc.text == null;
       saving = false;
       updateDirtyUI();
     }
@@ -990,7 +996,7 @@ export function memoryPage({ $, el, api, NAME, markdown, enter, notify, storeLoc
     root.classList.remove('m-reading');
     document.title = tr('记忆和规则 · AI 总管');
     heading.focus({ preventScroll: true });
-    loadList(activeId);
+    loadList(activeId, true);
   }
 
   function leave() {

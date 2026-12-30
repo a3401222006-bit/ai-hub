@@ -222,12 +222,12 @@ export function relativeTime(at, now = Date.now()) {
   return t('{0}月{1}日 {2}', (d.getFullYear() === today.getFullYear() ? '' : t('{0}年', d.getFullYear())) + (d.getMonth() + 1), d.getDate(), clock);
 }
 export function speechText(text) {
-  return text.replace(/^ *(\x60{3,}|~{3,})[^\n]*\n[\s\S]*?(?:^ *\1[ \t]*$|(?![\s\S]))/gm, '')
+  return text.replace(/^ *(?=([\x60~]))(\x60{3,}|~{3,})[^\n]*\n[\s\S]*?(?:^ *\2\1*[ \t]*$|(?![\s\S]))/gm, '')
     .replace(/!?\[([^\]]*)\]\([^)]*\)/g, '$1').replace(/(?:https?|file):\/\/[^\s，。]+/g, '')
     .replace(/^ *[-+>] +|[*#_\x60~|]/gm, '').trim();
 }
 export function quoteText(text, selected = '') {
-  return (selected.trim() || Array.from(text).slice(0, 200).join('')).replace(/^/gm, '> ') + '\n\n';
+  return (selected.trim() || Array.from(text).slice(0, 200).join('')).replace(/\r\n/g, '\n').replace(/^/gm, '> ') + '\n\n';
 }
 // 这句话落在哪一轮的起止时间里。启动命令行、自动选模型要好几秒，不能只比开始时间；插话算同一轮，只认第一句。
 export function undoMatch(item, users, runs, from = 0) {

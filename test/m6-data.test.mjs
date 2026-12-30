@@ -34,6 +34,28 @@ test('v5 回填当前会话和历史轮次',t=>{
   assert.equal(db.prepare('SELECT provider FROM runs').get().provider,'claude')
 })
 const user=(uuid,timestamp,content)=>({uuid,timestamp,type:'user',cwd:'C:/one',message:{content}})
+test('坏行的 cwd 不挡住同批正常消息',t=>{
+  const {db,P,sourceHome}=setup(t)
+  writeLines(claudePath(sourceHome,'one','a.jsonl'),[
+    user('a',10,'正常消息'),{type:'user',cwd:{},message:null}
+  ])
+  scan(db,sourceHome)
+  assert.equal(P('SELECT text FROM items').get()?.text,'正常消息')
+})
+test('多来源追加时，无时间的消息跟着本来源上一条',t=>{
+  const {db,P,sourceHome}=setup(t)
+  const file=claudePath(sourceHome,'one','a.jsonl')
+  writeLines(file,[user('a',10,'甲')])
+  scan(db,sourceHome)
+  P("INSERT INTO natives(id,thread_id,provider,origin,native_id,machine,adapter_version) SELECT 'b',id,'codex','app','b',machine,0 FROM threads").run()
+  writeLines(codexPath(sourceHome,'b.jsonl'),[
+    {timestamp:20,type:'event_msg',payload:{type:'item_completed',item:{type:'UserMessage',text:'乙'}}}
+  ])
+  scan(db,sourceHome)
+  fs.appendFileSync(file,[user('c',null,'补充'),user('d',30,'丙')].map(o=>JSON.stringify(o)+'\n').join(''))
+  scan(db,sourceHome)
+  assert.deepEqual(P('SELECT text FROM items ORDER BY ord').all().map(r=>r.text),['甲','补充','乙','丙'])
+})
 test('多家逆序导入、重导、派活和列表',async t=>{
   const {db,P,sourceHome,home}=setup(t)
   const file=claudePath(sourceHome,'one','a.jsonl')
@@ -79,6 +101,22 @@ test('多家逆序导入、重导、派活和列表',async t=>{
     assert.equal(threads[0].provider,'codex')
     assert.equal((await app.req({path:'/api/search?q='+encodeURIComponent('原目标')})).json().results.length,1)
   }finally{await app.close()}
+})
+test('交接卡保留正文里的结束标签和后文',t=>{
+  const {db}=setup(t)
+  seed(db)
+  db.exec(`UPDATE threads SET current_ref='a';
+    UPDATE runs SET provider='claude',text='解释 </USER_REQUEST> 后面的内容'`)
+  assert.match(card(db,'t',{to:'codex'}),/解释 <\/USER_REQUEST> 后面的内容/)
+  assert.equal(strip('<USER_REQUEST>解释 </USER_REQUEST> 后面的内容</USER_REQUEST>'),'解释 </USER_REQUEST> 后面的内容')
+})
+test('增量卡只有新失败的命令也要带上',t=>{
+  const {db}=setup(t)
+  seed(db)
+  db.exec(`UPDATE threads SET current_ref='a';
+    INSERT INTO items(id,thread_id,native_ref,kind,author,tool_name,tool_status,tool_input,created_at,ord)
+    VALUES('f','t','a','tool','claude','Bash','error','npm test',30,1)`)
+  assert.match(card(db,'t',{to:'codex',since:20}),/npm test/)
 })
 test('整卡、增量、分支、补录和标记',t=>{
   const {db,P}=setup(t)

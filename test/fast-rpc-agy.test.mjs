@@ -1,5 +1,20 @@
 import { test, assert, agy, alive, until, ctx, ask, finish, cmdOf } from './fast-rpc-helper.mjs'
 
+test('agy：只读接桌面会话时，预热和直接启动都用桌面数据目录',async()=>{
+  const c=ctx()
+  const a=await ask('agy',c,{desktop:true});await finish(a)
+  await agy.close()
+  const o={desktop:true,readOnly:true,nativeId:a.id}
+  await agy.warm({...o,cmd:cmdOf('agy',c),cwd:c.cwd})
+  await finish(await ask('agy',c,o))
+  await agy.close()
+  await finish(await ask('agy',c,o))
+  await agy.close()
+  assert.deepEqual(c.events().filter(e=>e.ev==='start').slice(1).map(e=>e.args),[
+    ['acp','--app-data-dir','antigravity'],['acp','--app-data-dir','antigravity']
+  ])
+})
+
 test('agy：换会话在同一进程里 load / new，重放的历史不显示',async()=>{
   const c=ctx()
   const a=await ask('agy',c,{text:'a1'});await finish(a)

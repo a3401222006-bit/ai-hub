@@ -123,6 +123,7 @@ test('隔离地址：各种编码都读对，注释里写的编码不算',{timeo
   const utf16=Buffer.from('<!doctype html><p>中文</p>','utf16le')
   const gbk=(head='')=>Buffer.concat([Buffer.from('<!doctype html>'+head+'<p>'),Buffer.from('d6d0cec4','hex'),Buffer.from('</p>')])
   const files={
+    '自定义属性.html':'<!doctype html><meta data-charset="gbk"><meta charset="utf-8"><p>中文</p>',
     '注释.html':'<!doctype html><!-- 旧版 charset=gbk --><meta charset="utf-8"><p>中文</p>','没写.html':'<!doctype html><p>中文</p>',
     'le.html':utf16,'be.html':Buffer.from(utf16).swap16(),'lebom.html':Buffer.concat([Buffer.from([255,254]),utf16]),
     'gbk.html':gbk(),'gbk2.html':gbk('<meta http-equiv="Content-Type" content="text/html; charset=gb2312">')

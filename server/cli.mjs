@@ -40,7 +40,7 @@ const usual=()=>win?[path.join(os.homedir(),'.local','bin'),...process.env.LOCAL
 export function onPath(...names){
   for(const dir of [...(process.env.PATH??'').split(path.delimiter),...usual()])if(path.isAbsolute(dir))for(const n of names){
     const f=path.join(dir,n)
-    if(fs.existsSync(f))return f
+    try{if(fs.statSync(f).isFile())return f}catch{}
   }
 }
 const sub=(dir,re=/./)=>{try{return fs.readdirSync(dir).filter(n=>re.test(n)).map(n=>path.join(dir,n))}catch{return[]}}
@@ -84,7 +84,7 @@ export async function launch(cmd,args,cwd,env){
   const p=spawn(cmd[0],[...cmd.slice(1),...args],{cwd,env:{...await childEnv(),...env},windowsHide:true,detached:!win,stdio:['pipe','pipe','pipe']})
   register(p,cmd.home??process.env.AI_HUB_HOME,cmd[0])
   let tail=''
-  p.stderr.on('data',d=>{tail=(tail+d).slice(-2000)})
+  p.stderr.setEncoding('utf8').on('data',d=>{tail=(tail+d).slice(-2000)})
   p.stdin.on('error',()=>{})
   const lines=[]
   let at=Date.now() // 最后一次有输出的时间：太久没动静要提醒用户

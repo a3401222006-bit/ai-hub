@@ -2426,5 +2426,8 @@
  "问题已经显示给用户，先停在这里，等用户下一句回答。": "La question a été affichée à l'utilisateur ; pause en attendant sa prochaine réponse.",
  "，请先登录再试": ", veuillez d'abord vous connecter puis réessayer",
  "，请先运行 {0}": ", veuillez d'abord exécuter {0}",
- "，这个模型可能看不了图": ", ce modèle ne prend peut-être pas en charge les images"
+ "，这个模型可能看不了图": ", ce modèle ne prend peut-être pas en charge les images",
+ "截图问 AI": "Capture vers IA",
+ "截图失败或超过 10 MB。": "Échec de la capture ou taille supérieure à 10 Mo.",
+ "请选择时间。": "Veuillez choisir une heure."
 }

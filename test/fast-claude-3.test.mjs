@@ -14,6 +14,17 @@ test('复用的进程收到话就死、没出声：换新进程重发，不报�
   assert.deepEqual(b.blocks,['echo:DIEONCE'])
   assert.equal(starts().length,2)
 })
+test('重发沿用已读的图片，临时文件消失也能答完',async()=>{
+  const a=await turn({text:'一'});await a.handle.done
+  const pic=path.join(root,'pic.png')
+  fs.rmSync(path.join(root,'died'),{force:true})
+  fs.writeFileSync(pic,'abc')
+  let count=0
+  const b=await turn({text:'DIEONCE',nativeId:a.id,images:[{path:pic,type:'image/png'}],
+    repair:async()=>'补回',onProc(){if(++count===2)fs.unlinkSync(pic)}})
+  assert.equal((await b.handle.done).status,'done')
+  assert.equal(b.blocks[0],'echo:补回DIEONCE')
+})
 test('重开后又死：只重来一次就报错，不会一直重启',async()=>{
   const a=await turn({text:'一'});await a.handle.done
   const b=await turn({text:'DIEALWAYS',nativeId:a.id})

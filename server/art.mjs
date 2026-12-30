@@ -26,7 +26,7 @@ function shape(d,inside){
     i+=need[op]
     if(op==='E'){
       if(out.length||i<tokens.length)throw Error('椭圆 E 要单独写一行')
-      if(!(n[2]>0&&n[3]>0))throw Error('椭圆的半径要大于 0')
+      if(!(shorten(n[2])>0&&shorten(n[3])>0))throw Error('椭圆的半径要大于 0')
       for(const [x,y] of [[n[0]-n[2],n[1]],[n[0]+n[2],n[1]],[n[0],n[1]-n[3]],[n[0],n[1]+n[3]]])inside(x,y)
     }else{
       if(!out.length&&op!=='M')throw Error('路径要从 M 开始')

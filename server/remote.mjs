@@ -428,8 +428,9 @@ export class Remotes{
           const bytes=app.archive()
           await this.command(h,signal,bytes,Math.max(1,end-Date.now()),[],unpack(app.version))
           signal.throwIfAborted()
+          const installed=h.installed
           h.installed=true
-          this.save()
+          try{this.save()}catch(e){h.installed=installed;throw e}
         }
         this.change(h,'starting')
         const extra=await this.agent(h,signal,app.version,false)

@@ -83,7 +83,7 @@ async function queued(e,t,{want:threadId,nativePath,text,images,live,queueMs=900
   const queuedSubmissionId=result.queuedSubmission?.id,until=Date.now()+queueMs
   if(!queuedSubmissionId)throw blocked()
   const decoder=new StringDecoder(),buf=Buffer.alloc(65536),abort=new AbortController()
-  let tail='',turn,stopping=false,taken=false,answered=false
+  let tail='',turn,stopping=false,taken=false,lastMessage=''
   live.tool('桌面版在答','这个会话在 ChatGPT 应用里开着，用的是它那边的模型和权限')
   const release=()=>{
     taken=true;t.end();e.p.end()
@@ -114,13 +114,14 @@ async function queued(e,t,{want:threadId,nativePath,text,images,live,queueMs=900
       if(!turn||p.turn_id!==turn)return
       if(p.type==='turn_aborted')return {status:'interrupted'}
       if(p.type==='task_complete'){
-        if(!answered&&p.last_agent_message)live.text(p.last_agent_message)
+        if(p.last_agent_message&&p.last_agent_message!==lastMessage)live.text(p.last_agent_message)
         return {status:'done'}
       }
     }
     if(!turn||row.type!=='response_item'||p.turn_id&&p.turn_id!==turn)return
     if(p.type==='message'&&p.role==='assistant'){
-      for(const b of p.content??[])if(b.type==='output_text'){live.text(b.text,p.id);answered=true}
+      lastMessage=''
+      for(const b of p.content??[])if(b.type==='output_text'){live.text(b.text,p.id);lastMessage+=b.text}
     }else if(['function_call','custom_tool_call'].includes(p.type))live.tool(p.name,String(p.arguments??p.input??'').slice(0,160))
   }
   async function follow(){

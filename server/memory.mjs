@@ -55,8 +55,7 @@ function closesFence(line,fence){
   const t=line.trim()
   return t.startsWith(fence)&&[...t].every(c=>c===fence[0])
 }
-export function extractImports(text){
-  const out=[]
+function* outsideFences(text){
   let fence=null
   for(const line of String(text||'').split(/\r\n?|\n/)){
     if(fence){
@@ -65,6 +64,12 @@ export function extractImports(text){
     }
     const fm=FENCE_RE.exec(line)
     if(fm){fence=fm[1];continue}
+    yield line
+  }
+}
+export function extractImports(text){
+  const out=[]
+  for(const line of outsideFences(text)){
     const clean=line.replace(/(`+)[^`]*?\1/g,' ')
     const re=/(?<![A-Za-z0-9_.\-/\\])@([^\s<>()[\]'"`,;，。；、）]+)/g
     let m
@@ -92,8 +97,10 @@ export function parseMeta(text){
     s=s.slice(fm[0].length)
   }
   if(!title){
-    const h=/^#{1,6}[ \t]+(\S.*?)\s*#*\s*$/m.exec(s)
-    if(h)title=h[1].trim()
+    for(const line of outsideFences(s)){
+      const h=/^#{1,6}[ \t]+(\S.*)/.exec(line)
+      if(h){title=h[1].trimEnd().replace(/[ \t]+#+$/,'');break}
+    }
   }
   return title?mask(title):null
 }

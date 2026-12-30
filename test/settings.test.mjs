@@ -4,6 +4,15 @@ import fs from 'node:fs'
 import path from 'node:path'
 import {makeEnv,startApp,openSse} from './helper.mjs'
 import {open} from '../server/db.mjs'
+import {Settings} from '../server/settings.mjs'
+
+test('手改设置存成带 BOM 的 UTF-8，重启后仍生效',t=>{
+  const env=makeEnv()
+  t.after(()=>env.cleanup())
+  fs.writeFileSync(path.join(env.home,'settings.json'),'\uFEFF{"snapshotDays":0}')
+  assert.equal(new Settings(env.home).values.snapshotDays,0)
+  assert.equal(fs.existsSync(path.join(env.home,'settings.bad.json')),false)
+})
 
 test('坏设置留底，改设置要全部合法，恢复默认后文件只留差异',async t=>{
   const env=makeEnv(),file=path.join(env.home,'settings.json')

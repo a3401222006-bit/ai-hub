@@ -2388,5 +2388,8 @@
  "问题已经显示给用户，先停在这里，等用户下一句回答。": "Die Frage wurde dem Benutzer angezeigt. Halte hier an und warte auf die nächste Antwort.",
  "，请先登录再试": ", bitte zuerst anmelden und erneut versuchen",
  "，请先运行 {0}": ", bitte zuerst {0} ausführen",
- "，这个模型可能看不了图": ", dieses Modell unterstützt möglicherweise keine Bilder"
+ "，这个模型可能看不了图": ", dieses Modell unterstützt möglicherweise keine Bilder",
+ "截图问 AI": "Screenshot an KI",
+ "截图失败或超过 10 MB。": "Screenshot fehlgeschlagen oder größer als 10 MB.",
+ "请选择时间。": "Bitte eine Zeit auswählen."
 }

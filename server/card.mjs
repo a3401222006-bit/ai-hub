@@ -12,7 +12,12 @@ const forwarded=/^\s*(?:<USER_REQUEST>\s*)?(?:【角色 · [^】]*】[\s\S]*?【
 const called=/^【群里 · [^\n]{1,40} 叫你】\n[\s\S]*\n【交代到此】/
 const line=s=>s.replace(/\s+/g,' ').trim()
 export function strip(text){
-  let s=(text??'').trim().replace(/^<USER_REQUEST>\s*|\s*<\/USER_REQUEST>[\s\S]*$/g,'').replace(/^\/plan\s+/,'').trim()
+  let s=(text??'').trim()
+  if(s.startsWith('<USER_REQUEST>')){
+    const end=s.lastIndexOf('</USER_REQUEST>')
+    s=s.slice('<USER_REQUEST>'.length,end<0?undefined:end).trim()
+  }
+  s=s.replace(/^\/plan\s+/,'').trim()
   while(true){
     const end=s.startsWith('【角色 · ')?'【角色说明到此】':s.startsWith('【交接卡 · ')?'【交接卡到此】':s.startsWith('【已定下的事 · ')?'【已定下的事到此】':s.startsWith('【已撤回 · ')?'【已撤回到此】':(s.startsWith('【定时任务】')||s.startsWith('【定时任务 · '))?'【定时任务到此】':null
     const i=end?s.indexOf(end):-1
@@ -127,12 +132,12 @@ export function card(db,threadId,{names=defaults,to,since=0,upto=null,branch=fal
     if(known){used.add(known);known.answer=strip(r.answer)||known.answer;continue} // 可能只导进了中间那段发言
     rounds.push({text,answer:strip(r.answer),provider:r.provider,at:r.started_at,review:feedback(text)})
   }
-  if(!rounds.length&&!files.size&&!repeat)return ''
   // 最近几轮里失败、后来也没再跑成的命令，免得接手的 AI 重走弯路
   const failed=P(`SELECT i.tool_name name,i.tool_input input,i.tool_output output FROM items i JOIN natives v ON v.id=i.native_ref
     WHERE i.thread_id=? AND i.kind='tool' AND i.tool_status IN ('error','failed') AND i.created_at>? AND (? IS NULL OR i.ord<=?) AND (?=0 OR v.provider!=?)
     AND NOT EXISTS(SELECT 1 FROM items x WHERE x.thread_id=i.thread_id AND x.kind='tool' AND x.ord>i.ord AND x.tool_input=i.tool_input AND x.tool_status IN ('done','completed') AND (? IS NULL OR x.ord<=?))
     ORDER BY i.ord DESC LIMIT 4`).all(threadId,since,upto,upto,since,to,upto,upto).reverse()
+  if(!rounds.length&&!files.size&&!failed.length&&!repeat)return ''
   const last=upto==null&&P('SELECT status FROM runs WHERE thread_id=? AND sent=1 ORDER BY started_at DESC,rowid DESC LIMIT 1').get(threadId)?.status
   rounds.sort((a,b)=>a.at-b.at)
   const title=line(safe(t.title||'未命名')).replaceAll('】','〕').replaceAll('》','〉').slice(0,100)

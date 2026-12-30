@@ -1,7 +1,7 @@
 import { t as trr, lang, sep } from './i18n.js';
 import { tokens, csv, references, locationOf, changedWords } from './code.js'
 import { widgetNode } from './widget.js'
-import { panelOnly, detachable, inApp, pages, on, ask as desktopAsk } from './desktop.js'
+import { panelOnly, screenshot, detachable, inApp, pages, on, ask as desktopAsk } from './desktop.js'
 
 export function pageAllowed(value, hub = globalThis.location?.origin) {
   let u
@@ -124,7 +124,11 @@ export function acceptedTransfer(event, origin, pending) {
   return !!pending && event.origin === origin && event.data?.type === 'accepted' && event.data.token === pending
 }
 
-export function sidePanel({ $, el, api, NAME, markdown, undoRun, readLocal, storeLocal, running, title, folder:mainFolder, quote, jump }) {
+export function validShot(blob) {
+  return blob instanceof Blob && blob.type === 'image/png' && blob.size > 0 && blob.size <= 10 * 1024 * 1024
+}
+
+export function sidePanel({ attachShot, $, el, api, NAME, markdown, undoRun, readLocal, storeLocal, running, title, folder:mainFolder, quote, jump }) {
   const root = $('panel'), toggle = $('panel-toggle'), shade = $('panel-shade'), main = $('main')
   const sessions = new Map()
   let tabId = 0
@@ -339,6 +343,7 @@ export function sidePanel({ $, el, api, NAME, markdown, undoRun, readLocal, stor
   }
   function follow(c) {
     if (!c || c.id !== null && !threadId(c.id)) return
+    latest = c
     document.title = c.name || trr('会话面板')
     if ((current?.id ?? null) !== c.id) session(c.id)
     if (!current) return
@@ -412,6 +417,7 @@ export function sidePanel({ $, el, api, NAME, markdown, undoRun, readLocal, stor
         if (m.action === 'product' && typeof m.p?.kind === 'string') openProduct(current,m.p)
         if (m.action === 'terminal') openTerminal(current)
       }
+      if (!panelOnly && remote && m.type === 'shot' && m.id === current?.id && m.generation === latest.generation && validShot(m.blob)) attachShot(m.blob)
       if (!panelOnly && remote && m.type === 'insert' && typeof m.text === 'string') insert(m.text)
       if (!panelOnly && remote && m.type === 'jump' && Number.isSafeInteger(Number(m.ord))) jump(m.id,Number(m.ord))
     }
@@ -468,10 +474,12 @@ export function sidePanel({ $, el, api, NAME, markdown, undoRun, readLocal, stor
       toggle.focus()
     }
   }
+  let generation = 0, shot
   function session(id) {
+    if (current?.id !== id) generation++
     if (pending && (active || panelOnly) && current?.id !== id) cancel()
     if (!panelOnly) {
-      latest = {id,cwd:folder(),name:title(),busy:running()}
+      latest = {id,generation,cwd:folder(),name:title(),busy:running()}
       if (remote && !staging) send('session',{context:latest})
     }
     if ((current?.id ?? null) === id) return
@@ -543,6 +551,42 @@ export function sidePanel({ $, el, api, NAME, markdown, undoRun, readLocal, stor
     toggle.classList.toggle('has-news',!!current.news)
     toggle.classList.toggle('has-draft',[...current.docs.values()].some(d => d.dirty))
   }
+  on('shot', m => {
+    if (!shot || shot.token !== m.token) return
+    const request = shot
+    shot = null
+    request.button.disabled = false
+    if (request.generation !== generation || request.s !== current) return
+    if (typeof m.png === 'string' && m.png.length <= 13981016 && m.png.startsWith('iVBORw0KGgo')) {
+      const bytes = Uint8Array.from(atob(m.png), c => c.charCodeAt(0))
+      m.blob = new Blob([bytes],{type:'image/png'})
+    }
+    if (!validShot(m.blob)) return alert(trr('截图失败或超过 10 MB。'))
+    if (panelOnly) send('shot',{id:current.id,generation:request.remoteGeneration,blob:m.blob})
+    else attachShot(m.blob)
+  })
+  function capture(s,target,b) {
+    if (shot || current !== s || !target?.getClientRects().length) return
+    const token = crypto.randomUUID()
+    const r = target.getBoundingClientRect()
+    let x = Math.max(0,r.left), y = Math.max(0,r.top)
+    let right = Math.min(innerWidth,r.right), bottom = Math.min(innerHeight,r.bottom)
+    for (let p = target.parentElement; p; p = p.parentElement) {
+      const a = p.getBoundingClientRect()
+      if (getComputedStyle(p).overflowX !== 'visible') {
+        x = Math.max(x,a.left+p.clientLeft)
+        right = Math.min(right,a.left+p.clientLeft+p.clientWidth)
+      }
+      if (getComputedStyle(p).overflowY !== 'visible') {
+        y = Math.max(y,a.top+p.clientTop)
+        bottom = Math.min(bottom,a.top+p.clientTop+p.clientHeight)
+      }
+    }
+    b.disabled = true
+    shot = {token,s,generation,button:b,remoteGeneration:latest?.generation}
+    const page = [...browsers.values()].find(p => p.frame === target)
+    desktopAsk('shot',{token,id:page?.id || '',x,y,w:right-x,h:bottom-y,dpr:devicePixelRatio})
+  }
   function register(s,key,kind,title,box,load) {
     const tab = button(title,() => show(key))
     tab.title = title
@@ -572,6 +616,18 @@ export function sidePanel({ $, el, api, NAME, markdown, undoRun, readLocal, stor
       if (selectedShell) selectedShell.focus()
       else tabs.querySelector('[aria-selected=true]')?.focus()
     },'close'))
+    if (kind === 'product' || kind === 'file') {
+      const b = button(trr('截图问 AI'), () => capture(s,target(),b))
+      const target = () => box.querySelector('.panel-page,iframe,.panel-canvas img')
+      const update = () => {
+        const tools = box.querySelector('.panel-row')
+        if (screenshot && target() && tools) {
+          if (b.parentNode !== tools) tools.append(b)
+        } else if (b.parentNode) b.remove()
+      }
+      new MutationObserver(update).observe(box,{childList:true,subtree:true})
+      window.addEventListener('panelcapability',update,{once:true})
+    }
     s.views.set(key,{kind,tab,bar,box,load})
     if (current === s) strip.append(bar)
     s.box.append(box)
@@ -1051,9 +1107,8 @@ export function sidePanel({ $, el, api, NAME, markdown, undoRun, readLocal, stor
         if (d.asked) { d.asked = null; d.note.textContent = ''; d.box.querySelector('.panel-latest')?.remove() }
         return
       }
-      const reload = d.failed
       d.failed = false
-      if (d.dirty || d.editor === document.activeElement || d.data && !reload && !d.box.hidden) {
+      if (d.dirty || d.editor) {
         d.latest = data
         conflict(s,d)
       } else {
@@ -1107,7 +1162,7 @@ export function sidePanel({ $, el, api, NAME, markdown, undoRun, readLocal, stor
       d.box.querySelector('.panel-latest')?.remove()
       d.dirty = d.editor.value !== text
       d.save.hidden = !d.dirty
-      d.note.textContent = trr('已保存')
+      d.note.textContent = d.dirty ? '' : trr('已保存')
       titles(s)
     } catch (e) {
       d.note.textContent = e.message

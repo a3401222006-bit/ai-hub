@@ -36,9 +36,13 @@ export function history(rows,limit){
   for(let i=rows.length-1;i>=0&&limit>0;i--){
     const r=rows[i]
     if(!['user','text'].includes(r.type)||!r.text)continue
-    const content=r.text.slice(-limit)
-    messages.push({role:r.type==='user'?'user':'assistant',content})
+    let content=r.text.slice(-limit)
     limit-=content.length
+    if(content.length<r.text.length&&/^[\uDC00-\uDFFF]/.test(content)){
+      content=content.slice(1) // 截断时跳过剩下的半个字符
+      if(!content)break
+    }
+    messages.push({role:r.type==='user'?'user':'assistant',content})
   }
   return messages.reverse()
 }

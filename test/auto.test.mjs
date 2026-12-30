@@ -24,6 +24,16 @@ function isolate(t){
   return env
 }
 
+test('分类前遮住 JSON 密码里转义引号后的内容',async t=>{
+  const env=isolate(t),db=open(env.home)
+  t.after(()=>{db.close();env.cleanup()})
+  let seen
+  const chat={db,classify:text=>{seen=text;return features},list:async()=>[{id:'opus'}],settings:{values:{lowQuota:70}}}
+  await auto(chat,{threadId:'t',provider:'claude',text:JSON.stringify({password:'abc"hiddenPart',note:'保留'})})
+  assert.match(seen,/保留/)
+  assert.doesNotMatch(seen,/hiddenPart/)
+})
+
 test('三家档位、低置信度和安全保底',async t=>{
   const c=opts=>tier('claude',{...features,...opts})
   assert.deepEqual([0.9,1,2,2.8,3.5].map(difficulty=>c({difficulty})).map(x=>[x.model,x.effort]),

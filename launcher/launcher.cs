@@ -144,7 +144,7 @@ class MenuLook : ToolStripProfessionalRenderer {
 class Shell : Form {
   const string RunKey = @"Software\Microsoft\Windows\CurrentVersion\Run", RunName = "AI Hub";
   readonly string url, home, root; readonly Backend back; readonly Prefs prefs;
-  readonly JavaScriptSerializer json = new JavaScriptSerializer();
+  readonly JavaScriptSerializer json = new JavaScriptSerializer { MaxJsonLength = 15000000 };
   readonly NotifyIcon tray = new NotifyIcon(); readonly ContextMenuStrip menu = new ContextMenuStrip();
   readonly System.Windows.Forms.Timer watch = new System.Windows.Forms.Timer();
   readonly Queue<DateTime> crashes = new Queue<DateTime>();
@@ -472,9 +472,40 @@ class Shell : Form {
 
   /* ---- 界面叫窗口做的事：只认这几样，都不接受命令 ---- */
   static string Str(Dictionary<string, object> m, string k) { object v; return m.TryGetValue(k, out v) ? v as string ?? "" : ""; }
+  bool capturing;
+  async void CaptureShot(Dictionary<string, object> m) {
+    var token = Str(m,"token");
+    if (capturing) { Say(new { @event = "shot", token }); return; }
+    capturing = true;
+    string png = null;
+    try {
+      var id = Str(m,"id");
+      var view = web;
+      var rect = PageBounds(m, web.ClientRectangle);
+      if (id.Length > 0) view = pages[id].View;
+      if (!view.Visible || rect.Width <= 0 || rect.Height <= 0) return;
+      using (var stream = new MemoryStream()) {
+        await view.CoreWebView2.CapturePreviewAsync(CoreWebView2CapturePreviewImageFormat.Png, stream);
+        if (view == web) {
+          stream.Position = 0;
+          using (var bitmap = new Bitmap(stream))
+          using (var crop = bitmap.Clone(Rectangle.Intersect(rect,new Rectangle(Point.Empty,bitmap.Size)),bitmap.PixelFormat))
+          using (var output = new MemoryStream()) {
+            crop.Save(output,System.Drawing.Imaging.ImageFormat.Png);
+            if (output.Length <= 10485760) png = Convert.ToBase64String(output.ToArray());
+          }
+        } else if (stream.Length <= 10485760) png = Convert.ToBase64String(stream.ToArray());
+      }
+    } catch { }
+    finally {
+      capturing = false;
+      Say(new { @event = "shot", token, png });
+    }
+  }
   void Say(object o) { if (web != null && web.CoreWebView2 != null) try { web.CoreWebView2.PostWebMessageAsJson(json.Serialize(o)); } catch { } }
   void Message(object o, CoreWebView2WebMessageReceivedEventArgs e) {
     if (!Ours(e.Source)) return;
+    if (web == null || o != web.CoreWebView2) return;
     Dictionary<string, object> m; try { m = json.Deserialize<Dictionary<string, object>>(e.WebMessageAsJson); } catch { return; }
     if (m == null) return;
     switch (Str(m, "cmd")) {
@@ -491,6 +522,7 @@ class Shell : Form {
         if (parent != null) Say(new { @event = "pair", channel });
         break;
       case "page": case "page-hide": case "page-close": case "page-go": PageCommand(m); break;
+      case "shot": CaptureShot(m); break;
       case "theme": Theme(Str(m, "bg")); break;
       case "folder": var at = Str(m, "path"); BeginInvoke((Action)delegate { Pick(at); }); break;
       case "terminal": Terminal(Str(m, "cwd"), false); break;
@@ -513,7 +545,7 @@ class Shell : Form {
         Tell(); break;
     }
   }
-  void Tell() { Say(new { @event = "prefs", pages = true, detachable = true, autostart = AutoStarts(), closeExits = prefs.CloseExits, drops = prefs.Drops }); }
+  void Tell() { Say(new { @event = "prefs", pages = true, screenshot = true, detachable = true, autostart = AutoStarts(), closeExits = prefs.CloseExits, drops = prefs.Drops }); }
   void Theme(string bg) {
     if (!System.Text.RegularExpressions.Regex.IsMatch(bg, "^#[0-9a-fA-F]{6}$")) return;
     prefs.Bg = bg; BackColor = Back(); if (web != null) web.DefaultBackgroundColor = BackColor; Native.Paint(Handle, BackColor); menu.Renderer = new MenuLook(BackColor); prefs.Save(home);

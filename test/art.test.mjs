@@ -41,6 +41,9 @@ test('画稿：出圈、怪命令、脚本、缺张、重复都拦下',()=>{
   assert.match(art.problems(same)[0],/一模一样/)
   assert.ok(art.parse('@小鱼 左\n'+whale.split('\n').slice(1).join('\n').replace('94 32','20 32')).errors['小鱼'])
 })
+test('画稿：小鱼眼睛的半径取整后为零，不能当作画好了',()=>{
+  assert.ok(art.parse(good.replace('94 32 4 4','94 32 0.004 4')).errors['小鱼'])
+})
 test('画稿：自己的先用，坏的不用，能换回上一套',t=>{
   const dir=tmp(t),text=art.print(art.parse(good))
   assert.equal(art.load(dir,'qwen').text,null)
@@ -91,6 +94,16 @@ test('花费：按天、按月、去重，没有价格只记 token',t=>{
   assert.equal(meterOf({dsh},[{provider:'dsh'}],'dsh'),null)
 })
 import {compact} from '../web/usage-fmt.js'
+test('花费：上月末有未知价格，月初仍显示今天的费用',()=>{
+  const now=+new Date(2026,11,1,12)
+  const db={prepare:()=>({iterate:()=>[
+    {key:'a',at:now-86400000,model:'other',input:10,cache:0,output:0},
+    {key:'b',at:now,model:'ds-flash',input:1e6,cache:0,output:0}
+  ]})}
+  const {dsh}=meters(db,[{id:'dsh',price}],now)
+  assert.equal(spent(dsh,dsh.days.at(-1)),'¥1.00')
+})
+
 test('DeepSeek 会话记录：一段一段压缩的也读得全，只算这一轮',t=>{
   const root=tmp(t),dir=path.join(root,'--p--','abcdefgh-1')
   fs.mkdirSync(dir,{recursive:true})

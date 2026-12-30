@@ -47,6 +47,13 @@ test('不支持恢复时只补正文',async t=>{
   assert.doesNotMatch(answer,/想/)
   assert.notEqual(o.read().session,old)
 })
+test('补历史时不从半个表情开始',async t=>{
+  const o=fixture(t,'noload')
+  await o.ask({text:'😀'+'a'.repeat(23994)})
+  await acp.release(o)
+  const answer=await o.ask()
+  assert.equal(answer.isWellFormed(),true)
+})
 test('登录和版本错误，缺只读模式时不发话',async t=>{
   await assert.rejects(acp.run(fixture(t,'login')),/没登录/)
   await assert.rejects(acp.run(fixture(t,'bad')),/版本/)

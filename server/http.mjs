@@ -689,7 +689,8 @@ export function api(db,chat,home,{platform=process.platform,launch=spawn,backupN
       for(const r of results){
         r.title=widgetText(r.title)
         const safe=mask(widgetText(r.text))
-        const pos=Math.max(0,safe.toLowerCase().indexOf(term.toLowerCase())-60)
+        // 长词少留前文，避免截掉命中部分。
+        const pos=Math.max(0,safe.toLowerCase().indexOf(term.toLowerCase())-Math.max(0,Math.min(60,200-term.length)))
         // 两端别留下半个表情。
         r.snippet=safe.slice(pos,pos+200).replace(/^[\uDC00-\uDFFF]|[\uD800-\uDBFF]$/g,'')
         delete r.text

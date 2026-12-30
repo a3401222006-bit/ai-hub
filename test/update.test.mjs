@@ -42,6 +42,28 @@ function setup(t,{version='1.0.0',git=false,...more}={}){
 }
 const serve=(v,b,more)=>async url=>new Response(url.startsWith('https://api.')?JSON.stringify(release(v,b,more)):b)
 
+test('复查断网时保留已知新版和下载入口',async t=>{
+  const {make}=setup(t),u=make({send:serve('1.1.0',good('1.1.0'))})
+  await u.check()
+  u.send=async()=>{throw Error('断网')}
+  await u.check()
+  assert.equal(u.view().state,'available')
+  assert.ok(u.view().error)
+})
+
+test('回退后隔天仍能自动找到下一版',async t=>{
+  const {make}=setup(t)
+  let now=1e12
+  const u=make({now:()=>now,send:serve('1.1.0',good('1.1.0'))})
+  u.save({failed:'1.1.0'})
+  await u.tick()
+  now+=86400001
+  u.send=serve('1.2.0',good('1.2.0'))
+  await u.tick()
+  assert.equal(u.view().latest,'1.2.0')
+  assert.equal(u.view().state,'ready')
+})
+
 test('版本号按数字比，怪的一律不算新',()=>{
   assert.ok(newer('0.10.0','0.9.9'))
   assert.ok(!newer('0.2.0','0.2.0')&&!newer('0.1.9','0.2.0'))

@@ -60,6 +60,16 @@ test('最近一轮结束覆盖最后记录，后续新消息重新唤醒',t=>{
   assert.deepEqual(read().links,[{from:'codex',to:'claude'}])
 })
 
+test('中断派活后残留的工具记录不再点亮水滴',t=>{
+  const {db,read}=fixture(t)
+  db.exec(`INSERT INTO items(id,thread_id,native_ref,kind,author,ord,created_at,tool_name,tool_status)
+    VALUES('a','t','n','tool','claude',1,998000,'mcp__gpt__ask_gpt','running');
+    INSERT INTO runs(id,thread_id,cwd,status,provider,started_at,ended_at)
+    VALUES('r','t','.','interrupted','claude',997000,999000)`)
+  assert.deepEqual(read().running,[])
+  assert.deepEqual(read().links,[])
+})
+
 test('同一会话后续用户消息结束等待，助手消息保留连线',t=>{
   const {db,read}=fixture(t)
   db.exec(`INSERT INTO items(id,thread_id,native_ref,kind,author,ord,created_at,tool_name,tool_status)
