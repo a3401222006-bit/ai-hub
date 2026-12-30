@@ -1308,7 +1308,7 @@ function messageNode(i) {
   else if (user) m.append(el('span', 'vh', tr('你说：')));
   const b = el('div', 'body');
   if (user) m.append(intro);
-  if (user && /^This session is being continued from a previous conversation/.test(text)) { // 原厂压缩上下文时自动塞的，不是你说的
+  if (user && /^(?:<artifact-content-authored-by-others\/>[\s\S]{0,600}?)?This session is being continued from a previous conversation/.test(text)) { // 原厂压缩上下文时自动塞的，不是你说的
     const d = el('details', 'intro packed'); d.dataset.ord = i.ord;
     d.append(el('summary', '', tr('前面的内容压缩过，从这里接着聊 · 看摘要')), markdown(text));
     return d;
@@ -1379,8 +1379,9 @@ function renderItems() {
     if (i.kind === 'thinking' && i.author === 'claude' && !i.truncated && i.text?.trim().length <= 600) {
       flush(); head(i);
       entries.push({ key: 'n' + i.id, sig: i.ord + '\0' + i.text, ord: i.ord, make: () => {
-        const p = el('div', 'aside'); p.dataset.ord = i.ord; p.append(markdown(i.text.trim()));
-        return { node: p };
+        const m = el('article', 'msg claude p-claude'), b = el('div', 'body'); m.dataset.ord = i.ord;
+        b.append(markdown(i.text.trim())); panel.link(b); m.append(b);
+        return { node: m };
       } });
       continue;
     }
