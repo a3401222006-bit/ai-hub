@@ -51,6 +51,7 @@ body:has(#panel:not([inert])) #main,#main:has(#panel-toggle:not([hidden])){trans
 #panel .product-area>.widget{margin:0}
 #panel .product-area .widget iframe{min-height:40px;background:transparent}
 #panel .product-area>.panel-bar input{min-width:0;flex:1}
+#panel .panel-page{flex:1;min-height:0}
 #panel .product-help{border:0;color:var(--mu);font-size:.88em;text-align:left}
 .panel-card .panel-row:has(.panel-link){flex-wrap:nowrap}
 .panel-strip:empty,.panel-row:empty{display:none}

@@ -216,12 +216,138 @@ class Shell : Form {
     await c.Profile.SetPermissionStateAsync(CoreWebView2PermissionKind.Notifications, origin, CoreWebView2PermissionState.Allow);
     await c.Profile.SetPermissionStateAsync(CoreWebView2PermissionKind.ClipboardRead, origin, CoreWebView2PermissionState.Allow);
     c.WebMessageReceived += Message;
-    c.NavigationStarting += (o, e) => { if (!Ours(e.Uri)) { e.Cancel = true; Outside(e.Uri); } };
+    c.NavigationStarting += (o, e) => {
+      if (!Ours(e.Uri)) { e.Cancel = true; Outside(e.Uri); return; }
+      ready = false; ClosePages();
+    };
     c.NewWindowRequested += (o, e) => { e.Handled = true; if (e.IsUserInitiated) Outside(e.Uri); };
     c.DOMContentLoaded += delegate { Reveal(); };
     c.ContextMenuRequested += Trim;
     c.NotificationReceived += (o, e) => { e.Handled = true; last = e.Notification; var n = last; Tip(n.Title, n.Body, delegate { try { n.ReportClicked(); } catch { } }); try { n.ReportShown(); } catch { } };
     c.ProcessFailed += Failed;
+  }
+  class Page {
+    public string Id, Url, Error;
+    public WebView2 View;
+    public bool Loading;
+    public long Seen;
+  }
+  readonly Dictionary<string, Page> pages = new Dictionary<string, Page>();
+  long seen;
+  int hubPort;
+  static bool PageUrl(string value, int port) {
+    Uri u;
+    if (String.IsNullOrEmpty(value) || value.Length > 16384 || !Uri.TryCreate(value, UriKind.Absolute, out u) ||
+        (u.Scheme != "http" && u.Scheme != "https") || u.Host == "") return false;
+    if (u.Port != port) return true;
+    string host = u.IdnHost.TrimEnd('.');
+    IPAddress ip;
+    if (IPAddress.TryParse(host, out ip)) {
+      if (ip.IsIPv4MappedToIPv6) ip = ip.MapToIPv4();
+      return !IPAddress.IsLoopback(ip);
+    }
+    return !host.Equals("localhost", StringComparison.OrdinalIgnoreCase) && !host.EndsWith(".localhost", StringComparison.OrdinalIgnoreCase);
+  }
+  static double Number(Dictionary<string, object> m, string key) {
+    object v;
+    if (!m.TryGetValue(key, out v) || !(v is int || v is double || v is decimal || v is long)) return Double.NaN;
+    return Convert.ToDouble(v);
+  }
+  static Rectangle PageBounds(Dictionary<string, object> m, Rectangle client) {
+    double x = Number(m,"x"), y = Number(m,"y"), w = Number(m,"w"), h = Number(m,"h"), scale = Number(m,"dpr");
+    if (!(Math.Abs(x) <= 65536 && Math.Abs(y) <= 65536 && w > 0 && w <= 65536 && h > 0 && h <= 65536 && scale >= .1 && scale <= 32)) return Rectangle.Empty;
+    // 主网页的 devicePixelRatio 已经包含显示器 DPI 和 ZoomFactor。
+    return Rectangle.Intersect(client, Rectangle.FromLTRB((int)Math.Ceiling(x*scale), (int)Math.Ceiling(y*scale),
+      (int)Math.Floor((x+w)*scale), (int)Math.Floor((y+h)*scale)));
+  }
+  void ClosePage(Page p) {
+    pages.Remove(p.Id);
+    p.View.Dispose();
+  }
+  void ClosePages() { foreach (var p in new List<Page>(pages.Values)) ClosePage(p); }
+  void Report(Page p, bool closed = false, bool failed = false) {
+    if (p.View.IsDisposed) return;
+    var c = failed ? null : p.View.CoreWebView2;
+    Say(new { @event = "page", id = p.Id, url = p.Url, title = c == null ? "" : c.DocumentTitle,
+      loading = p.Loading, canBack = c != null && c.CanGoBack, canForward = c != null && c.CanGoForward, error = p.Error, closed, failed });
+  }
+  void PageCommand(Dictionary<string, object> m) {
+    string id = Str(m,"id"), cmd = Str(m,"cmd"), dest = Str(m,"url");
+    if (id.Length == 0 || id.Length > 64 || !ready || web == null || web.IsDisposed) return;
+    Page p;
+    pages.TryGetValue(id, out p);
+    if (cmd == "page") {
+      var bounds = PageBounds(m, web.ClientRectangle);
+      if (bounds.Width <= 0 || bounds.Height <= 0 || !PageUrl(dest, hubPort)) return;
+      foreach (var other in pages.Values) if (other != p) other.View.Hide();
+      if (p == null) {
+        if (pages.Count >= 6) {
+          Page oldest = null;
+          foreach (var item in pages.Values) if (oldest == null || item.Seen < oldest.Seen) oldest = item;
+          Report(oldest, true); ClosePage(oldest);
+        }
+        p = new Page { Id = id, Url = dest, View = new WebView2 { Visible = false, Bounds = bounds } };
+        pages.Add(id, p);
+        Controls.Add(p.View);
+        StartPage(p);
+        if (p.View.IsDisposed) return;
+      }
+      p.Seen = ++seen;
+      p.View.Bounds = bounds;
+      if (!p.View.Visible) { p.View.BringToFront(); p.View.Show(); }
+      return;
+    }
+    if (p == null) return;
+    if (cmd == "page-hide") { p.View.Hide(); return; }
+    if (cmd == "page-close") { ClosePage(p); return; }
+    var c = p.View.CoreWebView2;
+    if (m.ContainsKey("url")) {
+      if (!PageUrl(dest, hubPort)) return;
+      p.Url = dest;
+      if (c != null) c.Navigate(dest);
+    } else if (c != null) {
+      string action = Str(m,"action");
+      if (action == "back" && c.CanGoBack) c.GoBack();
+      if (action == "forward" && c.CanGoForward) c.GoForward();
+      if (action == "reload") c.Reload();
+      if (action == "stop") c.Stop();
+    }
+  }
+  async void StartPage(Page p) {
+    var w = p.View;
+    try {
+      var options = env.CreateCoreWebView2ControllerOptions();
+      options.ProfileName = "pages";
+      await w.EnsureCoreWebView2Async(env, options);
+      if (w.IsDisposed) return;
+      var c = w.CoreWebView2; var s = c.Settings;
+      s.IsWebMessageEnabled = false; s.AreHostObjectsAllowed = false; s.AreDevToolsEnabled = false;
+      s.IsPasswordAutosaveEnabled = false; s.IsGeneralAutofillEnabled = false;
+      c.NavigationStarting += (o,e) => {
+        if (!PageUrl(e.Uri, hubPort)) { e.Cancel = true; return; }
+        p.Loading = true; p.Error = null; Report(p);
+      };
+      c.FrameNavigationStarting += (o,e) => { if (!PageUrl(e.Uri, hubPort)) e.Cancel = true; };
+      c.LaunchingExternalUriScheme += (o,e) => { e.Cancel = true; };
+      c.PermissionRequested += (o,e) => { e.State = CoreWebView2PermissionState.Deny; };
+      c.FrameCreated += (o,e) => {
+        e.Frame.PermissionRequested += (sender,request) => { request.State = CoreWebView2PermissionState.Deny; request.Handled = true; };
+      };
+      c.DownloadStarting += (o,e) => { e.Cancel = true; string u = e.DownloadOperation.Uri; if (PageUrl(u, hubPort)) Outside(u); };
+      c.NewWindowRequested += (o,e) => { e.Handled = true; if (e.IsUserInitiated && PageUrl(e.Uri, hubPort)) c.Navigate(e.Uri); };
+      c.SourceChanged += delegate { if (PageUrl(c.Source, hubPort)) p.Url = c.Source; Report(p); };
+      c.DocumentTitleChanged += delegate { Report(p); };
+      c.HistoryChanged += delegate { Report(p); };
+      c.NavigationCompleted += (o,e) => {
+        p.Loading = false;
+        if (!e.IsSuccess) p.Error = e.WebErrorStatus.ToString();
+        Report(p);
+      };
+      c.Navigate(p.Url);
+    } catch (Exception ex) {
+      if (w.IsDisposed) return;
+      p.Error = ex.Message; Report(p, true, true); ClosePage(p);
+    }
   }
   void Reveal() { if (web == null || web.Visible) return; web.Visible = true; note.Visible = false; if (Form.ActiveForm == this) web.Focus(); }
   bool Ours(string u) { return u != null && u.StartsWith(url, StringComparison.OrdinalIgnoreCase); }
@@ -259,6 +385,7 @@ class Shell : Form {
   // 界面进程崩了自己重来；一分钟崩三次就停下说清楚
   void Failed(object o, CoreWebView2ProcessFailedEventArgs e) {
     var k = e.ProcessFailedKind;
+    ready = false; ClosePages();
     if (k != CoreWebView2ProcessFailedKind.BrowserProcessExited && k != CoreWebView2ProcessFailedKind.RenderProcessExited && k != CoreWebView2ProcessFailedKind.RenderProcessUnresponsive) return;
     crashes.Enqueue(DateTime.Now); while (crashes.Count > 0 && DateTime.Now - crashes.Peek() > TimeSpan.FromMinutes(1)) crashes.Dequeue();
     bool give = crashes.Count > 3;
@@ -280,7 +407,8 @@ class Shell : Form {
     if (m == null) return;
     switch (Str(m, "cmd")) {
       case "update": BeginInvoke((Action)delegate { Quit(true); }); break;
-      case "ready": ready = true; Updater.Shown(root); Tell(); break;
+      case "ready": ready = true; hubPort = new Uri(url).Port; Updater.Shown(root); Tell(); break;
+      case "page": case "page-hide": case "page-close": case "page-go": PageCommand(m); break;
       case "theme": Theme(Str(m, "bg")); break;
       case "folder": var at = Str(m, "path"); BeginInvoke((Action)delegate { Pick(at); }); break;
       case "terminal": Terminal(Str(m, "cwd"), false); break;
@@ -303,7 +431,7 @@ class Shell : Form {
         Tell(); break;
     }
   }
-  void Tell() { Say(new { @event = "prefs", autostart = AutoStarts(), closeExits = prefs.CloseExits, drops = prefs.Drops }); }
+  void Tell() { Say(new { @event = "prefs", pages = true, autostart = AutoStarts(), closeExits = prefs.CloseExits, drops = prefs.Drops }); }
   void Theme(string bg) {
     if (!System.Text.RegularExpressions.Regex.IsMatch(bg, "^#[0-9a-fA-F]{6}$")) return;
     prefs.Bg = bg; BackColor = Back(); if (web != null) web.DefaultBackgroundColor = BackColor; Native.Paint(Handle, BackColor); menu.Renderer = new MenuLook(BackColor); prefs.Save(home);

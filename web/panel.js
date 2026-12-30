@@ -1,7 +1,16 @@
 import { t as trr, lang, sep } from './i18n.js';
 import { tokens, csv, references, locationOf, changedWords } from './code.js'
 import { widgetNode } from './widget.js'
-import { inApp, ask as desktopAsk } from './desktop.js'
+import { inApp, pages, on, ask as desktopAsk } from './desktop.js'
+
+export function pageAllowed(value, hub = globalThis.location?.origin) {
+  let u
+  try { u = new URL(value) } catch { return false }
+  const host = u.hostname.replace(/\.+$/,'')
+  const local = /(^|\.)localhost$|^127\.\d+\.\d+\.\d+$|^\[::1\]$|^\[::ffff:7f[\da-f]{2}:/i.test(host)
+  return /^https?:$/.test(u.protocol) && u.origin !== hub && !(local && hub && u.port === new URL(hub).port)
+}
+const canVisit = url => pages ? pageAllowed(url) : embeddable(url)
 
 export function embeddable(value, hub = globalThis.location?.origin) {
   let url
@@ -157,6 +166,7 @@ export function sidePanel({ $, el, api, NAME, markdown, undoRun, readLocal, stor
     shade.hidden = !opened || !(narrow || large)
     grip.hidden = narrow || large
     root.inert = !opened
+    placePage()
 
     toggle.setAttribute('aria-expanded',opened)
   }
@@ -181,6 +191,7 @@ export function sidePanel({ $, el, api, NAME, markdown, undoRun, readLocal, stor
   shade.onclick = hide
   toggle.onclick = () => opened ? hide() : show()
   function hide() {
+    hidePage()
     epoch++
     pick(false)
     opened = false
@@ -268,6 +279,7 @@ export function sidePanel({ $, el, api, NAME, markdown, undoRun, readLocal, stor
       const next = closeTab(s.recent,key,doc?.dirty,doc?.dirty && confirm(trr('放弃对 {0} 的修改？',title)))
       if (next === s.recent) return
       s.recent = next
+      s.opened.get(key)?.page?.close()
       s.views.delete(key)
       if (doc) s.docs.delete(title)
       if (kind === 'product') s.opened.delete(key)
@@ -284,6 +296,7 @@ export function sidePanel({ $, el, api, NAME, markdown, undoRun, readLocal, stor
   }
   function show(key = current?.tab) {
     if (!current) return
+    if (key !== current.tab) hidePage()
     const s = current
     opened = true
     s.news = false
@@ -486,11 +499,11 @@ export function sidePanel({ $, el, api, NAME, markdown, undoRun, readLocal, stor
       if (['localhost','127.0.0.1'].includes(url.hostname)) current?.urls.add(url.href)
       if (/^https?:$/.test(url.protocol) && url.origin !== location.origin) {
         a.onclick = e => {
-          if (!current || e.defaultPrevented || e.button || e.ctrlKey || e.metaKey || e.shiftKey || e.altKey || !embeddable(a.href)) return
+          if (!current || e.defaultPrevented || e.button || e.ctrlKey || e.metaKey || e.shiftKey || e.altKey || !canVisit(a.href)) return
           e.preventDefault()
           const ord = a.closest('[data-ord]')?.dataset.ord
           const s = current
-          visit(a.href,() => { if (current === s) openProduct(s,{kind:'link',key:'url:'+a.href,url:a.href,title:a.textContent || url.host,ord}) })
+          openProduct(s,{kind:'link',key:'url:'+a.href,url:a.href,title:a.textContent || url.host,ord})
         }
         continue
       }
@@ -559,7 +572,9 @@ export function sidePanel({ $, el, api, NAME, markdown, undoRun, readLocal, stor
     tree.setAttribute('aria-label',trr('会话文件'))
 
     const drawer = s.drawer = shown => {
+      if (shown) hidePage()
       s.box.classList.toggle('browse',shown)
+      placePage()
       if (shown) {
         if (!tree.childElementCount || tree.dataset.failed) list(s,'',tree)
         search.focus({preventScroll:true})
@@ -1122,8 +1137,10 @@ export function sidePanel({ $, el, api, NAME, markdown, undoRun, readLocal, stor
   function updateProduct(s,t,p) {
     const changed = p.path && t.p.key !== p.key
     t.p = p
-    t.tab.textContent = t.tab.title = p.title
-    t.tab.setAttribute('aria-label',p.title)
+    if (!t.page) {
+      t.tab.textContent = t.tab.title = p.title
+      t.tab.setAttribute('aria-label',p.title)
+    }
     t.tools.querySelector('[data-icon=back]')?.remove()
     if (p.ord != null) t.tools.prepend(back(s,p))
 
@@ -1147,15 +1164,23 @@ export function sidePanel({ $, el, api, NAME, markdown, undoRun, readLocal, stor
   }
   // 网站不许嵌入就直接用浏览器开，不留一片白
   async function visit(url,show) {
+    if (pages) {
+      if (pageAllowed(url)) show()
+      return
+    }
+    if (!embeddable(url)) {
+      if (/^https?:/i.test(url)) window.open(url,'_blank','noopener,noreferrer')
+      return
+    }
     const r = await api('/api/embed?url='+encode(url)).catch(() => null)
     if (r?.ok === false) window.open(url,'_blank','noopener,noreferrer')
     else show()
   }
   function openProduct(s,p) {
-    if (!p.path && p.url && !embeddable(p.url)) {
-      window.open(p.url,'_blank','noopener,noreferrer')
-      return
-    }
+    if (!p.path && p.url) return visit(p.url,() => { if (current === s) addProduct(s,p) })
+    addProduct(s,p)
+  }
+  function addProduct(s,p) {
     const key = productKey(p,folder() || '')
     p = {...p,title:productTitle(p)}
     if (s.opened.has(key)) updateProduct(s,s.opened.get(key),p)
@@ -1190,7 +1215,7 @@ export function sidePanel({ $, el, api, NAME, markdown, undoRun, readLocal, stor
     area.replaceChildren()
     if (p.kind === 'widget') {
       area.append(widgetNode('/api/items/'+encode(p.item)+'/widget?n='+p.n,{title:p.title,key:p.item+':'+p.n}))
-    } else if (!p.path) website(area,p)
+    } else if (!p.path) website(area,p,tab)
     else {
       const version = {epoch}
       tab.loading = version
@@ -1207,10 +1232,91 @@ export function sidePanel({ $, el, api, NAME, markdown, undoRun, readLocal, stor
     }
     tab.ready = true
   }
-  function website(area,p) {
-    const address = field(trr('输入网址'),'url'), frame = el('iframe')
+  const browsers = new Map()
+  let visiblePage, pendingFrame
+  function hidePage() {
+    if (visiblePage) desktopAsk('page-hide',{id:visiblePage.id})
+    visiblePage = null
+  }
+  function placePage() {
+    if (!pages || pendingFrame) return
+    pendingFrame = requestAnimationFrame(() => {
+      pendingFrame = null
+      const page = current?.opened.get(current.tab)?.page
+      if (!opened || !page || page.failed || current.box.classList.contains('browse') ||
+          document.querySelector('dialog[open],:popover-open,.q-pop:not([hidden]),#mentions:not([hidden])') || root.getAnimations().length ||
+          current.tree.parentElement.getAnimations().length || !page.frame.checkVisibility({visibilityProperty:true})) return hidePage()
+      const {x,y,width:w,height:h} = page.frame.getBoundingClientRect()
+      if (!w || !h) return hidePage()
+      if (visiblePage !== page) hidePage()
+      visiblePage = page
+      desktopAsk('page',{id:page.id,url:page.url,x,y,w,h,dpr:devicePixelRatio})
+    })
+  }
+  if (inApp) {
+    // 原生窗口总在 HTML 上层，等遮挡物和过渡都消失再显示。
+    document.addEventListener('beforetoggle',e => {
+      if (e.newState === 'open') hidePage()
+      placePage()
+    },true)
+    for (const event of ['toggle','scroll','transitionrun','transitionend','transitioncancel'])
+      document.addEventListener(event,placePage,true)
+    window.addEventListener('resize',placePage)
+    new MutationObserver(placePage).observe(document.body,{subtree:true,attributes:true,attributeFilter:['open','hidden']})
+    on('page',e => browsers.get(e.id)?.update(e))
+  }
+  function nativePage(tab,frame,form,address,external) {
+    const id = tab.tab.id
+    const command = action => desktopAsk('page-go',{id,action})
+    const back = button(trr('后退'),() => command('back'),'back')
+    const forward = button(trr('前进'),() => command('forward'),'back')
+    forward.style.transform = 'scaleX(-1)'
+    back.disabled = forward.disabled = true
+    const refresh = button(trr('刷新'),() => {
+      if (tab.page.failed) tab.page.go(tab.page.url)
+      else command(refresh.dataset.icon === 'stop' ? 'stop' : 'reload')
+    },'refresh')
+    const observer = new ResizeObserver(placePage)
+    tab.page = {
+      id,frame,url:address.value,
+      close() {
+        observer.disconnect()
+        browsers.delete(id)
+        if (visiblePage === this) hidePage()
+        desktopAsk('page-close',{id})
+      },
+      go(url) {
+        this.url = address.value = url
+        this.failed = false
+        desktopAsk('page-go',{id,url})
+        placePage()
+      },
+      update(e) {
+        if (pageAllowed(e.url) && this.url !== e.url) this.url = address.value = e.url
+        tab.tab.title = tab.tab.textContent = e.title || new URL(this.url).host
+        tab.tab.setAttribute('aria-label',tab.tab.title)
+        back.disabled = !e.canBack
+        forward.disabled = !e.canForward
+        refresh.dataset.icon = e.loading ? 'stop' : 'refresh'
+        refresh.title = e.loading ? trr('停止') : trr('刷新')
+        refresh.setAttribute('aria-label',refresh.title)
+        address.title = e.error || ''
+        if (e.failed) {
+          this.failed = true
+          window.open(this.url,'_blank','noopener,noreferrer')
+        }
+      }
+    }
+    browsers.set(id,tab.page)
+    observer.observe(frame)
+    form.append(back,forward,refresh,address,external)
+    tab.area.append(form,frame)
+    placePage()
+  }
+  function website(area,p,tab) {
+    const address = field(trr('输入网址'),'url'), frame = pages ? el('div','panel-page') : el('iframe')
     address.required = true
-    const external = button(trr('在浏览器里打开'),() => window.open(frame.src,'_blank','noopener,noreferrer'),'outside')
+    const external = button(trr('在浏览器里打开'),() => window.open(tab.page?.url || frame.src,'_blank','noopener,noreferrer'),'outside')
     const form = el('form','panel-row panel-bar')
     address.value = p.url
     form.onsubmit = e => {
@@ -1218,10 +1324,13 @@ export function sidePanel({ $, el, api, NAME, markdown, undoRun, readLocal, stor
       let url
       try { url = new URL(address.value) }
       catch { address.setCustomValidity(trr('请填本机地址或 HTTPS 网址。')); address.reportValidity(); return }
-      if (embeddable(url)) visit(url.href,() => { frame.src = url.href })
-      else if (['https:','http:'].includes(url.protocol)) window.open(url.href,'_blank','noopener,noreferrer')
+      visit(url.href,() => {
+        if (tab.page) tab.page.go(url.href)
+        else frame.src = url.href
+      })
     }
     address.oninput = () => address.setCustomValidity('')
+    if (pages) return nativePage(tab,frame,form,address,external)
     form.append(address,external)
     frame.title = p.title
     frame.referrerPolicy = 'no-referrer'
