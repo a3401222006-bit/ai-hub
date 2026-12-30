@@ -110,17 +110,26 @@ test('演示只取对应原文件，沙箱隔离，拒绝越界文件和其他�
   const get=s=>app.req({path:'/api/'+s})
   const items=[]
   for(const thread of (await get('threads')).json().threads)items.push(...(await get('threads/'+thread.id+'/items')).json().items)
-  const demo=(i,n=0)=>get('items/'+i.id+'/widget?n='+n+'&dark=1')
+  const url=(i,n=0)=>'/api/items/'+i.id+'/widget?n='+n+'&dark=1'
+  const demo=(i,n)=>app.req({path:url(i,n)+'&inner=1',headers:{'Sec-Fetch-Dest':'iframe'}})
   const tool=items.find(i=>showWidget(i.toolName))
   assert.ok(tool.truncated)
+  const outer=await app.req({path:url(tool)})
+  assert.match(outer.headers['content-security-policy'],/frame-ancestors 'self'/)
+  assert.ok(outer.headers['content-security-policy'].includes('frame-src http://127.0.0.1:'+app.port+';'))
+  assert.ok(!outer.text.includes(html))
+  assert.equal((await app.req({path:url(tool)+'&inner=1'})).status,403)
   const res=await demo(tool)
+  const window={}
+  vm.runInNewContext(res.text.split('<script>')[1].split('(() => {')[0],{window})
+  for(const key of ['RTCPeerConnection','webkitRTCPeerConnection','RTCDataChannel','WebTransport'])
+    assert.throws(()=>Object.defineProperty(window,key,{value:1}),TypeError)
   assert.equal(res.status,200)
   assert.ok(res.text.includes(html))
   assert.ok(res.text.startsWith('<!doctype html><html data-mode="dark">'))
   const policy=res.headers['content-security-policy']
   assert.match(policy,/sandbox allow-scripts;/)
   assert.match(policy,/connect-src 'none'/)
-  assert.match(policy,/frame-ancestors 'self'/)
   assert.doesNotMatch(policy,/allow-same-origin/)
   assert.equal(res.headers['x-content-type-options'],'nosniff')
   assert.equal(res.headers['cache-control'],'no-store')

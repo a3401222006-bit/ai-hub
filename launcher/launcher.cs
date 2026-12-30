@@ -217,6 +217,12 @@ class Shell : Form {
     string origin = url.TrimEnd('/');
     await c.Profile.SetPermissionStateAsync(CoreWebView2PermissionKind.Notifications, origin, CoreWebView2PermissionState.Allow);
     await c.Profile.SetPermissionStateAsync(CoreWebView2PermissionKind.ClipboardRead, origin, CoreWebView2PermissionState.Allow);
+    await c.AddScriptToExecuteOnDocumentCreatedAsync(@"
+      if (window !== top && self.origin === 'null') {
+        for (const key of ['RTCPeerConnection','webkitRTCPeerConnection','RTCDataChannel','WebTransport']) {
+          try { Object.defineProperty(window,key,{value:undefined,writable:false,configurable:false}) } catch {}
+        }
+      }");
     c.WebMessageReceived += Message;
     c.NavigationStarting += (o, e) => {
       if (!Ours(e.Uri)) { e.Cancel = true; Outside(e.Uri); return; }
@@ -325,8 +331,11 @@ class Shell : Form {
       var c = w.CoreWebView2; var s = c.Settings;
       s.IsWebMessageEnabled = false; s.AreHostObjectsAllowed = false; s.AreDevToolsEnabled = false;
       s.IsPasswordAutosaveEnabled = false; s.IsGeneralAutofillEnabled = false;
+      var elapsed = Stopwatch.StartNew();
+      long click = -3001, opened = -10001;
       c.NavigationStarting += (o,e) => {
         if (!PageUrl(e.Uri, hubPort)) { e.Cancel = true; return; }
+        if (e.IsUserInitiated) click = elapsed.ElapsedMilliseconds;
         p.Loading = true; p.Error = null; Report(p);
       };
       c.FrameNavigationStarting += (o,e) => { if (!PageUrl(e.Uri, hubPort)) e.Cancel = true; };
@@ -335,8 +344,20 @@ class Shell : Form {
       c.FrameCreated += (o,e) => {
         e.Frame.PermissionRequested += (sender,request) => { request.State = CoreWebView2PermissionState.Deny; request.Handled = true; };
       };
-      c.DownloadStarting += (o,e) => { e.Cancel = true; string u = e.DownloadOperation.Uri; if (PageUrl(u, hubPort)) Outside(u); };
-      c.NewWindowRequested += (o,e) => { e.Handled = true; if (e.IsUserInitiated && PageUrl(e.Uri, hubPort)) c.Navigate(e.Uri); };
+      c.DownloadStarting += (o,e) => {
+        e.Cancel = true;
+        long now = elapsed.ElapsedMilliseconds;
+        string u = e.DownloadOperation.Uri;
+        if (now - click > 3000 || now - opened < 10000 || !PageUrl(u, hubPort)) return;
+        opened = now;
+        Outside(u);
+      };
+      c.NewWindowRequested += (o,e) => {
+        e.Handled = true;
+        if (!e.IsUserInitiated || !PageUrl(e.Uri, hubPort)) return;
+        click = elapsed.ElapsedMilliseconds;
+        c.Navigate(e.Uri);
+      };
       c.SourceChanged += delegate { if (PageUrl(c.Source, hubPort)) p.Url = c.Source; Report(p); };
       c.DocumentTitleChanged += delegate { Report(p); };
       c.HistoryChanged += delegate { Report(p); };

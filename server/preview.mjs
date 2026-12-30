@@ -4,7 +4,7 @@ import {once} from 'node:events'
 import {pipeline} from 'node:stream/promises'
 import path from 'node:path'
 import fs from 'node:fs'
-import {cdn} from './widget.mjs'
+import {cdn,shell,lockNetwork} from './widget.mjs'
 import {decode} from './files.mjs'
 
 const types=new Map()
@@ -84,7 +84,7 @@ function shelter(){
   })
 }
 const tag=code=>'<script>('+code.toString().replace(/\n\s*/g,'\n')+')()</script>'
-const script=tag(picker),guard=tag(shelter)
+const script=tag(picker),guard=tag(shelter).replace('<script>','<script>'+lockNetwork+'\n')
 // 放到末尾，浏览器读到声明和原来的头部时，字节位置都没变。
 function inject(data){
   const mark=data.length>=2?data.readUInt16LE(0):0,wide=mark===0xfeff||mark===0xfffe
@@ -197,13 +197,16 @@ export class Preview{
     const [,token,...parts]=req.url.split('?')[0].split('/')
     const alone=token===entry.alone
     if(token!==entry.token&&!alone||!req.url.startsWith('/'))return res.writeHead(404).end()
-    if(alone)res.setHeader('Content-Security-Policy',isolated)
+
     if(entry.fresh){entry.fresh=false;res.setHeader('Clear-Site-Data','"storage"')} // 这个位置上一个项目留下的网页数据，不给下一个看
     let file
     try{file=this.relative(decodeURIComponent(parts.join('/')))}catch{return res.writeHead(403).end()}
     if(this.hidden(file))return res.writeHead(403).end()
     const ext=path.extname(file).toLowerCase()
     if(alone&&!/^\.html?$/.test(ext))return res.writeHead(403).end()
+    const inner=alone&&new URLSearchParams(req.url.slice(req.url.indexOf('?')+1)).get('inner')==='1'
+    if(inner&&req.headers['sec-fetch-dest']!=='iframe')return res.writeHead(403).end()
+    if(inner)res.setHeader('Content-Security-Policy',isolated)
     let fd,data,size,charset=''
     try{
       if(file.startsWith('.hub-blob/')){
@@ -217,6 +220,11 @@ export class Preview{
         size=Number(opened.info.size)
         if(/^\.html?$/.test(ext)){
           if(size>16*1024*1024)return res.writeHead(413).end()
+          if(alone&&!inner){
+            const outer=shell(req.headers.host,'allow-scripts allow-forms allow-modals')
+            res.writeHead(200,{'Content-Type':'text/html; charset=utf-8','Content-Security-Policy':outer.policy})
+            return res.end(outer.html)
+          }
           const bytes=Buffer.alloc(size)
           let pos=0
           while(pos<size){

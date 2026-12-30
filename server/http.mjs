@@ -39,7 +39,7 @@ async function terminal(cwd,launch){
   }
   return false
 }
-import {widget,widgetPolicy} from './widget.mjs'
+import {widget,widgetPolicy,shell} from './widget.mjs'
 import {canEmbed} from './embed.mjs'
 import {widgetText} from '../web/widget-markers.js'
 
@@ -628,13 +628,16 @@ export function api(db,chat,home,{platform=process.platform,launch=spawn,backupN
       try{return send(200,full(i))}catch{return send(410)}
     }
     if(get&&route==='items'&&action==='widget'){
+      const inner=q.get('inner')==='1'
+      if(inner&&req.headers['sec-fetch-dest']!=='iframe')return send(403)
       const i=P('SELECT i.*,v.provider,v.path,v.cwd FROM items i JOIN natives v ON v.id=i.native_ref WHERE i.id=?').get(id)
       let html
       try{html=widget(i,Number(q.get('n')??0),q.get('dark')==='1',line)}catch{}
       if(!html)return send(404)
+      const outer=!inner&&shell(host,'allow-scripts',parents())
       res.writeHead(200,{'Content-Type':'text/html; charset=utf-8','X-Content-Type-Options':'nosniff',
-        'Referrer-Policy':'no-referrer','Cache-Control':'no-store','Content-Security-Policy':widgetPolicy(parents())})
-      return res.end(html)
+        'Referrer-Policy':'no-referrer','Cache-Control':'no-store','Content-Security-Policy':outer.policy||widgetPolicy()})
+      return res.end(outer.html||html)
     }
     if(route==='items'&&action==='image'){
       const i=P("SELECT i.*,v.provider,v.path FROM items i JOIN natives v ON v.id=i.native_ref WHERE i.id=? AND i.kind IN ('message','tool')").get(id)

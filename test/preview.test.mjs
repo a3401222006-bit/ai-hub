@@ -1,12 +1,16 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import path from 'node:path'
+import os from 'node:os'
 import vm from 'node:vm'
 import {makeEnv,writeFile,writeLines,claudePath,startApp,rawRequest} from './helper.mjs'
 
-async function preview(t){
+const inner=u=>rawRequest(+u.port,{path:u.pathname+'?inner=1',headers:{'Sec-Fetch-Dest':'iframe'}})
+
+async function preview(t,level){
   const env=makeEnv()
   const cwd=path.join(env.root,'work')
+  if(level!=null)t.mock.method(os,'homedir',()=>path.join(cwd,...Array(level).fill('child')))
   const html='<!doctype html><html><head><meta charset="gbk"></head><body>abc</body></html>'
   const put=(name,bytes)=>writeFile(path.join(cwd,name),bytes)
   put('网页.html',html)
@@ -20,6 +24,7 @@ async function preview(t){
   app=await startApp(env)
   const id=(await app.req({path:'/api/threads'})).json().threads[0].id
   const view=async name=>(await app.req({path:'/api/threads/'+id+'/file?path='+encodeURIComponent(name)})).json()
+  if(level!=null)return {view}
   const u=new URL((await view('网页.html')).url)
   const prefix=u.pathname.slice(0,u.pathname.lastIndexOf('/')+1)
   const get=(file,opts)=>rawRequest(+u.port,{path:prefix+file,...opts})
@@ -92,7 +97,13 @@ test('隔离地址：照跑脚本，断网，只给网页，猜不出放开的�
   const token=u=>u.pathname.split('/')[1]
   assert.notEqual(token(full),token(safe))
   const get=(u,path=u.pathname)=>rawRequest(+u.port,{path})
-  const r=await get(safe),csp=r.headers['content-security-policy']
+  const outer=await get(safe),policy=outer.headers['content-security-policy']
+  assert.ok(policy.includes("default-src 'none'; frame-src "+safe.origin+";"))
+  assert.match(policy,/script-src 'nonce-[^']+'/)
+  assert.match(outer.text,/<iframe sandbox="allow-scripts allow-forms allow-modals"/)
+  assert.ok(!outer.text.includes(html))
+  assert.equal((await get(safe,safe.pathname+'?inner=1')).status,403)
+  const r=await inner(safe),csp=r.headers['content-security-policy']
   assert.equal(r.status,200)
   assert.match(csp,/^sandbox allow-scripts allow-forms allow-modals;/)
   assert.doesNotMatch(csp,/allow-same-origin|127\.0\.0\.1|'self'/)
@@ -118,7 +129,7 @@ test('隔离地址：各种编码都读对，注释里写的编码不算',{timeo
   }
   for(const [name,data] of Object.entries(files)){
     put(name,data)
-    const u=new URL((await view(name)).safe),r=await rawRequest(+u.port,{path:u.pathname})
+    const u=new URL((await view(name)).safe),r=await inner(u)
     assert.equal(r.headers['content-type'],'text/html; charset=utf-8',name)
     assert.ok(r.text.startsWith('<!doctype html><script>'),name)
     assert.ok(r.text.includes('<p>中文</p>'),name)
@@ -130,7 +141,7 @@ test('隔离地址：开头的注释再长再多，也找得到排版声明，�
   const get=async(name,data)=>{
     put(name,data)
     const u=new URL((await view(name)).safe)
-    return (await rawRequest(+u.port,{path:u.pathname})).text
+    return (await inner(u)).text
   }
   const long='<!--'+'x'.repeat(9000)+'-->\n<!doctype html>'
   assert.ok((await get('a.html',long+'<p>a</p>')).startsWith(long+'<script>'))
@@ -140,9 +151,13 @@ test('隔离地址：开头的注释再长再多，也找得到排版声明，�
 test('隔离网页的存储替身：点属性、方法、枚举、defineProperty 看到的是同一份',async t=>{
   const {view}=await preview(t)
   const u=new URL((await view('网页.html')).safe)
-  const code=/<script>([\s\S]*?)<\/script>/.exec((await rawRequest(+u.port,{path:u.pathname})).text)[1]
+  const code=/<script>([\s\S]*?)<\/script>/.exec((await inner(u)).text)[1]
   const window={},box=vm.createContext({window,document:{},addEventListener(){},parent:{}})
   vm.runInContext(code,box)
+  for(const key of ['RTCPeerConnection','webkitRTCPeerConnection','RTCDataChannel','WebTransport']){
+    assert.equal(window[key],undefined)
+    assert.throws(()=>Object.defineProperty(window,key,{value:class{}}),TypeError)
+  }
   const s=window.localStorage
   s.setItem('a',1); s.b=2
   Object.defineProperty(s,'c',{value:3})
@@ -154,4 +169,14 @@ test('隔离网页的存储替身：点属性、方法、枚举、defineProperty
   s.clear()
   assert.equal(s.length,0)
   assert.equal(window.sessionStorage.length,0)
+})
+
+test('用户文件夹和上级目录不给运行网页',async t=>{
+  for(const level of [0,1,2]){
+    const {view}=await preview(t,level)
+    const file=await view('网页.html')
+    assert.equal(file.kind,'html')
+    assert.equal(file.url,undefined)
+    assert.equal(file.safe,undefined)
+  }
 })

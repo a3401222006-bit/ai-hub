@@ -1502,6 +1502,7 @@ export function sidePanel({ $, el, api, NAME, markdown, undoRun, readLocal, stor
         }
         pick(false)
         own = url.origin === origin
+        clearTimeout(unlock)
         ask.hidden = true
         point.hidden = !own || !run && !f.safe
         box()
@@ -1551,10 +1552,19 @@ export function sidePanel({ $, el, api, NAME, markdown, undoRun, readLocal, stor
       load()
     }
     const ask = el('div','panel-row panel-run')
+    let unlock
+    const allow = button(trr('放开'),() => trust(true))
+    allow.title = trr('允许联网和读文件夹') + ' ' + f.root
+    allow.setAttribute('aria-label',allow.title)
     ask.append(el('span','',trr('这个网页想联网，或者想读文件夹里的别的文件，现在显示的可能不全。来路不明的别放开。')),
-      button(trr('放开'),() => trust(true)),button(trr('不用'),() => { kept.quiet = ask.hidden = true },'close'))
+      allow,button(trr('不用'),() => { kept.quiet = ask.hidden = true },'close'))
     ask.hidden = true
-    frame.blocked = () => { if (own && !run && !kept.quiet) ask.hidden = false }
+    frame.blocked = () => {
+      if (!own || run || kept.quiet || !ask.hidden) return
+      allow.disabled = true
+      ask.hidden = false
+      unlock = setTimeout(() => { allow.disabled = false },1000)
+    }
     area.append(ask)
     area.append(viewport)
     new ResizeObserver(fit).observe(viewport)
