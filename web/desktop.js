@@ -6,7 +6,11 @@ export const embedded = !!globalThis.window && window.self !== window.top;
 export const ask = (cmd, more = {}) => host?.postMessage({ cmd, ...more });
 export const on = (event, fn) => hands.set(event, fn);
 export const drop = files => host?.postMessageWithAdditionalObjects({ cmd: 'drop' }, files);
-host?.addEventListener('message', e => hands.get(e.data?.event)?.(e.data));
+export let pages = false;
+host?.addEventListener('message', e => {
+  if (e.data?.event === 'prefs') pages = inApp && !embedded && e.data.pages === true;
+  hands.get(e.data?.event)?.(e.data);
+});
 
 // 标题栏跟着左栏的颜色走，换配色就告诉外壳
 export function followTheme() {
