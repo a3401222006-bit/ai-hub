@@ -45,6 +45,8 @@
 .step.to-talk[open]>summary::after{transform:rotate(135deg)}
 .step>summary i{flex:none;font-style:normal;color:var(--err)}
 .step>summary.bad{color:var(--mu)}
+.aside{margin:0 0 14px;color:var(--mu);overflow-wrap:anywhere}
+.aside p{margin:0 0 6px}
 .live-state{color:var(--mu);font-size:13.5px;margin:6px 0 0}
 @media(prefers-reduced-motion:no-preference){
 .act.now>summary::before{animation:act-beat 1.4s ease-in-out infinite}

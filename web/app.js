@@ -1375,6 +1375,15 @@ function renderItems() {
       } });
       continue;
     }
+    // Claude 边做边说的那几句，原厂记在「思考」里；直接露出来，不然中间一大段只剩「跑了几条命令」
+    if (i.kind === 'thinking' && i.author === 'claude' && !i.truncated && i.text?.trim().length <= 600) {
+      flush(); head(i);
+      entries.push({ key: 'n' + i.id, sig: i.ord + '\0' + i.text, ord: i.ord, make: () => {
+        const p = el('div', 'aside'); p.dataset.ord = i.ord; p.append(markdown(i.text.trim()));
+        return { node: p };
+      } });
+      continue;
+    }
     if (i.kind === 'tool' || i.kind === 'thinking') { if (!group && i.author !== 'user') head(i); else if (group) prev = i; (group ??= []).push(i); continue }
     flush();
     if (i.kind === 'message' && i.author === 'user' && /^\[Request interrupted by user[^\]]*\]$/.test(i.text?.trim() || '')) { // 命令行自己记的，不是用户说的
@@ -1929,10 +1938,12 @@ function renderRunFoot() {
   renderReview();
   if (end) m.scrollTop = m.scrollHeight;
   if (S.newChat || S.newer || S.run?.active || !S.run?.runs?.length) { renderNext(end); return }
+  // 之后又在原厂软件里聊过，那一轮就不是「刚才」了，收进「前几轮」
+  const past = S.items.some(i => i.kind === 'message' && i.author === 'user' && i.createdAt > (S.run.runs[0].endedAt || Infinity));
   const r = S.run.runs[0], files = r.changedFiles || [];
   if (S.run.runs.length === 1 && !('model' in r) && !r.pick && !files.length && !r.canUndo && !r.undone && r.status !== 'error' && r.status !== 'interrupted') { renderNext(end); return }
   const card = el('div', 'run-card');
-  const earlier = S.run.runs.slice(1);
+  const earlier = S.run.runs.slice(past ? 0 : 1);
   if (earlier.length) {
     const history = el('details', 'run-history');
     history.append(el('summary', '', tr('前几轮')));
@@ -1956,6 +1967,7 @@ function renderRunFoot() {
     history.open = earlier.some(run => run.unsent?.length);
     card.append(history);
   }
+  if (past) { runFootEl.append(card); renderNext(end); return }
   if (r.status === 'error') card.classList.add('wrong');
   if (r.status === 'error' && !r.quota) card.append(el('p', 'bad', steps.plainError(r.error) || tr('这一轮出错了。')));
   else { // 停止或正常结束的，也可能有没发出去的话要告诉用户

@@ -1250,8 +1250,11 @@ export function sidePanel({ $, el, api, NAME, markdown, undoRun, readLocal, stor
       request(s,productRequest(p,folder() || ''),area,f => {
         if (!area.isConnected || tab.loading !== version) return
         area.replaceChildren()
-        tab.kind = f.text != null && !f.url ? 'text' : f.kind
-        preview(s,area,f)
+        // 网页要用 claude.ai 上存的数据时，本地这份读不到，直接开线上的
+        const online = pages && p.url && /\bclaude\.(use|db|complete)\b/.test(f.text || '')
+        tab.kind = online ? 'html' : f.text != null && !f.url ? 'text' : f.kind
+        if (online) website(area,p,tab)
+        else preview(s,area,f)
         tab.ready = true
       },e => { if (tab.loading === version) area.replaceChildren(hint(e.message)) }).finally(() => {
         if (tab.loading === version) tab.loading = null
