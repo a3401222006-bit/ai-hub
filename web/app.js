@@ -3059,7 +3059,7 @@ const panel = sidePanel({ $, el, api, NAME, markdown, undoRun, readLocal, storeL
     hit.scrollIntoView({ block: 'center' });
   },
   running: () => S.running.has(S.cur),
-  folder: currentProject,
+  title: () => cleanTitle(S.thread?.title || ''), folder: currentProject,
   quote: text => putBack(draftKey(), text) });
 $('quota').addEventListener('click', e => {
   if (e.target.closest('.q-usage')) usage.show();
@@ -3630,7 +3630,7 @@ document.addEventListener('keydown', e => {
   if (e.repeat && (e.altKey || !/^Arrow(Up|Down)$/.test(e.key))) return; // 只有在列表里走可以按住
   const input = $('input'), stop = $('stop'), focus = document.activeElement;
   const mod = e.ctrlKey || e.metaKey, key = e.key.toLowerCase();
-  if (e.ctrlKey && !e.metaKey && !e.altKey && !e.shiftKey && (key === '`' || e.code === 'Backquote') && S.thread && !desktop.embedded && !$('head').hidden) {
+  if (e.ctrlKey && !e.metaKey && !e.altKey && !e.shiftKey && (key === '`' || e.code === 'Backquote') && (desktop.panelOnly || S.thread && !desktop.embedded && !$('head').hidden)) {
     e.preventDefault(); if (!e.repeat) panel.terminal(); return;
   }
   if (mod && !e.altKey && !e.shiftKey && key === 'enter' && canTriggerNextPrimary(focus)) {
@@ -4364,14 +4364,20 @@ async function resume(back) {
 }
 S.resuming = true;
 desktop.ask('ready');
-const back = comeBack(), resumed = resume(back).finally(() => { S.resuming = false; renderWelcome() }); findLost().catch(() => { });
-renderFilters(); const statusReady = renderStatus(); connect(); loadOptions();
-const listReady = loadThreads().catch(() => { $('list').replaceChildren(el('p', 'note', tr('后台没有响应，确认它还开着。'))) });
-if (back) { // 左栏和这一页都摆好了再揭开；3 秒还没好也揭
-  const late = Date.now() + 3000;
-  Promise.race([Promise.allSettled([resumed, statusReady, listReady]), new Promise(ok => setTimeout(ok, 3000))]).then(async () => {
-    while (!(S.loaded && S.inboxed) && Date.now() < late) await new Promise(ok => setTimeout(ok, 20));
-    $('side-scroll').scrollTop = back.side;
-    uncover();
-  });
+if (desktop.panelOnly) {
+  uncover();
+  document.body.classList.add('panel-only');
+  S.resuming = false;
+} else {
+  const back = comeBack(), resumed = resume(back).finally(() => { S.resuming = false; renderWelcome() }); findLost().catch(() => { });
+  renderFilters(); const statusReady = renderStatus(); connect(); loadOptions();
+  const listReady = loadThreads().catch(() => { $('list').replaceChildren(el('p', 'note', tr('后台没有响应，确认它还开着。'))) });
+  if (back) { // 左栏和这一页都摆好了再揭开；3 秒还没好也揭
+    const late = Date.now() + 3000;
+    Promise.race([Promise.allSettled([resumed, statusReady, listReady]), new Promise(ok => setTimeout(ok, 3000))]).then(async () => {
+      while (!(S.loaded && S.inboxed) && Date.now() < late) await new Promise(ok => setTimeout(ok, 20));
+      $('side-scroll').scrollTop = back.side;
+      uncover();
+    });
+  }
 }

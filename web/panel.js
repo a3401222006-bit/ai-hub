@@ -1,7 +1,7 @@
 import { t as trr, lang, sep } from './i18n.js';
 import { tokens, csv, references, locationOf, changedWords } from './code.js'
 import { widgetNode } from './widget.js'
-import { inApp, pages, on, ask as desktopAsk } from './desktop.js'
+import { panelOnly, detachable, inApp, pages, on, ask as desktopAsk } from './desktop.js'
 
 export function pageAllowed(value, hub = globalThis.location?.origin) {
   let u
@@ -86,7 +86,45 @@ export function closeTab(keys,key,dirty,confirmed) {
   return dirty && !confirmed ? keys : keys.filter(k => k !== key)
 }
 
-export function sidePanel({ $, el, api, NAME, markdown, undoRun, readLocal, storeLocal, running, folder, quote, jump }) {
+const uuid = /^[\da-f]{8}-[\da-f]{4}-[\da-f]{4}-[\da-f]{4}-[\da-f]{12}$/
+const threadId = id => typeof id === 'string' && /^[\w.-]+$/.test(id)
+function validTab(t, origin) {
+  if (!t || typeof t.key !== 'string') return false
+  if (t.kind === 'file') return typeof t.path === 'string' && t.key === 'doc:'+t.path
+  if (t.kind === 'diff') return typeof t.path === 'string' && threadId(t.run) &&
+    t.key === 'diff?run='+encodeURIComponent(t.run)+'&path='+encodeURIComponent(t.path)
+  if (t.kind === 'product') return typeof t.p?.kind === 'string' &&
+    (!t.p.url || pageAllowed(t.p.url,origin) || !!t.p.path)
+  if (t.kind !== 'terminal' || !/^terminal:\d+$/.test(t.key)) return false
+  const h = t.handle
+  return h === null || typeof h?.id === 'string' && uuid.test(h.id) &&
+    typeof h.key === 'string' && /^[a-f0-9]{64}$/.test(h.key) && typeof h.resize === 'boolean'
+}
+
+export function validTransfer(e, origin, token) {
+  const m = e.data
+  if (e.origin !== origin || m?.type !== 'offer' || m.token !== token ||
+      typeof token !== 'string' || !uuid.test(token) || !Array.isArray(m.sessions)) return false
+  const ids = new Set()
+  for (const s of m.sessions) {
+    if (!threadId(s?.id) || ids.has(s.id) || !Array.isArray(s.recent) || !Array.isArray(s.tabs)) return false
+    ids.add(s.id)
+    const keys = new Set()
+    for (const t of s.tabs) {
+      if (!validTab(t,origin) || keys.has(t.key)) return false
+      keys.add(t.key)
+    }
+    if (s.tab !== null && !keys.has(s.tab)) return false
+    if (s.urls && (!Array.isArray(s.urls) || !s.urls.every(url => typeof url === 'string'))) return false
+  }
+  return m.thread === null || ids.has(m.thread)
+}
+
+export function acceptedTransfer(event, origin, pending) {
+  return !!pending && event.origin === origin && event.data?.type === 'accepted' && event.data.token === pending
+}
+
+export function sidePanel({ $, el, api, NAME, markdown, undoRun, readLocal, storeLocal, running, title, folder:mainFolder, quote, jump }) {
   const root = $('panel'), toggle = $('panel-toggle'), shade = $('panel-shade'), main = $('main')
   const sessions = new Map()
   let tabId = 0
@@ -134,7 +172,17 @@ export function sidePanel({ $, el, api, NAME, markdown, undoRun, readLocal, stor
     for (const b of menu.children) { b.className = ''; b.title = '' }
   },'plus')
   add.setAttribute('aria-haspopup','menu')
-  const header = row(tabs,add,zoom,close)
+  const detach = button(trr('拆成窗口'),transfer,'outside')
+  const capability = () => { detach.hidden = panelOnly || !detachable }
+  capability()
+  window.addEventListener('panelcapability',capability)
+  if (panelOnly) {
+    zoom.hidden = true
+    close.title = trr('放回去')
+    close.setAttribute('aria-label',close.title)
+    close.onclick = transfer
+  }
+  const header = row(tabs,add,zoom,detach,close)
   root.append(grip,header)
   let current, opened = false, large = false, width = Number(readLocal('panel-width')) || 45
   let epoch = 0, narrow = false, picking, blank = 0
@@ -163,6 +211,203 @@ export function sidePanel({ $, el, api, NAME, markdown, undoRun, readLocal, stor
   ask.hidden = true
   root.append(ask)
 
+  let channel, remote = false, pending, timer, staging = false, active = !panelOnly, latest
+  const folder = () => panelOnly ? current?.cwd : mainFolder()
+  const send = (type,more = {}) => channel?.postMessage({type,...more})
+  function route(action,args = {}) {
+    if (!remote || staging) return false
+    send('open',{id:current?.id,action,...args})
+    desktopAsk('panel-focus')
+    return true
+  }
+  function reset() {
+    clearTimeout(timer)
+    pending = null
+    root.inert = !opened
+    toggle.disabled = false
+  }
+  function terminals(fn) {
+    for (const s of sessions.values()) for (const v of s.views.values()) if (v.shell) fn(v.shell)
+  }
+  function discard() {
+    hide()
+    for (const s of sessions.values()) {
+      for (const v of s.views.values()) v.shell?.dispose(true)
+      for (const t of s.opened.values()) t.page?.close()
+      s.box.remove()
+    }
+    sessions.clear()
+    strip.replaceChildren()
+    current = null
+  }
+  function cancel() {
+    if (!pending) return
+    send('cancel',{token:pending})
+    if (staging) {
+      discard()
+      if (!panelOnly) session(latest.id)
+    } else {
+      terminals(t => t.pause(false))
+    }
+    staging = false
+    reset()
+    if (!panelOnly && !remote) desktopAsk('panel-close')
+  }
+  function begin(token) {
+    pending = token
+    root.inert = toggle.disabled = true
+    timer = setTimeout(cancel,15000)
+  }
+  function transfer() {
+    if (!detachable || !active || pending || !panelOnly && !current) return
+    for (const s of sessions.values()) {
+      if ([...s.docs.values()].some(d => d.dirty)) return alert(trr('请先保存修改。'))
+      for (const v of s.views.values()) {
+        if (v.kind === 'terminal' && (!v.shell || v.shell.running && !v.shell.handle)) return alert(trr('终端正在连接，请稍后重试。'))
+      }
+    }
+    begin(crypto.randomUUID())
+    if (panelOnly) tryOffer()
+    else desktopAsk('panel-open')
+  }
+  function tryOffer() {
+    try { offer() } catch { cancel() }
+  }
+  function offer() {
+    const list = []
+    for (const s of sessions.values()) {
+      const tabs = []
+      for (const [key,v] of s.views) {
+        const t = s.opened.get(key)
+        const item = {kind:v.kind,key,scroll:v.box.querySelector('.panel-area,pre')?.scrollTop}
+        if (t) item.p = t.page?.url ? {...t.p,url:t.page.url} : t.p
+        if (v.kind === 'file') {
+          item.path = key.slice(4)
+          item.raw = s.docs.get(item.path)?.raw
+        }
+        if (v.kind === 'diff') Object.assign(item,v.diff)
+        if (v.shell) {
+          v.shell.pause(true)
+          const h = v.shell.handle
+          item.handle = h && {id:h.id,key:h.key,resize:h.resize}
+        }
+        tabs.push(item)
+      }
+      list.push({id:s.id,tab:s.tab,tabs,recent:s.recent,urls:[...s.urls],cwd:s.cwd,scroll:s.overview.scrollTop})
+    }
+    send('offer',{token:pending,thread:current?.id ?? null,sessions:list})
+  }
+  async function receive(m) {
+    discard()
+    staging = true
+    begin(m.token)
+    const waits = []
+    try {
+      for (const data of m.sessions) {
+        const s = create(data.id)
+        sessions.set(s.id,s)
+        s.cwd = data.cwd
+        s.urls = new Set(data.urls)
+        s.recent = data.recent.filter(k => data.tabs.some(t => t.key === k))
+        s.box.hidden = true
+        for (const t of data.tabs) {
+          if (t.kind === 'file') {
+            openFile(s,t.path)
+            s.docs.get(t.path).raw = t.raw
+          }
+          if (t.kind === 'diff') showDiff(s,t.run,t.path)
+          if (t.kind === 'product') addProduct(s,t.p,t.key)
+          if (t.kind === 'terminal') {
+            openTerminal(s,true,t)
+            waits.push(s.views.get(t.key).load())
+          }
+          s.views.get(t.key).scroll = t.scroll
+        }
+        s.tab = data.tab
+        s.scroll = data.scroll
+      }
+      if ((await Promise.all(waits)).some(ok => !ok)) throw Error()
+      for (const s of sessions.values()) for (const v of s.views.values()) {
+        if (v.kind === 'terminal' && !v.shell) throw Error()
+      }
+      if (pending === m.token) {
+        clearTimeout(timer)
+        // 接收端完成准备后由发起端决定提交或取消，避免两个超时同时释放视图。
+        send('accepted',{token:m.token})
+      }
+    } catch { if (pending === m.token) cancel() }
+  }
+  function follow(c) {
+    if (!c || c.id !== null && !threadId(c.id)) return
+    document.title = c.name || trr('会话面板')
+    if ((current?.id ?? null) !== c.id) session(c.id)
+    if (!current) return
+    current.cwd = c.cwd
+    current.wasRunning = c.busy
+    if (!opened) show()
+  }
+  on('dock',transfer)
+  on('cancelpanel',cancel)
+  on('pair',e => {
+    if (!detachable || !/^[a-f0-9]{32}$/.test(e.channel)) return
+    channel?.close()
+    channel = new BroadcastChannel('panel-'+e.channel)
+    channel.onmessage = event => {
+      if (event.origin !== location.origin) return
+      const m = event.data
+      if (!m || typeof m.type !== 'string') return
+      if (m.type === 'ready' && !panelOnly && pending && active) return tryOffer()
+      if (m.type === 'offer' && !active && !pending) {
+        if (validTransfer(event,location.origin,m.token)) return receive(m)
+        if (typeof m.token === 'string') send('cancel',{token:m.token})
+        return
+      }
+      if (m.type === 'cancel' && pending && m.token === pending) return cancel()
+      if (active && acceptedTransfer(event,location.origin,pending)) {
+        const id = current?.id ?? null
+        send('commit',{token:pending,context:latest})
+        discard()
+        active = false
+        reset()
+        if (!panelOnly) {
+          remote = true
+          session(id)
+          desktopAsk('panel-active')
+        }
+        return
+      }
+      if (m.type === 'commit' && staging && pending && m.token === pending) {
+        staging = remote = false
+        active = true
+        reset()
+        terminals(t => t.accept())
+        if (panelOnly) follow(m.context)
+        else {
+          session(latest.id)
+          show()
+        }
+        if (!panelOnly) { desktopAsk('panel-close'); channel.close() }
+        return
+      }
+      if (!active || m.id !== undefined && m.id !== current?.id) return
+      if (panelOnly && m.type === 'session') return follow(m.context)
+      if (panelOnly && m.type === 'urls' && current && Array.isArray(m.urls)) {
+        for (const url of m.urls) if (typeof url === 'string') current.urls.add(url)
+        overviewPage(current)
+      }
+      if (panelOnly && m.type === 'finished') finished(m.run,m.changed)
+      if (!panelOnly && remote && m.type === 'undo' && typeof m.run === 'string') undoRun(m.run,el('button'))
+      if (panelOnly && m.type === 'open' && current && !pending) {
+        if (m.action === 'file' && typeof m.path === 'string') go(m.path,m.line)
+        if (m.action === 'diff' && typeof m.path === 'string') showDiff(current,m.run,m.path)
+        if (m.action === 'product' && typeof m.p?.kind === 'string') openProduct(current,m.p)
+        if (m.action === 'terminal') openTerminal(current)
+      }
+      if (!panelOnly && remote && m.type === 'insert' && typeof m.text === 'string') insert(m.text)
+      if (!panelOnly && remote && m.type === 'jump' && Number.isSafeInteger(Number(m.ord))) jump(m.id,Number(m.ord))
+    }
+    if (panelOnly) send('ready')
+  })
   function layout() {
     const mobile = innerWidth <= 600
     const available = document.body.clientWidth - main.offsetLeft
@@ -173,9 +418,9 @@ export function sidePanel({ $, el, api, NAME, markdown, undoRun, readLocal, stor
     document.body.classList.toggle('panel-open', opened)
     document.body.classList.toggle('panel-overlay', narrow || large)
     root.classList.toggle('maximized',large)
-    shade.hidden = !opened || !narrow || large // 放大时左边栏还露着，要能点
-    grip.hidden = narrow || large
-    root.inert = !opened
+    shade.hidden = panelOnly || !opened || !narrow || large // 放大时左边栏还露着，要能点
+    grip.hidden = panelOnly || narrow || large
+    root.inert = !opened || !!pending
     placePage()
 
     toggle.setAttribute('aria-expanded',opened)
@@ -200,7 +445,7 @@ export function sidePanel({ $, el, api, NAME, markdown, undoRun, readLocal, stor
   window.addEventListener('resize',layout)
   new ResizeObserver(layout).observe($('side')) // 左栏收放、拖宽以后，面板跟着占满剩下的地方
   shade.onclick = hide
-  toggle.onclick = () => opened ? hide() : show()
+  toggle.onclick = () => route('focus') || (opened ? hide() : show())
   function hide() {
     hidePage()
     epoch++
@@ -215,6 +460,11 @@ export function sidePanel({ $, el, api, NAME, markdown, undoRun, readLocal, stor
     }
   }
   function session(id) {
+    if (pending && (active || panelOnly) && current?.id !== id) cancel()
+    if (!panelOnly) {
+      latest = {id,cwd:folder(),name:title(),busy:running()}
+      if (remote && !staging) send('session',{context:latest})
+    }
     if ((current?.id ?? null) === id) return
     const resume = opened
     if (current) {
@@ -230,14 +480,22 @@ export function sidePanel({ $, el, api, NAME, markdown, undoRun, readLocal, stor
     toggle.hidden = !id
     toggle.classList.remove('has-news','has-draft')
     strip.replaceChildren()
-    if (!id) return
+    if (!id) {
+      if (panelOnly) {
+        root.inert = false
+        document.body.classList.add('panel-open')
+        add.disabled = true
+      }
+      return
+    }
+    add.disabled = false
     if (!sessions.has(id)) sessions.set(id, create(id))
     current = sessions.get(id)
     current.wasRunning = running()
     current.box.hidden = false
     strip.append(...[...current.views.values()].map(v => v.bar))
     badge()
-    if (resume && current.resume !== false) show()
+    if (!remote && !staging && !panelOnly && resume && current.resume !== false) show()
     else layout()
   }
   function create(id) {
@@ -306,11 +564,12 @@ export function sidePanel({ $, el, api, NAME, markdown, undoRun, readLocal, stor
       else tabs.querySelector('[aria-selected=true]')?.focus()
     },'close'))
     s.views.set(key,{kind,tab,bar,box,load})
-    strip.append(bar)
+    if (current === s) strip.append(bar)
     s.box.append(box)
     return tab
   }
   function show(key = current?.tab) {
+    if (staging || remote || pending) return
     if (!current) return
     if (key !== current.tab) hidePage()
     const s = current
@@ -339,16 +598,32 @@ export function sidePanel({ $, el, api, NAME, markdown, undoRun, readLocal, stor
     const selected = view?.tab || home
     selected.scrollIntoView({block:'nearest',inline:'nearest'})
     view?.load?.()
+    const target = view || s
+    if (target.scroll) {
+      const scroll = () => {
+        const node = view ? view.box.querySelector('.panel-area,pre') : s.overview
+        if (node && node.scrollHeight > node.clientHeight) {
+          node.scrollTop = target.scroll
+          target.scroll = 0
+          observer.disconnect()
+        }
+      }
+      const observer = new MutationObserver(scroll)
+      observer.observe(view?.box || s.overview,{subtree:true,childList:true})
+      scroll()
+      setTimeout(() => observer.disconnect(),5000)
+    }
     if (key === null) overviewPage(s)
     refresh(s)
   }
-  function openTerminal(s,fresh = false) {
+  function openTerminal(s,fresh = false,transfer) {
+    if (!transfer && route('terminal')) return
     if (!s || window.self !== window.top) return
     const existing = s.recent.findLast(k => s.views.get(k)?.kind === 'terminal')
     if (!fresh && existing) return show(existing)
     let n = 1
     while (s.views.has('terminal:'+n)) n++
-    const key = 'terminal:'+n, box = el('div','panel-column panel-terminal')
+    const key = transfer?.key || 'terminal:'+n, box = el('div','panel-column panel-terminal')
     let loading
     register(s,key,'terminal',trr('终端')+(n === 1 ? '' : ' '+n),box,async () => {
       const view = s.views.get(key)
@@ -357,8 +632,13 @@ export function sidePanel({ $, el, api, NAME, markdown, undoRun, readLocal, stor
       loading = true
       try {
         const {mount} = await import('./terminal.js')
-        if (s.views.get(key) === view) {
-          view.shell = await mount(box,s.id)
+        if (s.views.get(key) === view && box.isConnected) {
+          view.shell = await mount(box,s.id,transfer && (transfer.handle || {}))
+          if (transfer) {
+            const handle = transfer.handle
+            transfer = null
+            return view.shell && (!handle || await view.shell.ready && !!view.shell.handle)
+          }
           if (!view.shell) loading = false
         }
       } catch {
@@ -369,12 +649,19 @@ export function sidePanel({ $, el, api, NAME, markdown, undoRun, readLocal, stor
     show(key)
   }
   function keydown(e) {
+    if (pending || panelOnly && !current) return false
+    if (panelOnly && !current) return false
+    if (remote && e.ctrlKey && e.code === 'KeyB') {
+      e.preventDefault()
+      if (!e.repeat) route('focus')
+      return true
+    }
     if (e.target.closest?.('.panel-terminal')) {
-      if (e.ctrlKey && e.code === 'Backquote') { e.preventDefault(); if (!e.repeat) hide() }
+      if (e.ctrlKey && e.code === 'Backquote') { e.preventDefault(); if (!e.repeat && !panelOnly) hide() }
       return true
     }
     if (opened && e.key === 'Escape' && menu.matches(':popover-open')) return true
-    if (e.ctrlKey && e.key === '\\' && current) {
+    if (e.ctrlKey && e.key === '\\' && current && !panelOnly) {
       e.preventDefault()
       if (!e.repeat) toggle.click()
       return true
@@ -397,7 +684,7 @@ export function sidePanel({ $, el, api, NAME, markdown, undoRun, readLocal, stor
     else if (current.box.classList.contains('browse')) current.drawer(false)
     else if (large) maximize(false)
     else if (current.tab !== null) { show(null); home.focus() }
-    else hide()
+    else if (!panelOnly) hide()
     e.preventDefault()
     return true
   }
@@ -479,7 +766,7 @@ export function sidePanel({ $, el, api, NAME, markdown, undoRun, readLocal, stor
   }
   setInterval(() => {
     if (!opened || document.hidden) return
-    if (running()) {
+    if (panelOnly ? current.wasRunning : running()) {
       current.wasRunning = true
       refresh(current)
     }
@@ -489,6 +776,7 @@ export function sidePanel({ $, el, api, NAME, markdown, undoRun, readLocal, stor
     if (current.views.get(current.tab)?.kind === 'file') checkFile(current,current.docs.get(current.active))
   }
   function finished(runId, changed) {
+    if (remote) return send('finished',{id:current?.id,run:runId,changed})
     if (!current || current.lastRun === runId) return
     const initial = !current.lastRun
     current.lastRun = runId
@@ -500,6 +788,11 @@ export function sidePanel({ $, el, api, NAME, markdown, undoRun, readLocal, stor
   }
 
   function insert(text) {
+    if (panelOnly) {
+      send('insert',{id:current.id,text})
+      desktopAsk('main-focus')
+      return
+    }
     if (narrow) hide()
     else if (large) maximize(false)
     ask.hidden = true
@@ -511,6 +804,7 @@ export function sidePanel({ $, el, api, NAME, markdown, undoRun, readLocal, stor
   function fileButton(path,run,line) {
     const b = button(path, () => {
       if (!current) return
+      if (route(run ? 'diff' : 'file',{run,path,line})) return
       if (run) showDiff(current,run,path)
       else go(path,line)
     })
@@ -583,6 +877,7 @@ export function sidePanel({ $, el, api, NAME, markdown, undoRun, readLocal, stor
       fragment.append(raw.slice(pos))
       t.replaceWith(fragment)
     }
+    if (remote && current && current.urls.size !== count) send('urls',{id:current.id,urls:[...current.urls]})
     if (current && current.urls.size !== count && opened && current.tab === null) overviewPage(current)
   }
   function decodePath(text) {
@@ -590,7 +885,7 @@ export function sidePanel({ $, el, api, NAME, markdown, undoRun, readLocal, stor
   }
   function go(path,line) {
     if (!current) return
-    openFile(current,path,line)
+    if (!route('file',{path,line})) openFile(current,path,line)
   }
 
   function setupFiles(s) {
@@ -984,6 +1279,7 @@ export function sidePanel({ $, el, api, NAME, markdown, undoRun, readLocal, stor
       const who = el('b','p-'+r.provider,NAME[r.provider] || r.provider)
       const header = row(who,el('small','',new Date(r.at).toLocaleString(lang === 'zh-CN' ? undefined : lang)))
       if (r.canUndo) header.append(button(trr('撤回这一轮'),async e => {
+        if (panelOnly) return send('undo',{id:s.id,run:r.runId})
         await undoRun(r.runId,e.currentTarget)
         refresh(s)
       }))
@@ -1013,6 +1309,7 @@ export function sidePanel({ $, el, api, NAME, markdown, undoRun, readLocal, stor
         if (!box.querySelector('.panel-area')?.childElementCount) readDiff(s,key,path,box)
       })
     }
+    s.views.get(key).diff = {run,path}
     show(key)
   }
   function readDiff(s,key,path,box) {
@@ -1084,8 +1381,11 @@ export function sidePanel({ $, el, api, NAME, markdown, undoRun, readLocal, stor
   }
   function back(s,p) {
     return button(trr('回到这句话'), () => {
-      if (narrow || large) hide()
-      jump(s.id,p.ord)
+      if (!panelOnly && (narrow || large)) hide()
+      if (panelOnly) {
+        send('jump',{id:s.id,ord:p.ord})
+        desktopAsk('main-focus')
+      } else jump(s.id,p.ord)
     },'target')
   }
   function paintProducts(s) {
@@ -1205,11 +1505,11 @@ export function sidePanel({ $, el, api, NAME, markdown, undoRun, readLocal, stor
     else show()
   }
   function openProduct(s,p) {
+    if (route('product',{p})) return
     if (!p.path && p.url) return visit(p.url,() => { if (current === s) addProduct(s,p) })
     addProduct(s,p)
   }
-  function addProduct(s,p) {
-    const key = productKey(p,folder() || '')
+  function addProduct(s,p,key = productKey(p,folder() || '')) {
     p = {...p,title:productTitle(p)}
     if (s.opened.has(key)) updateProduct(s,s.opened.get(key),p)
     else {

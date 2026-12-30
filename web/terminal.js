@@ -59,7 +59,7 @@ function load() {
   return assets
 }
 
-export async function mount(box,thread) {
+export async function mount(box,thread,attach) {
   const [{Terminal},{FitAddon}] = await load()
   if (!box.isConnected || window.top !== window) return
   const style = getComputedStyle(box)
@@ -78,7 +78,7 @@ export async function mount(box,thread) {
   focus()
   const colors = new MutationObserver(() => { term.options.theme = theme() })
   colors.observe(document.documentElement,{attributes:true,attributeFilter:['data-style']})
-  let session, opening = false, disposed = false, timer
+  let paused = false, session, opening = false, disposed = false, timer
   const dimensions = () => ({cols:term.cols,rows:term.rows})
   const observer = new ResizeObserver(() => {
     if (box.clientWidth && box.clientHeight) fit.fit()
@@ -90,13 +90,16 @@ export async function mount(box,thread) {
   const early = []
   const local = trr('只能在这台电脑上用')
   const ended = () => term.writeln('\r\n'+trr('已结束，按回车重新打开'))
+  let connected
+  const ready = new Promise(resolve => { connected = resolve })
   async function start() {
     if (opening || session || disposed) return
     opening = true
     try {
-      const res = await post(base,{thread,...dimensions()})
-      const result = await res.json().catch(() => ({}))
-      if (!res.ok) {
+      if (attach && !attach.id) return ended()
+      const res = attach ? null : await post(base,{thread,...dimensions()})
+      const result = attach || await res.json().catch(() => ({}))
+      if (res && !res.ok) {
         const message = res.status === 403 ? local : res.status === 409 ? trr('最多同时运行 6 个终端。') : result.message || trr('终端启动失败。')
         throw Error(message)
       }
@@ -105,7 +108,7 @@ export async function mount(box,thread) {
       const abort = new AbortController()
       const close = () => {
         abort.abort()
-        post(url+'close',{}, {headers:auth,keepalive:true}).catch(() => {})
+        if (!attach) post(url+'close',{}, {headers:auth,keepalive:true}).catch(() => {})
       }
       if (disposed || !box.isConnected) return close()
       const active = () => !abort.signal.aborted
@@ -118,20 +121,23 @@ export async function mount(box,thread) {
           if (active()) term.writeln('\r\n'+trr('终端输入失败。'))
         }
       }
-      session = {close, input:inputQueue(data => send('input',{data}),active)}
+      session = {result,abort,active,close, input:inputQueue(data => send('input',{data}),active)}
       for (const data of early.splice(0)) session.input(data)
       if (result.resize) {
         session.resize = async () => {
           while (active() && await send('resize',dimensions()) === 429) await wait(100)
         }
-        session.resize()
+        if (!attach) session.resize()
       }
       let pos = 0
       while (active()) {
+        // 后台只留一个输出读者，交接期间原窗口不能抢回连接。
+        if (paused) { await wait(100); continue }
         try {
           const res = await fetch(url+'output?after='+pos,{headers:auth,signal:abort.signal})
           if (res.status === 403) break // 后台重启过，旧终端已经没了
           if (!res.ok) throw Error()
+          connected(true)
           const parse = events((type,value,bytes) => {
             if (type === 'exit') return abort.abort()
             if (type === 'gap') term.writeln('\r\n'+trr('部分输出已略过。'))
@@ -151,6 +157,7 @@ export async function mount(box,thread) {
     } catch (e) {
       if (!disposed) term.writeln('\r\n'+e.message+' '+trr('按回车重试'))
     } finally {
+      connected(false)
       early.length = 0
       session = null
       opening = false
@@ -158,12 +165,13 @@ export async function mount(box,thread) {
   }
   term.onResize(() => {
     clearTimeout(timer)
-    timer = setTimeout(() => session?.resize?.(),150)
+    timer = setTimeout(() => { if (!attach && !paused) session?.resize?.() },150)
   })
   term.onData(data => {
+    if (attach?.id || paused) return
     if (session) session.input(data)
     else if (opening) early.push(data)
-    else if (data === '\r') start()
+    else if (data === '\r') { attach = null; start() }
   })
   term.attachCustomKeyEventHandler(e => {
     if (!e.ctrlKey || e.altKey || e.shiftKey) return true
@@ -180,10 +188,12 @@ export async function mount(box,thread) {
     if (lines > 1 && !term.modes.bracketedPasteMode && !confirm(trr('要粘贴 {0} 行，会一行行直接执行。继续吗？',lines))) return
     term.paste(text)
   },true)
-  function dispose() {
+  function dispose(release = false) {
+    if (disposed) return
     disposed = true
     clearTimeout(timer)
-    session?.close()
+    if (release === true || attach) session?.abort.abort()
+    else session?.close()
     colors.disconnect()
     observer.disconnect()
     term.dispose()
@@ -191,5 +201,9 @@ export async function mount(box,thread) {
   }
   window.addEventListener('pagehide',dispose)
   start()
-  return {focus,dispose,get running() { return opening }}
+  return {focus,dispose,ready,
+    get handle() { return session?.active() ? session.result : null },
+    pause(value) { paused = value },
+    accept() { attach = null },
+    get running() { return opening }}
 }

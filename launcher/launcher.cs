@@ -111,6 +111,7 @@ class Backend {
 
 // 记在 ~/.ai-hub/shell.json：窗口位置、标题栏颜色、关窗口怎么办
 class Prefs {
+  public int PanelX, PanelY, PanelW, PanelH; public bool PanelMax;
   public int X, Y, W = 1280, H = 860; public bool Placed, Max, CloseExits, Hinted, Moved, Drops; public double Zoom = 1; public string Bg = "#1f1e1d";
   static readonly JavaScriptSerializer json = new JavaScriptSerializer();
   static string At(string home) { return Path.Combine(home, "shell.json"); }
@@ -150,6 +151,38 @@ class Shell : Form {
   WebView2 web; CoreWebView2Environment env; CoreWebView2Notification last; Label note; Action afterTip;
   bool quitting, startHidden, picking, checking, ready; int misses, revived; ToolStripMenuItem state, auto, closeExits, dropsItem;
 
+  readonly Shell parent;
+  Shell panel;
+  string channel;
+  bool committed;
+  Shell(Shell owner) {
+    parent = owner; url = owner.url; home = owner.home; root = owner.root;
+    prefs = owner.prefs; env = owner.env; channel = owner.channel;
+    Text = owner.Text; Icon = owner.Icon; BackColor = owner.BackColor;
+    AutoScaleMode = AutoScaleMode.Dpi; MinimumSize = owner.MinimumSize;
+    Place();
+    note = new Label(); Controls.Add(note);
+  }
+  async void OpenPanel() {
+    if (panel != null) { panel.Up(); return; }
+    channel = Guid.NewGuid().ToString("N");
+    var child = panel = new Shell(this);
+    child.FormClosed += delegate { if (panel == child) panel = null; };
+    Say(new { @event = "pair", channel });
+    child.Show();
+    try {
+      await child.InitWeb();
+      if (!child.IsDisposed) child.web.CoreWebView2.Navigate(url + "?panel=1");
+    } catch {
+      child.Dispose();
+      if (panel == child) { panel = null; Say(new { @event = "cancelpanel" }); }
+    }
+  }
+  void FinishPanel() {
+    if (panel == null) return;
+    panel.quitting = true; panel.Close();
+  }
+
   public Shell(string url, string home, string root, bool hidden) {
     this.url = url; this.home = home; this.root = root; startHidden = hidden;
     prefs = Prefs.Load(home); back = new Backend(url, root, home);
@@ -167,14 +200,14 @@ class Shell : Form {
   // 上次的位置还看得见才用（副屏拔了就回主屏）
   void Place() {
     StartPosition = FormStartPosition.Manual;
-    var r = new Rectangle(prefs.X, prefs.Y, prefs.W, prefs.H); bool seen = false;
+    var r = parent == null ? new Rectangle(prefs.X, prefs.Y, prefs.W, prefs.H) : new Rectangle(prefs.PanelX, prefs.PanelY, prefs.PanelW, prefs.PanelH); bool seen = false;
     foreach (var s in Screen.AllScreens) { var i = Rectangle.Intersect(s.WorkingArea, new Rectangle(r.X + 40, r.Y, Math.Max(1, r.Width - 80), 40)); if (i.Width > 80 && i.Height > 20) seen = true; }
-    if (!prefs.Placed || !seen) {
+    if ((parent == null && !prefs.Placed) || !seen) {
       var a = Screen.PrimaryScreen.WorkingArea; float k = Native.GetDpiForSystem() / 96f;
-      int w = Math.Min((int)(1280 * k), a.Width * 92 / 100), h = Math.Min((int)(860 * k), a.Height * 92 / 100);
+      int w = Math.Min((int)((parent == null ? 1280 : 640) * k), a.Width * 92 / 100), h = Math.Min((int)(860 * k), a.Height * 92 / 100);
       r = new Rectangle(a.X + (a.Width - w) / 2, a.Y + (a.Height - h) / 2, w, h);
     }
-    Bounds = r; if (prefs.Max) WindowState = FormWindowState.Maximized;
+    Bounds = r; if (parent == null ? prefs.Max : prefs.PanelMax) WindowState = FormWindowState.Maximized;
   }
   protected override void SetVisibleCore(bool v) { if (startHidden) { startHidden = false; v = false; } base.SetVisibleCore(v); }
   // 拖到缩放不一样的屏上，按系统给的大小走
@@ -206,6 +239,9 @@ class Shell : Form {
     string data = Path.Combine(home, "webview2");
     BringOver(data);
     env = await CoreWebView2Environment.CreateAsync(null, data, new CoreWebView2EnvironmentOptions("--proxy-bypass-list=127.0.0.1;localhost"));
+    await InitWeb();
+  }
+  async Task InitWeb() {
     var w = new WebView2 { Dock = DockStyle.Fill, Visible = false, DefaultBackgroundColor = BackColor };
     Controls.Add(w); web = w;
     await w.EnsureCoreWebView2Async(env);
@@ -226,13 +262,16 @@ class Shell : Form {
     c.WebMessageReceived += Message;
     c.NavigationStarting += (o, e) => {
       if (!Ours(e.Uri)) { e.Cancel = true; Outside(e.Uri); return; }
+      if (parent != null && committed) { e.Cancel = true; return; }
       ready = false; ClosePages();
+      if (parent == null) FinishPanel();
     };
     c.NewWindowRequested += (o, e) => { e.Handled = true; if (e.IsUserInitiated) Outside(e.Uri); };
     c.DOMContentLoaded += delegate { Reveal(); };
     c.ContextMenuRequested += Trim;
-    c.NotificationReceived += (o, e) => { e.Handled = true; last = e.Notification; var n = last; Tip(n.Title, n.Body, delegate { try { n.ReportClicked(); } catch { } }); try { n.ReportShown(); } catch { } };
-    c.ProcessFailed += Failed;
+    if (parent == null) c.NotificationReceived += (o, e) => { e.Handled = true; last = e.Notification; var n = last; Tip(n.Title, n.Body, delegate { try { n.ReportClicked(); } catch { } }); try { n.ReportShown(); } catch { } };
+    if (parent == null) c.ProcessFailed += Failed;
+    else c.DocumentTitleChanged += delegate { Text = c.DocumentTitle; };
   }
   class Page {
     public string Id, Url, Error;
@@ -241,7 +280,7 @@ class Shell : Form {
     public long Seen;
   }
   readonly Dictionary<string, Page> pages = new Dictionary<string, Page>();
-  long seen;
+  static long seen;
   int hubPort;
   static bool PageUrl(string value, int port) {
     Uri u;
@@ -289,10 +328,14 @@ class Shell : Form {
       if (bounds.Width <= 0 || bounds.Height <= 0 || !PageUrl(dest, hubPort)) return;
       foreach (var other in pages.Values) if (other != p) other.View.Hide();
       if (p == null) {
-        if (pages.Count >= 6) {
+        var otherWindow = parent ?? panel;
+        if (pages.Count + (otherWindow == null ? 0 : otherWindow.pages.Count) >= 6) {
           Page oldest = null;
           foreach (var item in pages.Values) if (oldest == null || item.Seen < oldest.Seen) oldest = item;
-          Report(oldest, true); ClosePage(oldest);
+          Shell owner = this;
+          if (otherWindow != null) foreach (var item in otherWindow.pages.Values)
+            if (oldest == null || item.Seen < oldest.Seen) { oldest = item; owner = otherWindow; }
+          owner.Report(oldest, true); owner.ClosePage(oldest);
         }
         p = new Page { Id = id, Url = dest, View = new WebView2 { Visible = false, Bounds = bounds } };
         pages.Add(id, p);
@@ -429,8 +472,18 @@ class Shell : Form {
     Dictionary<string, object> m; try { m = json.Deserialize<Dictionary<string, object>>(e.WebMessageAsJson); } catch { return; }
     if (m == null) return;
     switch (Str(m, "cmd")) {
+      case "panel-open": if (parent == null) OpenPanel(); break;
+      case "panel-focus": if (panel != null) panel.Up(); break;
+      case "main-focus": if (parent != null) parent.Up(); break;
+      case "panel-active": if (panel != null) panel.committed = true; break;
+      case "panel-close": if (parent == null) { FinishPanel(); Up(); } break;
       case "update": BeginInvoke((Action)delegate { Quit(true); }); break;
-      case "ready": ready = true; hubPort = new Uri(url).Port; Updater.Shown(root); Tell(); break;
+      case "ready":
+        hubPort = new Uri(url).Port;
+        if (parent == null) { ready = true; Updater.Shown(root); }
+        Tell();
+        if (parent != null) Say(new { @event = "pair", channel });
+        break;
       case "page": case "page-hide": case "page-close": case "page-go": PageCommand(m); break;
       case "theme": Theme(Str(m, "bg")); break;
       case "folder": var at = Str(m, "path"); BeginInvoke((Action)delegate { Pick(at); }); break;
@@ -454,7 +507,7 @@ class Shell : Form {
         Tell(); break;
     }
   }
-  void Tell() { Say(new { @event = "prefs", pages = true, autostart = AutoStarts(), closeExits = prefs.CloseExits, drops = prefs.Drops }); }
+  void Tell() { Say(new { @event = "prefs", pages = true, detachable = true, autostart = AutoStarts(), closeExits = prefs.CloseExits, drops = prefs.Drops }); }
   void Theme(string bg) {
     if (!System.Text.RegularExpressions.Regex.IsMatch(bg, "^#[0-9a-fA-F]{6}$")) return;
     prefs.Bg = bg; BackColor = Back(); if (web != null) web.DefaultBackgroundColor = BackColor; Native.Paint(Handle, BackColor); menu.Renderer = new MenuLook(BackColor); prefs.Save(home);
@@ -541,24 +594,36 @@ class Shell : Form {
   static void AutoStart(bool on) { try { using (var k = Registry.CurrentUser.CreateSubKey(RunKey)) if (on) k.SetValue(RunName, "\"" + Exe + "\" --tray"); else k.DeleteValue(RunName, false); } catch { } }
   public void Up() {
     if (IsDisposed) return;
-    if (!Visible) Show(); if (WindowState == FormWindowState.Minimized) WindowState = prefs.Max ? FormWindowState.Maximized : FormWindowState.Normal;
+    if (panel != null && !panel.Visible) panel.Show();
+    if (!Visible) Show(); if (WindowState == FormWindowState.Minimized) WindowState = (parent == null ? prefs.Max : prefs.PanelMax) ? FormWindowState.Maximized : FormWindowState.Normal;
     Activate(); Native.SetForegroundWindow(Handle); Memory(false);
   }
   void Memory(bool low) { try { if (web != null && web.CoreWebView2 != null) web.CoreWebView2.MemoryUsageTargetLevel = low ? CoreWebView2MemoryUsageTargetLevel.Low : CoreWebView2MemoryUsageTargetLevel.Normal; } catch { } }
   void Remember() {
     if (!Visible || WindowState == FormWindowState.Minimized) return;
-    prefs.Max = WindowState == FormWindowState.Maximized; var r = prefs.Max ? RestoreBounds : Bounds;
+    bool max = WindowState == FormWindowState.Maximized; var r = max ? RestoreBounds : Bounds;
+    if (parent != null) { prefs.PanelMax = max; prefs.PanelX = r.X; prefs.PanelY = r.Y; prefs.PanelW = r.Width; prefs.PanelH = r.Height; return; }
+    prefs.Max = max;
     prefs.X = r.X; prefs.Y = r.Y; prefs.W = r.Width; prefs.H = r.Height; prefs.Placed = true;
   }
   protected override void OnResizeEnd(EventArgs e) { base.OnResizeEnd(e); Remember(); prefs.Save(home); }
   protected override void OnFormClosing(FormClosingEventArgs e) {
     Remember(); prefs.Save(home);
+    if (parent != null) {
+      if (!quitting && e.CloseReason == CloseReason.UserClosing) {
+        e.Cancel = true;
+        if (committed) Say(new { @event = "dock" });
+        else parent.Say(new { @event = "cancelpanel" });
+        return;
+      }
+      ClosePages(); base.OnFormClosing(e); return;
+    }
     if (!quitting && e.CloseReason == CloseReason.UserClosing && !prefs.CloseExits) {
-      e.Cancel = true; Hide(); Memory(true);
+      e.Cancel = true; if (panel != null) panel.Hide(); Hide(); Memory(true);
       if (!prefs.Hinted) { prefs.Hinted = true; prefs.Save(home); Tip(L.T("AI 总管收到托盘里了"), L.T("活和定时照常跑。右键这个图标可以改，或者全部退出。"), null); }
       return;
     }
-    quitting = true; Drops(); tray.Visible = false; SystemEvents.PowerModeChanged -= Power; base.OnFormClosing(e);
+    FinishPanel(); quitting = true; Drops(); tray.Visible = false; SystemEvents.PowerModeChanged -= Power; base.OnFormClosing(e);
   }
   // 连后台一起停；有活在干先问
   async void Quit(bool swap) {
@@ -567,7 +632,7 @@ class Shell : Form {
     int n = await Task.Run(() => back.Busy(out shells));
     if (n < 0 && !await Task.Run((Func<bool>)back.Taken)) n = 0; // 后台本来就没开
     if (n != 0) { Up(); if (MessageBox.Show(this, (shells > 0 ? L.T("还有 {0} 个终端、{1} 件其他活在运行，退出会让它们停下。", shells, n - shells) : n > 0 ? L.T("还有 {0} 件活在干，退出会让它们停下。", n) : L.T("问不到后台在忙什么，可能有活在干，退出会让它停下。")) + (swap ? "" : "\n" + L.T("定时任务也要等下次打开才会跑。")), swap ? L.T("现在换上新版？") : L.T("全部退出？"), MessageBoxButtons.OKCancel, MessageBoxIcon.Warning, MessageBoxDefaultButton.Button2) != DialogResult.OK) return; }
-    if (quitting) return; watch.Stop(); quitting = true; Drops(); Hide();
+    if (quitting) return; watch.Stop(); quitting = true; Drops(); if (panel != null) panel.Hide(); Hide();
     while (checking) await Task.Delay(100); // 看护正拉到一半的话等它完，免得刚关又起来
     if (swap) { // 停后台也交给换包器，它有个小窗口告诉用户在换
       if (Updater.Launch(root, home, url, false)) { Close(); return; }

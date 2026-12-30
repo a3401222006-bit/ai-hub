@@ -46,12 +46,18 @@ test('外壳声明能力后才启用独立网页，嵌套界面始终禁用', as
     app.on('prefs',() => {})
     receive({data:{event:'prefs'}})
     assert.equal(app.pages,false)
+    assert.equal(app.detachable,false)
+    receive({data:{event:'prefs',detachable:true}})
+    assert.equal(app.detachable,true)
     receive({data:{event:'prefs',pages:true}})
     assert.equal(app.pages,true)
+    assert.equal(app.detachable,false)
     window.top = {}
     const child = await import('../web/desktop.js?child')
     receive({data:{event:'prefs',pages:true}})
     assert.equal(child.pages,false)
+    receive({data:{event:'prefs',detachable:true}})
+    assert.equal(child.detachable,false)
   } finally { delete globalThis.window }
 })
 
@@ -79,3 +85,16 @@ ${methods}
   execFileSync('powershell.exe',['-NoProfile','-NonInteractive','-Command',
     `$ErrorActionPreference='Stop'\nAdd-Type -ReferencedAssemblies System.Drawing -TypeDefinition @'\n${source}\n'@\n[Check]::Run()`]);
 });
+
+test('拆窗命令固定，独立窗口复用主窗口的初始化和环境', () => {
+  const cs = fs.readFileSync(new URL('../launcher/launcher.cs',import.meta.url),'utf8')
+  const js = fs.readFileSync(new URL('../web/panel.js',import.meta.url),'utf8')
+  for (const cmd of ['panel-open','panel-focus','panel-active','panel-close','main-focus']) {
+    assert.ok(cs.includes('case "'+cmd+'":'))
+    assert.ok(js.includes("desktopAsk('"+cmd+"'"))
+  }
+  assert.match(js,/detach.hidden = panelOnly \|\| !detachable/)
+  assert.match(cs,/env = owner.env/)
+  assert.match(cs,/child.InitWeb\(\)/)
+  assert.match(cs,/Navigate\(url \+ "\?panel=1"\)/)
+})

@@ -109,3 +109,31 @@ test('地址栏分得清网址和要搜的词',() => {
   for (const q of ['今天天气','node 24.1 release','3.14','javascript:alert(1)','file:///c:/x','a@b.com'])
     assert.equal(destination(q),'https://www.bing.com/search?q='+encodeURIComponent(q))
 })
+
+import { validTransfer, acceptedTransfer } from '../web/panel.js'
+
+test('交接只接收同源、同一轮、内容完整的终端', () => {
+  const origin = 'http://127.0.0.1:9888'
+  const token = crypto.randomUUID()
+  const handle = {id:crypto.randomUUID(),key:'a'.repeat(64),resize:true}
+  const tab = {kind:'terminal',key:'terminal:1',handle}
+  const data = {type:'offer',token,thread:'t',sessions:[{id:'t',recent:[],tab:tab.key,tabs:[tab]}]}
+  assert.equal(validTransfer({origin,data},origin,token),true)
+  assert.equal(validTransfer({origin:'https://example.org',data},origin,token),false)
+  assert.equal(validTransfer({origin,data},origin,crypto.randomUUID()),false)
+  for (const patch of [{id:'../x'},{key:'bad'},{resize:'yes'}]) {
+    tab.handle = {...handle,...patch}
+    assert.equal(validTransfer({origin,data},origin,token),false)
+  }
+})
+
+test('交接失败、超时、旧确认都不能让原窗口放手', () => {
+  const origin = 'http://127.0.0.1:9888'
+  const token = crypto.randomUUID()
+  const event = {origin,data:{type:'accepted',token}}
+  assert.equal(acceptedTransfer(event,origin,token),true)
+  assert.equal(acceptedTransfer(event,origin,null),false)
+  assert.equal(acceptedTransfer(event,origin,crypto.randomUUID()),false)
+  assert.equal(acceptedTransfer({...event,origin:'null'},origin,token),false)
+  assert.equal(acceptedTransfer({origin,data:{type:'cancel',token}},origin,token),false)
+})

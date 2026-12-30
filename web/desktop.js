@@ -6,9 +6,14 @@ export const embedded = !!globalThis.window && window.self !== window.top;
 export const ask = (cmd, more = {}) => host?.postMessage({ cmd, ...more });
 export const on = (event, fn) => hands.set(event, fn);
 export const drop = files => host?.postMessageWithAdditionalObjects({ cmd: 'drop' }, files);
-export let pages = false;
+export let pages = false, detachable = false;
+export const panelOnly = inApp && !embedded && new URLSearchParams(window.location?.search).get('panel') === '1';
 host?.addEventListener('message', e => {
   if (e.data?.event === 'prefs') pages = inApp && !embedded && e.data.pages === true;
+  if (e.data?.event === 'prefs') {
+    detachable = inApp && !embedded && e.data.detachable === true && typeof BroadcastChannel === 'function';
+    globalThis.window?.dispatchEvent?.(new Event('panelcapability'));
+  }
   hands.get(e.data?.event)?.(e.data);
 });
 
