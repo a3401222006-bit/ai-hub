@@ -77,7 +77,7 @@ test('面板脚本和样式可从临时服务读取', async t => {
   let app
   t.after(async () => { await app?.close(); env.cleanup() })
   app = await startApp(env)
-  for (const path of ['/panel.css','/panel.js','/code.js']) {
+  for (const path of ['/panel.css','/panel.js','/code.js','/terminal.js','/xterm/xterm.mjs','/xterm/addon-fit.mjs','/xterm/xterm.css']) {
     const res = await app.req({path})
     assert.equal(res.status,200,path)
     assert.ok(res.text.length > 100)

@@ -188,3 +188,6 @@ code:has(>.panel-page:only-child){background:none;border:0;padding:0}
 .panel-overview .panel-card{margin-top:6px}
 .panel-overview .panel-card .panel-link{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 #panel .panel-files>.panel-column{padding:8px;gap:6px}
+
+.panel-terminal .xterm{height:100%}
+.panel-terminal{background:var(--bg)}

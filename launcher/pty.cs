@@ -78,7 +78,8 @@ class Pty {
         Check(CreatePseudoConsole(int.Parse(args[1]),read,write,0,out console)==0);
         CloseHandle(read);
         CloseHandle(write);
-        var start=new Startup{size=Marshal.SizeOf(typeof(Startup))};
+        // 标准句柄明写成空，不然子进程会继承本进程的管道，命令结果就不进终端了
+        var start=new Startup{size=Marshal.SizeOf(typeof(Startup)),flags=0x100};
         IntPtr size=zero;
         InitializeProcThreadAttributeList(zero,1,0,ref size);
         start.attrs=Marshal.AllocHGlobal(size);

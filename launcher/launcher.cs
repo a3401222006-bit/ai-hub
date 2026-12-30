@@ -99,10 +99,12 @@ class Backend {
     throw new Exception(Taken() ? L.T("后台没有启动成功：{0} 端口被占着，可能是别的程序，也可能是旧版还没退干净。", new Uri(url).Port) : L.T("后台没有启动成功。"));
   }
   // 正在干的活有几件；问不到算 -1
-  public int Busy() {
+  public int Busy() { int shells; return Busy(out shells); }
+  public int Busy(out int shells) {
+    shells = 0;
     try {
       var d = new JavaScriptSerializer { MaxJsonLength = int.MaxValue }.Deserialize<Dictionary<string, object>>(Ask("api/inbox", "GET", 3000));
-      var l = d["running"] as System.Collections.ICollection; return (l == null ? 0 : l.Count) + (d.ContainsKey("shellCount") ? Convert.ToInt32(d["shellCount"]) : 0);
+      var l = d["running"] as System.Collections.ICollection; shells = d.ContainsKey("shellCount") ? Convert.ToInt32(d["shellCount"]) : 0; return (l == null ? 0 : l.Count) + shells;
     } catch { return -1; }
   }
 }
@@ -540,9 +542,10 @@ class Shell : Form {
   // 连后台一起停；有活在干先问
   async void Quit(bool swap) {
     if (quitting || swap && !Updater.Ready(root)) return;
-    int n = await Task.Run((Func<int>)back.Busy);
+    int shells = 0;
+    int n = await Task.Run(() => back.Busy(out shells));
     if (n < 0 && !await Task.Run((Func<bool>)back.Taken)) n = 0; // 后台本来就没开
-    if (n != 0) { Up(); if (MessageBox.Show(this, (n > 0 ? L.T("还有 {0} 件活在干，退出会让它们停下。", n) : L.T("问不到后台在忙什么，可能有活在干，退出会让它停下。")) + (swap ? "" : "\n" + L.T("定时任务也要等下次打开才会跑。")), swap ? L.T("现在换上新版？") : L.T("全部退出？"), MessageBoxButtons.OKCancel, MessageBoxIcon.Warning, MessageBoxDefaultButton.Button2) != DialogResult.OK) return; }
+    if (n != 0) { Up(); if (MessageBox.Show(this, (shells > 0 ? L.T("还有 {0} 个终端、{1} 件其他活在运行，退出会让它们停下。", shells, n - shells) : n > 0 ? L.T("还有 {0} 件活在干，退出会让它们停下。", n) : L.T("问不到后台在忙什么，可能有活在干，退出会让它停下。")) + (swap ? "" : "\n" + L.T("定时任务也要等下次打开才会跑。")), swap ? L.T("现在换上新版？") : L.T("全部退出？"), MessageBoxButtons.OKCancel, MessageBoxIcon.Warning, MessageBoxDefaultButton.Button2) != DialogResult.OK) return; }
     if (quitting) return; watch.Stop(); quitting = true; Drops(); Hide();
     while (checking) await Task.Delay(100); // 看护正拉到一半的话等它完，免得刚关又起来
     if (swap) { // 停后台也交给换包器，它有个小窗口告诉用户在换

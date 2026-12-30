@@ -3601,6 +3601,7 @@ $('export').onclick = () => {
 };
 
 document.addEventListener('keydown', e => {
+  if (e.target.closest?.('.panel-terminal')) return panel.keydown(e);
   if (e.isComposing || e.keyCode === 229 || e.defaultPrevented || document.querySelector('dialog[open]')) return;
   if (e.key === 'Escape' && picked.size) { e.preventDefault(); return selectRows([]) }
   const menu = actions.matches(':popover-open') && actions;
@@ -3617,8 +3618,8 @@ document.addEventListener('keydown', e => {
   if (e.repeat && (e.altKey || !/^Arrow(Up|Down)$/.test(e.key))) return; // 只有在列表里走可以按住
   const input = $('input'), stop = $('stop'), focus = document.activeElement;
   const mod = e.ctrlKey || e.metaKey, key = e.key.toLowerCase();
-  if (e.ctrlKey && !e.metaKey && !e.altKey && !e.shiftKey && (key === '`' || e.code === 'Backquote') && !$('terminal').hidden && !$('head').hidden) {
-    e.preventDefault(); openTerminal(); return;
+  if (e.ctrlKey && !e.metaKey && !e.altKey && !e.shiftKey && (key === '`' || e.code === 'Backquote') && S.thread && !desktop.embedded && !$('head').hidden) {
+    e.preventDefault(); if (!e.repeat) panel.terminal(); return;
   }
   if (mod && !e.altKey && !e.shiftKey && key === 'enter' && canTriggerNextPrimary(focus)) {
     e.preventDefault();

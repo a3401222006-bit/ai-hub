@@ -146,9 +146,9 @@ export function api(db,chat,home,{platform=process.platform,launch=spawn,backupN
   const usage=usageApi(db)
   const files=chat&&panel(db,chat,home,socket&&(process.platform==='win32'?socket+'-p':path.dirname(socket)),full)
   const claims=new Map() // 哪个窗口领走了哪批没发出的话
-  const terminals=shells(db)
   const P=sql=>db.prepare(sql)
   const threadFolder=id=>P('SELECT coalesce(v.cwd,(SELECT cwd FROM natives WHERE thread_id=t.id AND cwd IS NOT NULL ORDER BY rowid LIMIT 1)) cwd FROM threads t JOIN natives v ON v.id=t.current_ref WHERE t.id=?').get(id)
+  const terminals=shells(threadFolder)
   const clients=new Map(),windows=new Set(),flow=flows(db)
   let pendingOpen=null // 没有打开着网页窗口时记住 20 秒，下一个窗口连上就打开
   const emit=(type,data)=>{
@@ -233,7 +233,7 @@ export function api(db,chat,home,{platform=process.platform,launch=spawn,backupN
     const localTerminal=!socket&&!res.remoteHub&&['127.0.0.1','::1','::ffff:127.0.0.1'].includes(req.socket.remoteAddress)
     if(prefix==='api'&&route==='terminal'&&!localTerminal)return send(403)
     if(prefix==='api'&&route==='shells'){
-      if(socket||extra!==undefined)return send(403)
+      if(!localTerminal||extra!==undefined)return send(403)
       return terminals.handle(req,res,send,id,action,q)
     }
     if(prefix==='api'&&route==='quit'&&!get){ // 托盘里点「全部退出」；测试里没有接收的人，等于没有这个口
@@ -242,7 +242,7 @@ export function api(db,chat,home,{platform=process.platform,launch=spawn,backupN
       if(on)setImmediate(()=>process.emit('SIGTERM','SIGTERM'))
       return
     }
-    if(prefix==='api'&&route==='hello'&&get)return send(200,{proof:createHmac('sha256',key()).update(String(q.get('n')).slice(0,100)).digest('hex'),...socket&&{version,busy:!!chat?.active.size,plain:process.env.AI_HUB_PLAIN==='1'}})
+    if(prefix==='api'&&route==='hello'&&get)return send(200,{proof:createHmac('sha256',key()).update(String(q.get('n')).slice(0,100)).digest('hex'),...socket&&{version,busy:!!chat?.active.size||terminals.count>0,plain:process.env.AI_HUB_PLAIN==='1'}})
     if(prefix!=='api'){
       if(!get)return send(405)
       const name=decodeURIComponent(pathname.slice(1))||'index.html'
@@ -360,6 +360,7 @@ export function api(db,chat,home,{platform=process.platform,launch=spawn,backupN
         try{return send(200,{outcome:await chat.useReset(body.creditId)})}
         catch(e){return send(e.status??500,{error:e.status?e.code:'reset_error',message:e.status?e.message:'没办成，请再试一次。'})}
       }
+      if(updateWrite&&id==='apply'&&terminals.count)return send(409,{message:`还有 ${terminals.count} 个终端在运行，请先关闭再更新。`})
       if(updateWrite)return send(...update.request(id))
       if(deviceWrite)return send(...gate.request(id,action,body))
       if(hostWrite){

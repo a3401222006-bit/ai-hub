@@ -15,7 +15,7 @@ test('大量输出只留最后一兆',()=>{
 
 test('本机终端、门禁、改尺寸和断线续读',{timeout:18000},async t=>{
   const cwd=mkdtempSync(path.join(tmpdir(),"中文 ' 空格"))
-  const hub=shells({prepare:()=>({get:()=>({cwd})})})
+  const hub=shells(id=>({cwd:id==='missing'?path.join(cwd,'missing'):cwd}))
   const server=createServer((req,res)=>{
     const [,id,action]=req.url.split('?')[0].split('/')
     hub.handle(req,res,(status,data={})=>{
@@ -36,6 +36,9 @@ test('本机终端、门禁、改尺寸和断线续读',{timeout:18000},async t=
   for(const h of [{'sec-fetch-site':'cross-site'},{'x-ai-hub-gate':'device'},{origin:'null'},{'sec-fetch-dest':'iframe'}]){
     for(const body of [undefined,{thread:'a'}])assert.equal((await call('',body,h)).status,403)
   }
+  const missing=await call('',{thread:'missing'})
+  assert.equal(missing.status,404)
+  assert.ok((await missing.json()).message)
   const opened=await call('',{thread:'a'})
   assert.equal(opened.status,200)
   const {id,key,resize}=await opened.json()
@@ -67,7 +70,7 @@ test('本机终端、门禁、改尺寸和断线续读',{timeout:18000},async t=
     assert.fail()
   }
   const input=async data=>assert.equal((await call(id+'/input',{data})).status,200)
-  if(resize)await read('PS ')
+  if(resize)await read('> ')
   assert.equal((await call(id+'/resize',{cols:92,rows:37})).status,resize?200:501)
   await input(resize?'echo ("中文😀"+(20+22))\r':"echo 中文😀$((20+22))\n")
   await read('中文😀42')

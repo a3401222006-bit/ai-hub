@@ -2,6 +2,7 @@ import {spawn} from 'node:child_process'
 import {randomBytes,randomUUID} from 'node:crypto'
 import {userInfo} from 'node:os'
 import {fileURLToPath} from 'node:url'
+import {statSync} from 'node:fs'
 import path from 'node:path'
 
 const win=process.platform==='win32',limit=1<<20
@@ -88,7 +89,7 @@ function launch(cwd,cols,rows,out){
   return {proc,stop}
 }
 
-export function shells(db){
+export function shells(threadFolder){
   const all=new Map()
   let stopped=false
   const running=()=>[...all.values()].filter(t=>!t.out.done)
@@ -130,8 +131,8 @@ export function shells(db){
       if(id===undefined){
         if(typeof thread!=='string'||Object.keys(body).some(k=>!['thread','cols','rows'].includes(k)))return send(400)
         if(running().length>=6)return send(409)
-        const cwd=db.prepare('SELECT v.cwd FROM threads t JOIN natives v ON v.id=t.current_ref WHERE t.id=?').get(thread)?.cwd
-        if(!cwd||!path.isAbsolute(cwd))return send(404)
+        const cwd=threadFolder(thread)?.cwd
+        if(!cwd||!path.isAbsolute(cwd)||!statSync(cwd,{throwIfNoEntry:false})?.isDirectory())return send(404,{message:'找不到会话文件夹。'})
         if(process.getuid?.()===0)return send(403)
         const out=new Output(),key=randomBytes(32).toString('hex')
         id=randomUUID()

@@ -130,7 +130,7 @@ export function sidePanel({ $, el, api, NAME, markdown, undoRun, readLocal, stor
   const add = button(trr('添加'),() => {
     const s = current
     popup(add,[button(trr('浏览器'),() => openProduct(s,{kind:'link',key:'new:'+ ++blank,url:'',title:trr('新标签页')}),'globe'),
-      button(trr('找文件'),() => s.drawer(true),'search'),button(trr('终端'),() => openTerminal(s),'terminal')])
+      button(trr('找文件'),() => s.drawer(true),'search'),button(trr('终端'),() => openTerminal(s,true),'terminal')])
     for (const b of menu.children) { b.className = ''; b.title = '' }
   },'plus')
   add.setAttribute('aria-haspopup','menu')
@@ -289,8 +289,11 @@ export function sidePanel({ $, el, api, NAME, markdown, undoRun, readLocal, stor
       const doc = kind === 'file' && s.docs.get(title)
       const next = closeTab(s.recent,key,doc?.dirty,doc?.dirty && confirm(trr('放弃对 {0} 的修改？',title)))
       if (next === s.recent) return
-      s.recent = next
       s.opened.get(key)?.page?.close()
+      const shell = s.views.get(key)?.shell
+      if (shell?.running && !confirm(trr('终端还在运行，关闭会结束进程。继续吗？'))) return
+      s.recent = next
+      shell?.dispose()
       s.views.delete(key)
       if (doc) s.docs.delete(title)
       if (kind === 'product') s.opened.delete(key)
@@ -298,7 +301,9 @@ export function sidePanel({ $, el, api, NAME, markdown, undoRun, readLocal, stor
       box.remove()
       if (s.tab === key) show(next.at(-1) ?? null)
       badge()
-      tabs.querySelector('[aria-selected=true]')?.focus()
+      const selectedShell = s.views.get(s.tab)?.shell
+      if (selectedShell) selectedShell.focus()
+      else tabs.querySelector('[aria-selected=true]')?.focus()
     },'close'))
     s.views.set(key,{kind,tab,bar,box,load})
     strip.append(bar)
@@ -337,15 +342,37 @@ export function sidePanel({ $, el, api, NAME, markdown, undoRun, readLocal, stor
     if (key === null) overviewPage(s)
     refresh(s)
   }
-  function openTerminal(s) {
-    if (!s.views.has('terminal')) {
-      const box = el('div','panel-column')
-      box.append(hint(trr('终端还在做')))
-      register(s,'terminal','terminal',trr('终端'),box)
-    }
-    show('terminal')
+  function openTerminal(s,fresh = false) {
+    if (!s || window.self !== window.top) return
+    const existing = s.recent.findLast(k => s.views.get(k)?.kind === 'terminal')
+    if (!fresh && existing) return show(existing)
+    let n = 1
+    while (s.views.has('terminal:'+n)) n++
+    const key = 'terminal:'+n, box = el('div','panel-column panel-terminal')
+    let loading
+    register(s,key,'terminal',trr('终端')+(n === 1 ? '' : ' '+n),box,async () => {
+      const view = s.views.get(key)
+      if (view.shell) return view.shell.focus()
+      if (loading) return
+      loading = true
+      try {
+        const {mount} = await import('./terminal.js')
+        if (s.views.get(key) === view) {
+          view.shell = await mount(box,s.id,trr)
+          if (!view.shell) loading = false
+        }
+      } catch {
+        loading = false
+        box.replaceChildren(button(trr('重试'),view.load))
+      }
+    })
+    show(key)
   }
   function keydown(e) {
+    if (e.target.closest?.('.panel-terminal')) {
+      if (e.ctrlKey && e.code === 'Backquote') { e.preventDefault(); if (!e.repeat) hide() }
+      return true
+    }
     if (opened && e.key === 'Escape' && menu.matches(':popover-open')) return true
     if (e.ctrlKey && e.key === '\\' && current) {
       e.preventDefault()
@@ -1563,5 +1590,5 @@ export function sidePanel({ $, el, api, NAME, markdown, undoRun, readLocal, stor
   function openWidget(p) {
     if (current) openProduct(current,{...p,kind:'widget',key:p.item+':'+p.n})
   }
-  return { session, keydown, finished, link, fileButton, openWidget }
+  return { session, terminal:() => openTerminal(current), keydown, finished, link, fileButton, openWidget }
 }
