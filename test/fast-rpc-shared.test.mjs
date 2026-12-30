@@ -113,7 +113,7 @@ for(const kind of ['codex']){
     const rw3=await ask(kind,c2,{text:'w'});await finish(rw3)
     assert.equal(c2.pids().length,2)
   })
-  test(kind+'：空闲进程最多留 4 个，超了关最旧的',async t=>{
+  test(kind+'：空闲进程最多留 3 个，超了关最旧的',async t=>{
     const cs=[]
     process.env.AIHUB_RPC_IDLE_MS='60000' // 电脑忙时开 6 个可能超过 15 秒，别让超时先把它们关了
     t.after(()=>{delete process.env.AIHUB_RPC_IDLE_MS})
@@ -123,8 +123,8 @@ for(const kind of ['codex']){
       const x=await ask(kind,c,{text:'q'+i,cwd:path.join(c.dir,'work')});await finish(x)
     }
     const pids=cs.map(c=>c.pids()[0])
-    await until(()=>pids.filter(alive).length===4,'只剩 4 个空闲')
-    assert.deepEqual(pids.map(alive),[false,false,true,true,true,true],'先关最旧的')
+    await until(()=>pids.filter(alive).length<=3,'只剩 3 个空闲')
+    assert.deepEqual(pids.map(alive),[false,false,false,true,true,true],'先关最旧的')
   })
   test(kind+'：空闲超时自动退',async()=>{
     process.env.AIHUB_RPC_IDLE_MS='300'
@@ -283,7 +283,7 @@ for(const kind of ['agy']){
     const rw3=await ask(kind,c2,{text:'w'});await finish(rw3)
     assert.equal(c2.pids().length,2)
   })
-  test(kind+'：空闲进程最多留 4 个，超了关最旧的',async t=>{
+  test(kind+'：空闲进程最多留 3 个，超了关最旧的',async t=>{
     const cs=[]
     process.env.AIHUB_RPC_IDLE_MS='60000' // 电脑忙时开 6 个可能超过 15 秒，别让超时先把它们关了
     t.after(()=>{delete process.env.AIHUB_RPC_IDLE_MS})
@@ -293,8 +293,8 @@ for(const kind of ['agy']){
       const x=await ask(kind,c,{text:'q'+i,cwd:path.join(c.dir,'work')});await finish(x)
     }
     const pids=cs.map(c=>c.pids()[0])
-    await until(()=>pids.filter(alive).length===4,'只剩 4 个空闲')
-    assert.deepEqual(pids.map(alive),[false,false,true,true,true,true],'先关最旧的')
+    await until(()=>pids.filter(alive).length<=3,'只剩 3 个空闲')
+    assert.deepEqual(pids.map(alive),[false,false,false,true,true,true],'先关最旧的')
   })
   test(kind+'：空闲超时自动退',async()=>{
     process.env.AIHUB_RPC_IDLE_MS='300'
