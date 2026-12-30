@@ -52,6 +52,13 @@ export function noteOf(i) {
 }
 const VERB = { read: t('读#step'), edit: t('改#step'), run: t('跑#step'), look: t('搜#step'), web: t('查网页'), browser: t('浏览器'), plan: t('理计划') };
 export const stepLabel = i => i.kind === 'thinking' ? t('想#step') : VERB[kindOf(i.toolName)] || tool(i.toolName);
+// 上下文明细里按用途归类，单说「跑」「改」看不懂
+const USE = { read: t('读文件'), edit: t('改文件'), run: t('跑命令'), look: t('搜索文件'), web: t('查网页'), browser: t('操作浏览器'), plan: t('理计划') };
+export function toolUse(name) {
+  const kind = kindOf(name), server = /^mcp__(.+?)__/.exec(name)?.[1];
+  if (USE[kind]) return USE[kind];
+  return kind === 'ask' || !server ? tool(name) : /^ccd_/.test(server) ? t('Claude 桌面版的功能') : t('外接工具 {0}', server.replaceAll('_', ' '));
+}
 
 export function summary(items) {
   const files = { read: new Set(), edit: new Set() }, n = {}, others = [];

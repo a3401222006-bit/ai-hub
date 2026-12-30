@@ -8,7 +8,11 @@ export function bindContext({api, el, tr, tool}) {
   button.setAttribute('aria-haspopup', 'dialog');
   button.after(card);
   let thread, language, version = 0;
-  const labels = { system:tr('系统'), mcp:'MCP', agents:tr('智能体'), memory:tr('记忆文件'), skills:tr('技能'), chat:tr('对话文字'), tools:tr('工具调用和结果'), attach:tr('附件和系统附带'), other:tr('其他') };
+  // 名字说人话，颜色固定：换个会话看，同一样东西还是同一个颜色
+  const kinds = {
+    tools:[tr('工具用掉的'),'#8d86ea'], chat:[tr('你和 AI 说的话'),'#5a91e8'], attach:[tr('附件和自动带上的'),'#c07fb8'],
+    memory:[tr('记忆文件'),'#d9763f'], systools:[tr('自带工具的说明'),'#4fa585'], mcp:[tr('外接工具的说明'),'#c9a13c'],
+    system:[tr('系统提示词'),'#8f98a3'], skills:[tr('技能'),'#57a9b8'], agents:[tr('子智能体'),'#a5805c'], other:[tr('其他'),'#85827b'] };
   function closed() {
     version++;
     button.setAttribute('aria-expanded', 'false');
@@ -28,10 +32,12 @@ export function bindContext({api, el, tr, tool}) {
     const fmt = n => language === 'zh-CN' && n >= 10000 ? tr('{0} 万', +(n / 10000).toFixed(1)) :
       new Intl.NumberFormat(language, {notation:'compact'}).format(n);
     const percent = limit ? used / limit * 100 : 0;
-    const head = el('div', 'ctx-line');
-    head.append(el('strong', '', limit ? Math.round(percent) + '%' : used == null ? '—' : fmt(used)));
+    const head = el('div', 'ctx-line ctx-head');
+    const full = el('strong', '', limit ? tr('已使用 {0}%', Math.round(percent)) : used == null ? '—' : fmt(used));
+    if (percent > 75) full.className = 'warn';
+    head.append(full);
     if (limit) head.append(el('small', '', fmt(used) + ' / ' + fmt(limit)));
-    card.replaceChildren(head);
+    card.replaceChildren(el('h3', '', tr('上下文')), head);
     const bar = el('div', 'ctx-bar');
     if (state === 'error') {
       card.append(el('small', '', tr('明细暂时读不到')));
@@ -39,37 +45,45 @@ export function bindContext({api, el, tr, tool}) {
     }
     card.append(bar);
     if (state === 'loading') return;
-    function row(name, tokens, title = name) {
-      const line = el('div', 'ctx-line'), label = el('span', '', name);
-      label.title = title;
-      line.append(label, el('div', '', fmt(tokens)));
-      card.append(line);
-      return line;
+    const share = n => (n / (limit || used) * 100).toFixed(1) + '%';
+    // 有明细的能点开，看是哪几样
+    function row(name, tokens, color, inner = []) {
+      const line = el(inner.length ? 'summary' : 'div', 'ctx-line'), dot = el('i');
+      if (color) dot.style.background = color;
+      line.append(dot, el('span', '', name), el('small', '', fmt(tokens)), el('em', '', share(tokens)));
+      if (!inner.length) return card.append(line);
+      const box = el('details');
+      box.append(line);
+      for (const x of inner) {
+        const item = el('div', 'ctx-line'), label = el('span', '', x.label);
+        label.title = x.title;
+        item.append(label, el('small', '', fmt(x.tokens)), el('em', '', share(x.tokens)));
+        box.append(item);
+      }
+      card.append(box);
     }
-    const parts = [];
-    let other = 0;
-    for (const p of data.parts) {
-      if (p.id === 'other' || p.tokens < used / 100) other += p.tokens;
-      else parts.push(p);
-    }
-    if (other) parts.push({id:'other', tokens:other});
-    parts.sort((a,b) => b.tokens - a.tokens).forEach(({id,tokens}, i) => {
-      const color = 'color-mix(in srgb,var(--who,var(--focus)) ' + (95 - i * 70 / Math.max(1, parts.length - 1)) + '%,var(--tx))';
-      const segment = el('i'), dot = el('i');
-      segment.style.background = dot.style.background = color;
-      segment.style.width = tokens / (limit || used) * 100 + '%';
-      bar.append(segment);
-      row(labels[id], tokens).prepend(dot);
-    });
-    const named = new Map(); // Bash 和 PowerShell 都叫「跑」，并成一行
+    const named = new Map(); // Bash 和 PowerShell 都是跑命令，并成一行
     for (const p of data.top) {
-      const name = tool(p.name), old = named.get(name);
-      named.set(name, { name:old ? old.name + ', ' + p.name : p.name, label:name, tokens:(old?.tokens || 0) + p.tokens });
+      const label = tool(p.name), old = named.get(label);
+      named.set(label, { label, title:old ? old.title + ', ' + p.name : p.name, tokens:(old?.tokens || 0) + p.tokens });
     }
-    const largest = [...named.values(), ...data.files].sort((a,b) => b.tokens - a.tokens).slice(0,5);
-    if (largest.length) card.append(el('b', '', tr('最占地方的')));
-    for (const p of largest) row(p.path ? p.path.split(/[\\/]/).pop() : p.label, p.tokens, p.path || p.name);
-    const tip = el('div', 'ctx-line', percent > 75 ? tr('快满了，建议换会话') :
+    const inner = {
+      tools:[...named.values()].sort((a,b) => b.tokens - a.tokens),
+      memory:data.files.map(f => ({ label:f.path.split(/[\\/]/).pop(), title:f.path, tokens:f.tokens })) };
+    for (const {id,tokens} of [...data.parts].sort((a,b) => b.tokens - a.tokens)) {
+      const [name,color] = kinds[id] || kinds.other, segment = el('i');
+      segment.style.background = color;
+      segment.style.width = share(tokens);
+      bar.append(segment);
+      row(name, tokens, color, inner[id]);
+    }
+    if (limit) {
+      const kept = data.compactAt && data.compactAt < limit ? limit - data.compactAt : 0;
+      if (kept) row(tr('留给自动压缩的'), kept, 'var(--mu)');
+      row(tr('还能用的'), Math.max(0, limit - used - kept), 'var(--on)');
+    }
+    if (data.compactAt > used) card.append(el('small', 'ctx-note', tr('再用 {0} 就会自动压缩', fmt(data.compactAt - used))));
+    const tip = el('div', 'ctx-line ctx-tip', percent > 75 ? tr('快满了，建议换会话') :
       percent >= 50 || used >= 500000 ? tr('可以考虑换个会话') : tr('还宽裕，不用换会话'));
     card.append(tip);
     const another = document.getElementById('another');

@@ -14,7 +14,7 @@ function scale(rows,total){
     return {...r,tokens}
   }).filter(r=>r.tokens).sort(sort)
 }
-const ids={system_prompt:'system',system_tools:'system',custom_agents:'agents',memory_files:'memory',mcp_tools:'mcp',skills:'skills'}
+const ids={system_prompt:'system',system_tools:'systools',custom_agents:'agents',memory_files:'memory',mcp_tools:'mcp',skills:'skills'}
 export function breakdown(r){
   if(!Array.isArray(r?.categories)||!Number.isFinite(r.totalTokens))return
   const totals=new Map()

@@ -3511,7 +3511,7 @@ async function patch(body, id = S.cur) {
   } catch { notify(tr('没保存成功，再试一次。')) }
 }
 
-const syncContext = bindContext({ api, el, tr, tool: toolName => steps.stepLabel({ kind: 'tool', toolName }) });
+const syncContext = bindContext({ api, el, tr, tool: steps.toolUse });
 
 
 $('tags').onclick = () => {

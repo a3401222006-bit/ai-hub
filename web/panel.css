@@ -101,8 +101,10 @@ button.panel-link,#panel button.panel-link{font:inherit;color:inherit;padding:0;
 #panel .panel-entry{display:flex;align-items:center;gap:4px;width:100%;border:0;text-align:left}
 .panel-entry[aria-expanded=true]::before{transform:rotate(90deg)}
 .panel-branch{margin-left:10px;padding-left:3px;border-left:1px solid var(--bd)}
-.panel-menu{position:fixed;inset:auto;margin:0;background:var(--card);color:inherit;border:1px solid var(--bd);border-radius:var(--radius);padding:6px;max-width:90vw;overflow-wrap:anywhere}
-.panel-menu button{display:block;border:none;width:100%;text-align:left}
+.panel-menu{position:fixed;inset:auto;margin:0;background:var(--card);color:inherit;border:1px solid var(--bd);border-radius:12px;padding:5px;box-shadow:0 8px 28px rgb(0 0 0/.2);min-width:168px;max-width:90vw;overflow-wrap:anywhere}
+.panel-menu button{display:block;border:none;width:100%;text-align:left;background:transparent;border-radius:8px;padding:7px 10px;font-size:14px}
+.panel-menu>button[data-icon]{display:flex;align-items:center;gap:10px}
+.panel-menu>button[data-icon]::before{color:var(--mu)}
 .panel-editor,.panel-code,.panel-diff{font:13px/23px var(--f-mono);tab-size:4}
 .panel-editor{width:100%;flex:1;min-height:0;background:var(--bg);border:1px solid var(--bd);padding:0 8px;resize:none}
 .panel-latest{position:absolute;inset:0;z-index:2;background:var(--bg);display:flex;flex-direction:column}
