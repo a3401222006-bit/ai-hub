@@ -110,6 +110,8 @@ test('插话带的决定也要在当前轮显示', async () => {
   const { Chat } = await import('../server/chat.mjs')
   const run = { o: { provider: 'claude', text: '开场' }, status: 'running', live: [], queue: [], handle: { steer: async () => true } }
   const chat = Object.create(Chat.prototype)
+  chat.permission = () => 'ask'
+  run.o.permission = 'ask'
   chat.active = new Map([['t', run]])
   chat.push = () => {}
   const decisions = '【已定下的事 · 1 条】\n只用原生模块\n【已定下的事到此】\n\n'

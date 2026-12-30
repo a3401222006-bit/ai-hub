@@ -108,7 +108,7 @@ function runClaude() {
     log({ event: active ? 'steer' : 'prompt', text })
 
     if (text.includes('APPROVE_ME')) {
-      send({ type: 'control_request', request_id: 'check', request: { subtype: 'can_use_tool', tool_name: 'Bash', input: { command: 'echo <hello>' } } })
+      send({ type: 'control_request', request_id: 'check', request: { subtype: 'can_use_tool', tool_name: text.includes('ASK_QUESTION') ? 'AskUserQuestion' : 'Bash', input: { command: 'echo <hello>' } } })
       return
     }
     if (active) {

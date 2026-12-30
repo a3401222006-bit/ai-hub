@@ -111,3 +111,15 @@ div.math{margin:.7em 0;overflow-x:auto;overflow-y:hidden;padding:2px 0}
 .msg-pics img{display:block;max-width:260px;max-height:200px;min-width:40px;min-height:40px}
 .msg-pics .big{cursor:zoom-out}
 .msg-pics .big img{max-width:100%;max-height:85vh}
+#permission[data-mode=full]{color:var(--accent);background:color-mix(in srgb,var(--accent) 13%,transparent);border-color:color-mix(in srgb,var(--accent) 40%,transparent)}
+#approvals{max-height:55vh;overflow:auto}
+.approval{margin:0 0 8px;padding:12px;border:1px solid var(--bd);border-radius:var(--radius);background:var(--card);color:var(--tx);overflow-wrap:anywhere}
+.approval small{display:block;color:var(--mu);margin:3px 0 8px}
+.approval pre{max-height:40vh;overflow:auto;white-space:pre-wrap;font-family:var(--f-mono);background:var(--bg);padding:8px;border-radius:var(--radius);margin:8px 0}
+.approval pre span{display:block;min-height:1lh}
+.approval .added{background:color-mix(in srgb,var(--codex) 16%,transparent)}
+.approval .removed{background:var(--err-bg);color:var(--err)}
+.approval summary{cursor:pointer;color:var(--mu)}
+.approval-actions{display:flex;flex-wrap:wrap;gap:6px;margin-top:10px}
+.approval-actions button{border-color:var(--bd);color:var(--tx)}
+.approval-actions button:first-child{background:var(--accent);color:var(--accent-tx,var(--bg))}

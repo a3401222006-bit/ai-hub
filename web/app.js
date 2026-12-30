@@ -2645,13 +2645,14 @@ function renderApprovals() {
     if (item.command != null) card.append(el('pre', '', item.command));
     if (item.diff) {
       const lines = el('pre');
-      for (const [sign, line] of diffLines(item.diff.before, item.diff.after)) lines.append(el('span', sign === '+' ? 'added' : sign === '-' ? 'removed' : '', sign + ' ' + line + '\n'));
+      for (const [sign, line] of diffLines(item.diff.before, item.diff.after)) lines.append(el('span', sign === '+' ? 'added' : sign === '-' ? 'removed' : '', sign + ' ' + line));
       card.append(lines);
     }
     const extra = el('details');
     extra.open = !item.diff && item.command == null;
     extra.append(el('summary', '', tr('完整参数')), el('pre', '', item.detail));
-    card.append(extra);
+    const actions = el('div', 'approval-actions');
+    card.append(extra, actions);
     for (const [choice, label] of [['allow', tr('允许这次')], ['allow-session', tr('本会话都允许')], ['deny', tr('拒绝')]]) {
       const b = el('button', 'pill', label);
       b.type = 'button';
@@ -2661,7 +2662,7 @@ function renderApprovals() {
         catch (e) { notify(e.message); for (const x of card.querySelectorAll('button')) x.disabled = false }
         syncApprovals();
       };
-      card.append(b);
+      actions.append(b);
     }
     box.append(card);
   }
