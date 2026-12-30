@@ -4,6 +4,7 @@ node_modules/
 *.log
 
 *.exe
+/launcher/pty.exe
 launcher/app.ico
 dist/
 frames-face/
