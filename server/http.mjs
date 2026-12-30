@@ -148,7 +148,7 @@ export function api(db,chat,home,{platform=process.platform,launch=spawn,backupN
   const claims=new Map() // 哪个窗口领走了哪批没发出的话
   const P=sql=>db.prepare(sql)
   const threadFolder=id=>P('SELECT coalesce(v.cwd,(SELECT cwd FROM natives WHERE thread_id=t.id AND cwd IS NOT NULL ORDER BY rowid LIMIT 1)) cwd FROM threads t JOIN natives v ON v.id=t.current_ref WHERE t.id=?').get(id)
-  const terminals=shells(threadFolder)
+  const terminals=shells(threadFolder),demos=new Set()
   const clients=new Map(),windows=new Set(),flow=flows(db)
   let pendingOpen=null // 没有打开着网页窗口时记住 20 秒，下一个窗口连上就打开
   const emit=(type,data)=>{
@@ -257,7 +257,8 @@ export function api(db,chat,home,{platform=process.platform,launch=spawn,backupN
         return res.end(data)
       }catch{return send(404)}
     }
-    if(['cross-site','same-site'].includes(req.headers['sec-fetch-site']))return send(403) // 别的网页连查询也不给，免得被拿来反复启动命令行
+    const demo=get&&action==='widget'&&req.headers['sec-fetch-dest']==='iframe'&&demos.delete(q.get('inner')) // 套着外壳的演示，里层算外站来的，凭外壳刚发的一次性口令进
+    if(!demo&&['cross-site','same-site'].includes(req.headers['sec-fetch-site']))return send(403) // 别的网页连查询也不给，免得被拿来反复启动命令行
     if(route==='attachments'&&chat&&action===undefined)return attachment(req,res,send,chat.attachDir,id)
     const reviewStop=route==='threads'&&id&&action==='review'&&extra==='stop'&&pathname.split('/').length===6
     const clear=route==='runs'&&id&&action==='unsent'&&extra==='clear'&&pathname.split('/').length===6
@@ -628,13 +629,17 @@ export function api(db,chat,home,{platform=process.platform,launch=spawn,backupN
       try{return send(200,full(i))}catch{return send(410)}
     }
     if(get&&route==='items'&&action==='widget'){
-      const inner=q.get('inner')==='1'
-      if(inner&&req.headers['sec-fetch-dest']!=='iframe')return send(403)
+      if(q.has('inner')&&!demo)return send(403)
       const i=P('SELECT i.*,v.provider,v.path,v.cwd FROM items i JOIN natives v ON v.id=i.native_ref WHERE i.id=?').get(id)
       let html
       try{html=widget(i,Number(q.get('n')??0),q.get('dark')==='1',line)}catch{}
       if(!html)return send(404)
-      const outer=!inner&&shell(host,'allow-scripts',parents())
+      const key=demo?'':randomBytes(16).toString('hex')
+      if(key){
+        demos.add(key)
+        if(demos.size>200)demos.delete(demos.values().next().value)
+      }
+      const outer=!demo&&shell(host,'allow-scripts',parents(),key)
       res.writeHead(200,{'Content-Type':'text/html; charset=utf-8','X-Content-Type-Options':'nosniff',
         'Referrer-Policy':'no-referrer','Cache-Control':'no-store','Content-Security-Policy':outer.policy||widgetPolicy()})
       return res.end(outer.html||html)

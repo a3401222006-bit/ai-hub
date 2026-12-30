@@ -2316,7 +2316,6 @@
  "这个网页想联网，或者想读文件夹里的别的文件，现在显示的可能不全。来路不明的别放开。": "This page wants to access the internet or other files in this folder, so it may look incomplete. Don't allow untrusted pages.",
  "放开": "Allow",
  "概览": "Overview",
- "终端还在做": "Terminal coming soon",
  "这里还没有内容。": "Nothing here yet.",
  "本机网址": "Local URLs",
  "用管理员身份打开": "Open as Administrator",
@@ -2339,5 +2338,19 @@
  "搜索或输入网址": "Search or enter URL",
  "新标签页": "New tab",
  "后退": "Back",
- "前进": "Forward"
+ "前进": "Forward",
+ "只能在这台电脑上用": "Only available on this computer",
+ "已结束，按回车重新打开": "Exited. Press Enter to reopen",
+ "最多同时运行 6 个终端。": "Up to 6 terminals can run at once.",
+ "终端启动失败。": "Failed to start terminal.",
+ "终端输入失败。": "Failed to send input to terminal.",
+ "部分输出已略过。": "Some output was skipped.",
+ "按回车重试": "Press Enter to retry",
+ "终端还在运行，关闭会结束进程。继续吗？": "Terminal is still running. Closing will end the process. Continue?",
+ "要粘贴 {0} 行，会一行行直接执行。继续吗？": "Pasting {0} lines will run them line by line. Continue?",
+ "找不到会话文件夹。": "Session folder not found.",
+ "还有 {0} 个终端在运行，请先关闭再更新。": "{0} terminal(s) still running. Close them before updating.",
+ "还有 {0} 个终端、{1} 件其他活在运行，退出会让它们停下。": "{0} terminal(s) and {1} other task(s) are still running. Quitting will stop them.",
+ "Linux 的 script 不支持动态改尺寸。": "Linux script does not support dynamic resizing.",
+ "启动失败，请检查文件夹和系统的 script 命令。": "Failed to start. Please check the folder and the system's script command."
 }

@@ -2286,7 +2286,6 @@
  "这个网页想联网，或者想读文件夹里的别的文件，现在显示的可能不全。来路不明的别放开。": "Diese Seite möchte auf das Internet oder andere Dateien im Ordner zugreifen und wird evtl. unvollständig angezeigt. Unbekannten Seiten nicht erlauben.",
  "放开": "Erlauben",
  "概览": "Übersicht",
- "终端还在做": "Terminal in Arbeit",
  "这里还没有内容。": "Hier gibt es noch nichts.",
  "本机网址": "Lokale URLs",
  "用管理员身份打开": "Als Administrator öffnen",
@@ -2309,5 +2308,19 @@
  "搜索或输入网址": "Suchen oder URL eingeben",
  "新标签页": "Neuer Tab",
  "后退": "Zurück",
- "前进": "Vorwärts"
+ "前进": "Vorwärts",
+ "只能在这台电脑上用": "Nur auf diesem Computer verfügbar",
+ "已结束，按回车重新打开": "Beendet. Enter zum erneuten Öffnen",
+ "最多同时运行 6 个终端。": "Maximal 6 Terminals gleichzeitig.",
+ "终端启动失败。": "Terminal konnte nicht gestartet werden.",
+ "终端输入失败。": "Terminaleingabe fehlgeschlagen.",
+ "部分输出已略过。": "Ein Teil der Ausgabe wurde übersprungen.",
+ "按回车重试": "Enter für erneuten Versuch",
+ "终端还在运行，关闭会结束进程。继续吗？": "Terminal läuft noch. Beim Schließen wird der Prozess beendet. Fortfahren?",
+ "要粘贴 {0} 行，会一行行直接执行。继续吗？": "{0} Zeilen werden eingefügt und zeilenweise ausgeführt. Fortfahren?",
+ "找不到会话文件夹。": "Sitzungsordner nicht gefunden.",
+ "还有 {0} 个终端在运行，请先关闭再更新。": "{0} Terminal(s) laufen noch. Vor dem Update schließen.",
+ "还有 {0} 个终端、{1} 件其他活在运行，退出会让它们停下。": "{0} Terminal(s) und {1} weitere Aufgabe(n) laufen noch. Beim Beenden werden sie gestoppt.",
+ "Linux 的 script 不支持动态改尺寸。": "script unter Linux unterstützt keine dynamische Größenänderung.",
+ "启动失败，请检查文件夹和系统的 script 命令。": "Start fehlgeschlagen. Bitte überprüfen Sie den Ordner und den Systembefehl script."
 }

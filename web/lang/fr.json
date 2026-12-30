@@ -2324,7 +2324,6 @@
  "这个网页想联网，或者想读文件夹里的别的文件，现在显示的可能不全。来路不明的别放开。": "Cette page veut accéder à Internet ou à d'autres fichiers du dossier ; l'affichage peut être incomplet. N'autorisez pas une source inconnue.",
  "放开": "Autoriser",
  "概览": "Aperçu",
- "终端还在做": "Terminal bientôt disponible",
  "这里还没有内容。": "Rien ici pour l'instant.",
  "本机网址": "URL locales",
  "用管理员身份打开": "Ouvrir en tant qu'administrateur",
@@ -2347,5 +2346,19 @@
  "搜索或输入网址": "Rechercher ou saisir une URL",
  "新标签页": "Nouvel onglet",
  "后退": "Précédent",
- "前进": "Suivant"
+ "前进": "Suivant",
+ "只能在这台电脑上用": "Disponible uniquement sur cet ordinateur",
+ "已结束，按回车重新打开": "Terminé. Appuyez sur Entrée pour rouvrir",
+ "最多同时运行 6 个终端。": "6 terminaux maximum à la fois.",
+ "终端启动失败。": "Échec du démarrage du terminal.",
+ "终端输入失败。": "Échec de la saisie dans le terminal.",
+ "部分输出已略过。": "Une partie de la sortie a été ignorée.",
+ "按回车重试": "Appuyez sur Entrée pour réessayer",
+ "终端还在运行，关闭会结束进程。继续吗？": "Le terminal est toujours actif. Le fermer arrêtera le processus. Continuer ?",
+ "要粘贴 {0} 行，会一行行直接执行。继续吗？": "Coller {0} lignes les exécutera ligne par ligne. Continuer ?",
+ "找不到会话文件夹。": "Dossier de session introuvable.",
+ "还有 {0} 个终端在运行，请先关闭再更新。": "{0} terminal(aux) en cours d'exécution. Fermez-les avant la mise à jour.",
+ "还有 {0} 个终端、{1} 件其他活在运行，退出会让它们停下。": "{0} terminal(aux) et {1} autre(s) tâche(s) en cours. Quitter les arrêtera.",
+ "Linux 的 script 不支持动态改尺寸。": "script sous Linux ne prend pas en charge le redimensionnement dynamique.",
+ "启动失败，请检查文件夹和系统的 script 命令。": "Échec du démarrage. Veuillez vérifier le dossier et la commande script du système."
 }

@@ -1,3 +1,5 @@
+import { t as trr } from './i18n.js'
+
 const wait = ms => new Promise(resolve => setTimeout(resolve,ms))
 
 export function events(receive) {
@@ -57,7 +59,7 @@ function load() {
   return assets
 }
 
-export async function mount(box,thread,trr) {
+export async function mount(box,thread) {
   const [{Terminal},{FitAddon}] = await load()
   if (!box.isConnected || window.top !== window) return
   const style = getComputedStyle(box)

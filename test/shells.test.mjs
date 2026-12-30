@@ -1,7 +1,8 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import {createServer} from 'node:http'
-import {mkdtempSync,rmSync} from 'node:fs'
+import {mkdtempSync} from 'node:fs'
+import {rm} from 'node:fs/promises'
 import {tmpdir} from 'node:os'
 import path from 'node:path'
 import {Output,shells} from '../server/shells.mjs'
@@ -23,11 +24,12 @@ test('本机终端、门禁、改尺寸和断线续读',{timeout:18000},async t=
       res.end(JSON.stringify(data))
     },id||undefined,action,new URL(req.url,'http://localhost').searchParams)
   })
-  t.after(()=>{
+  t.after(async()=>{
     hub.stop()
     server.closeAllConnections()
     server.close()
-    rmSync(cwd,{recursive:true,force:true,maxRetries:10,retryDelay:100})
+    // 终端进程刚停，Windows 要过一会儿才放开它所在的文件夹
+    for(let i=0;;i++)try{await rm(cwd,{recursive:true,force:true});break}catch(e){if(i>50)throw e;await new Promise(r=>setTimeout(r,100))}
   })
   await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve))
   const base='http://127.0.0.1:'+server.address().port+'/'

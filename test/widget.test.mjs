@@ -111,7 +111,11 @@ test('演示只取对应原文件，沙箱隔离，拒绝越界文件和其他�
   const items=[]
   for(const thread of (await get('threads')).json().threads)items.push(...(await get('threads/'+thread.id+'/items')).json().items)
   const url=(i,n=0)=>'/api/items/'+i.id+'/widget?n='+n+'&dark=1'
-  const demo=(i,n)=>app.req({path:url(i,n)+'&inner=1',headers:{'Sec-Fetch-Dest':'iframe'}})
+  const demo=async(i,n)=>{
+    const outer=await app.req({path:url(i,n)}),key=/\)\("(\w+)"\)/.exec(outer.text)?.[1]
+    if(!key)return outer
+    return app.req({path:url(i,n)+'&inner='+key,headers:{'Sec-Fetch-Dest':'iframe','Sec-Fetch-Site':'cross-site'}})
+  }
   const tool=items.find(i=>showWidget(i.toolName))
   assert.ok(tool.truncated)
   const outer=await app.req({path:url(tool)})

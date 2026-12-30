@@ -2336,7 +2336,6 @@
  "这个网页想联网，或者想读文件夹里的别的文件，现在显示的可能不全。来路不明的别放开。": "Esta página quer acessar a internet ou outros arquivos da pasta, então pode aparecer incompleta. Não permita se não confiar na origem.",
  "放开": "Permitir",
  "概览": "Visão geral",
- "终端还在做": "Terminal em breve",
  "这里还没有内容。": "Nada aqui ainda.",
  "本机网址": "URLs locais",
  "用管理员身份打开": "Abrir como administrador",
@@ -2359,5 +2358,19 @@
  "搜索或输入网址": "Pesquisar ou digitar URL",
  "新标签页": "Nova guia",
  "后退": "Voltar",
- "前进": "Avançar"
+ "前进": "Avançar",
+ "只能在这台电脑上用": "Disponível apenas neste computador",
+ "已结束，按回车重新打开": "Encerrado. Pressione Enter para reabrir",
+ "最多同时运行 6 个终端。": "Máximo de 6 terminais ao mesmo tempo.",
+ "终端启动失败。": "Falha ao iniciar o terminal.",
+ "终端输入失败。": "Falha ao enviar entrada ao terminal.",
+ "部分输出已略过。": "Parte da saída foi omitida.",
+ "按回车重试": "Pressione Enter para tentar novamente",
+ "终端还在运行，关闭会结束进程。继续吗？": "O terminal ainda está em execução. Fechar encerrará o processo. Continuar?",
+ "要粘贴 {0} 行，会一行行直接执行。继续吗？": "Colar {0} linhas executará cada uma delas. Continuar?",
+ "找不到会话文件夹。": "Pasta da sessão não encontrada.",
+ "还有 {0} 个终端在运行，请先关闭再更新。": "{0} terminal(is) em execução. Feche-os antes de atualizar.",
+ "还有 {0} 个终端、{1} 件其他活在运行，退出会让它们停下。": "{0} terminal(is) e {1} outra(s) tarefa(s) em execução. Sair irá interrompê-los.",
+ "Linux 的 script 不支持动态改尺寸。": "O script no Linux não oferece suporte ao redimensionamento dinâmico.",
+ "启动失败，请检查文件夹和系统的 script 命令。": "Falha ao iniciar. Verifique a pasta e o comando script do sistema."
 }

@@ -12,7 +12,7 @@ export const lockNetwork=`for(const key of ['RTCPeerConnection','webkitRTCPeerCo
   try{Object.defineProperty(window,key,{value:undefined,writable:false,configurable:false})}catch{}
 }`
 
-function relay(){
+function relay(key){
   const frame=document.querySelector('iframe')
   addEventListener('message',e=>{
     if(e.source===parent)frame.contentWindow.postMessage(e.data,'*',e.ports)
@@ -22,17 +22,17 @@ function relay(){
     if(e.effectiveDirective==='frame-src')parent.postMessage({hub:'blocked'},'*')
   })
   const url=new URL(location.href)
-  url.searchParams.set('inner','1')
+  url.searchParams.set('inner',key)
   frame.src=url.href
 }
 
-export function shell(host,sandbox,parents){
+export function shell(host,sandbox,parents,key='1'){
   const nonce=randomBytes(16).toString('base64')
   const policy="sandbox "+sandbox+"; default-src 'none'; frame-src http://"+host+
     "; script-src 'nonce-"+nonce+"'; style-src 'nonce-"+nonce+"'; base-uri 'none'; form-action 'none'"+
     (parents?"; frame-ancestors 'self'"+(parents==="'none'"?'':' '+parents):'')
   const html='<!doctype html><style nonce="'+nonce+'">iframe{position:fixed;inset:0;width:100%;height:100%;border:0}</style>'+
-    '<iframe sandbox="'+sandbox+'"></iframe><script nonce="'+nonce+'">('+relay+')()</script>'
+    '<iframe sandbox="'+sandbox+'"></iframe><script nonce="'+nonce+'">('+relay+')("'+key+'")</script>'
   return {html,policy}
 }
 

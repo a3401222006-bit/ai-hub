@@ -358,7 +358,7 @@ export function sidePanel({ $, el, api, NAME, markdown, undoRun, readLocal, stor
       try {
         const {mount} = await import('./terminal.js')
         if (s.views.get(key) === view) {
-          view.shell = await mount(box,s.id,trr)
+          view.shell = await mount(box,s.id)
           if (!view.shell) loading = false
         }
       } catch {
