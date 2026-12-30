@@ -27,6 +27,7 @@ class Pty {
     [DllImport(K)] static extern bool InitializeProcThreadAttributeList(IntPtr list,int count,int flags,ref IntPtr size);
     [DllImport(K)] static extern bool UpdateProcThreadAttribute(IntPtr list,int flags,IntPtr key,IntPtr value,IntPtr size,IntPtr prev,IntPtr len);
     [DllImport(K,CharSet=CharSet.Unicode)] static extern bool CreateProcess(string app,System.Text.StringBuilder cmd,IntPtr a,IntPtr b,bool inherit,int flags,IntPtr env,string cwd,ref Startup startup,out ProcessInfo pi);
+    [DllImport(K)] static extern bool SetConsoleCtrlHandler(IntPtr f,bool add);
     [DllImport(K)] static extern bool CloseHandle(IntPtr h);
     [DllImport(K)] static extern uint WaitForSingleObject(IntPtr h,uint ms);
     [DllImport(K)] static extern bool GetExitCodeProcess(IntPtr h,out int code);
@@ -87,6 +88,7 @@ class Pty {
         Check(UpdateProcThreadAttribute(start.attrs,0,new IntPtr(0x20016),console,new IntPtr(8),zero,zero));
         ProcessInfo pi;
         string exe=Environment.SystemDirectory+@"\WindowsPowerShell\v1.0\powershell.exe";
+        SetConsoleCtrlHandler(zero,false); // 上级进程可能忽略 Ctrl+C，会一路传下去，终端里就停不住命令
         Check(CreateProcess(exe,new System.Text.StringBuilder("\""+exe+"\" -NoLogo"),zero,zero,false,0x80000,zero,args[0],ref start,out pi));
         new Thread(ReadInput){IsBackground=true}.Start();
         var pump=new Thread(delegate(){

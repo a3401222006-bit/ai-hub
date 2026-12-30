@@ -78,5 +78,11 @@ test('本机终端、门禁、改尺寸和断线续读',{timeout:18000},async t=
   await read('中文😀42')
   await input(resize?'echo (300+21)\r':'echo $((300+21))\n')
   await read('321')
+  await input(resize?'ping -n 30 127.0.0.1\r':'sleep 30\n')
+  await new Promise(r=>setTimeout(r,1500))
+  await input('\x03')
+  await read(resize?'Control-C':'^C') // 中断那一刻会清掉已打的字，等它停稳
+  await input(resize?'echo (500+55)\r':'echo $((500+55))\n')
+  await read('555')
   assert.equal((await call(id+'/close',{})).status,200)
 })
