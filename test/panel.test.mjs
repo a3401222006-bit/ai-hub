@@ -85,7 +85,7 @@ test('面板脚本和样式可从临时服务读取', async t => {
   }
 })
 
-import { overviewGroups, recentTabs, closeTab } from '../web/panel.js'
+import { destination, overviewGroups, recentTabs, closeTab } from '../web/panel.js'
 
 test('概览只显示非空分组，保留分组顺序', () => {
   assert.deepEqual(overviewGroups({products:[],changes:[],tasks:[],urls:[]}),[])
@@ -98,4 +98,14 @@ test('切换后关闭回到最近标签，取消放弃编辑保留原顺序', ()
   assert.deepEqual(closeTab(keys,'file',true,true),['terminal','diff'])
   assert.equal(closeTab(keys,'terminal').at(-1),'file')
   assert.deepEqual(closeTab(['terminal'],'terminal'),[])
+})
+
+test('地址栏分得清网址和要搜的词',() => {
+  assert.equal(destination('github.com/a'),'https://github.com/a')
+  assert.equal(destination(' localhost:5173/x '),'http://localhost:5173/x')
+  assert.equal(destination('http://a.test/'),'http://a.test/')
+  assert.equal(destination('192.168.5.19'),'https://192.168.5.19/')
+  assert.equal(destination(''),'')
+  for (const q of ['今天天气','node 24.1 release','3.14','javascript:alert(1)','file:///c:/x','a@b.com'])
+    assert.equal(destination(q),'https://www.bing.com/search?q='+encodeURIComponent(q))
 })

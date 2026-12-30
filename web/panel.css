@@ -52,6 +52,8 @@ body:has(#panel:not([inert])) #main,#main:has(#panel-toggle:not([hidden])){trans
 #panel .product-area .widget iframe{min-height:40px;background:transparent}
 #panel .product-area>.panel-bar input{min-width:0;flex:1}
 #panel .panel-page{flex:1;min-height:0}
+.panel-new{flex:1;display:flex;align-items:center;justify-content:center;padding:0 24px 18vh}
+#panel .panel-new input{width:min(460px,100%);padding:12px 18px;border:1px solid var(--bd);border-radius:24px;background:var(--card);font-size:15px}
 #panel .product-help{border:0;color:var(--mu);font-size:.88em;text-align:left}
 .panel-card .panel-row:has(.panel-link){flex-wrap:nowrap}
 .panel-strip:empty,.panel-row:empty{display:none}

@@ -2190,13 +2190,8 @@
  "在线文档": "Online-Dokument",
  "发布的网页": "Veröffentlichte Webseite",
  "有新版，点这里刷新": "Neue Version, klick zum Aktualisieren",
- "智能体": "Agenten",
  "记忆文件": "Speicherdateien",
  "技能": "Skills",
- "对话文字": "Nachrichten",
- "工具调用和结果": "Tools & Ergebnisse",
- "附件和系统附带": "Anhänge & System",
- "最占地方的": "Größte Posten",
  "还宽裕，不用换会话": "Noch genug Platz",
  "可以考虑换个会话": "Bald einen neuen Chat starten",
  "快满了，建议换会话": "Fast voll – besser neuen Chat starten",
@@ -2291,7 +2286,6 @@
  "这个网页想联网，或者想读文件夹里的别的文件，现在显示的可能不全。来路不明的别放开。": "Diese Seite möchte auf das Internet oder andere Dateien im Ordner zugreifen und wird evtl. unvollständig angezeigt. Unbekannten Seiten nicht erlauben.",
  "放开": "Erlauben",
  "概览": "Übersicht",
- "打开网址": "URL öffnen",
  "终端还在做": "Terminal in Arbeit",
  "这里还没有内容。": "Hier gibt es noch nichts.",
  "本机网址": "Lokale URLs",
@@ -2313,5 +2307,7 @@
  "Claude 桌面版的功能": "Claude Desktop",
  "外接工具 {0}": "Externes Tool: {0}",
  "搜索或输入网址": "Suchen oder URL eingeben",
- "新标签页": "Neuer Tab"
+ "新标签页": "Neuer Tab",
+ "后退": "Zurück",
+ "前进": "Vorwärts"
 }

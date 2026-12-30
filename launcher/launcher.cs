@@ -244,7 +244,7 @@ class Shell : Form {
     IPAddress ip;
     if (IPAddress.TryParse(host, out ip)) {
       if (ip.IsIPv4MappedToIPv6) ip = ip.MapToIPv4();
-      return !IPAddress.IsLoopback(ip);
+      return !IPAddress.IsLoopback(ip) && !ip.Equals(IPAddress.Any) && !ip.Equals(IPAddress.IPv6Any);
     }
     return !host.Equals("localhost", StringComparison.OrdinalIgnoreCase) && !host.EndsWith(".localhost", StringComparison.OrdinalIgnoreCase);
   }
@@ -385,8 +385,8 @@ class Shell : Form {
   // 界面进程崩了自己重来；一分钟崩三次就停下说清楚
   void Failed(object o, CoreWebView2ProcessFailedEventArgs e) {
     var k = e.ProcessFailedKind;
-    ready = false; ClosePages();
     if (k != CoreWebView2ProcessFailedKind.BrowserProcessExited && k != CoreWebView2ProcessFailedKind.RenderProcessExited && k != CoreWebView2ProcessFailedKind.RenderProcessUnresponsive) return;
+    ready = false; ClosePages(); // 只在界面真没了时才收；显卡之类的辅助进程会自己重来
     crashes.Enqueue(DateTime.Now); while (crashes.Count > 0 && DateTime.Now - crashes.Peek() > TimeSpan.FromMinutes(1)) crashes.Dequeue();
     bool give = crashes.Count > 3;
     BeginInvoke((Action)delegate {

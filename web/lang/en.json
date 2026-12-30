@@ -2220,13 +2220,8 @@
  "在线文档": "Online Document",
  "发布的网页": "Published Web Page",
  "有新版，点这里刷新": "New version, click to refresh",
- "智能体": "Agents",
  "记忆文件": "Memory files",
  "技能": "Skills",
- "对话文字": "Messages",
- "工具调用和结果": "Tool calls & results",
- "附件和系统附带": "Attachments & system",
- "最占地方的": "Biggest items",
  "还宽裕，不用换会话": "Plenty of room, no need to switch",
  "可以考虑换个会话": "Consider starting a new session",
  "快满了，建议换会话": "Almost full, start a new session",
@@ -2321,7 +2316,6 @@
  "这个网页想联网，或者想读文件夹里的别的文件，现在显示的可能不全。来路不明的别放开。": "This page wants to access the internet or other files in this folder, so it may look incomplete. Don't allow untrusted pages.",
  "放开": "Allow",
  "概览": "Overview",
- "打开网址": "Open URL",
  "终端还在做": "Terminal coming soon",
  "这里还没有内容。": "Nothing here yet.",
  "本机网址": "Local URLs",
@@ -2343,5 +2337,7 @@
  "Claude 桌面版的功能": "Claude Desktop",
  "外接工具 {0}": "External tool: {0}",
  "搜索或输入网址": "Search or enter URL",
- "新标签页": "New tab"
+ "新标签页": "New tab",
+ "后退": "Back",
+ "前进": "Forward"
 }

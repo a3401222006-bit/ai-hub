@@ -10,6 +10,15 @@ export function pageAllowed(value, hub = globalThis.location?.origin) {
   const local = /(^|\.)localhost$|^127\.\d+\.\d+\.\d+$|^\[::1\]$|^\[::ffff:7f[\da-f]{2}:/i.test(host)
   return /^https?:$/.test(u.protocol) && u.origin !== hub && !(local && hub && u.port === new URL(hub).port)
 }
+// 像网址就打开，不像就拿去搜
+export function destination(text) {
+  const value = text.trim()
+  if (!value) return ''
+  const local = /^(localhost|127\.0\.0\.1|\[::1\])(:\d+)?([/?#]|$)/i.test(value)
+  const site = local || /^https?:\/\/\S+$/i.test(value) || /^[^\s/:@]+\.[a-z\u0080-\uffff][^\s/:@.]+\.?(:\d+)?([/?#]\S*)?$/i.test(value) || /^\d+(\.\d+){3}(:\d+)?([/?#]\S*)?$/.test(value)
+  if (site) try { return new URL(/^https?:\/\//i.test(value) ? value : (local ? 'http://' : 'https://')+value).href } catch { }
+  return 'https://www.bing.com/search?q='+encodeURIComponent(value)
+}
 const canVisit = url => pages ? pageAllowed(url) : embeddable(url)
 
 export function embeddable(value, hub = globalThis.location?.origin) {
@@ -120,14 +129,15 @@ export function sidePanel({ $, el, api, NAME, markdown, undoRun, readLocal, stor
   tabs.setAttribute('aria-label',trr('面板内容'))
   const add = button(trr('添加'),() => {
     const s = current
-    popup(add,[button(trr('找文件'),() => s.drawer(true)),
-      button(trr('打开网址'),() => openAddress(s)),button(trr('终端'),() => openTerminal(s))])
+    popup(add,[button(trr('浏览器'),() => openProduct(s,{kind:'link',key:'new:'+ ++blank,url:'',title:trr('新标签页')}),'globe'),
+      button(trr('找文件'),() => s.drawer(true),'search'),button(trr('终端'),() => openTerminal(s),'terminal')])
+    for (const b of menu.children) { b.className = ''; b.title = '' }
   },'plus')
   add.setAttribute('aria-haspopup','menu')
   const header = row(tabs,add,zoom,close)
   root.append(grip,header)
   let current, opened = false, large = false, width = Number(readLocal('panel-width')) || 45
-  let epoch = 0, narrow = false, picking
+  let epoch = 0, narrow = false, picking, blank = 0
   const menu = el('div','panel-menu')
   menu.popover = 'auto'
   menu.setAttribute('role','menu')
@@ -333,16 +343,6 @@ export function sidePanel({ $, el, api, NAME, markdown, undoRun, readLocal, stor
       register(s,'terminal','terminal',trr('终端'),box)
     }
     show('terminal')
-  }
-  function openAddress(s) {
-    const text = prompt(trr('输入网址'))
-    if (!text?.trim()) return
-    try {
-      const value = text.trim()
-      const url = new URL(value.includes('://') ? value : (/^(localhost|127\.0\.0\.1)(:|\/|$)/.test(value) ? 'http://' : 'https://')+value)
-      if (!['http:','https:'].includes(url.protocol)) throw Error()
-      openProduct(s,{kind:'link',key:'url:'+url.href,url:url.href,title:url.host})
-    } catch { alert(trr('请填本机地址或 HTTPS 网址。')) }
   }
   function keydown(e) {
     if (opened && e.key === 'Escape' && menu.matches(':popover-open')) return true
@@ -1313,23 +1313,37 @@ export function sidePanel({ $, el, api, NAME, markdown, undoRun, readLocal, stor
     tab.area.append(form,frame)
     placePage()
   }
+  function newPage(area,p,tab) {
+    const form = el('form','panel-new'), input = field(trr('搜索或输入网址'))
+    form.onsubmit = e => {
+      e.preventDefault()
+      const url = destination(input.value)
+      if (url) visit(url,() => {
+        p.url = url
+        if (!pages) tab.tab.textContent = tab.tab.title = new URL(url).host
+        area.replaceChildren()
+        website(area,p,tab)
+      })
+    }
+    form.append(input)
+    area.append(form)
+    requestAnimationFrame(() => input.focus())
+  }
   function website(area,p,tab) {
-    const address = field(trr('输入网址'),'url'), frame = pages ? el('div','panel-page') : el('iframe')
+    if (!p.url) return newPage(area,p,tab)
+    const address = field(trr('搜索或输入网址')), frame = pages ? el('div','panel-page') : el('iframe')
     address.required = true
     const external = button(trr('在浏览器里打开'),() => window.open(tab.page?.url || frame.src,'_blank','noopener,noreferrer'),'outside')
     const form = el('form','panel-row panel-bar')
     address.value = p.url
     form.onsubmit = e => {
       e.preventDefault()
-      let url
-      try { url = new URL(address.value) }
-      catch { address.setCustomValidity(trr('请填本机地址或 HTTPS 网址。')); address.reportValidity(); return }
-      visit(url.href,() => {
-        if (tab.page) tab.page.go(url.href)
-        else frame.src = url.href
+      const url = destination(address.value)
+      if (url) visit(url,() => {
+        if (tab.page) tab.page.go(url)
+        else frame.src = url
       })
     }
-    address.oninput = () => address.setCustomValidity('')
     if (pages) return nativePage(tab,frame,form,address,external)
     form.append(address,external)
     frame.title = p.title
