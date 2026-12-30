@@ -115,7 +115,10 @@ export function rpc(proc,{onNotify,onRequest}){
   let id=0
   const wait=new Map()
   proc.onMessage(m=>{
-    if(m.method&&m.id!=null)proc.send({jsonrpc:'2.0',id:m.id,...onRequest(m)})
+    if(m.method&&m.id!=null){
+      const reply=value=>proc.send({jsonrpc:'2.0',id:m.id,...value})
+      Promise.resolve().then(()=>onRequest(m)).then(reply,()=>reply({error:{code:-32603,message:'request failed'}})).catch(()=>{})
+    }
     else if(m.method)onNotify(m.method,m.params??{})
     else if(wait.has(m.id)){
       const [ok,no]=wait.get(m.id)

@@ -22,7 +22,7 @@ export const settings = {
   language: 'auto',
   style: Object.hasOwn(styles, root.style) ? root.style : 'claude-dark',
   fontSize: root.fontSize || 'normal', density: root.density || 'comfy',
-  sendKey: 'enter', busyMode: 'steer', claudePick: 'fixed', autoPick: false, // 没读到设置前不自动选：自动选会把话发给 Jev
+  defaultPermission: 'ask', sendKey: 'enter', busyMode: 'steer', claudePick: 'fixed', autoPick: false, // 没读到设置前不自动选：自动选会把话发给 Jev
   lowQuota: 70, snapshotDays: 30, decisionHint: true, suggest: true, autoUpdate: true, roles: defaults, customRoles: []
 };
 
@@ -319,6 +319,7 @@ export function initSettings(api, $, el, changed, show, providers, openMemory, s
   field(look, 'fontSize', t('字号'), '', { small: t('小'), normal: t('标准'), large: t('大'), xlarge: t('特大') });
   field(look, 'density', t('间距'), '', { comfy: t('宽松'), compact: t('紧凑') });
   const chat = section(t('聊天'));
+  field(chat, 'defaultPermission', t('新会话默认权限'), '', { read: t('只读'), ask: t('改前先问'), full: t('全放行') });
   field(chat, 'sendKey', t('按哪个键发送'), '', { enter: 'Enter', 'ctrl-enter': 'Ctrl / ⌘ + Enter' });
   field(chat, 'busyMode', t('AI 忙时再发一句'), '', { steer: t('插话'), queue: t('排队'), interrupt: t('打断') });
   field(chat, 'decisionHint', t('定完事提醒我记成决定'), t('同题对比选好、回答完 AI 提问后，在输入框上面问你要不要记下来。'));

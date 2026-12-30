@@ -2352,5 +2352,21 @@
  "还有 {0} 个终端在运行，请先关闭再更新。": "{0} terminal(s) still running. Close them before updating.",
  "还有 {0} 个终端、{1} 件其他活在运行，退出会让它们停下。": "{0} terminal(s) and {1} other task(s) are still running. Quitting will stop them.",
  "Linux 的 script 不支持动态改尺寸。": "Linux script does not support dynamic resizing.",
- "启动失败，请检查文件夹和系统的 script 命令。": "Failed to start. Please check the folder and the system's script command."
+ "启动失败，请检查文件夹和系统的 script 命令。": "Failed to start. Please check the folder and the system's script command.",
+ "正在等你批准…": "Waiting for your approval…",
+ "只看文件，不做改动": "View files only, no changes",
+ "改前先问": "Ask first",
+ "改文件或跑命令前先确认": "Confirm before editing files or running commands",
+ "全放行": "Full access",
+ "允许直接改文件和跑命令": "Allow editing files and running commands directly",
+ "下一轮生效": "Takes effect next turn",
+ "{0} 想跑一条命令": "{0} wants to run a command",
+ "{0} 想改 {1}": "{0} wants to edit {1}",
+ "{0} 想使用 {1}": "{0} wants to use {1}",
+ "完整参数": "Full parameters",
+ "允许这次": "Allow once",
+ "本会话都允许": "Allow for session",
+ "新会话默认权限": "Default permission for new sessions",
+ "权限不对": "Invalid permission",
+ "这次请求已处理。": "This request has already been handled."
 }

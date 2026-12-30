@@ -217,11 +217,11 @@ export function activity(db,chat,now=Date.now()){
     const la=liveActivity(run)
     const dbLast=latestItem.get(run.threadId)
     const dbAsk=dbLast&&dbLast.kind==='tool'&&ASK_USER.has(dbLast.toolName)&&dbLast.toolStatus==='running'&&dbLast.at>=run.startedAt-2000
-    if(la.ask||dbAsk){
+    if(run.approval||la.ask||dbAsk){
       asking.push({
         threadId:run.threadId,title,provider:run.o.provider,kind:'ask',
-        text:askQuestion(dbAsk?dbLast.toolInput:null,la.ask?.detail),
-        at:dbAsk?dbLast.at:run.startedAt,outside:false
+        text:run.approval?.title??askQuestion(dbAsk?dbLast.toolInput:null,la.ask?.detail),
+        at:run.approval?.at??(dbAsk?dbLast.at:run.startedAt),outside:false
       })
       continue
     }

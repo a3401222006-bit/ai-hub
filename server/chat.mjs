@@ -1,4 +1,5 @@
 // 发话、排队、插话、停止、撤回。每轮启动一次原厂命令行，跑完就退。
+import {Approvals,modes} from './approvals.mjs'
 import {guess} from './suggest.mjs'
 import {Worktrees} from './worktrees.mjs'
 import {Compares} from './compare.mjs'
@@ -31,6 +32,7 @@ const bad=m=>new HubError(400,'bad_request',m)
 const encode=dir=>dir.replace(/[^a-zA-Z0-9]/g,'-') // Claude 给项目文件夹起名的办法
 
 function check(b,dir){
+  if(b.permission!==undefined&&!modes.includes(b.permission))throw bad('权限不对')
   b.images=pictures(dir,b.images)
   if(b.images.length&&b.text==null)b.text=''
   if(typeof b.text!=='string'||!b.text.trim()&&!b.images.length)throw bad('没有内容')
@@ -59,6 +61,7 @@ export class Chat{
     this.classify=classify
     this.attachDir=path.join(home,'attachments')
     this.agents=agents??new Agents(home,{keys,check:agentCheck})
+    this.approvals=new Approvals((type,data)=>this.emit?.(type,data))
     this.agents.emit=(type,data)=>this.emit(type,data)
     this.loaded=new Map()
     this.settings=new Settings(home,this.agents)
@@ -284,12 +287,12 @@ export class Chat{
     if(!this.agents.known(b.provider))throw bad('没有这个 AI')
     const cmd=this.cmd(b.provider),threadId=uid(),now=Date.now()
     const before=parent&&card(this.db,parent,{names:this.agents.names(),to:b.provider,upto:this.spot(parent,b.upto),branch:true})
-    const options={threadId,provider:b.provider,cmd,role:b.role,card:before,...this.turn(b),...this.pick(b)}
+    const options={threadId,permission:b.permission??this.settings.values.defaultPermission,provider:b.provider,cmd,role:b.role,card:before,...this.turn(b),...this.pick(b)}
     if(b.tree!=null&&typeof b.tree!=='boolean')throw bad('请选择是否单独开一份。')
     const tree=b.tree===true&&!parent?await this.trees.create(cwd):null
     if(tree)cwd=tree.cwd
     try{
-      const r=await this.start({...options,cwd,fresh:this.register(threadId,b,cwd,now,'app',parent)})
+      const r=await this.start({...options,cwd,fresh:this.register(threadId,{...b,permission:options.permission},cwd,now,'app',parent)})
       return [202,{threadId,runId:r.id}]
     }catch(e){
       if(tree&&!this.current(threadId))await this.trees.remove({...tree,fresh:true}).catch(()=>{})
@@ -303,7 +306,7 @@ export class Chat{
     if(!n)throw new HubError(404,'not_found','没有这个会话')
     this.spot(id,b.upto)
     const tree=this.trees.treeOf(n.cwd)
-    return this.create({...b,provider:b.provider??n.provider},tree?.gone?tree.home:await this.cwdOf(n),id)
+    return this.create({...b,permission:b.permission??this.permission(id),provider:b.provider??n.provider},tree?.gone?tree.home:await this.cwdOf(n),id)
   }
   // 「从这里另开」认的是消息编号；顺序号会随重排变
   spot(id,item){
@@ -334,6 +337,7 @@ export class Chat{
           .run(threadId,title,b.title?1:0,path.basename(this.trees.treeOf(cwd)?.root??cwd),hostname(),now,now,ref,parent)
         this.db.prepare("INSERT INTO natives(id,thread_id,provider,origin,native_id,machine,cwd,adapter_version,state) VALUES(?,?,?,?,?,?,?,0,'detached')")
           .run(ref,threadId,b.provider,origin,nativeId,hostname(),cwd)
+        if(origin==='app'&&!b.grp)this.db.prepare('UPDATE threads SET permission=? WHERE id=?').run(b.permission??this.settings.values.defaultPermission,threadId)
         if(origin==='compare')this.db.prepare("UPDATE threads SET kind='compare' WHERE id=?").run(threadId)
         if(b.grp)this.db.prepare("UPDATE threads SET kind='group',grp=? WHERE id=?").run(JSON.stringify(b.grp),threadId)
         event(this.db,threadId)
@@ -401,6 +405,7 @@ export class Chat{
         if(!def||def.readOnly&&!run.roleReadOnly)mode='queue'
       }
       let steered=false
+      if(mode==='steer'&&!run.o.grp&&this.permission(id)!==run.o.permission)mode='queue'
       if(mode==='steer'){
         try{steered=await run.handle.steer((b.decisions||'')+b.text,b.images)}finally{checkStop()}
       }
@@ -432,7 +437,7 @@ export class Chat{
     }
     let cwd
     try{cwd=await this.cwdOf(n??now)}finally{checkStop()}
-    const o={threadId:id,provider,cwd,cmd,role:b.role===undefined?now.role:b.role,...this.turn(b),...this.pick({...b,provider})}
+    const o={threadId:id,direct:true,provider,cwd,cmd,role:b.role===undefined?now.role:b.role,...this.turn(b),...this.pick({...b,provider})}
     if(swap)o.card=card(this.db,id,{names:this.agents.names(),to:provider,since:n?sinceFor(this.db,id,n.id):0})
     if(n)Object.assign(o,{nativeId:n.native_id,desktop:this.desktop(n)})
     else o.fresh=this.join(o)
@@ -441,7 +446,7 @@ export class Chat{
     return [202,{runId:r.id}]
   }
   enqueue(run,b,first){
-    const item={id:uid(),...this.pick({...b,provider:b.provider??run.o.provider}),...this.turn(b)}
+    const item={id:uid(),direct:true,...this.pick({...b,provider:b.provider??run.o.provider}),...this.turn(b)}
     if(first){ // 连着打断两次，只做最后那句
       if(run.queue[0]?.jump)(run.dropped??=[]).push(recover(run.queue.shift()))
       run.queue.unshift({...item,jump:true})
@@ -493,7 +498,12 @@ export class Chat{
     if(this.closing)throw new HubError(503,'closing','总管正在关闭')
     return this.agents.ready(id,readOnly)
   }
+  permission(id){
+    return this.db.prepare('SELECT permission FROM threads WHERE id=?').get(id)?.permission??'ask'
+  }
   async launch(o,queue){
+    if(o.direct)o.permission=this.permission(o.threadId)
+    if(o.grp||o.compare||o.scheduleId||o.reviewId||o.job||o.help)o.permission=undefined
     if(this.closing)throw new HubError(503,'closing','总管正在关闭')
     if(this.active.has(o.threadId))throw new HubError(409,'thread_busy','这个会话刚刚已经开始跑了，稍等再发。')
     if(!roleOf(this.settings.values,o.role))o.role=null
@@ -515,6 +525,12 @@ export class Chat{
     let saved=false,timer,slow=false
     const onProc=p=>{
       run.proc=p
+      run.exited=false
+      p.exited?.then(()=>{
+        if(run.proc!==p)return
+        run.exited=true
+        if(run.approval)this.approvals.end(run)
+      })
       if(run.cancel)p.kill()
       clearTimeout(timer)
       if(run.status==='starting')timer=setTimeout(()=>{slow=true;p.kill()},START_MS) // 常驻进程中途死了会重开再叫一次，已经在答就不计时
@@ -550,7 +566,7 @@ export class Chat{
       if(o.grp&&(o.chained||!o.fresh))save()
       this.emit('run',{threadId:o.threadId});this.push(run)
       const role=o.role&&this.role(o.role)
-      let readOnly=o.readOnly||role?.readOnly||external(o.provider)&&needsRead(o.role,role)
+      let readOnly=o.permission==='read'||o.readOnly||role?.readOnly||external(o.provider)&&needsRead(o.role,role)
       run.roleReadOnly=!!readOnly
       if(!o.auto)run.warm=this.warmUp(o,o.model,o.effort,readOnly,run.quit.signal) // 自动选档要等选完才知道模型；手选的现在就能备
       // 选档、发送前快照、备命令行并行。快照必须在命令行动文件之前存好（撤回靠它），下面 await 完才往下走
@@ -603,7 +619,8 @@ export class Chat{
       if(o.provider==='claude'&&o.nativePath){
         try{run.tail={offset:fs.statSync(o.nativePath).size}}catch{}
       }
-      run.handle=await runner.run({...o,text:intro+(o.card??'')+undone+(o.decisions??'')+(o.scheduleIntro??'')+o.text,readOnly,live,onProc,onNative:id=>{if(o.provider==='claude')run.sessionId=id;o.fresh(id);if(!saved)save()},
+      const approve=!readOnly&&o.permission==='ask'?data=>this.approvals.ask(run,data):undefined
+      run.handle=await runner.run({...o,approve,text:intro+(o.card??'')+undone+(o.decisions??'')+(o.scheduleIntro??'')+o.text,readOnly,live,onProc,onNative:id=>{if(o.provider==='claude')run.sessionId=id;o.fresh(id);if(!saved)save()},
         ...this.canSuggest(o)&&{suggest:true,onSuggest:t=>this.suggested(o.threadId,run.id,t)}})
       tx(this.db,()=>{
         this.remember(run)
@@ -618,6 +635,7 @@ export class Chat{
         event(this.db,o.threadId)
       })
     }catch(err){
+      this.approvals.end(run)
       const e=run.cancel?new HubError(409,'stopped','已停止'):slow?new Error('等了两分钟还没准备好'):err
       if(run.proc){run.proc.kill();await Promise.race([run.proc.exited,new Promise(r=>setTimeout(r,5000).unref())])} // 退干净了再放开文件夹
       const given=!!run.handle,rest=waitingWords(run.queue) // 有 handle 就是已经送到了，只是登记没成，不能叫人重发
@@ -651,6 +669,7 @@ export class Chat{
     const {o}=run
     let r
     try{r=await run.handle.done}catch(e){r={status:'error',error:e.message}}
+    this.approvals.end(run)
     const said=run.said=r.sent??(r.status==='done'||run.live.some(b=>b.kind!=='user'))
     // 答完了：先告诉界面 status='finishing'（答案都在了，可以当完成显示），不等改动后快照。
     // active 仍在、文件夹仍锁着，直到快照存完；这期间发来的话一律排队。「能否撤回」和改动清单也要等快照存完才写
@@ -724,6 +743,7 @@ export class Chat{
     })
   }
   halt(run){
+    this.approvals.end(run)
     run.stopped=true
     if(run.status==='finishing')return // 已经答完，只剩存快照，没什么可停的
     run.status='stopping'
@@ -768,7 +788,7 @@ export class Chat{
       }catch{}finally{tail.reading=false}
     }
   }
-  shape(run){return {...run.elsewhere&&{elsewhere:true},provider:run.o.provider,role:run.o.role,runId:run.id,startedAt:run.startedAt,status:run.status,model:run.o.model,effort:run.o.effort,pick:run.o.pick,auto:!!run.o.auto,...run.quietAt&&{quietAt:run.quietAt},...(run.o.decisions&&{decisions:run.o.decisions}),live:this.shown(run),relay:run.o.relay,queued:run.queue.filter(q=>!q.relay?.hidden).map(q=>({id:q.id,text:q.text||'[图片]',editable:!q.reviewId&&!run.o.reviewId}))}}
+  shape(run){return {waitingApproval:!!run.approval,permission:run.o.permission,...run.elsewhere&&{elsewhere:true},provider:run.o.provider,role:run.o.role,runId:run.id,startedAt:run.startedAt,status:run.status,model:run.o.model,effort:run.o.effort,pick:run.o.pick,auto:!!run.o.auto,...run.quietAt&&{quietAt:run.quietAt},...(run.o.decisions&&{decisions:run.o.decisions}),live:this.shown(run),relay:run.o.relay,queued:run.queue.filter(q=>!q.relay?.hidden).map(q=>({id:q.id,text:q.text||'[图片]',editable:!q.reviewId&&!run.o.reviewId}))}}
   // 记下客户端手里有的是什么（遮盖后的字），之后的 delta 才接得上
   mark(run){const b=run.block,l=run.live;run.sent=b&&l[l.length-1]===b?{i:l.length-1,m:mask(b.text.slice(0,this.safe(run,b.text)))}:null}
   shown(run){
@@ -866,9 +886,9 @@ export class Chat{
     if(this.closing)return
     try{
       if(external(o.provider))return this.runner(o.provider).then(r=>{
-        if(!signal?.aborted)return r.warm?.({...this.connection(o.provider,readOnly),cwd:o.cwd,nativeId:o.nativeId,readOnly:!!readOnly,model,effort,signal})
+        if(!signal?.aborted)return r.warm?.({permission:o.permission,...this.connection(o.provider,readOnly),cwd:o.cwd,nativeId:o.nativeId,readOnly:!!readOnly,model,effort,signal})
       }).catch(()=>{})
-      return Promise.resolve(this.runners[o.provider].warm?.({cmd:o.cmd,cwd:o.cwd,nativeId:o.nativeId,desktop:o.desktop,readOnly:!!readOnly,model:model??null,effort:effort??null,signal,suggest:this.canSuggest(o)})).catch(()=>{})
+      return Promise.resolve(this.runners[o.provider].warm?.({permission:o.permission,cmd:o.cmd,cwd:o.cwd,nativeId:o.nativeId,desktop:o.desktop,readOnly:!!readOnly,model:model??null,effort:effort??null,signal,suggest:this.canSuggest(o)})).catch(()=>{})
     }catch{}
   }
   // 用户点开会话时，界面先叫一声；总是回 202，备不备得成都不报错
@@ -884,7 +904,8 @@ export class Chat{
       if(!from.cwd&&from.provider==='antigravity')return [202,{}] // 要先开命令行才查得到文件夹，不为备机去做这件事
       const role=b.role===undefined?now.role:b.role,def=roleOf(this.settings.values,role)
       const ok=x=>typeof x==='string'&&/^[\w.:[\]/@-]{1,80}$/.test(x)?x:null
-      this.warmUp({provider,cwd:await this.cwdOf(from),cmd:this.cmd(provider),nativeId:n?.native_id,desktop:n?this.desktop(n):false,grp:now.grp,compare:this.compares.idOf(id),scheduleId:now.origin==='scheduled'},ok(b.model),ok(b.effort),def?.readOnly||external(provider)&&needsRead(role,def))
+      const permission=now.grp||this.compares.idOf(id)||now.origin==='scheduled'? undefined:this.permission(id)
+      this.warmUp({permission,provider,cwd:await this.cwdOf(from),cmd:this.cmd(provider),nativeId:n?.native_id,desktop:n?this.desktop(n):false,grp:now.grp,compare:this.compares.idOf(id),scheduleId:now.origin==='scheduled'},ok(b.model),ok(b.effort),permission==='read'||def?.readOnly||external(provider)&&needsRead(role,def))
     }catch{}
     return [202,{}]
   }
@@ -956,6 +977,7 @@ export class Chat{
   }
   async close(){
     this.closing=true
+    for(const run of this.active.values())this.approvals.end(run)
     this.cancelGuesses()
     const checks=this.agents?.close()
     this.schedules?.shutdown()

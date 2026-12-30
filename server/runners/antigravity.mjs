@@ -1,3 +1,4 @@
+import {acpChoice} from '../approvals.mjs'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
@@ -32,9 +33,9 @@ async function grab(key,id,model){
     e.kill();await e.p.exited
   }
 }
-export async function warm({cmd,cwd,nativeId,desktop,readOnly,signal}){
+export async function warm({cmd,cwd,nativeId,desktop,readOnly,permission,signal}){
   try{
-    const a=readOnly?['acp']:args(desktop),key=keyOf(cmd,a,cwd)
+    const a=readOnly?['acp']:permission==='ask'?args(desktop).filter(x=>x!=='--dangerously-skip-permissions'):args(desktop),key=keyOf(cmd,a,cwd)
     if(pool.has('agy',x=>x.key===key&&(!nativeId||x.sessions.has(nativeId))))return
     await pool.prewarm('agy',key,()=>open(cmd,a,cwd,true,async e=>{
       if(nativeId)try{await e.c.call('session/load',{sessionId:nativeId,cwd,mcpServers:[]});e.sessions.set(nativeId,{});note(e,nativeId,desktop)}catch{}
@@ -47,14 +48,14 @@ export const close=()=>pool.closeAll('agy')
 function prompt(text,images=[]){
   return images.length?[text,'【图片】',...images.map(p=>p.path),'【图片到此】'].filter(Boolean).join('\n'):text
 }
-export async function run({cmd,cwd,readOnly,reviewId,help,nativeId,desktop,text,images,model,onNative,onProc,live}){
-  const a=readOnly?['acp']:args(desktop),key=keyOf(cmd,a,cwd)
+export async function run({cmd,cwd,readOnly,approve,reviewId,help,nativeId,desktop,text,images,model,onNative,onProc,live}){
+  const a=readOnly?['acp']:approve?args(desktop).filter(x=>x!=='--dangerously-skip-permissions'):args(desktop),key=keyOf(cmd,a,cwd)
   let e=await grab(key,nativeId,model),reused=!!e
   for(;;){
     e??=await open(cmd,a,cwd)
     const t=pool.mkTurn(e,{stopped:false})
     onProc(t.proxy)
-    try{await e.ready;return await begin(e,t,{cwd,readOnly,reviewId,help,nativeId,desktop,text,images,model,onNative,live})}
+    try{await e.ready;return await begin(e,t,{cwd,readOnly,approve,reviewId,help,nativeId,desktop,text,images,model,onNative,live})}
     catch(err){
       t.end()
       if(reused&&e.dead&&!t.killed&&!t.sent){e=null;reused=false;continue} // 复用的进程在发话前就死了：换新的重来
@@ -63,13 +64,13 @@ export async function run({cmd,cwd,readOnly,reviewId,help,nativeId,desktop,text,
     }
   }
 }
-async function begin(e,t,{cwd,readOnly,reviewId,help,nativeId,desktop,text,images,model,onNative,live}){
+async function begin(e,t,{cwd,readOnly,approve,reviewId,help,nativeId,desktop,text,images,model,onNative,live}){
   let ready=false,denied=false,spoke=false,id=nativeId
-  t.request=m=>{
+  t.request=async m=>{
     if(m.method!=='session/request_permission')return {error:{code:-32601,message:'not supported'}}
     if(m.params.sessionId&&m.params.sessionId!==id)return {result:{outcome:{outcome:'cancelled'}}} // 别的会话迟到的请求，一律不批
     denied=true
-    const o=m.params.options,yes=readOnly?o.find(x=>/^reject/.test(x.kind)):o.find(x=>x.kind==='allow_once')??o.find(x=>/^allow/.test(x.kind))
+    const o=m.params.options,yes=approve?await acpChoice(m.params,{approve,cwd}):readOnly?o.find(x=>/^reject/.test(x.kind)):o.find(x=>x.kind==='allow_once')??o.find(x=>/^allow/.test(x.kind))
     return {result:{outcome:yes?{outcome:'selected',optionId:yes.optionId}:{outcome:'cancelled'}}}
   }
   t.notify=(method,m)=>{

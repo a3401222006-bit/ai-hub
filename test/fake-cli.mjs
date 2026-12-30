@@ -97,10 +97,20 @@ function runClaude() {
       send({ type: 'result', subtype: 'interrupted', is_error: true, result: 'interrupted' })
       return
     }
+    if (msg.type === 'control_response') {
+      log({ event: 'decision', response: msg.response })
+      emitText('answered')
+      send({ type: 'result', subtype: 'success', result: 'done' })
+      return
+    }
     if (msg.type !== 'user') return
     const text = (msg.message?.content ?? []).map(c => c.text ?? '').join('')
     log({ event: active ? 'steer' : 'prompt', text })
 
+    if (text.includes('APPROVE_ME')) {
+      send({ type: 'control_request', request_id: 'check', request: { subtype: 'can_use_tool', tool_name: text.includes('ASK_QUESTION') ? 'AskUserQuestion' : 'Bash', input: { command: 'echo <hello>' } } })
+      return
+    }
     if (active) {
       emitText(`steered:${text}`)
       if (!text.startsWith('只读复核，') && text.includes('WRITE')) doWrite('claude')
@@ -196,6 +206,11 @@ function runCodex() {
     } catch {
       return
     }
+    if (msg.id === 'check') {
+      log({ event: 'decision', response: msg.result })
+      completeTurn(activeTurnId, 'completed')
+      return
+    }
     const { id, method, params = {} } = msg
     if (method === 'initialize') {
       experimental = params.capabilities?.experimentalApi
@@ -269,6 +284,10 @@ function runCodex() {
       log({ event: 'prompt', text })
       reply(id, { turn: { id: turnId } })
       notify('turn/started', { threadId, turn: { id: turnId } })
+      if (text.includes('APPROVE_ME')) {
+        send({ jsonrpc: '2.0', id: 'check', method: 'item/commandExecution/requestApproval', params: { threadId, turnId, command: 'echo <hello>' } })
+        return
+      }
       if (text.startsWith('只读复核，') && fs.existsSync(logFile + '.hold')) {
         notify('item/agentMessage/delta', { threadId, itemId: 'm1', delta: 'waiting' })
         return

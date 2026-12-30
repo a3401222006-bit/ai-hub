@@ -24,7 +24,7 @@ const stopped={status:409,code:'stopped',message:'已停止，这句没有发出
 test('停止后插话失败也不能再排队，主动打断仍能接着发',async t=>{
   const {chat}=setup(t)
   const gate=Promise.withResolvers()
-  const run={id:'u',threadId:'a',o:{},status:'running',queue:[],handle:{steer:()=>gate.promise,stop(){}}}
+  const run={id:'u',threadId:'a',o:{permission:chat.permission('a')},status:'running',queue:[],handle:{steer:()=>gate.promise,stop(){}}}
   chat.active.set('a',run)
   t.after(()=>clearTimeout(run.timer))
   const p=chat.send('a',{text:'late'})

@@ -170,6 +170,7 @@
     <div id="quiet" class="queued" role="status" hidden></div>
     <div id="queued" class="queued" hidden></div>
     <p id="nosend" class="nosend" hidden></p>
+    <div id="approvals" aria-live="polite" hidden></div>
     <form id="compose">
       <div id="switch" class="bar" hidden>
         <span id="switch-note"></span>
@@ -190,6 +191,7 @@
       <div class="bar">
         <button id="mention" type="button" aria-label="点名" title="点名（打 @ 也行）" hidden>@</button>
         <button id="who-btn" class="pill" type="button" popovertarget="who-pop" aria-haspopup="menu"></button>
+        <button type="button" id="permission" class="pill" aria-haspopup="menu"></button>
         <button id="model-btn" class="pill" type="button" popovertarget="model-pop" aria-haspopup="menu"></button>
         <span id="group-state" role="status" hidden></span>
         <button id="review-on" type="button" title="所有会话改完文件后都会请别家复核，点这里去设置" hidden>复核已开</button>

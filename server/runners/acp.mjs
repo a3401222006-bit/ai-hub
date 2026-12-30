@@ -1,3 +1,4 @@
+import {acpChoice} from '../approvals.mjs'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
@@ -9,7 +10,7 @@ import {after as dshUsage} from '../usage-dsh.mjs'
 const kinds=new Set()
 const kindOf=({agent})=>'acp:'+agent.id
 const envOf=({agent,readOnly})=>readOnly&&agent.readOnlyEnv||undefined // 有的 AI 靠启动时的环境变量定只读，要另起进程
-const keyOf=o=>JSON.stringify([o.cmd,[],o.cwd,...envOf(o)?[envOf(o)]:[]])
+const keyOf=o=>JSON.stringify([o.cmd,[],o.cwd,...envOf(o)?[envOf(o)]:[],...o.permission==='ask'?['ask']:[]])
 function login(agent){
   return new Error(agent.name+' 还没登录'+(agent.login?'，请先运行 '+agent.login:'，请先登录再试'))
 }
@@ -30,7 +31,7 @@ function open(o){
   const {agent,cmd,cwd}=o
   const kind=kindOf({agent})
   kinds.add(kind)
-  return pool.open(kind,{cmd,args:[],cwd,env:envOf(o),idleMs:300000,init:async e=>{
+  return pool.open(kind,{cmd,args:[],cwd,permission:o.permission==='ask'?'ask':undefined,env:envOf(o),idleMs:300000,init:async e=>{
     e.agent=agent
     const kill=e.kill
     e.kill=()=>{
@@ -82,7 +83,8 @@ async function set(e,s,k,value){
     }else c.currentValue=value
   }else await call(e,'session/set_'+k,{sessionId,[k+'Id']:value})
 }
-async function configure(e,s,{readOnly,model,effort,agent}){
+async function configure(e,s,o){
+  const {readOnly,model,effort,agent}=o
   if(model||s.changedModel){
     const wanted=model?choices(s,'model').find(x=>x.id===model||x.raw===model)?.raw??model:s.initialModel
     if(!wanted)throw new Error('无法恢复默认模型，请新开会话')
@@ -97,7 +99,9 @@ async function configure(e,s,{readOnly,model,effort,agent}){
   const safe=agent.readOnlyMode??['plan','read-only','readonly','read_only','ask'].map(id=>modes.find(x=>x.id.toLowerCase()===id)?.id).find(Boolean)
   if(readOnly&&!safe&&!agent.readOnlyEnv)throw new Error('这家没有只读模式')
   if(readOnly&&!safe)return
-  const mode=readOnly?safe:agent.writeMode??s.initialMode
+  const normal=modes.find(x=>['default','normal'].includes(x.id.toLowerCase()))?.id
+  if(o.approve&&!normal&&modes.length&&/yolo|bypass|auto|full/i.test(current(s,'mode')))throw new Error('无法确认这家的批准模式。')
+  const mode=readOnly?safe:o.approve?normal:agent.writeMode??s.initialMode
   if(mode&&(readOnly||agent.writeMode||s.wasReadOnly||current(s,'mode')!==mode))await set(e,s,'mode',mode)
   else if(!mode&&s.wasReadOnly)throw new Error('无法恢复可写模式，请填写 writeMode')
   s.wasReadOnly=!!readOnly
@@ -148,13 +152,13 @@ export async function models(o){
 }
 function updates(e,t,s,o,w){
   const tools=new Map()
-  t.request=({method,params})=>{
+  t.request=async({method,params})=>{
     const p=params??{}
     if(method!=='session/request_permission')return {error:{code:-32601,message:'not supported'}}
     let choice
     if(p.sessionId===s.sessionId&&!t.stopped){
       const options=Array.isArray(p.options)?p.options.filter(Boolean):[]
-      choice=o.readOnly?options.find(x=>/^reject/.test(x.kind)):
+      choice=o.approve?await acpChoice(p,o):o.readOnly?options.find(x=>/^reject/.test(x.kind)):
         options.find(x=>x.kind==='allow_once')??options.find(x=>x.kind==='allow_always')
       if(o.readOnly)o.live?.denied?.()
     }
@@ -232,7 +236,7 @@ export async function run(o){
   const e=pool.take(kind,x=>x.key!==key?0:x.sessions.has(nativeId)?2:1)??await pool.adopt(kind,key)??await open(o)
   const t=pool.mkTurn(e,{stopped:false})
   try{
-    if(agent.readOnlyEnv&&nativeId)await pool.drop(kind,x=>x!==e&&x.sessions.has(nativeId)) // 换只读或可写时，旧进程先放开这个会话
+    if(nativeId)await pool.drop(kind,x=>x!==e&&x.sessions.has(nativeId)) // 换只读或可写时，旧进程先放开这个会话
     t.request=({method})=>method==='session/request_permission'?{result:{outcome:{outcome:'cancelled'}}}:{error:{code:-32601,message:'not supported'}}
     onProc?.(t.proxy)
     await e.ready

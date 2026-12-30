@@ -45,7 +45,8 @@ import {widgetText} from '../web/widget-markers.js'
 
 const web=fileURLToPath(new URL('../web/',import.meta.url))
 const types={'.json':'application/json','.html':'text/html','.js':'text/javascript','.mjs':'text/javascript','.css':'text/css','.svg':'image/svg+xml','.png':'image/png','.ico':'image/x-icon'}
-const threadSQL=`SELECT t.id,t.grp,t.title,t.project,v.cwd treeCwd,v.provider,v.origin,t.role,t.parent_thread_id parentId,
+import {modes} from './approvals.mjs'
+const threadSQL=`SELECT t.id,t.permission,t.grp,t.title,t.project,v.cwd treeCwd,v.provider,v.origin,t.role,t.parent_thread_id parentId,
   (SELECT title FROM threads WHERE id=t.parent_thread_id) parentTitle,
   (SELECT json_group_array(provider) FROM (SELECT provider FROM natives WHERE thread_id=t.id ORDER BY rowid)) providers,t.created_at createdAt,updated_at updatedAt,
   (SELECT count(*) FROM items WHERE thread_id=t.id AND kind='message') messageCount,
@@ -138,6 +139,7 @@ function dirs(text){
 // 从别的设备连进来只管看和聊。会一直留着的东西（定时任务、记忆、通知发到哪、角色和权限）只能在本机改，不然移除了设备，它留下的还在起作用
 const looks=['language','sidebar','style','fontSize','density','sendKey']
 function localOnly(route,method,body){
+  if(route==='approvals'||route==='threads'&&Object.hasOwn(body??{},'permission')||body?.permission==='full')return true
   if(method==='GET')return false
   if(route==='settings')return !body||Object.keys(body).some(k=>!looks.includes(k))
   return ['schedules','memory','bark'].includes(route)
@@ -277,6 +279,10 @@ export function api(db,chat,home,{platform=process.platform,launch=spawn,backupN
       if(!body||typeof body!=='object')return send(400,{message:'请填文件路径和内容。'})
       return files.handle(id,action,q,body,send,hub)
     }
+    if(route==='approvals'&&chat){
+      if(res.remoteHub)return send(403)
+      if(get&&!id)return send(200,{items:chat.approvals.list()})
+    }
     if(!get){
       const backupPost=backupNow&&req.method==='POST'&&route==='backup'&&!action&&(!id||id==='now'||id==='folder')
       const terminalPost=req.method==='POST'&&pathname==='/api/terminal'&&platform==='linux'
@@ -290,7 +296,7 @@ export function api(db,chat,home,{platform=process.platform,launch=spawn,backupN
         route==='reviews'&&action==='resolve'?'resolve':route==='threads'&&action==='seen'?'seen':
         route==='stop-all'&&!id?'stopAll':null
       const post=req.method==='POST'&&chat&&(comparePost||reviewPost||(
-        route==='threads'&&id==='batch'&&!action?'batch':route==='chats'&&!id?'create':route==='threads'&&['send','stop','hurry','branch','warm','guess','group'].includes(action)?action:route==='runs'&&['undo','queue'].includes(action)?action:null))
+        route==='approvals'&&id&&action==='resolve'&&extra===undefined?'approve':route==='threads'&&id==='batch'&&!action?'batch':route==='chats'&&!id?'create':route==='threads'&&['send','stop','hurry','branch','warm','guess','group'].includes(action)?action:route==='runs'&&['undo','queue'].includes(action)?action:null))
       const treeWrite=chat?.trees&&req.method==='POST'&&route==='worktrees'&&!action&&['clean','restore'].includes(id)
       const agentWrite=chat&&req.method==='POST'&&route==='agents'&&(!id&&!action||id&&['allow','key','check','remove','draw','undraw','balance'].includes(action))
       const cardWrite=chat&&req.method==='POST'&&route==='quotas'&&id==='reset'&&!action
@@ -313,6 +319,11 @@ export function api(db,chat,home,{platform=process.platform,launch=spawn,backupN
         throw e
       }
       if(res.remoteHub&&localOnly(route,req.method,body))return send(403,{error:'local_only',message:'这个只能在那台电脑上改'})
+      if(post==='approve'){
+        if(!Object.hasOwn(body??{},'choice')||q.size)return send(400)
+        if(!body||Object.keys(body).length!==1||!['allow','deny','allow-session'].includes(body.choice))return send(400)
+        return chat.approvals.resolve(id,body.choice)?send(200,{ok:true}):send(409,{message:'这次请求已处理。'})
+      }
       if(terminalPost){
         if(!body||typeof body.threadId!=='string'||Object.keys(body).length!==1||q.size)return send(400)
         const row=threadFolder(body.threadId)
@@ -483,7 +494,10 @@ export function api(db,chat,home,{platform=process.platform,launch=spawn,backupN
       if(!body||!Object.keys(body).length)return send(400)
       const sets=[],values=[]
       for(const [key,value] of Object.entries(body)){
-        if(key==='title'&&typeof value==='string'&&value.trim()){
+        if(key==='permission'&&modes.includes(value)){
+          sets.push('permission=?')
+          values.push(value)
+        }else if(key==='title'&&typeof value==='string'&&value.trim()){
           sets.push('title=?','title_by_user=1')
           values.push(value.trim())
         }else if(key==='tags'){
@@ -499,6 +513,7 @@ export function api(db,chat,home,{platform=process.platform,launch=spawn,backupN
       let thread
       tx(db,()=>{
         if(P('UPDATE threads SET '+sets.join(',')+' WHERE id=?').run(...values,id).changes){
+          if(['read','ask'].includes(body.permission))chat.approvals.grants.delete(id)
           event(db,id)
           thread=P(threadSQL+' WHERE t.id=?').get(id)
         }

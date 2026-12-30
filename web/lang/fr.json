@@ -2360,5 +2360,21 @@
  "还有 {0} 个终端在运行，请先关闭再更新。": "{0} terminal(aux) en cours d'exécution. Fermez-les avant la mise à jour.",
  "还有 {0} 个终端、{1} 件其他活在运行，退出会让它们停下。": "{0} terminal(aux) et {1} autre(s) tâche(s) en cours. Quitter les arrêtera.",
  "Linux 的 script 不支持动态改尺寸。": "script sous Linux ne prend pas en charge le redimensionnement dynamique.",
- "启动失败，请检查文件夹和系统的 script 命令。": "Échec du démarrage. Veuillez vérifier le dossier et la commande script du système."
+ "启动失败，请检查文件夹和系统的 script 命令。": "Échec du démarrage. Veuillez vérifier le dossier et la commande script du système.",
+ "正在等你批准…": "En attente de votre approbation…",
+ "只看文件，不做改动": "Lecture seule, aucune modification",
+ "改前先问": "Demander avant",
+ "改文件或跑命令前先确认": "Confirmer avant de modifier des fichiers ou d'exécuter des commandes",
+ "全放行": "Accès complet",
+ "允许直接改文件和跑命令": "Autoriser les modifications et les commandes directement",
+ "下一轮生效": "Prend effet au prochain tour",
+ "{0} 想跑一条命令": "{0} souhaite exécuter une commande",
+ "{0} 想改 {1}": "{0} souhaite modifier {1}",
+ "{0} 想使用 {1}": "{0} souhaite utiliser {1}",
+ "完整参数": "Paramètres complets",
+ "允许这次": "Autoriser cette fois",
+ "本会话都允许": "Autoriser pour la session",
+ "新会话默认权限": "Autorisation par défaut des nouvelles sessions",
+ "权限不对": "Autorisation invalide",
+ "这次请求已处理。": "Cette demande a déjà été traitée."
 }

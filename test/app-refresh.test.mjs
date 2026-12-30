@@ -10,7 +10,7 @@ test('同一会话的旧刷新晚到，不能抹掉新消息', async () => {
   const ctx = {
     S, api: () => new Promise(resolve => requests.push(resolve)),
     $: () => ({querySelector: noop}), atEnd: () => true,
-    decisions: {onItemsRefresh: noop}, renderHead: noop, renderItems: noop,
+    decisions: {onItemsRefresh: noop}, renderHead: noop, renderPermission: noop, renderItems: noop,
     renderLive: noop, renderRunFoot: noop,
   }
   vm.runInNewContext(src.slice(src.indexOf('let itemsVersion ='), src.indexOf('const draftKey =')), ctx)
