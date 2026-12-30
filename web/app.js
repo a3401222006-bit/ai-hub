@@ -26,7 +26,7 @@ import { dateBucket, dateLabels, groupMode, cleanTitle, shortTime } from '/title
 import { decisionsFeature, firstSentence, parseCarriedBlock } from '/decisions.js';
 import { boardPage } from '/board.js';
 import { schedulesFeature } from '/schedules.js';
-import { memoryPage } from '/memory.js';
+import { memoryPage, diffLines } from '/memory.js';
 import { commandPalette } from '/palette.js';
 import { arrivals } from '/arrivals.js';
 import * as desktop from '/desktop.js';
@@ -2194,7 +2194,7 @@ async function more(dir) {
 let itemsVersion = 0; // 重排前发出的分页和增量请求，回来就丢掉
 function setThread(thread) {
   const changed = JSON.stringify(thread.grp) !== JSON.stringify(S.thread?.grp) || thread.provider !== S.thread?.provider || thread.role !== S.thread?.role || !!thread.tree?.gone !== !!S.thread?.tree?.gone;
-  S.thread = thread; renderHead();
+  S.thread = thread; renderHead(); renderPermission();
   if (changed) { renderModels(); renderComposer(); renderNext() } // 下拉必须和实际要发给谁一致；没换人就别重建，免得正点着就收起来
 }
 async function reloadItems() {
@@ -2605,7 +2605,76 @@ function renderQuiet() {
 }
 setInterval(renderQuiet, 30000);
 let dismissedRun;
+const permissionModes = [
+  ['read', tr('只读'), tr('只看文件，不做改动')],
+  ['ask', tr('改前先问'), tr('改文件或跑命令前先确认')],
+  ['full', tr('全放行'), tr('允许直接改文件和跑命令')]
+];
+let draftPermission, approvals = [], approvalVersion = 0;
+const defaultMode = () => settings.defaultPermission || 'ask';
+const selectedMode = () => S.newChat ? draftPermission || defaultMode() : S.thread?.permission || 'ask';
+function renderPermission() {
+  const button = $('permission'), mode = selectedMode(), active = S.run?.active;
+  button.hidden = S.newChat ? comparing() || selected() === 'group' : !S.thread || !!S.thread.grp;
+  button.textContent = permissionModes.find(([id]) => id === mode)[1];
+  if (active?.permission && active.permission !== mode) button.textContent += ' · ' + tr('下一轮生效');
+  button.dataset.mode = mode;
+  if ($('permission-default')) $('permission-default').value = defaultMode();
+}
+$('permission').onclick = () => popup($('permission'), permissionModes.map(([id, label, hint]) => [
+  label, async () => {
+    if (S.newChat) draftPermission = id;
+    else if (!await patch({ permission: id })) return;
+    renderPermission();
+    warm();
+  }, hint, false, '', '', false
+]));
+function renderApprovals() {
+  const box = $('approvals'), items = approvals.filter(x => x.threadId === S.cur && !S.newChat);
+  box.hidden = !items.length;
+  const old = new Map([...box.children].map(node => [node.dataset.id, node]));
+  for (const node of box.children) if (!items.some(x => x.id === node.dataset.id)) old.delete(node.dataset.id);
+  for (const node of [...box.children]) if (!old.has(node.dataset.id)) node.remove();
+  for (const item of items) {
+    if (old.has(item.id)) continue;
+    const card = el('section', 'approval'), name = NAME[item.provider] || item.provider;
+    card.dataset.id = item.id;
+    const heading = item.command != null ? tr('{0} 想跑一条命令', name)
+      : item.diff || /Write|Edit|fileChange/.test(item.tool) ? tr('{0} 想改 {1}', name, item.title) : tr('{0} 想使用 {1}', name, item.title);
+    card.append(el('strong', '', heading), el('small', '', item.cwd));
+    if (item.command != null) card.append(el('pre', '', item.command));
+    if (item.diff) {
+      const lines = el('pre');
+      for (const [sign, line] of diffLines(item.diff.before, item.diff.after)) lines.append(el('span', sign === '+' ? 'added' : sign === '-' ? 'removed' : '', sign + ' ' + line + '\n'));
+      card.append(lines);
+    }
+    const extra = el('details');
+    extra.open = !item.diff && item.command == null;
+    extra.append(el('summary', '', tr('完整参数')), el('pre', '', item.detail));
+    card.append(extra);
+    for (const [choice, label] of [['allow', tr('允许这次')], ['allow-session', tr('本会话都允许')], ['deny', tr('拒绝')]]) {
+      const b = el('button', 'pill', label);
+      b.type = 'button';
+      b.onclick = async () => {
+        for (const x of card.querySelectorAll('button')) x.disabled = true;
+        try { await api('/api/approvals/' + item.id + '/resolve', { choice }, 'POST') }
+        catch (e) { notify(e.message); for (const x of card.querySelectorAll('button')) x.disabled = false }
+        syncApprovals();
+      };
+      card.append(b);
+    }
+    box.append(card);
+  }
+}
+async function syncApprovals() {
+  const version = ++approvalVersion;
+  try {
+    const data = await api('/api/approvals');
+    if (version === approvalVersion) { approvals = data.items; renderApprovals() }
+  } catch { if (version === approvalVersion) { approvals = []; renderApprovals() } }
+}
 function renderRunControls() {
+  renderPermission();
   const oldWarning = $('elsewhere');
   const active = !S.newChat && S.run?.active;
   const warn = active?.elsewhere && active.status !== 'finishing' && dismissedRun !== active.runId;
@@ -2656,6 +2725,7 @@ function renderRunControls() {
   }
 }
 function renderComposer() {
+  renderPermission(); renderApprovals();
   const show = S.newChat || !!S.thread;
   $('members').hidden = !S.thread?.grp;
   $('mentions').hidden = true;
@@ -2795,7 +2865,7 @@ async function send(e, card) {
     const changes = grp ? {} : { provider, role }; // 每次都写明：别的窗口可能已经换过人
     const carried = decisionIds.length ? { decisions: decisionIds } : {};
     const res = providers ? await api('/api/compares', { providers, cwd, text, images }, 'POST')
-      : await withForce(force => isNew ? api('/api/chats', { ...(grp ? { grp } : changes), ...(tree && { tree: true }), cwd, text, images, ...carried, ...choice, ...(force && { force: true }) }, 'POST')
+      : await withForce(force => isNew ? api('/api/chats', { ...(grp ? { grp } : { ...changes, permission: selectedMode() }), ...(tree && { tree: true }), cwd, text, images, ...carried, ...choice, ...(force && { force: true }) }, 'POST')
       : api(`/api/threads/${targetId}/send`, { text, images, ...changes, ...carried, ...choice, ...(mode && { mode }), ...(force && { force: true }) }, 'POST'), words => putBack(key, words.join('\n\n')));
     if (res != null) {
       confirmed = true;
@@ -2804,6 +2874,7 @@ async function send(e, card) {
         decisions.hint({ key: 'ask:' + pendingAsk.id, summary: text.trim(), text: text.trim(), threadId: targetId, itemId: pendingAsk.id, provider: S.thread?.provider });
       }
       if (isNew) {
+        draftPermission = undefined;
         storeLocal('cwd', cwd);
         if (S.newCwd.trim() === cwd) S.newCwd = cwd;
       }
@@ -3435,6 +3506,8 @@ const lazyThreads = later(loadThreads, 800), lazyRefresh = later(refresh, 250), 
 let resuming = null;
 function connect() {
   const es = new EventSource('/api/events?ui=1');
+  es.addEventListener('approvals', syncApprovals);
+  es.addEventListener('open', syncApprovals);
   es.addEventListener('agents', () => {
     refreshAgents(); loadArt();
     Promise.resolve(optReq).then(() => loadOptions(true));
@@ -4221,6 +4294,7 @@ const devices = desktop.embedded ? null : devicesUi({ api, el });
 const updates = desktop.embedded ? null : updateUi({ api, el, $ });
 const machines = desktop.embedded ? null : hostsUi({ api, el, $ });
 const { openRoles, openAgents, refreshAgents, reload: reloadSettings, optionsChanged, save: saveSetting, open: openSettingsPage, place: settingsPlace, restore: restoreSettings } = initSettings(api, $, el, () => {
+  renderPermission();
   renderSuggestion(); askGuess();
   if (S.newChat) { S.newProvider = curProvider(); renderNewChat() }
   if (draftKey()) { renderModels(); renderRunControls(); autoGrow() }

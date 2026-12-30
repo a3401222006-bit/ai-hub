@@ -34,6 +34,8 @@ export function open(home){
       migrate(db,old)
     })
     db.exec('PRAGMA busy_timeout=5000')
+    if(!db.prepare("SELECT 1 FROM pragma_table_info('threads') WHERE name='permission'").get())
+      db.exec("ALTER TABLE threads ADD COLUMN permission TEXT NOT NULL DEFAULT 'ask'")
     indexes(db)
     return db
   }catch(e){db.close();throw e}

@@ -1,0 +1,62 @@
+import {uid} from './db.mjs'
+
+export const modes=['ask','read','full']
+
+export class Approvals {
+  pending=new Map()
+  grants=new Map()
+  constructor(emit){this.emit=emit}
+  list(){return Array.from(this.pending.values(),x=>x.item)}
+  ask(run,data){
+    if(run.stopped||run.closed)return 'deny'
+    const {threadId,id:runId,o:{provider}}=run
+    const item={...data,id:uid(),threadId,runId,provider,at:Date.now()}
+    const key=JSON.stringify([provider,item.tool,item.command??null])
+    if(this.grants.get(threadId)?.has(key))return 'allow'
+    return new Promise(resolve=>{
+      this.pending.set(item.id,{item,key,run,resolve})
+      run.approval??=item
+      this.emit('run',{threadId,quiet:runId})
+      this.emit('approvals',{threadId})
+    })
+  }
+  resolve(id,choice){
+    const entry=this.pending.get(id)
+    if(!entry)return false
+    const {run,item,key,resolve}=entry
+    if(choice==='allow-session'){
+      if(!this.grants.has(item.threadId))this.grants.set(item.threadId,new Set())
+      this.grants.get(item.threadId).add(key)
+    }
+    this.pending.delete(id)
+    run.approval=this.list().find(x=>x.runId===item.runId)
+    resolve(choice)
+    this.emit('approvals',{threadId:item.threadId})
+    this.emit('run',{threadId:item.threadId})
+    return true
+  }
+  end(run){
+    run.closed=true
+    for(const [id,x] of this.pending)if(x.run===run)this.resolve(id,'deny')
+  }
+}
+
+export function toolInfo(tool,input,cwd,title){
+  const command=input.command??input.cmd
+  const path=input.file_path??input.path
+  const diff=input.old_string!=null||input.content!=null?{before:input.old_string??'',after:input.new_string??input.content}:undefined
+  return {tool,title:title||path||tool,cwd,detail:JSON.stringify(input,null,2),diff,
+    ...command!=null&&{command:typeof command==='string'?command:JSON.stringify(command)}}
+}
+
+export async function acpChoice(params,o){
+  const options=Array.isArray(params.options)?params.options.filter(Boolean):[]
+  const once=options.find(x=>x.kind==='allow_once')
+  const call=params.toolCall??{}
+  const reject=options.find(x=>x.kind==='reject_once')
+  if(!once||!call.title&&!call.rawInput)return reject
+  const info=toolInfo(call.kind||call.title||'ACP',call.rawInput??{},o.cwd,call.title)
+  info.detail=JSON.stringify(call,null,2)
+  if(call.kind==='execute'&&!info.command)info.command=info.detail
+  return await o.approve(info)==='deny'?reject:once
+}

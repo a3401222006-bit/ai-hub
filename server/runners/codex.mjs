@@ -40,7 +40,7 @@ export function readOnlyArgs(cmd,cwd){
 const IDLE=15000 // 空闲时尽快把写入权还给桌面版
 const open=(cmd,args,cwd)=>pool.open('codex',{cmd,args,cwd,idleMs:IDLE,init:async e=>{await e.c.call('initialize',{...hello,capabilities:{experimentalApi:true}});e.c.notify('initialized')}})
 const keyOf=(cmd,args,cwd)=>JSON.stringify([cmd,args,cwd])
-const argsOf=async(cmd,cwd,readOnly)=>['app-server',...readOnly?await readOnlyArgs(cmd,cwd):[]]
+const argsOf=async(cmd,cwd,readOnly,permission)=>['app-server',...readOnly||permission==='ask'?await readOnlyArgs(cmd,cwd):[],...!readOnly&&permission==='ask'?['-c','approval_policy="untrusted"']:[]]
 // 取空闲进程：已经载入这个会话的最好，其次是还没载入会话的；会话文件被别处改过的进程不能用
 async function grab(key,want,o){
   for(;;){
@@ -54,9 +54,9 @@ async function grab(key,want,o){
   }
 }
 // 提前备好进程（只握手，不碰会话，不花额度）；失败静默
-export async function warm({cmd,cwd,nativeId,readOnly,signal}){
+export async function warm({cmd,cwd,nativeId,readOnly,permission,signal}){
   try{
-    const args=await argsOf(cmd,cwd,readOnly),key=keyOf(cmd,args,cwd),want=nativeId?.slice(-36)
+    const args=await argsOf(cmd,cwd,readOnly,permission),key=keyOf(cmd,args,cwd),want=nativeId?.slice(-36)
     if(pool.has('codex',x=>x.key===key&&(!x.thread||x.thread===want)))return
     await pool.prewarm('codex',key,()=>open(cmd,args,cwd),signal)
   }catch{}
@@ -151,7 +151,7 @@ async function queued(e,t,{want:threadId,nativePath,text,images,live,queueMs=900
 
 export async function run(o){
   const {cmd,cwd,readOnly,nativeId,model,effort,onProc}=o
-  const args=await argsOf(cmd,cwd,readOnly),key=keyOf(cmd,args,cwd),want=nativeId?.slice(-36)
+  const args=await argsOf(cmd,cwd,readOnly,o.permission),key=keyOf(cmd,args,cwd),want=nativeId?.slice(-36)
   if(want)await pool.drop('codex',x=>x.key!==key&&x.thread===want) // 只读换可写时，空闲的旧进程还占着写入权
   let e=await grab(key,want,{model,effort}),reused=!!e
   for(;;){
@@ -173,7 +173,23 @@ async function begin(e,t,o){
   const finished=new Promise(r=>finish=r)
   const halt=()=>e.c.call('turn/interrupt',{threadId:t.thread,turnId:turn}).catch(()=>{})
   t.exit=()=>finish(t.stopped?{status:'interrupted'}:{status:'error',error:e.p.errorText()||'Codex 意外退出'})
+  const changes=new Map()
+  t.request=async({method,params:p={}})=>{
+    const command=method==='item/commandExecution/requestApproval'
+    const file=method==='item/fileChange/requestApproval'
+    const permissions=method==='item/permissions/requestApproval'
+    if(!command&&!file&&!permissions)return {error:{code:-32601,message:'not supported'}}
+    const item=changes.get(p.itemId)
+    const info={tool:method,title:command?'Shell':item?.changes?.map(x=>x.path).join(', ')||p.grantRoot||method,
+      cwd:p.cwd??cwd,detail:JSON.stringify({request:p,item},null,2)}
+    if(command)info.command=p.command??item?.command
+    const valid=o.approve&&!t.stopped&&p.threadId===t.thread&&(!turn||p.turnId===turn)&&(!command||info.command)
+    const yes=valid&&await o.approve(info)!=='deny'&&!t.stopped
+    if(permissions)return {result:{permissions:yes?p.permissions:{},scope:'turn'}}
+    return {result:{decision:yes?'accept':'decline'}}
+  }
   t.notify=(method,m)=>{
+
     if(/^(turn|item)\//.test(method))t.heard=true
     if(early&&method==='turn/completed'&&!turn)return early.push(m) // 还不知道这一轮的编号，先记着，免得把上一轮的结束当成这一轮的
     if(m.threadId&&t.thread&&m.threadId!==t.thread)return // 子 agent 的事件
@@ -182,6 +198,7 @@ async function begin(e,t,o){
     if(method==='item/agentMessage/delta')live.text(m.delta,m.itemId)
     if(method==='item/started'){
       const i=m.item
+      if(o.approve&&i.id)changes.set(i.id,i)
       if(i.type==='commandExecution')live.tool('运行命令',String(i.command).split('\n')[0].slice(0,160))
       else if(i.type==='fileChange')live.tool('改文件',(i.changes??[]).map(x=>path.basename(x.path)).join('、'))
       else if(i.type==='mcpToolCall')live.tool(i.tool??'工具','')
@@ -190,10 +207,10 @@ async function begin(e,t,o){
     if(method==='turn/completed')finish(m.turn.status==='completed'?{status:'done'}:m.turn.status==='interrupted'?{status:'interrupted'}:{status:'error',error:m.turn.error?.message??'GPT 这一轮失败了'})
   }
   if(!(want&&e.thread===want)){ // 进程里还没有这个会话：接旧的或新建
-    const opts={cwd,approvalPolicy:'never',sandbox:readOnly?'read-only':'danger-full-access',...model&&{model}}
+    const opts={cwd,approvalPolicy:o.approve?'untrusted':'never',sandbox:readOnly||o.approve?'read-only':'danger-full-access',...model&&{model}}
     const r=nativeId?await e.c.call('thread/resume',{threadId:want,...opts}).catch(err=>{
       if(!/active writer/i.test(err.message))throw err
-      if(readOnly||o.reviewId)throw elsewhere('ChatGPT 应用没法保证只读，请先在那边关掉这个会话再继续。')
+      if(readOnly||o.approve||o.reviewId)throw elsewhere('ChatGPT 应用没法保证只读，请先在那边关掉这个会话再继续。')
       return null
     }):await e.c.call('thread/start',opts)
     if(!r){
