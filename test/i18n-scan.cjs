@@ -185,7 +185,7 @@ function scan(file, wrap) {
 const [cmd,...files] = process.argv.slice(2)
 if (cmd === 'wrap') for (const file of files) scan(file,true)
 else if (cmd === 'list') {
-  for (const file of fs.globSync(['web/**/*.js','server/*.mjs']).sort()) scan(file,false)
+  for (const file of fs.globSync(['web/**/*.js','server/*.mjs','server/runners/*.mjs']).sort()) scan(file,false)
   const html = fs.readFileSync('web/index.html','utf8').replace(/<!--[\s\S]*?-->|<(script|style)\b[^>]*>[\s\S]*?<\/\1>/gi,s => s.replace(/[^\n]/g,' '))
   for (const m of html.matchAll(/<[^>]+>|[^<]+/g)) {
     const at = 'web/index.html:' + html.slice(0,m.index).split('\n').length
