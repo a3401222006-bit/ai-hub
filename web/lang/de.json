@@ -2322,5 +2322,21 @@
  "还有 {0} 个终端在运行，请先关闭再更新。": "{0} Terminal(s) laufen noch. Vor dem Update schließen.",
  "还有 {0} 个终端、{1} 件其他活在运行，退出会让它们停下。": "{0} Terminal(s) und {1} weitere Aufgabe(n) laufen noch. Beim Beenden werden sie gestoppt.",
  "Linux 的 script 不支持动态改尺寸。": "script unter Linux unterstützt keine dynamische Größenänderung.",
- "启动失败，请检查文件夹和系统的 script 命令。": "Start fehlgeschlagen. Bitte überprüfen Sie den Ordner und den Systembefehl script."
+ "启动失败，请检查文件夹和系统的 script 命令。": "Start fehlgeschlagen. Bitte überprüfen Sie den Ordner und den Systembefehl script.",
+ "正在等你批准…": "Wartet auf deine Genehmigung…",
+ "只看文件，不做改动": "Nur Dateien lesen, keine Änderungen",
+ "改前先问": "Vorher fragen",
+ "改文件或跑命令前先确认": "Vor Dateiänderungen oder Befehlen fragen",
+ "全放行": "Vollzugriff",
+ "允许直接改文件和跑命令": "Dateien direkt ändern und Befehle ausführen",
+ "下一轮生效": "Gilt ab der nächsten Nachricht",
+ "{0} 想跑一条命令": "{0} möchte einen Befehl ausführen",
+ "{0} 想改 {1}": "{0} möchte {1} ändern",
+ "{0} 想使用 {1}": "{0} möchte {1} verwenden",
+ "完整参数": "Alle Parameter",
+ "允许这次": "Einmal erlauben",
+ "本会话都允许": "In dieser Sitzung erlauben",
+ "新会话默认权限": "Standardberechtigung für neue Sitzungen",
+ "权限不对": "Ungültige Berechtigung",
+ "这次请求已处理。": "Diese Anfrage wurde bereits bearbeitet."
 }

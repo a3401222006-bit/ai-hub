@@ -2372,5 +2372,21 @@
  "还有 {0} 个终端在运行，请先关闭再更新。": "{0} terminal(is) em execução. Feche-os antes de atualizar.",
  "还有 {0} 个终端、{1} 件其他活在运行，退出会让它们停下。": "{0} terminal(is) e {1} outra(s) tarefa(s) em execução. Sair irá interrompê-los.",
  "Linux 的 script 不支持动态改尺寸。": "O script no Linux não oferece suporte ao redimensionamento dinâmico.",
- "启动失败，请检查文件夹和系统的 script 命令。": "Falha ao iniciar. Verifique a pasta e o comando script do sistema."
+ "启动失败，请检查文件夹和系统的 script 命令。": "Falha ao iniciar. Verifique a pasta e o comando script do sistema.",
+ "正在等你批准…": "Aguardando sua aprovação…",
+ "只看文件，不做改动": "Apenas visualizar arquivos, sem alterações",
+ "改前先问": "Perguntar antes",
+ "改文件或跑命令前先确认": "Confirmar antes de editar arquivos ou executar comandos",
+ "全放行": "Acesso total",
+ "允许直接改文件和跑命令": "Permitir editar arquivos e executar comandos diretamente",
+ "下一轮生效": "Vale na próxima rodada",
+ "{0} 想跑一条命令": "{0} quer executar um comando",
+ "{0} 想改 {1}": "{0} quer editar {1}",
+ "{0} 想使用 {1}": "{0} quer usar {1}",
+ "完整参数": "Parâmetros completos",
+ "允许这次": "Permitir desta vez",
+ "本会话都允许": "Permitir nesta sessão",
+ "新会话默认权限": "Permissão padrão para novas sessões",
+ "权限不对": "Permissão inválida",
+ "这次请求已处理。": "Esta solicitação já foi processada."
 }
