@@ -40,7 +40,7 @@ export function readOnlyArgs(cmd,cwd){
 const IDLE=15000 // 空闲时尽快把写入权还给桌面版
 const open=(cmd,args,cwd)=>pool.open('codex',{cmd,args,cwd,idleMs:IDLE,init:async e=>{await e.c.call('initialize',{...hello,capabilities:{experimentalApi:true}});e.c.notify('initialized')}})
 const keyOf=(cmd,args,cwd)=>JSON.stringify([cmd,args,cwd])
-const argsOf=async(cmd,cwd,readOnly,permission)=>['app-server',...readOnly||permission==='ask'?await readOnlyArgs(cmd,cwd):[],...!readOnly&&permission==='ask'?['-c','approval_policy="untrusted"']:[]]
+const argsOf=async(cmd,cwd,readOnly,permission)=>['app-server',...readOnly||permission==='ask'?await readOnlyArgs(cmd,cwd):[],...!readOnly&&permission==='ask'?['-c','approval_policy="on-request"']:[]]
 // 取空闲进程：已经载入这个会话的最好，其次是还没载入会话的；会话文件被别处改过的进程不能用
 async function grab(key,want,o){
   for(;;){
@@ -208,10 +208,11 @@ async function begin(e,t,o){
     if(method==='turn/completed')finish(m.turn.status==='completed'?{status:'done'}:m.turn.status==='interrupted'?{status:'interrupted'}:{status:'error',error:m.turn.error?.message??'GPT 这一轮失败了'})
   }
   if(!(want&&e.thread===want)){ // 进程里还没有这个会话：接旧的或新建
-    const opts={cwd,approvalPolicy:o.approve?'untrusted':'never',sandbox:readOnly||o.approve?'read-only':'danger-full-access',...model&&{model}}
+    const opts={cwd,approvalPolicy:o.approve?'on-request':'never',sandbox:readOnly||o.approve?'read-only':'danger-full-access',...model&&{model}}
     const r=nativeId?await e.c.call('thread/resume',{threadId:want,...opts}).catch(err=>{
       if(!/active writer/i.test(err.message))throw err
-      if(readOnly||o.approve||o.reviewId)throw elsewhere('ChatGPT 应用没法保证只读，请先在那边关掉这个会话再继续。')
+      if(o.approve)throw elsewhere('这个会话正开在 ChatGPT 应用里，改之前没法先问你。先在那边关掉它，或把权限换成「全放行」。')
+      if(readOnly||o.reviewId)throw elsewhere('ChatGPT 应用没法保证只读，请先在那边关掉这个会话再继续。')
       return null
     }):await e.c.call('thread/start',opts)
     if(!r){

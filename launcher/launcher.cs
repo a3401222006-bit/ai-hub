@@ -154,7 +154,7 @@ class Shell : Form {
   readonly Shell parent;
   Shell panel;
   string channel;
-  bool committed;
+  bool committed, lost;
   Shell(Shell owner) {
     parent = owner; url = owner.url; home = owner.home; root = owner.root;
     prefs = owner.prefs; env = owner.env; channel = owner.channel;
@@ -167,7 +167,7 @@ class Shell : Form {
     if (panel != null) { panel.Up(); return; }
     channel = Guid.NewGuid().ToString("N");
     var child = panel = new Shell(this);
-    child.FormClosed += delegate { if (panel == child) panel = null; };
+    child.FormClosed += delegate { if (panel != child) return; panel = null; if (!child.quitting) Say(new { @event = "panellost" }); };
     Say(new { @event = "pair", channel });
     child.Show();
     try {
@@ -271,7 +271,13 @@ class Shell : Form {
     c.ContextMenuRequested += Trim;
     if (parent == null) c.NotificationReceived += (o, e) => { e.Handled = true; last = e.Notification; var n = last; Tip(n.Title, n.Body, delegate { try { n.ReportClicked(); } catch { } }); try { n.ReportShown(); } catch { } };
     if (parent == null) c.ProcessFailed += Failed;
-    else c.DocumentTitleChanged += delegate { Text = c.DocumentTitle; };
+    else {
+      c.DocumentTitleChanged += delegate { Text = c.DocumentTitle; };
+      c.ProcessFailed += (o, e) => { // 页面没了就没法自己放回去，直接关掉，由主窗口接手
+        if (e.ProcessFailedKind != CoreWebView2ProcessFailedKind.BrowserProcessExited && e.ProcessFailedKind != CoreWebView2ProcessFailedKind.RenderProcessExited) return;
+        lost = true; BeginInvoke((Action)Close);
+      };
+    }
   }
   class Page {
     public string Id, Url, Error;
@@ -610,7 +616,7 @@ class Shell : Form {
   protected override void OnFormClosing(FormClosingEventArgs e) {
     Remember(); prefs.Save(home);
     if (parent != null) {
-      if (!quitting && e.CloseReason == CloseReason.UserClosing) {
+      if (!quitting && !lost && e.CloseReason != CloseReason.WindowsShutDown) {
         e.Cancel = true;
         if (committed) Say(new { @event = "dock" });
         else parent.Say(new { @event = "cancelpanel" });

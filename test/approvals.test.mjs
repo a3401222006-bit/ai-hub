@@ -103,7 +103,7 @@ for(const provider of ['claude','codex'])test(provider+' 原厂批准、拒绝�
       assert.ok(args.some(x=>x.includes('bypassPermissions')))
     }else{
       const opts=events.filter(x=>x.event==='sandbox').map(x=>x.params)
-      assert.deepEqual(opts.map(x=>[x.sandbox,x.approvalPolicy]),[['read-only','untrusted'],['danger-full-access','never'],['read-only','never'],['danger-full-access','never'],['read-only','untrusted']])
+      assert.deepEqual(opts.map(x=>[x.sandbox,x.approvalPolicy]),[['read-only','on-request'],['danger-full-access','never'],['read-only','never'],['danger-full-access','never'],['read-only','on-request']])
     }
   }finally{await app.close();env.cleanup()}
 })
@@ -175,5 +175,5 @@ for(const [kind,flags] of Object.entries({
   const sandboxes=events.filter(x=>x.event==='sandbox')
   assert.ok(starts.length&&sandboxes.length)
   assert.ok(starts.every(x=>!x.args.includes('stdio')))
-  assert.ok(sandboxes.every(x=>x.params.approvalPolicy!=='untrusted'))
+  assert.ok(sandboxes.every(x=>x.params.approvalPolicy!=='on-request'))
 })

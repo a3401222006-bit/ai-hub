@@ -2368,5 +2368,10 @@
  "本会话都允许": "Allow for session",
  "新会话默认权限": "Default permission for new sessions",
  "权限不对": "Invalid permission",
- "这次请求已处理。": "This request has already been handled."
+ "这次请求已处理。": "This request has already been handled.",
+ "拆成窗口": "Detach",
+ "放回去": "Dock",
+ "请先保存修改。": "Please save your changes first.",
+ "终端正在连接，请稍后重试。": "Terminal is connecting. Please try again later.",
+ "这个会话正开在 ChatGPT 应用里，改之前没法先问你。先在那边关掉它，或把权限换成「全放行」。": "This session is open in the ChatGPT app, so I can't ask before making changes. Close it there first, or switch permissions to \"Full access\"."
 }

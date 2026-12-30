@@ -348,6 +348,15 @@ export function sidePanel({ $, el, api, NAME, markdown, undoRun, readLocal, stor
   }
   on('dock',transfer)
   on('cancelpanel',cancel)
+  on('panellost',() => { // 小窗意外没了：标签找不回来，至少让这边能重新用
+    if (pending) cancel()
+    if (!remote) return
+    remote = false
+    active = true
+    channel?.close()
+    reset()
+    if (latest) session(latest.id)
+  })
   on('pair',e => {
     if (!detachable || !/^[a-f0-9]{32}$/.test(e.channel)) return
     channel?.close()

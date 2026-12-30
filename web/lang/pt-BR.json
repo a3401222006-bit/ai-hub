@@ -2388,5 +2388,10 @@
  "本会话都允许": "Permitir nesta sessão",
  "新会话默认权限": "Permissão padrão para novas sessões",
  "权限不对": "Permissão inválida",
- "这次请求已处理。": "Esta solicitação já foi processada."
+ "这次请求已处理。": "Esta solicitação já foi processada.",
+ "拆成窗口": "Desacoplar",
+ "放回去": "Acoplar",
+ "请先保存修改。": "Salve as alterações primeiro.",
+ "终端正在连接，请稍后重试。": "O terminal está conectando. Tente novamente mais tarde.",
+ "这个会话正开在 ChatGPT 应用里，改之前没法先问你。先在那边关掉它，或把权限换成「全放行」。": "Esta sessão está aberta no app do ChatGPT, então não é possível perguntar antes de fazer alterações. Feche-a lá primeiro ou mude a permissão para \"Acesso total\"."
 }
