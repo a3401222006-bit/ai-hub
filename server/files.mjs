@@ -230,7 +230,8 @@ async function read(box,file,preview){
       const mixed=new Set(text.match(/\r\n?|\n/g)).size>1
       Object.assign(view,{encoding,bom:!!bom,text,eol,...mixed&&{mixed}})
     }else if(!media(ext))view.kind='binary'
-    const home=os.homedir().toLowerCase()===box.root.toLowerCase()
+    const rel=path.relative(box.root,os.homedir())
+    const home=!path.isAbsolute(rel)&&rel!=='..'&&!rel.startsWith('..'+path.sep)
     // 整个用户文件夹都在脚下时，不让网页跑起来
     if(preview&&!hidden(file)&&!(home&&kind==='html')&&(!decoded||kind==='html'||kind==='image')){
       view.url=await preview.url(box,file)

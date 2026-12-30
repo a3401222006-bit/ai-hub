@@ -1,4 +1,5 @@
 import fs from 'node:fs'
+import {randomBytes} from 'node:crypto'
 import os from 'node:os'
 import path from 'node:path'
 import {showWidget,splitWidgets} from '../web/widget-markers.js'
@@ -7,9 +8,38 @@ const limit=1024*1024
 const css=fs.readFileSync(new URL('../web/widget.css',import.meta.url),'utf8')
 const bridge=fs.readFileSync(new URL('../web/widget-frame.js',import.meta.url),'utf8')
 export const cdn='https://cdnjs.cloudflare.com https://cdn.jsdelivr.net https://unpkg.com https://esm.sh https://fonts.googleapis.com https://fonts.gstatic.com https://fonts.bunny.net https://persistent.oaistatic.com/plugins/visualize/'
-export function widgetPolicy(parents){
+export const lockNetwork=`for(const key of ['RTCPeerConnection','webkitRTCPeerConnection','RTCDataChannel','WebTransport']){
+  try{Object.defineProperty(window,key,{value:undefined,writable:false,configurable:false})}catch{}
+}`
+
+function relay(){
+  const frame=document.querySelector('iframe')
+  addEventListener('message',e=>{
+    if(e.source===parent)frame.contentWindow.postMessage(e.data,'*',e.ports)
+    else if(e.source===frame.contentWindow)parent.postMessage(e.data,'*',e.ports)
+  })
+  addEventListener('securitypolicyviolation',e=>{
+    if(e.effectiveDirective==='frame-src')parent.postMessage({hub:'blocked'},'*')
+  })
+  const url=new URL(location.href)
+  url.searchParams.set('inner','1')
+  frame.src=url.href
+}
+
+export function shell(host,sandbox,parents){
+  const nonce=randomBytes(16).toString('base64')
+  const policy="sandbox "+sandbox+"; default-src 'none'; frame-src http://"+host+
+    "; script-src 'nonce-"+nonce+"'; style-src 'nonce-"+nonce+"'; base-uri 'none'; form-action 'none'"+
+    (parents?"; frame-ancestors 'self'"+(parents==="'none'"?'':' '+parents):'')
+  const html='<!doctype html><style nonce="'+nonce+'">iframe{position:fixed;inset:0;width:100%;height:100%;border:0}</style>'+
+    '<iframe sandbox="'+sandbox+'"></iframe><script nonce="'+nonce+'">('+relay+')()</script>'
+  return {html,policy}
+}
+
+// 外壳也没有来源，内层检查祖先来源会把它一起拦掉。
+export function widgetPolicy(){
   return "sandbox allow-scripts; default-src 'none'; script-src 'unsafe-inline' "+cdn+"; style-src 'unsafe-inline' "+cdn+
-    "; font-src data: "+cdn+"; img-src data: blob: "+cdn+"; media-src data: blob:; connect-src 'none'; form-action 'none'; base-uri 'none'; frame-src 'none'; frame-ancestors 'self'"+(parents==="'none'"?'':' '+parents)
+    "; font-src data: "+cdn+"; img-src data: blob: "+cdn+"; media-src data: blob:; connect-src 'none'; form-action 'none'; base-uri 'none'; frame-src 'none'"
 }
 
 function inside(dir,file,project=false){
@@ -62,5 +92,5 @@ export function widget(i,n,dark,line){
   const lucide=code.includes('data-lucide')?'<script src="https://unpkg.com/lucide@latest/dist/umd/lucide.min.js"></script><script>window.lucide?.createIcons({attrs:{width:16,height:16}})</script>':''
   const arrow=code.includes('url(#arrow)')&&!/(?:^|\s)id\s*=\s*["']?arrow(?:["'\s>])/.test(code)?
     '<svg width="0" height="0" style="position:absolute"><defs><marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M1 1L9 5L1 9" fill="none" stroke="context-stroke" stroke-width="1.5"/></marker></defs></svg>':''
-  return '<!doctype html><html data-mode="'+(dark?'dark':'light')+'"><head><meta charset="utf-8"><style>'+css+'</style><script>'+bridge+'</script>'+tabler+'</head><body>'+arrow+code+lucide+'</body></html>'
+  return '<!doctype html><html data-mode="'+(dark?'dark':'light')+'"><head><meta charset="utf-8"><style>'+css+'</style><script>'+lockNetwork+'\n'+bridge+'</script>'+tabler+'</head><body>'+arrow+code+lucide+'</body></html>'
 }
