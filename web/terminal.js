@@ -128,11 +128,7 @@ export async function mount(box,thread,trr) {
       while (active()) {
         try {
           const res = await fetch(url+'output?after='+pos,{headers:auth,signal:abort.signal})
-          if (res.status === 403) {
-            term.writeln('\r\n'+local)
-            close()
-            break
-          }
+          if (res.status === 403) break // 后台重启过，旧终端已经没了
           if (!res.ok) throw Error()
           const parse = events((type,value,bytes) => {
             if (type === 'exit') return abort.abort()
@@ -178,7 +174,9 @@ export async function mount(box,thread,trr) {
   box.addEventListener('paste',e => {
     e.preventDefault()
     e.stopPropagation()
-    term.paste(e.clipboardData.getData('text/plain').replace(/[\r\n]+$/,''))
+    const text = e.clipboardData.getData('text/plain').replace(/[\r\n]+$/,''), lines = text.split(/\r\n|\r|\n/).length
+    if (lines > 1 && !term.modes.bracketedPasteMode && !confirm(trr('要粘贴 {0} 行，会一行行直接执行。继续吗？',lines))) return
+    term.paste(text)
   },true)
   function dispose() {
     disposed = true

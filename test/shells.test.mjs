@@ -27,7 +27,7 @@ test('本机终端、门禁、改尺寸和断线续读',{timeout:18000},async t=
     hub.stop()
     server.closeAllConnections()
     server.close()
-    rmSync(cwd,{recursive:true,force:true})
+    rmSync(cwd,{recursive:true,force:true,maxRetries:10,retryDelay:100})
   })
   await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve))
   const base='http://127.0.0.1:'+server.address().port+'/'
