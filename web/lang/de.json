@@ -2297,5 +2297,21 @@
  "本机网址": "Lokale URLs",
  "用管理员身份打开": "Als Administrator öffnen",
  "没找到终端，请先安装 xterm 或其他终端。": "Kein Terminal gefunden. Bitte installieren Sie xterm oder ein anderes Terminal.",
- "打不开终端，请检查会话文件夹。": "Terminal konnte nicht geöffnet werden. Bitte prüfen Sie den Sitzungsordner."
+ "打不开终端，请检查会话文件夹。": "Terminal konnte nicht geöffnet werden. Bitte prüfen Sie den Sitzungsordner.",
+ "工具用掉的": "Tool-Nutzung",
+ "你和 AI 说的话": "Chatverlauf",
+ "附件和自动带上的": "Anhänge & Kontext",
+ "自带工具的说明": "Integrierte Tools",
+ "外接工具的说明": "Externe Tools",
+ "系统提示词": "Systemprompt",
+ "子智能体": "Subagenten",
+ "已使用 {0}%": "{0} % verwendet",
+ "上下文": "Kontext",
+ "留给自动压缩的": "Auto-Komprimierung",
+ "还能用的": "Verfügbar",
+ "再用 {0} 就会自动压缩": "Auto-Komprimierung in {0}",
+ "Claude 桌面版的功能": "Claude Desktop",
+ "外接工具 {0}": "Externes Tool: {0}",
+ "搜索或输入网址": "Suchen oder URL eingeben",
+ "新标签页": "Neuer Tab"
 }

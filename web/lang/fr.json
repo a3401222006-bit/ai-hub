@@ -2335,5 +2335,21 @@
  "本机网址": "URL locales",
  "用管理员身份打开": "Ouvrir en tant qu'administrateur",
  "没找到终端，请先安装 xterm 或其他终端。": "Aucun terminal trouvé. Veuillez installer xterm ou un autre terminal.",
- "打不开终端，请检查会话文件夹。": "Impossible d'ouvrir le terminal. Veuillez vérifier le dossier de session."
+ "打不开终端，请检查会话文件夹。": "Impossible d'ouvrir le terminal. Veuillez vérifier le dossier de session.",
+ "工具用掉的": "Appels d'outils",
+ "你和 AI 说的话": "Messages",
+ "附件和自动带上的": "Pièces jointes et contexte",
+ "自带工具的说明": "Outils intégrés",
+ "外接工具的说明": "Outils externes",
+ "系统提示词": "Prompt système",
+ "子智能体": "Sous-agents",
+ "已使用 {0}%": "{0} % utilisé",
+ "上下文": "Contexte",
+ "留给自动压缩的": "Réserve de compactage",
+ "还能用的": "Disponible",
+ "再用 {0} 就会自动压缩": "Compactage auto dans {0}",
+ "Claude 桌面版的功能": "Claude Desktop",
+ "外接工具 {0}": "Outil externe : {0}",
+ "搜索或输入网址": "Rechercher ou saisir une URL",
+ "新标签页": "Nouvel onglet"
 }

@@ -2327,5 +2327,21 @@
  "本机网址": "Local URLs",
  "用管理员身份打开": "Open as Administrator",
  "没找到终端，请先安装 xterm 或其他终端。": "No terminal found. Please install xterm or another terminal.",
- "打不开终端，请检查会话文件夹。": "Failed to open terminal. Please check the session folder."
+ "打不开终端，请检查会话文件夹。": "Failed to open terminal. Please check the session folder.",
+ "工具用掉的": "Tool usage",
+ "你和 AI 说的话": "Messages",
+ "附件和自动带上的": "Attachments & context",
+ "自带工具的说明": "Built-in tools",
+ "外接工具的说明": "External tools",
+ "系统提示词": "System prompt",
+ "子智能体": "Subagents",
+ "已使用 {0}%": "{0}% used",
+ "上下文": "Context",
+ "留给自动压缩的": "Auto-compact buffer",
+ "还能用的": "Available",
+ "再用 {0} 就会自动压缩": "Auto-compacts in {0}",
+ "Claude 桌面版的功能": "Claude Desktop",
+ "外接工具 {0}": "External tool: {0}",
+ "搜索或输入网址": "Search or enter URL",
+ "新标签页": "New tab"
 }
