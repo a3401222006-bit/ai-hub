@@ -306,7 +306,7 @@ export class Chat{
     if(!n)throw new HubError(404,'not_found','没有这个会话')
     this.spot(id,b.upto)
     const tree=this.trees.treeOf(n.cwd)
-    return this.create({...b,provider:b.provider??n.provider},tree?.gone?tree.home:await this.cwdOf(n),id)
+    return this.create({...b,permission:b.permission??this.permission(id),provider:b.provider??n.provider},tree?.gone?tree.home:await this.cwdOf(n),id)
   }
   // 「从这里另开」认的是消息编号；顺序号会随重排变
   spot(id,item){
@@ -503,7 +503,7 @@ export class Chat{
   }
   async launch(o,queue){
     if(o.direct)o.permission=this.permission(o.threadId)
-    if(o.grp||o.compare||o.scheduleId||o.reviewId||o.help)o.permission=undefined
+    if(o.grp||o.compare||o.scheduleId||o.reviewId||o.job||o.help)o.permission=undefined
     if(this.closing)throw new HubError(503,'closing','总管正在关闭')
     if(this.active.has(o.threadId))throw new HubError(409,'thread_busy','这个会话刚刚已经开始跑了，稍等再发。')
     if(!roleOf(this.settings.values,o.role))o.role=null
@@ -525,7 +525,12 @@ export class Chat{
     let saved=false,timer,slow=false
     const onProc=p=>{
       run.proc=p
-      p.exited?.then(()=>{if(run.proc===p&&run.approval)this.approvals.end(run)})
+      run.exited=false
+      p.exited?.then(()=>{
+        if(run.proc!==p)return
+        run.exited=true
+        if(run.approval)this.approvals.end(run)
+      })
       if(run.cancel)p.kill()
       clearTimeout(timer)
       if(run.status==='starting')timer=setTimeout(()=>{slow=true;p.kill()},START_MS) // 常驻进程中途死了会重开再叫一次，已经在答就不计时
@@ -783,7 +788,7 @@ export class Chat{
       }catch{}finally{tail.reading=false}
     }
   }
-  shape(run){return {permission:run.o.permission,...run.elsewhere&&{elsewhere:true},provider:run.o.provider,role:run.o.role,runId:run.id,startedAt:run.startedAt,status:run.status,model:run.o.model,effort:run.o.effort,pick:run.o.pick,auto:!!run.o.auto,...run.quietAt&&{quietAt:run.quietAt},...(run.o.decisions&&{decisions:run.o.decisions}),live:this.shown(run),relay:run.o.relay,queued:run.queue.filter(q=>!q.relay?.hidden).map(q=>({id:q.id,text:q.text||'[图片]',editable:!q.reviewId&&!run.o.reviewId}))}}
+  shape(run){return {waitingApproval:!!run.approval,permission:run.o.permission,...run.elsewhere&&{elsewhere:true},provider:run.o.provider,role:run.o.role,runId:run.id,startedAt:run.startedAt,status:run.status,model:run.o.model,effort:run.o.effort,pick:run.o.pick,auto:!!run.o.auto,...run.quietAt&&{quietAt:run.quietAt},...(run.o.decisions&&{decisions:run.o.decisions}),live:this.shown(run),relay:run.o.relay,queued:run.queue.filter(q=>!q.relay?.hidden).map(q=>({id:q.id,text:q.text||'[图片]',editable:!q.reviewId&&!run.o.reviewId}))}}
   // 记下客户端手里有的是什么（遮盖后的字），之后的 delta 才接得上
   mark(run){const b=run.block,l=run.live;run.sent=b&&l[l.length-1]===b?{i:l.length-1,m:mask(b.text.slice(0,this.safe(run,b.text)))}:null}
   shown(run){
@@ -899,7 +904,7 @@ export class Chat{
       if(!from.cwd&&from.provider==='antigravity')return [202,{}] // 要先开命令行才查得到文件夹，不为备机去做这件事
       const role=b.role===undefined?now.role:b.role,def=roleOf(this.settings.values,role)
       const ok=x=>typeof x==='string'&&/^[\w.:[\]/@-]{1,80}$/.test(x)?x:null
-      const permission=now.grp?undefined:this.permission(id)
+      const permission=now.grp||this.compares.idOf(id)||now.origin==='scheduled'? undefined:this.permission(id)
       this.warmUp({permission,provider,cwd:await this.cwdOf(from),cmd:this.cmd(provider),nativeId:n?.native_id,desktop:n?this.desktop(n):false,grp:now.grp,compare:this.compares.idOf(id),scheduleId:now.origin==='scheduled'},ok(b.model),ok(b.effort),permission==='read'||def?.readOnly||external(provider)&&needsRead(role,def))
     }catch{}
     return [202,{}]

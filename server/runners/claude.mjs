@@ -180,7 +180,7 @@ export async function run(o){
       const reply=choice=>{
         if(entry.dead)return
         const response=choice==='deny'||stopped||entry.turn!==onMsg
-          ?{behavior:'deny',message:'用户未批准这次操作。'}:{behavior:'allow',updatedInput:input}
+          ?{behavior:'deny',message:interactive?'问题已经显示给用户，先停在这里，等用户下一句回答。':'用户未批准这次操作。'}:{behavior:'allow',updatedInput:input}
         entry.p.send({type:'control_response',response:{subtype:'success',request_id:m.request_id,response}})
       }
       const interactive=['AskUserQuestion','ExitPlanMode'].includes(tool)

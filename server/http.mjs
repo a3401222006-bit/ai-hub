@@ -280,7 +280,7 @@ export function api(db,chat,home,{platform=process.platform,launch=spawn,backupN
       return files.handle(id,action,q,body,send,hub)
     }
     if(route==='approvals'&&chat){
-      if(res.remoteHub||socket)return send(403)
+      if(res.remoteHub)return send(403)
       if(get&&!id)return send(200,{items:chat.approvals.list()})
     }
     if(!get){
@@ -318,7 +318,7 @@ export function api(db,chat,home,{platform=process.platform,launch=spawn,backupN
         if(settings)return send(400,{error:'bad_request',message:'设置内容的格式不对。'})
         throw e
       }
-      if((res.remoteHub||socket&&Object.hasOwn(body??{},'permission'))&&localOnly(route,req.method,body))return send(403,{error:'local_only',message:'这个只能在那台电脑上改'})
+      if(res.remoteHub&&localOnly(route,req.method,body))return send(403,{error:'local_only',message:'这个只能在那台电脑上改'})
       if(post==='approve'){
         if(!Object.hasOwn(body??{},'choice')||q.size)return send(400)
         if(!body||Object.keys(body).length!==1||!['allow','deny','allow-session'].includes(body.choice))return send(400)
@@ -513,6 +513,7 @@ export function api(db,chat,home,{platform=process.platform,launch=spawn,backupN
       let thread
       tx(db,()=>{
         if(P('UPDATE threads SET '+sets.join(',')+' WHERE id=?').run(...values,id).changes){
+          if(['read','ask'].includes(body.permission))chat.approvals.grants.delete(id)
           event(db,id)
           thread=P(threadSQL+' WHERE t.id=?').get(id)
         }

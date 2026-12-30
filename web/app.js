@@ -1601,7 +1601,7 @@ function renderLive() {
   // 话都已经在记录里了，剩下的工具行也一起撤
   if (held && !entries.some(e => e.key[0] === 'u' || e.key[0] === 't')) { dropHold(); liveEl.replaceChildren(); lv.cache.clear(); renderPending(); return }
   if (!held) {
-    const state = act.status === 'finishing' ? tr('正在存改动…') : act.status === 'stopping' ? tr('正在停止…') : !hasText ? (act.status === 'starting' ? (act.auto && !act.pick ? tr('正在判断难度…') : tr('正在启动…')) : tr('正在处理…')) : '';
+    const state = act.waitingApproval ? tr('正在等你批准…') : act.status === 'finishing' ? tr('正在存改动…') : act.status === 'stopping' ? tr('正在停止…') : !hasText ? (act.status === 'starting' ? (act.auto && !act.pick ? tr('正在判断难度…') : tr('正在启动…')) : tr('正在处理…')) : '';
     if (state) head();
     if (state) entries.push({ key: 'state', sig: state, make: () => ({ node: el('p', 'live-state', state) }) });
   }
@@ -2606,7 +2606,7 @@ function renderQuiet() {
 }
 setInterval(renderQuiet, 30000);
 let dismissedRun;
-const permissionModes = [
+const permissionModes = () => [
   ['read', tr('只读'), tr('只看文件，不做改动')],
   ['ask', tr('改前先问'), tr('改文件或跑命令前先确认')],
   ['full', tr('全放行'), tr('允许直接改文件和跑命令')]
@@ -2617,12 +2617,11 @@ const selectedMode = () => S.newChat ? draftPermission || defaultMode() : S.thre
 function renderPermission() {
   const button = $('permission'), mode = selectedMode(), active = S.run?.active;
   button.hidden = S.newChat ? comparing() || selected() === 'group' : !S.thread || !!S.thread.grp;
-  button.textContent = permissionModes.find(([id]) => id === mode)[1];
+  button.textContent = permissionModes().find(([id]) => id === mode)[1];
   if (active?.permission && active.permission !== mode) button.textContent += ' · ' + tr('下一轮生效');
   button.dataset.mode = mode;
-  if ($('permission-default')) $('permission-default').value = defaultMode();
 }
-$('permission').onclick = () => popup($('permission'), permissionModes.map(([id, label, hint]) => [
+$('permission').onclick = () => popup($('permission'), permissionModes().map(([id, label, hint]) => [
   label, async () => {
     if (S.newChat) draftPermission = id;
     else if (!await patch({ permission: id })) return;

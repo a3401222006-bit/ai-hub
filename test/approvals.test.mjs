@@ -35,20 +35,23 @@ test('命令精确匹配，不能跨会话，停止清空并拒绝',async()=>{
 for(const provider of ['claude','codex'])test(provider+' 原厂批准、拒绝、重复点击、切档和停止',async()=>{
   const env=makeEnv('hub-perm-'),log=path.join(env.root,'log'),cwd=path.join(env.root,'project')
   fs.mkdirSync(cwd)
-  let stage='start'
-  const timeout=setTimeout(()=>{console.error(provider,stage,readLog(log).slice(-2));process.exit(1)},45000)
   const app=await startApp(env,{cli:makeCli(log)})
   const pending=async()=> (await app.req({path:'/api/approvals'})).json().items
   try{
-    stage="create"
     const res=await post(app,'/api/chats',{provider,cwd,text:'APPROVE_ME'})
     assert.equal(res.status,202,res.body)
     const {threadId}=res.json(),url='/api/threads/'+threadId
+    let last
+    const done=()=>waitUntil(async()=>{
+      const {active,runs}= (await app.req({path:url+'/run'})).json()
+      if(active||!runs[0]||runs[0].id===last)return
+      last=runs[0].id
+      return runs[0]
+    },{label:'next completed run'})
     const send=async text=>assert.equal((await post(app,url+'/send',{text,force:true})).status,202)
     const decisions=()=>readLog(log).filter(x=>x.event==='decision')
     for(const [i,choice] of ['deny','allow','allow-session'].entries()){
       if(i)await send('APPROVE_ME')
-      stage="approval "+i
       const item=await waitUntil(async()=> (await pending())[0],{label:'approval'})
       assert.equal(item.command,'echo <hello>')
       assert.equal(item.threadId,threadId)
@@ -57,8 +60,7 @@ for(const provider of ['claude','codex'])test(provider+' 原厂批准、拒绝�
       assert.equal((await post(app,endpoint,{choice,command:'changed'})).status,400)
       assert.equal((await post(app,endpoint,{choice})).status,200)
       assert.equal((await post(app,endpoint,{choice})).status,409)
-      stage="done "+i
-      await waitRunDone(app,threadId,i+1)
+      await done()
       const r=decisions()[i].response
       if(provider==='claude'){
         assert.equal(r.request_id,'check')
@@ -67,13 +69,13 @@ for(const provider of ['claude','codex'])test(provider+' 原厂批准、拒绝�
       }else assert.equal(r.decision,i?'accept':'decline')
     }
     await send('APPROVE_ME')
-    await waitRunDone(app,threadId,4)
+    await done()
     assert.equal(decisions().length,4)
     const patch=async permission=>assert.equal((await app.req({method:'PATCH',path:url,headers:{'x-ai-hub':'1'},body:{permission}})).status,200)
-    for(const [i,mode] of ['read','full'].entries()){
+    for(const mode of ['read','full']){
       await patch(mode)
       await send('hello')
-      await waitRunDone(app,threadId,5+i)
+      await done()
     }
     const events=readLog(log)
     if(provider==='claude'){
@@ -85,5 +87,5 @@ for(const provider of ['claude','codex'])test(provider+' 原厂批准、拒绝�
       const opts=events.filter(x=>x.event==='sandbox').map(x=>x.params)
       assert.deepEqual(opts.map(x=>[x.sandbox,x.approvalPolicy]),[['read-only','untrusted'],['read-only','never'],['danger-full-access','never']])
     }
-  }finally{console.log(provider,stage);await app.close();env.cleanup();clearTimeout(timeout)}
+  }finally{await app.close();env.cleanup()}
 })

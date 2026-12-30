@@ -8,10 +8,10 @@ export class Approvals {
   constructor(emit){this.emit=emit}
   list(){return Array.from(this.pending.values(),x=>x.item)}
   ask(run,data){
-    if(run.stopped||run.closed)return 'deny'
+    if(run.stopped||run.closed||run.exited||run.cancel)return 'deny'
     const {threadId,id:runId,o:{provider}}=run
     const item={...data,id:uid(),threadId,runId,provider,at:Date.now()}
-    const key=JSON.stringify([provider,item.tool,item.command??null])
+    const key=JSON.stringify([provider,item.tool,item.command??item.request??null])
     if(this.grants.get(threadId)?.has(key))return 'allow'
     return new Promise(resolve=>{
       this.pending.set(item.id,{item,key,run,resolve})

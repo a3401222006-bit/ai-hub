@@ -182,6 +182,7 @@ async function begin(e,t,o){
     const item=changes.get(p.itemId)
     const info={tool:method,title:command?'Shell':item?.changes?.map(x=>x.path).join(', ')||p.grantRoot||method,
       cwd:p.cwd??cwd,detail:JSON.stringify({request:p,item},null,2)}
+    if(permissions)info.request=p
     if(command)info.command=p.command??item?.command
     const valid=o.approve&&!t.stopped&&p.threadId===t.thread&&(!turn||p.turnId===turn)&&(!command||info.command)
     const yes=valid&&await o.approve(info)!=='deny'&&!t.stopped
