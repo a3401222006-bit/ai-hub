@@ -173,7 +173,7 @@ export function sidePanel({ $, el, api, NAME, markdown, undoRun, readLocal, stor
     document.body.classList.toggle('panel-open', opened)
     document.body.classList.toggle('panel-overlay', narrow || large)
     root.classList.toggle('maximized',large)
-    shade.hidden = !opened || !(narrow || large)
+    shade.hidden = !opened || !narrow || large // 放大时左边栏还露着，要能点
     grip.hidden = narrow || large
     root.inert = !opened
     placePage()
@@ -198,6 +198,7 @@ export function sidePanel({ $, el, api, NAME, markdown, undoRun, readLocal, stor
   }
   grip.ondblclick = () => resize(45)
   window.addEventListener('resize',layout)
+  new ResizeObserver(layout).observe($('side')) // 左栏收放、拖宽以后，面板跟着占满剩下的地方
   shade.onclick = hide
   toggle.onclick = () => opened ? hide() : show()
   function hide() {
@@ -1244,7 +1245,7 @@ export function sidePanel({ $, el, api, NAME, markdown, undoRun, readLocal, stor
       pendingFrame = null
       const page = current?.opened.get(current.tab)?.page
       if (!opened || !page || page.failed || current.box.classList.contains('browse') ||
-          document.querySelector('dialog[open],:popover-open,.q-pop:not([hidden]),#mentions:not([hidden])') || root.getAnimations().length ||
+          document.querySelector('body.side-over,dialog[open],:popover-open,.q-pop:not([hidden]),#mentions:not([hidden])') || root.getAnimations().length ||
           current.tree.parentElement.getAnimations().length || !page.frame.checkVisibility({visibilityProperty:true})) return hidePage()
       const {x,y,width:w,height:h} = page.frame.getBoundingClientRect()
       if (!w || !h) return hidePage()
