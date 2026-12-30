@@ -71,7 +71,8 @@ async function readContext(db,id,chat,quick){
   }
   const mark=P(`SELECT ord,created_at FROM items WHERE thread_id=? AND
     ((kind='notice' AND text='上下文已压缩') OR
-     (author='user' AND text LIKE 'This session is being continued from a previous conversation%'))
+     (author='user' AND (text LIKE 'This session is being continued from a previous conversation%'
+       OR text LIKE '<artifact-content-authored-by-others/>%This session is being continued from a previous conversation%')))
     ORDER BY ord DESC LIMIT 1`).get(id)
   const rows=P(`SELECT CASE kind WHEN 'tool' THEN 'tools' WHEN 'notice' THEN 'attach' WHEN 'unknown' THEN 'other' ELSE 'chat' END id,
     tool_name name,sum(length(coalesce(text,''))+length(coalesce(tool_input,''))+length(coalesce(tool_output,''))) chars,
