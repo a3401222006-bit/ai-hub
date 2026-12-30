@@ -145,7 +145,7 @@ button.panel-link,#panel button.panel-link{font:inherit;color:inherit;padding:0;
 #panel .panel-bar button{flex:none}
 .panel-seg{display:flex;flex:none;border:1px solid var(--bd);border-radius:var(--radius);overflow:hidden}
 #panel .panel-seg button.ico{border:0;border-radius:0}
-@media(max-width:759px){body:not(.reading) :is(#panel,#panel-shade,.panel-tabs){display:none}}
+@media(max-width:759px){body:not(.reading,.panel-only) :is(#panel,#panel-shade,.panel-tabs){display:none}}
 @media(prefers-reduced-motion:reduce){#panel,#main{transition:none}}
 
 @media(any-pointer:coarse){
