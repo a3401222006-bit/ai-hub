@@ -2092,6 +2092,7 @@ export function sidePanel({ attachShot, $, el, api, NAME, markdown, undoRun, rea
     try { r = s?.id === m.threadId && !pending && !staging ? await assisted(s,m) : {away:true} }
     catch { r = {error:'failed'} }
     dropped.delete(m.id)
+    if (!r.away && !pages) r = {...r,plain:true} // 手机和普通浏览器读不了网页，让电脑上的总管先答
     await api('/api/panel/'+m.id,r,'POST').catch(() => {})
   }
   async function assisted(s,m) {

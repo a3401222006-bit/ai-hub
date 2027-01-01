@@ -20,7 +20,7 @@ class Refused extends Error{}
 const AWAY='用户现在没开着这个会话，右侧栏看不到也打不开。把路径或网址写在回答里，他可以自己点。'
 
 const WHY={address:'这个网址不能在右侧打开。',changed:'右侧刚换了内容，再看一次。',hidden:'总管窗口最小化了，看不到画面。',
-  app:'用户是在普通浏览器里开的总管，只有总管软件里才能读网页和截图。',text:'没读到网页，再试一次。',secret:'这是密码、验证码或银行卡的框，只能用户自己填。请他在右侧填好再告诉你。',first:'这已经是这个标签的第一页，没法后退。',stopped:'用户停下了这一轮。',unknown:'没等到右侧栏回话，不知道做没做成。先看一次右侧栏，别直接重做。',covered:'这个东西被别的挡住了，点不到。先看一次截图。',input:'这里不能填字。',shot:'没有截到图。'}
+  app:'用户现在是在手机或普通浏览器里看这个会话，那里读不了右侧的网页，也截不了图。只是要看网址的内容，就用你自己的联网工具；非要操作网页，请用户在电脑的总管软件里打开这个会话。',text:'没读到网页，再试一次。',secret:'这是密码、验证码或银行卡的框，只能用户自己填。请他在右侧填好再告诉你。',first:'这已经是这个标签的第一页，没法后退。',stopped:'用户停下了这一轮。',unknown:'没等到右侧栏回话，不知道做没做成。先看一次右侧栏，别直接重做。',covered:'这个东西被别的挡住了，点不到。先看一次截图。',input:'这里不能填字。',shot:'没有截到图。'}
 const gone=run=>run.stopped||run.closed||run.exited||run.cancel
 const failed=r=>{if(r.away)throw new Refused(AWAY);if(r.error)throw new Refused(Object.hasOwn(WHY,r.error)?WHY[r.error]:'右侧栏没做成。')}
 
@@ -40,7 +40,8 @@ export class PanelAi{
     }
     return {name:NAME,url:'http://127.0.0.1:'+port+'/mcp',auth:'Bearer '+t.token}
   }
-  // 所有窗口都会收到，开着这个会话的那个才做；都说没开着，就不用干等
+  // 所有窗口都会收到，开着这个会话的那个才做；都说没开着，就不用干等。
+  // 手机和普通浏览器读不了网页（回话带 plain）：先记着，电脑上的总管也开着这个会话就听它的
   request(threadId,action,data={},run){
     if(run&&gone(run))return Promise.resolve({error:'stopped'})
     const total=this.windows()
@@ -48,21 +49,28 @@ export class PanelAi{
     const id=randomUUID()
     return new Promise(resolve=>{
       const done=r=>{clearTimeout(timer);clearInterval(watch);this.waiting.delete(id);resolve(r)}
-      const timer=setTimeout(()=>done({error:'unknown'}),this.waitMs)
+      const timer=setTimeout(()=>done(w.plain??{error:'unknown'}),this.waitMs)
       const watch=run&&setInterval(()=>{
         if(!gone(run))return
         this.emit('panel',{id,threadId,action:'drop'}) // 用户点了停止，窗口那边还没动手的就别动了
         done({error:'stopped'})
       },200)
-      this.waiting.set(id,{done,left:total})
+      const w={done,left:total,quick:action==='list'||action==='open'}
+      this.waiting.set(id,w)
       this.emit('panel',{id,threadId,action,...data})
     })
   }
   reply(id,body){
     const w=this.waiting.get(id)
     if(!w)return false
-    if(body?.away!==true)w.done(body)
-    else if(!--w.left)w.done({away:true})
+    if(body?.away!==true&&body?.plain!==true)w.done(body)
+    else{
+      if(body.plain){
+        w.plain??=body
+        if(w.quick)setTimeout(()=>w.done(w.plain),Math.min(1500,this.waitMs)).unref() // 锁屏的手机不会回话，别为它干等
+      }
+      if(!--w.left)w.done(w.plain??{away:true})
+    }
     return true
   }
   async allow(id,run,tool,title,url,detail=bare(url)){

@@ -604,7 +604,7 @@ export function api(db,chat,home,{port,platform=process.platform,launch=spawn,re
       const ui=!res.remoteHub&&q.get('ui')==='1'
       clients.set(res,Number(req.headers['last-event-id']??seq())||0)
       if(restored&&localTerminal)res.write('event: restored\ndata: '+JSON.stringify(restored)+'\n\n')
-      if(ui)windows.add(res)
+      if(ui&&(!level||level==='full'))windows.add(res) // 权限不够的手机回不了话，别等它
       res.on('close',()=>{clients.delete(res);windows.delete(res)})
       flush(res)
       if(ui&&pendingOpen){

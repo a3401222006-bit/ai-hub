@@ -29,6 +29,23 @@ test('等标签列表时停止，不再发出网页操作',async()=>{
   assert.deepEqual(sent.map(m=>m.action),['list'])
 })
 
+test('手机和电脑同时开着：听电脑上总管的；只有手机就用手机的',async()=>{
+  const url='http://localhost/',tabs=id=>({open:true,tabs:[{id,url,current:true}]})
+  const make=(windows,answer)=>{
+    const panel=new PanelAi({port:()=>1,active:()=>({o:{}}),windows:()=>windows,waitMs:300,emit:(_,m)=>answer(panel,m)})
+    panel.of('a')
+    return async what=>(await panel.call('a','panel_look',{what})).content[0].text
+  }
+  const phone=(p,m)=>p.reply(m.id,{...m.action==='list'?tabs('手机'):{error:'app'},plain:true})
+  const both=make(2,(p,m)=>{phone(p,m);setTimeout(()=>p.reply(m.id,m.action==='list'?tabs('电脑'):m.tab==='电脑'?{text:'正文'}:{error:'changed'}),30)})
+  assert.match(await both('text'),/正文/)
+  const alone=make(2,(p,m)=>{phone(p,m);p.reply(m.id,{away:true})})
+  assert.match(await alone('list'),/正在看/)
+  assert.match(await alone('text'),/联网工具/)
+  const asleep=make(2,phone) // 另一台手机锁着屏，一直不回
+  assert.match(await asleep('list'),/正在看/)
+})
+
 // 一个假窗口：连上推送，按 answer 回话
 async function windowOf(app,answer){
   const stop=new AbortController()
