@@ -201,6 +201,7 @@ export function scan(db,root,progress=()=>{},quiet=false,home=workerData?.home??
       walk(path.join(talks,d.name),d.name,'app')
   }
   let filesDone=0,changed=false
+  recent=files.toSorted((a,b)=>b.mtimeMs-a.mtimeMs).slice(0,8)
   const name=titles(root)
   const report=scanning=>progress({scanning,filesDone,filesTotal:files.length})
   for(const f of files.sort((a,b)=>b.mtimeMs-a.mtimeMs)){
@@ -242,6 +243,7 @@ export function scan(db,root,progress=()=>{},quiet=false,home=workerData?.home??
   if(changed||!quiet)report(false) // 没变化就不打扰界面
   return pending
 }
+let recent=[] // 最近写过的几个文件
 const roots=[['.claude/projects','claude','app'],['.codex/sessions','codex','app'],
   ['.claude/codex-gpt/sessions','codex','ask_gpt'],...['antigravity','antigravity-cli'].map(x=>['.gemini/'+x+'/brain','antigravity','app'])]
 if(parentPort&&workerData?.sourceHome){
@@ -286,4 +288,10 @@ if(parentPort&&workerData?.sourceHome){
   })
   run()
   setInterval(run,30000)
+  // Mac 和 Windows 要等写的程序关上文件才通知，AI 一直开着就收不到：自己看最近那几个长没长
+  if(process.platform!=='linux')setInterval(()=>{
+    const grown=recent.filter(f=>{const s=fs.statSync(f.file,{throwIfNoEntry:false});return s&&s.size!==f.size})
+    for(const f of grown)if(f.provider==='claude')parentPort.postMessage({claudeFile:f.file})
+    if(grown.length)run()
+  },700)
 }

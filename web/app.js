@@ -4489,7 +4489,7 @@ function renderWelcome() {
 function terminalButtons() {
   const show = !!S.thread && !desktop.embedded && (desktop.inApp || S.options?.terminal);
   $('terminal').hidden = $('in-terminal').hidden = !show;
-  $('terminal-admin').hidden = !show || !desktop.inApp;
+  $('terminal-admin').hidden = !show || !desktop.inApp || !!desktop.mac;
 }
 async function openTerminal(admin = false) {
   actions.hidePopover();

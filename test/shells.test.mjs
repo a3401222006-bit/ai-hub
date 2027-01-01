@@ -73,18 +73,20 @@ test('本机终端、门禁、改尺寸和断线续读',{timeout:45000},async t=
     assert.fail()
   }
   const input=async data=>assert.equal((await call(id+'/input',{data})).status,200)
-  if(resize)await read('>') // 后面的空格有时画成「光标右移一格」
+  const win=process.platform==='win32'
+  assert.equal(resize,process.platform!=='linux')
+  if(win)await read('>') // 后面的空格有时画成「光标右移一格」
   assert.equal((await call(id+'/resize',{cols:92,rows:37})).status,resize?200:501)
-  await input(resize?'echo ("中文😀"+(20+22))\r':"echo 中文😀$((20+22))\n")
+  await input(win?'echo ("中文😀"+(20+22))\r':"echo 中文😀$((20+22))\n")
   await read('中文😀42')
-  await input(resize?'echo (300+21)\r':'echo $((300+21))\n')
+  await input(win?'echo (300+21)\r':'echo $((300+21))\n')
   await read('321')
-  await input(resize?'ping -n 30 127.0.0.1\r':'sleep 30\n')
-  if(resize)await read('TTL=') // 电脑忙时 ping 起得慢，没起来就按 Ctrl+C 会落空
+  await input(win?'ping -n 30 127.0.0.1\r':'sleep 30\n')
+  if(win)await read('TTL=') // 电脑忙时 ping 起得慢，没起来就按 Ctrl+C 会落空
   else await new Promise(r=>setTimeout(r,1500))
   await input('\x03')
-  await read(resize?/Control-C[^>]*>/:'^C') // 中断那一刻会清掉已打的字，等提示符回来再打
-  await input(resize?'echo (500+55)\r':'echo $((500+55))\n')
+  await read(win?/Control-C[^>]*>/:'^C') // 中断那一刻会清掉已打的字，等提示符回来再打
+  await input(win?'echo (500+55)\r':'echo $((500+55))\n')
   await read('555')
   assert.equal((await call(id+'/close',{})).status,200)
 })

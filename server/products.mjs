@@ -6,7 +6,7 @@ const deliverable=/\.(html?|md|pdf|png|jpe?g|gif|webp|svg|mp4|webm|mp3|wav|csv|d
 const publish=/^(?:mcp__claude-artifacts__)?(?:publish_files|publish_version|edit_version)$/
 const artifact=/https:\/\/claude\.ai\/(?:[^\s"'<>\\]*\/)?artifacts?\/[a-z0-9-]{8,}(?=[/?#\s"'<>\\)\]}]|$)[^\s"'<>\\)\]}]*/i
 const titleOf=s=>s?.match(/"title"\s*:\s*"([^"]+)"/)?.[1]
-const fold=s=>process.platform==='win32'?s.toLowerCase():s
+const fold=s=>process.platform==='linux'?s:s.toLowerCase() // Windows 和 Mac 的磁盘默认不分大小写
 
 async function* extract(i,cwd,input,full){
   const name=i.tool_name

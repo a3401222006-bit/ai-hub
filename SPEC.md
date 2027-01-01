@@ -729,3 +729,11 @@ nextAt 四种规则（跨月、跨年、周几、夏令时两头；用注入的�
 - 定时任务、复核、同题对比、群聊和互相请教沿用各自的权限；但帮忙或复核的意见发回原会话的那轮，照会话自己的权限走：只读就不改，改前先问就先问。配对设备看里程碑 19 的权限。
 
 **右侧网页里下载**（2027-01-01）：交给默认浏览器。带 `download` 的链接不算跳转，所以另问浏览器「刚刚有没有人点过」（隔离环境里问，网页造不了假）；没人点过的一律拦下，10 秒最多一次。网页自己生成的文件（blob）改成在默认浏览器打开这一页。
+
+## Mac 外壳（2027-01-01）
+- `launcher/mac/app.swift`：WebKit 窗口。启动时把 `window.chrome.webview` 换成自己的通道，网页和 Windows 外壳说同一套命令（ready / theme / folder / terminal / reveal / find / drop / prefs / dictate），再多一个 note（系统通知，WebKit 没有 Notification）。不回 pages / screenshot / detachable，所以右侧栏的原生网页、截图、拆窗口都不出现。网页用 `desktop.mac` 区分。
+- 只听主框架、自己端口发来的命令；主框架去别的网址一律交给默认浏览器。
+- 后台由它拉起，认人和 Windows 一样：`/api/hello` 对暗号。关窗口只藏起来；退出时有活在干先问，再发 `/api/quit`。
+- `launcher/mac/pty.c`：终端助手，帧格式和 `pty.cs` 一样，能改尺寸；build.sh 编译成 `launcher/pty`（不进仓库）。Linux 仍用系统的 `script`。
+- `build.sh` 把代码文件夹和 node 的位置写进 Info.plist；`update.sh` 拉代码、重编译、重开。签名是临时的，只能在自己机器上用，发给别人要苹果开发者账号。
+- 读会话：Mac 和 Windows 要等写的程序关上文件才通知，所以每 0.7 秒看一眼最近 8 个文件长没长（`test/held-open.test.mjs`）。

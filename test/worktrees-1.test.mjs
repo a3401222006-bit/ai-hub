@@ -133,7 +133,7 @@ test('单独开一份、清理保护和恢复',async t=>{
   await assert.rejects(trees.remove({...item,path:null}))
   assert.ok(fs.existsSync(path.join(late,'sub','f')))
   // 变基停在半路，分支名不在 git 的列表里
-  execFileSync('git',['-c','user.name=t','-c','user.email=t@example.org','-c','sequence.editor=sed -i s/pick/edit/','rebase','-i','--root'],{cwd:late,stdio:'pipe'})
+  execFileSync('git',['-c','user.name=t','-c','user.email=t@example.org','-c','sequence.editor=perl -pi -e s/pick/edit/','rebase','-i','--root'],{cwd:late,stdio:'pipe'})
   assert.ok((await check()).reasons.some(r=>r.code==='busy_git'))
   run(late,'rebase','--abort')
   git('worktree','remove',late)

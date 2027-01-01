@@ -5,8 +5,8 @@ import {fileURLToPath} from 'node:url'
 import {statSync} from 'node:fs'
 import path from 'node:path'
 
-const win=process.platform==='win32',limit=1<<20
-const helper=fileURLToPath(new URL('../launcher/pty.exe',import.meta.url))
+const win=process.platform==='win32',framed=win||process.platform==='darwin',limit=1<<20 // framed：有自己的助手，能改尺寸；Linux 用系统的 script
+const helper=fileURLToPath(new URL('../launcher/pty'+(win?'.exe':''),import.meta.url))
 const size=n=>Number.isInteger(n)&&n>=1&&n<=1000
 
 // 帧头：类型 + 小端长度。数据全程按字节传，前端用流式解码。
@@ -62,11 +62,11 @@ export class Output{
 
 function launch(cwd,cols,rows,out){
   const shell=win?null:userInfo().shell
-  const proc=win?spawn(helper,[cwd,String(cols+rows*65536)],{cwd,windowsHide:true}):
+  const proc=framed?spawn(helper,[cwd,String(cols+rows*65536)],{cwd,windowsHide:true}):
     spawn('script',['-q','-e','-f','-c','exec "$SHELL" -l','/dev/null'],{
       cwd,detached:true,env:{...process.env,SHELL:shell,TERM:'xterm-256color',COLUMNS:String(cols),LINES:String(rows)}})
   const stop=()=>{
-    if(win)proc.kill()
+    if(framed)proc.kill()
     else if(proc.pid){
       try{process.kill(-proc.pid,'SIGKILL')}catch{}
     }
@@ -75,7 +75,7 @@ function launch(cwd,cols,rows,out){
   proc.stderr.resume()
   let pending=Buffer.alloc(0)
   proc.stdout.on('data',chunk=>{
-    if(!win)return out.push(chunk)
+    if(!framed)return out.push(chunk)
     pending=Buffer.concat([pending,chunk])
     while(pending.length>=5){
       const n=pending.readUInt32LE(1)
@@ -143,7 +143,7 @@ export function shells(threadFolder){
           all.delete(id)
           send(500,{message:!win&&e.code==='ENOENT'?'启动失败，请检查文件夹和系统的 script 命令。':'终端启动失败。'})
         })
-        proc.once('spawn',()=>send(200,{id,key,resize:win}))
+        proc.once('spawn',()=>send(200,{id,key,resize:framed}))
         proc.once('close',code=>{
           out.code??=code
           out.done=true
@@ -159,13 +159,13 @@ export function shells(threadFolder){
       }
       if(t.proc.stdin.writableNeedDrain)return send(429)
       if(action==='resize'){
-        if(!win)return send(501,{message:'Linux 的 script 不支持动态改尺寸。'})
+        if(!framed)return send(501,{message:'Linux 的 script 不支持动态改尺寸。'})
         const data=Buffer.alloc(4)
         data.writeUInt32LE(cols+rows*65536)
         t.proc.stdin.write(frame(2,data))
       }else if(action==='input'&&typeof body?.data==='string'){
         const data=Buffer.from(body.data)
-        t.proc.stdin.write(win?frame(1,data):data)
+        t.proc.stdin.write(framed?frame(1,data):data)
       }else return send(400)
       send(200)
     }

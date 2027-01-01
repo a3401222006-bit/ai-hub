@@ -44,7 +44,8 @@ const serve=(v,b,more)=>async url=>new Response(url.startsWith('https://api.')?J
 
 test('试开时请求退出也要有超时',async t=>{
   const {root,home}=setup(t),node=path.join(root,'runtime',process.platform==='win32'?'node.exe':'node')
-  fs.copyFileSync(process.execPath,node)
+  if(process.platform==='darwin')fs.symlinkSync(process.execPath,node) // Homebrew 的 node 离开原位就找不到自己的库
+  else fs.copyFileSync(process.execPath,node)
   fs.mkdirSync(path.join(root,'server'))
   fs.writeFileSync(path.join(root,'server','main.mjs'),"console.log('http://127.0.0.1:12345')")
   const timeout=AbortSignal.timeout

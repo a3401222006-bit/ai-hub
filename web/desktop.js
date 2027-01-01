@@ -4,6 +4,7 @@ const framed = !!globalThis.window && window.self !== window.top;
 export const only = /^[\w.-]{1,100}$/.exec(new URLSearchParams(globalThis.window?.location?.search).get('only') ?? '')?.[0] || '';
 const host = only && framed ? null : globalThis.window?.chrome?.webview || null, hands = new Map();
 export const inApp = !!host;
+export const mac = inApp && /Macintosh/.test(navigator.userAgent); // launcher/mac/app.swift：没有托盘、水滴和管理员终端
 // 正显示在别的机器上、经 SSH 嵌进来的那份界面里。只显示一个会话的也照它办：没有更新、设备这些
 export const embedded = framed || !!only;
 export const ask = (cmd, more = {}) => host?.postMessage({ cmd, ...more });
