@@ -218,3 +218,11 @@ code:has(>.panel-page:only-child){background:none;border:0;padding:0}
 
 .panel-only #side,.panel-only #main,.panel-only #side-shade{display:none!important}
 .panel-only #panel{inset:0;width:100vw;border:0;transition:none}
+.panel-side iframe{flex:1;min-height:0;width:100%;border:0}
+.panel-side .panel-row{flex:none;padding:4px 8px;justify-content:space-between}
+.panel-side .panel-row .panel-hint{margin:0;padding:0}
+.side-ask{display:flex;flex-direction:column;gap:10px;padding:16px;margin:auto 0 0}
+.side-ask textarea{width:100%;box-sizing:border-box;resize:none;padding:10px 12px;border:1px solid var(--bd);border-radius:12px;background:var(--card);color:inherit;font:inherit}
+.side-ask button{align-self:flex-end}
+.side-ask .bad:empty{display:none}
+@media(max-width:759px){.side-out{display:none!important}}

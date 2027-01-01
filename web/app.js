@@ -2011,7 +2011,8 @@ function renderRunFoot() {
 }
 let editing = null;
 function renderHead() {
-  panel.session(S.newChat ? null : S.cur);
+  if (!desktop.only) panel.session(S.newChat ? null : S.cur);
+  else document.title = cleanTitle(S.thread?.title || '') || tr('侧边会话');
   renderPins();
   if (editing && editing !== S.thread?.id) finishName(false);
   $('more').hidden = !S.thread;
@@ -2109,10 +2110,11 @@ async function loadRun(id, token) {
   } catch { }
 }
 async function open(id, ord, fromFlow = null, initial = null, fromTalk = null) {
+  if (desktop.only && id !== desktop.only) return desktop.openInMain(id);
   if (!memory.confirmLeave()) return;
 
   setUnread(id, false);
-  storeLocal('thread', id);
+  if (!desktop.only) storeLocal('thread', id);
   $('branch').close(); $('card').close();
   $('editor').close();
   $('download').close();
@@ -2628,7 +2630,7 @@ function renderPermission() {
   button.textContent = permissionModes().find(([id]) => id === mode)[1];
   if (active?.permission && active.permission !== mode) button.textContent += ' · ' + tr('下一轮生效');
   button.dataset.mode = mode;
-  button.disabled = S.level === 'chat';
+  button.disabled = S.level === 'chat' || S.thread?.side && !S.newChat; // 侧边会话一直只读
 }
 $('permission').onclick = () => popup($('permission'), permissionModes().map(([id, label, hint]) => [
   label, async () => {
@@ -3170,6 +3172,7 @@ const panel = sidePanel({ attachShot, $, el, api, NAME, markdown, undoRun, readL
   },
   running: () => S.running.has(S.cur),
   title: () => cleanTitle(S.thread?.title || ''), folder: currentProject,
+  sides: id => (S.threads || []).filter(t => t.side && t.parent?.id === id),
   quote: text => putBack(draftKey(), text) });
 $('quota').addEventListener('click', e => {
   if (e.target.closest('.q-usage')) usage.show();
@@ -3548,7 +3551,7 @@ loadArt();
 const lazyThreads = later(loadThreads, 800), lazyRefresh = later(refresh, 250), lazyStatus = later(renderStatus, 500);
 let resuming = null;
 function connect() {
-  const es = new EventSource('/api/events?ui=1');
+  const es = desktop.stream();
   es.addEventListener('backup', e => {
     try {
       flushDrafts();
@@ -3757,6 +3760,7 @@ document.addEventListener('keydown', e => {
     return;
   }
   if (panel.keydown(e)) return;
+  if (desktop.only && (e.ctrlKey || e.metaKey) && !e.altKey && (e.shiftKey ? /^o$/i : /^[kb]$/i).test(e.key)) return e.preventDefault(); // 搜索、左栏、新会话是主窗口的事
   if (e.repeat && (e.altKey || !/^Arrow(Up|Down)$/.test(e.key))) return; // 只有在列表里走可以按住
   const input = $('input'), stop = $('stop'), focus = document.activeElement;
   const mod = e.ctrlKey || e.metaKey, key = e.key.toLowerCase();
@@ -4352,7 +4356,7 @@ function notificationBody(kind, enabled, watching, seen) {
 // 只有实时结束事件会叫这里，重连时只刷新待处理数。
 const notified = new Set();
 async function notifyEnd(id) {
-  if (!settings.notify || window.Notification?.permission !== 'granted') return;
+  if (desktop.only || !settings.notify || window.Notification?.permission !== 'granted') return;
   try {
     const { items } = await api('/api/inbox');
     const item = items.find(i => (i.compareId || i.runId) === id);
@@ -4558,7 +4562,13 @@ if (desktop.panelOnly) {
   uncover();
   document.body.classList.add('panel-only');
   S.resuming = false;
+} else if (desktop.only) {
+  uncover();
+  document.body.classList.add('only', 'reading');
+  renderStatus(); connect(); syncApprovals(); loadOptions(); loadThreads().catch(() => { });
+  open(desktop.only).finally(() => { S.resuming = false });
 } else {
+  desktop.onOpen(id => { window.focus(); machines?.home(); open(id) });
   const back = comeBack(), resumed = resume(back).finally(() => { S.resuming = false; renderWelcome() }); findLost().catch(() => { });
   renderFilters(); const statusReady = renderStatus(); connect(); loadOptions();
   const listReady = loadThreads().catch(() => { $('list').replaceChildren(el('p', 'note', tr('后台没有响应，确认它还开着。'))) });

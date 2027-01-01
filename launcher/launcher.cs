@@ -156,8 +156,10 @@ class Shell : Form {
   Shell panel;
   string channel;
   bool committed, lost;
-  Shell(Shell owner) {
-    parent = owner; url = owner.url; home = owner.home; root = owner.root;
+  readonly string side; // 侧边会话的小窗，装的是哪个会话；关掉就是关掉，不用放回哪里
+  readonly List<Shell> sides = new List<Shell>();
+  Shell(Shell owner, string thread = null) {
+    parent = owner; side = thread; url = owner.url; home = owner.home; root = owner.root;
     prefs = owner.prefs; env = owner.env; channel = owner.channel;
     Text = owner.Text; Icon = owner.Icon; BackColor = owner.BackColor;
     AutoScaleMode = AutoScaleMode.Dpi; MinimumSize = owner.MinimumSize;
@@ -178,6 +180,21 @@ class Shell : Form {
       child.Dispose();
       if (panel == child) { panel = null; Say(new { @event = "cancelpanel" }); }
     }
+  }
+  async void OpenSide(string id) {
+    if (parent != null) { parent.OpenSide(id); return; }
+    if (!Regex.IsMatch(id, @"^[\w.-]{1,100}$")) return;
+    var old = sides.Find(x => x.side == id);
+    if (old != null) { old.Up(); return; }
+    if (sides.Count >= 3) { sides[0].Close(); } // 每个小窗占一条实时连接，开多了主窗口会卡
+    var child = new Shell(this, id);
+    sides.Add(child);
+    child.FormClosed += delegate { sides.Remove(child); };
+    child.Show();
+    try {
+      await child.InitWeb();
+      if (!child.IsDisposed) child.web.CoreWebView2.Navigate(url + "?only=" + Uri.EscapeDataString(id));
+    } catch { child.Dispose(); sides.Remove(child); }
   }
   void FinishPanel() {
     if (panel == null) return;
@@ -201,6 +218,12 @@ class Shell : Form {
   // 上次的位置还看得见才用（副屏拔了就回主屏）
   void Place() {
     StartPosition = FormStartPosition.Manual;
+    if (side != null) { // 靠着主窗口右下角，多开的错开一点
+      var area = Screen.FromControl(parent).WorkingArea; float z = Native.GetDpiForSystem() / 96f; int step = (int)(28 * z) * parent.sides.Count;
+      int sw = Math.Min((int)(480 * z), area.Width), sh = Math.Min((int)(680 * z), area.Height);
+      int sx = Math.Max(area.X, Math.Min(parent.Right, area.Right) - sw - (int)(24 * z) - step), sy = Math.Max(area.Y, Math.Min(parent.Bottom, area.Bottom) - sh - (int)(24 * z) - step);
+      Bounds = new Rectangle(sx, sy, sw, sh); return;
+    }
     var r = parent == null ? new Rectangle(prefs.X, prefs.Y, prefs.W, prefs.H) : new Rectangle(prefs.PanelX, prefs.PanelY, prefs.PanelW, prefs.PanelH); bool seen = false;
     foreach (var s in Screen.AllScreens) { var i = Rectangle.Intersect(s.WorkingArea, new Rectangle(r.X + 40, r.Y, Math.Max(1, r.Width - 80), 40)); if (i.Width > 80 && i.Height > 20) seen = true; }
     if ((parent == null && !prefs.Placed) || !seen) {
@@ -573,6 +596,7 @@ class Shell : Form {
     if (m == null) return;
     switch (Str(m, "cmd")) {
       case "panel-open": if (parent == null) OpenPanel(); break;
+      case "side-open": var thread = Str(m, "id"); BeginInvoke((Action)delegate { OpenSide(thread); }); break;
       case "panel-focus": if (panel != null) panel.Up(); break;
       case "main-focus": if (parent != null) parent.Up(); break;
       case "panel-active": if (panel != null) panel.committed = true; break;
@@ -582,7 +606,7 @@ class Shell : Form {
         hubPort = new Uri(url).Port;
         ready = true; if (parent == null) Updater.Shown(root);
         Tell();
-        if (parent != null) Say(new { @event = "pair", channel });
+        if (parent != null && side == null) Say(new { @event = "pair", channel });
         break;
       case "page": case "page-hide": case "page-close": case "page-go": case "page-assist": PageCommand(m); break;
       case "shot": CaptureShot(m); break;
@@ -608,7 +632,7 @@ class Shell : Form {
         Tell(); break;
     }
   }
-  void Tell() { Say(new { @event = "prefs", pages = true, screenshot = true, detachable = true, autostart = AutoStarts(), closeExits = prefs.CloseExits, drops = prefs.Drops }); }
+  void Tell() { Say(new { @event = "prefs", pages = true, sides = true, screenshot = true, detachable = true, autostart = AutoStarts(), closeExits = prefs.CloseExits, drops = prefs.Drops }); }
   void Theme(string bg) {
     if (!System.Text.RegularExpressions.Regex.IsMatch(bg, "^#[0-9a-fA-F]{6}$")) return;
     prefs.Bg = bg; BackColor = Back(); if (web != null) web.DefaultBackgroundColor = BackColor; Native.Paint(Handle, BackColor); menu.Renderer = new MenuLook(BackColor); prefs.Save(home);
@@ -696,12 +720,12 @@ class Shell : Form {
   public void Up() {
     if (IsDisposed) return;
     if (panel != null && !panel.Visible) panel.Show();
-    if (!Visible) Show(); if (WindowState == FormWindowState.Minimized) WindowState = (parent == null ? prefs.Max : prefs.PanelMax) ? FormWindowState.Maximized : FormWindowState.Normal;
+    if (!Visible) Show(); if (WindowState == FormWindowState.Minimized) WindowState = side == null && (parent == null ? prefs.Max : prefs.PanelMax) ? FormWindowState.Maximized : FormWindowState.Normal;
     Activate(); Native.SetForegroundWindow(Handle); Memory(false);
   }
   void Memory(bool low) { try { if (web != null && web.CoreWebView2 != null) web.CoreWebView2.MemoryUsageTargetLevel = low ? CoreWebView2MemoryUsageTargetLevel.Low : CoreWebView2MemoryUsageTargetLevel.Normal; } catch { } }
   void Remember() {
-    if (!Visible || WindowState == FormWindowState.Minimized) return;
+    if (side != null || !Visible || WindowState == FormWindowState.Minimized) return;
     bool max = WindowState == FormWindowState.Maximized; var r = max ? RestoreBounds : Bounds;
     if (parent != null) { prefs.PanelMax = max; prefs.PanelX = r.X; prefs.PanelY = r.Y; prefs.PanelW = r.Width; prefs.PanelH = r.Height; return; }
     prefs.Max = max;
@@ -710,6 +734,7 @@ class Shell : Form {
   protected override void OnResizeEnd(EventArgs e) { base.OnResizeEnd(e); Remember(); prefs.Save(home); }
   protected override void OnFormClosing(FormClosingEventArgs e) {
     Remember(); prefs.Save(home);
+    if (side != null) { ClosePages(); base.OnFormClosing(e); return; }
     if (parent != null) {
       if (!quitting && !lost && e.CloseReason != CloseReason.WindowsShutDown) {
         e.Cancel = true;
@@ -733,7 +758,7 @@ class Shell : Form {
     int n = await Task.Run(() => back.Busy(out shells));
     if (n < 0 && !await Task.Run((Func<bool>)back.Taken)) n = 0; // 后台本来就没开
     if (n != 0) { Up(); if (MessageBox.Show(this, (shells > 0 ? L.T("还有 {0} 个终端、{1} 件其他活在运行，退出会让它们停下。", shells, n - shells) : n > 0 ? L.T("还有 {0} 件活在干，退出会让它们停下。", n) : L.T("问不到后台在忙什么，可能有活在干，退出会让它停下。")) + (swap ? "" : "\n" + L.T("定时任务也要等下次打开才会跑。")), swap ? L.T("现在换上新版？") : L.T("全部退出？"), MessageBoxButtons.OKCancel, MessageBoxIcon.Warning, MessageBoxDefaultButton.Button2) != DialogResult.OK) return; }
-    if (quitting) return; watch.Stop(); quitting = true; Drops(); if (panel != null) panel.Hide(); Hide();
+    if (quitting) return; watch.Stop(); quitting = true; Drops(); if (panel != null) panel.Hide(); foreach (var x in sides.ToArray()) x.Close(); Hide();
     while (checking) await Task.Delay(100); // 看护正拉到一半的话等它完，免得刚关又起来
     if (swap) { // 停后台也交给换包器，它有个小窗口告诉用户在换
       if (Updater.Launch(root, home, url, false)) { Close(); return; }

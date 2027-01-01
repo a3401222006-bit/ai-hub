@@ -48,7 +48,7 @@ import {widgetText} from '../web/widget-markers.js'
 const web=fileURLToPath(new URL('../web/',import.meta.url))
 const types={'.webmanifest':'application/manifest+json','.json':'application/json','.html':'text/html','.js':'text/javascript','.mjs':'text/javascript','.css':'text/css','.svg':'image/svg+xml','.png':'image/png','.ico':'image/x-icon'}
 import {modes} from './approvals.mjs'
-const threadSQL=`SELECT t.id,t.permission,t.grp,t.title,t.project,v.cwd treeCwd,v.provider,v.origin,t.role,t.parent_thread_id parentId,
+const threadSQL=`SELECT t.id,t.side,t.permission,t.grp,t.title,t.project,v.cwd treeCwd,v.provider,v.origin,t.role,t.parent_thread_id parentId,
   (SELECT title FROM threads WHERE id=t.parent_thread_id) parentTitle,
   (SELECT json_group_array(provider) FROM (SELECT provider FROM natives WHERE thread_id=t.id ORDER BY rowid)) providers,t.created_at createdAt,updated_at updatedAt,
   (SELECT count(*) FROM items WHERE thread_id=t.id AND kind='message') messageCount,
@@ -64,6 +64,8 @@ function boolThread(t){
   t.parent=parentId?{id:parentId,title:widgetText(parentTitle)}:null
   delete t.parentId
   delete t.parentTitle
+  if(t.side)t.side=true
+  else delete t.side
   if(t.grp)t.grp=JSON.parse(t.grp)
   else delete t.grp
   t.providers=JSON.parse(t.providers)
@@ -265,7 +267,7 @@ export function api(db,chat,home,{port,platform=process.platform,launch=spawn,re
         if(!file.startsWith(fs.realpathSync(web)+path.sep))return send(404)
         const data=fs.readFileSync(file)
         res.writeHead(200,{'Content-Type':types[path.extname(file)]||'application/octet-stream',
-          'Content-Security-Policy':"default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: http://127.0.0.1:*; media-src 'self' http://127.0.0.1:*; frame-src http://127.0.0.1:* http://localhost:* https: 'self'; frame-ancestors "+parents()+"",
+          'Content-Security-Policy':"default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: http://127.0.0.1:*; media-src 'self' http://127.0.0.1:*; frame-src http://127.0.0.1:* http://localhost:* https: 'self'; frame-ancestors "+(name==='index.html'&&q.has('only')?"'self' "+parents().replace("'none'",''):parents())+"",
           'X-Content-Type-Options':'nosniff'})
         return res.end(data)
       }catch{return send(404)}

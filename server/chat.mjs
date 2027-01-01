@@ -284,6 +284,7 @@ export class Chat{
   async create(b,cwd=this.dir(b.cwd),parent=null){
     check(b,this.attachDir)
     b={...this.forRole(b),decisions:decisionText(this.db,b.decisions)}
+    if(b.side!==undefined&&!(b.side===true&&parent&&b.grp==null))throw bad('侧边会话要从一个会话里开。')
     if(b.limit&&b.grp!=null)throw bad('这台设备只能看和只读聊。')
     if(b.grp!=null)b=route(this,validate(this,b.grp),b)
     if(!b.provider)throw bad('没有选 AI')
@@ -292,7 +293,7 @@ export class Chat{
     const plan=parent&&this.branchPlan(parent,b.provider,b.upto)
     if(parent&&b.version!=null&&b.version!==plan.version)throw new HubError(409,'moved','这条消息的位置变了，请刷新后重新选。')
     const before=parent&&!plan.forkFrom&&card(this.db,parent,{names:this.agents.names(),to:b.provider,upto:this.spot(parent,b.upto),branch:true})
-    const options={threadId,permission:b.permission??this.settings.values.defaultPermission,provider:b.provider,cmd,role:b.role,card:before||null,forkFrom:plan?.forkFrom,...this.turn(b),...this.pick(b)}
+    const options={threadId,side:b.side,permission:b.permission??this.settings.values.defaultPermission,provider:b.provider,cmd,role:b.role,card:before||null,forkFrom:plan?.forkFrom,...this.turn(b),...this.pick(b)}
     if(b.tree!=null&&typeof b.tree!=='boolean')throw bad('请选择是否单独开一份。')
     const tree=b.tree===true&&!parent?await this.trees.create(cwd):null
     if(tree)cwd=tree.cwd
@@ -306,12 +307,12 @@ export class Chat{
   }
   // 另开会话：原会话不动，只能看的也行
   async branch(id,b){
-    if(!b.provider&&!b.role)throw bad('没有选 AI')
+    if(!b.provider&&!b.role&&!b.side)throw bad('没有选 AI')
     const n=this.current(id)
     if(!n)throw new HubError(404,'not_found','没有这个会话')
     this.spot(id,b.upto)
     const tree=this.trees.treeOf(n.cwd)
-    return this.create({...b,permission:b.permission??this.permission(id),provider:b.provider??n.provider},tree?.gone?tree.home:await this.cwdOf(n),id)
+    return this.create({...b,permission:b.side?'read':b.permission??this.permission(id),provider:b.provider??n.provider},tree?.gone?tree.home:await this.cwdOf(n),id)
   }
   // 「从这里另开」认的是消息编号；顺序号会随重排变
   spot(id,item){
@@ -384,6 +385,7 @@ export class Chat{
         this.db.prepare("INSERT INTO natives(id,thread_id,provider,origin,native_id,machine,cwd,adapter_version,state) VALUES(?,?,?,?,?,?,?,0,'detached')")
           .run(ref,threadId,b.provider,origin,nativeId,hostname(),cwd)
         if(origin==='app'&&!b.grp)this.db.prepare('UPDATE threads SET permission=? WHERE id=?').run(b.permission??this.settings.values.defaultPermission,threadId)
+        if(b.side)this.db.prepare("UPDATE threads SET side=1 WHERE id=?").run(threadId)
         if(origin==='compare')this.db.prepare("UPDATE threads SET kind='compare' WHERE id=?").run(threadId)
         if(b.grp)this.db.prepare("UPDATE threads SET kind='group',grp=? WHERE id=?").run(JSON.stringify(b.grp),threadId)
         event(this.db,threadId)
@@ -551,12 +553,16 @@ export class Chat{
     if(this.closing)throw new HubError(503,'closing','总管正在关闭')
     return this.agents.ready(id,readOnly)
   }
+  sideOf(id){return this.db.prepare('SELECT side FROM threads WHERE id=?').get(id)?.side===1}
   permission(id){
     return this.db.prepare('SELECT permission FROM threads WHERE id=?').get(id)?.permission??'ask'
   }
   async launch(o,queue){
     if(o.direct)o.permission=o.limit??this.permission(o.threadId)
     if(o.grp||o.compare||o.scheduleId||o.reviewId||o.job||o.help)o.permission=o.reviewId&&!o.readOnly?this.permission(o.threadId):undefined // 意见发回来那轮照会话自己的权限走
+    // 侧边会话只问不改：一直只读，也就不用等文件夹空出来
+    const side=o.side||this.sideOf(o.threadId)
+    if(side)o.limit=o.permission='read'
     if(this.closing)throw new HubError(503,'closing','总管正在关闭')
     if(this.active.has(o.threadId))throw new HubError(409,'thread_busy','这个会话刚刚已经开始跑了，稍等再发。')
     if(!roleOf(this.settings.values,o.role))o.role=null
@@ -565,7 +571,7 @@ export class Chat{
       o.cmd=this.agents.ready(o.provider).cmd
     }
     this.available(o.cwd)
-    const unlock=o.compare||(o.scheduleId&&o.readOnly)?()=>{}:this.lock(o.cwd),P=s=>this.db.prepare(s)
+    const unlock=o.compare||side||(o.scheduleId&&o.readOnly)?()=>{}:this.lock(o.cwd),P=s=>this.db.prepare(s)
     const run={id:uid(),threadId:o.threadId,o,startedAt:Date.now(),status:'starting',live:[{kind:'user',text:o.text||'[图片]'}],queue,block:null,quit:new AbortController()}
     if(o.tail?.length){
       o.relay.first=run.id
@@ -624,7 +630,7 @@ export class Chat{
       if(!o.auto)run.warm=this.warmUp(o,o.model,o.effort,readOnly,run.quit.signal) // 自动选档要等选完才知道模型；手选的现在就能备
       // 选档、发送前快照、备命令行并行。快照必须在命令行动文件之前存好（撤回靠它），下面 await 完才往下走
       const picking=o.auto?auto(this,o).then(p=>{Object.assign(o,p);run.warm=this.warmUp(o,p.model,p.effort,readOnly,run.quit.signal);this.push(run)}):null
-      const taking=o.compare||(o.scheduleId&&o.readOnly)?null:this.snaps.take(o.cwd).then(ref=>{run.before=ref},e=>{if(!o.force||e.code!=='no_snapshot')throw e})
+      const taking=o.compare||side||(o.scheduleId&&o.readOnly)?null:this.snaps.take(o.cwd).then(ref=>{run.before=ref},e=>{if(!o.force||e.code!=='no_snapshot')throw e})
       const [pk,tk]=await Promise.allSettled([picking,taking])
       for(const x of [pk,tk])if(x.status==='rejected')throw x.reason
       if(run.cancel)await Promise.race([run.warm,new Promise(r=>setTimeout(r,3000))]) // 等预热的进程退干净，再说「已停止」

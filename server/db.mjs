@@ -36,6 +36,8 @@ export function open(home){
     db.exec('PRAGMA busy_timeout=5000')
     if(!db.prepare("SELECT 1 FROM pragma_table_info('threads') WHERE name='permission'").get())
       db.exec("ALTER TABLE threads ADD COLUMN permission TEXT NOT NULL DEFAULT 'ask'")
+    if(!db.prepare("SELECT 1 FROM pragma_table_info('threads') WHERE name='side'").get())
+      db.exec('ALTER TABLE threads ADD COLUMN side INTEGER NOT NULL DEFAULT 0') // 1 = 侧边会话，挂在 parent_thread_id 下面
     indexes(db)
     return db
   }catch(e){db.close();throw e}

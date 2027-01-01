@@ -1,7 +1,7 @@
 import { t as trr, lang, sep } from './i18n.js';
 import { tokens, csv, references, locationOf, changedWords } from './code.js'
 import { widgetNode } from './widget.js'
-import { panelOnly, screenshot, detachable, inApp, pages, on, ask as desktopAsk } from './desktop.js'
+import { panelOnly, screenshot, detachable, inApp, pages, sides as sideWindows, on, ask as desktopAsk } from './desktop.js'
 
 export function pageAllowed(value, hub = globalThis.location?.origin) {
   let u
@@ -155,7 +155,7 @@ export function validShot(blob) {
   return blob instanceof Blob && blob.type === 'image/png' && blob.size > 0 && blob.size <= 10 * 1024 * 1024
 }
 
-export function sidePanel({ attachShot, $, el, api, NAME, markdown, undoRun, readLocal, storeLocal, running, title, folder:mainFolder, quote, jump }) {
+export function sidePanel({ attachShot, $, el, api, NAME, markdown, undoRun, readLocal, storeLocal, running, title, folder:mainFolder, sides = () => [], quote, jump }) {
   const root = $('panel'), toggle = $('panel-toggle'), shade = $('panel-shade'), main = $('main'), foot = $('foot')
   const sessions = new Map()
   let tabId = 0
@@ -199,7 +199,8 @@ export function sidePanel({ attachShot, $, el, api, NAME, markdown, undoRun, rea
   const add = button(trr('添加'),() => {
     const s = current
     popup(add,[button(trr('浏览器'),() => blankPage(s),'globe'),
-      button(trr('找文件'),() => s.drawer(true),'search'),button(trr('终端'),() => openTerminal(s,true),'terminal')])
+      button(trr('找文件'),() => s.drawer(true),'search'),button(trr('终端'),() => openTerminal(s,true),'terminal'),
+      button(trr('侧边会话'),() => openSide(s),'chat')])
     for (const b of menu.children) { b.className = ''; b.title = '' }
   },'plus')
   add.setAttribute('aria-haspopup','menu')
@@ -317,6 +318,7 @@ export function sidePanel({ attachShot, $, el, api, NAME, markdown, undoRun, rea
           item.raw = s.docs.get(item.path)?.raw
         }
         if (v.kind === 'diff') Object.assign(item,v.diff)
+        if (v.kind === 'side') item.side = v.side
         if (v.shell) {
           v.shell.pause(true)
           const h = v.shell.handle
@@ -348,6 +350,7 @@ export function sidePanel({ attachShot, $, el, api, NAME, markdown, undoRun, rea
           }
           if (t.kind === 'diff') showDiff(s,t.run,t.path)
           if (t.kind === 'product') addProduct(s,t.p,t.key)
+          if (t.kind === 'side') openSide(s,t.side,t.key)
           if (t.kind === 'terminal') {
             openTerminal(s,true,t)
             waits.push(s.views.get(t.key).load())
@@ -440,6 +443,7 @@ export function sidePanel({ attachShot, $, el, api, NAME, markdown, undoRun, rea
       if (!panelOnly && remote && m.type === 'undo' && typeof m.run === 'string') undoRun(m.run,el('button'))
       if (panelOnly && m.type === 'open' && current && !pending) {
         if (m.action === 'file' && typeof m.path === 'string') go(m.path,m.line)
+        if (m.action === 'side' && m.side) openSide(current,m.side)
         if (m.action === 'diff' && typeof m.path === 'string') showDiff(current,m.run,m.path)
         if (m.action === 'product' && typeof m.p?.kind === 'string') openProduct(current,m.p)
         if (m.action === 'terminal') openTerminal(current)
@@ -600,9 +604,10 @@ export function sidePanel({ attachShot, $, el, api, NAME, markdown, undoRun, rea
     }
     const cards = el('div','panel-cards')
     cards.append(card(trr('浏览器'),() => blankPage(s),'globe'),card(trr('文件'),() => s.drawer(true),'folder'),
-      card(trr('终端'),() => openTerminal(s),'terminal'))
+      card(trr('终端'),() => openTerminal(s),'terminal'),card(trr('侧边会话'),() => openSide(s),'chat'))
+    s.sidesBox = el('section')
     const column = el('div','panel-home')
-    column.append(find,cards,s.tasksBox,s.changesBox,s.gallery,s.links)
+    column.append(find,cards,s.tasksBox,s.changesBox,s.gallery,s.sidesBox,s.links)
     overview.append(column)
     overviewPage(s)
     return s
@@ -757,6 +762,59 @@ export function sidePanel({ attachShot, $, el, api, NAME, markdown, undoRun, rea
     }
     if (key === null) overviewPage(s)
     refresh(s)
+  }
+  // 侧边会话：带着这个会话的内容另问一句，只读，不打断它。没问之前只是个空的打字框
+  function openSide(s,side = {},key = side.id ? 'side:'+side.id : 'side:new'+ ++blank) {
+    if (!s || window.self !== window.top || route('side',{side})) return
+    if (s.views.has(key)) return show(key)
+    const box = el('div','panel-column panel-side')
+    const tab = register(s,key,'side',side.title || trr('侧边会话'),box)
+    const view = s.views.get(key)
+    const talk = () => {
+      tab.textContent = tab.title = view.side.title || trr('侧边会话')
+      const frame = el('iframe'), id = view.side.id
+      frame.title = tab.title
+      frame.src = '/?only='+encode(id)
+      const bar = row(el('span','panel-hint',trr('只读，不打断主会话')))
+      const out = button(trr('拆成小窗'),() => {
+        if (inApp && !sideWindows) return alert(trr('全部退出总管再打开，就能拆成小窗了。'))
+        if (inApp) desktopAsk('side-open',{id})
+        else if (!window.open('/?only='+encode(id),'side-'+id,'popup,width=480,height=720')) return
+        view.bar.lastChild.click()
+      },'outside')
+      out.classList.add('side-out')
+      bar.append(out)
+      box.replaceChildren(bar,frame)
+    }
+    view.side = side
+    if (side.id) talk()
+    else {
+      const form = el('form','side-ask'), input = el('textarea'), send = button(trr('发送'),() => {},'send'), wrong = el('p','bad')
+      input.rows = 3
+      input.placeholder = trr('顺便问一句…')
+      input.setAttribute('aria-label',input.placeholder)
+      send.type = 'submit'
+      wrong.setAttribute('role','alert')
+      input.onkeydown = e => {
+        if (e.key === 'Enter' && !e.shiftKey && !e.isComposing && e.keyCode !== 229 && !matchMedia('(pointer:coarse)').matches) { e.preventDefault(); form.requestSubmit() }
+      }
+      form.onsubmit = async e => {
+        e.preventDefault()
+        const text = input.value.trim()
+        if (!text || send.disabled) return
+        send.disabled = input.readOnly = true
+        wrong.textContent = ''
+        try {
+          const r = await api('/api/threads/'+s.id+'/branch',{side:true,text},'POST')
+          view.side = {id:r.threadId,title:[...text.replace(/\s+/g,' ')].slice(0,40).join('')}
+          if (s.views.get(key) === view) talk()
+        } catch (err) { send.disabled = input.readOnly = false; wrong.textContent = err.message }
+      }
+      form.append(el('p','panel-hint',trr('它看得到这个会话说过的话，只回答，不改文件，也不打断这边。')),input,send,wrong)
+      box.append(form)
+      view.load = () => { if (!view.side.id) requestAnimationFrame(() => input.focus()) }
+    }
+    show(key)
   }
   function openTerminal(s,fresh = false,transfer) {
     if (!transfer && route('terminal')) return
@@ -1601,6 +1659,11 @@ export function sidePanel({ attachShot, $, el, api, NAME, markdown, undoRun, rea
     if (s.items?.length && !s.overview.hidden) paintProducts(s)
     paintChanges(s)
     paintTasks(s)
+    const asked = sides(s.id)
+    s.sidesBox.hidden = !asked.length
+    s.sidesBox.replaceChildren(head(trr('侧边会话')),...asked.slice(0,s.expanded.has('sides') ? undefined : 4)
+      .map(t => button(t.title,() => openSide(s,{id:t.id,title:t.title}))))
+    more(s,'sides',s.sidesBox,asked.length)
     const urls = [...s.urls]
     s.links.hidden = !urls.length
     s.links.replaceChildren(head(trr('本机网址')),...urls.slice(0,s.expanded.has('urls') ? undefined : 4)
