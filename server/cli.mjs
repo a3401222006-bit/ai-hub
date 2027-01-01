@@ -8,7 +8,7 @@ import {spawn,execFile} from 'node:child_process'
 import {promisify} from 'node:util'
 import {register} from './children.mjs'
 
-const win=process.platform==='win32'
+const win=process.platform==='win32',mac=process.platform==='darwin'
 const same=d=>win?d.replace(/[\\/]+$/,'').toLowerCase():d.replace(/\/+$/,'')
 export const addDirs=(now,more)=>{ // 只往后补没有的，原来的先后不动
   const have=new Set(now.split(path.delimiter).map(same)),extra=[]
@@ -51,6 +51,13 @@ function desktopClaude(){ // Claude 桌面版自带的命令行，取版本最�
     .flatMap(v=>sub(v).map(h=>({v:path.basename(v),f:path.join(h,'claude.exe')}))).filter(x=>fs.existsSync(x.f))
   return found.sort((a,b)=>b.v.localeCompare(a.v,'en',{numeric:true}))[0]?.f
 }
+// Mac 上两家桌面版自带的命令行
+const inApps=(...parts)=>['/Applications',path.join(os.homedir(),'Applications')].map(d=>path.join(d,...parts)).find(f=>fs.existsSync(f))
+function macClaude(){
+  const found=sub(path.join(os.homedir(),'Library','Application Support','Claude','claude-code'),/^\d/)
+    .flatMap(v=>sub(v).map(h=>({v:path.basename(v),f:path.join(h,'claude.app','Contents','MacOS','claude')}))).filter(x=>fs.existsSync(x.f))
+  return found.sort((a,b)=>b.v.localeCompare(a.v,'en',{numeric:true}))[0]?.f
+}
 // 返回 [程序, ...固定参数]，找不到返回 undefined。一律用绝对路径，免得运行到项目文件夹里的同名程序
 export function find(id){
   const only=process.env.AI_HUB_ONLY?.trim()
@@ -58,12 +65,14 @@ export function find(id){
   if(id==='claude'){
     // npm 装的只有 claude.cmd，真正的程序在旁边的包里
     const f=onPath(win?'claude.exe':'claude'),shim=!f&&win&&onPath('claude.cmd'),real=shim&&path.join(path.dirname(shim),'node_modules','@anthropic-ai','claude-code','bin','claude.exe')
-    const got=f??(real&&fs.existsSync(real)?real:win?desktopClaude():undefined)
+    const got=f??(real&&fs.existsSync(real)?real:win?desktopClaude():mac?macClaude():undefined)
     return got&&[got]
   }
   if(id==='antigravity'){const f=onPath(win?'agy.exe':'agy');return f&&[f]}
   const f=win?onPath('codex.exe','codex-x86_64-pc-windows-msvc.exe','codex-aarch64-pc-windows-msvc.exe'):onPath('codex') // 后两个：winget 建不了快捷名时的原名
   if(f)return [f]
+  const own=mac&&(inApps('ChatGPT.app','Contents','Resources','codex-cli','bin','codex')??inApps('Codex.app','Contents','Resources','codex'))
+  if(own)return [own]
   const shim=win&&onPath('codex.cmd'),js=shim&&path.join(path.dirname(shim),'node_modules','@openai','codex','bin','codex.js')
   return js&&fs.existsSync(js)?[process.execPath,js]:undefined
 }

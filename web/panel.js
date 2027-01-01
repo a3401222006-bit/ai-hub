@@ -1,7 +1,7 @@
 import { t as trr, lang, sep } from './i18n.js';
 import { tokens, csv, references, locationOf, changedWords } from './code.js'
 import { widgetNode } from './widget.js'
-import { panelOnly, screenshot, detachable, inApp, pages, on, ask as desktopAsk } from './desktop.js'
+import { mac, panelOnly, screenshot, detachable, inApp, pages, on, ask as desktopAsk } from './desktop.js'
 
 export function pageAllowed(value, hub = globalThis.location?.origin) {
   let u
@@ -1077,7 +1077,7 @@ export function sidePanel({ attachShot, $, el, api, NAME, markdown, undoRun, rea
   function revealFile(path) {
     if (inApp) {
       if (menu.matches(':popover-open')) menu.hidePopover()
-      desktopAsk('reveal',{path:/^([a-z]:|[\\/]{2})/i.test(path)?path:[folder(),path].filter(Boolean).join('\\')})
+      desktopAsk('reveal',{path:(mac?/^\//:/^([a-z]:|[\\/]{2})/i).test(path)?path:[folder(),path].filter(Boolean).join(mac?'/':'\\')})
       return
     }
     menu.replaceChildren(hint(trr('在资源管理器地址栏粘贴这个路径：')))

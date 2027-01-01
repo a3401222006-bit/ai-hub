@@ -8,7 +8,7 @@ export const styles = {
   terminal: t('终端'), rack: t('机架'), chart: t('夜图'), day: t('白昼')
 };
 const root = globalThis.document?.documentElement.dataset || {};
-import { inApp, ask, on } from './desktop.js';
+import { inApp, mac, ask, on } from './desktop.js';
 let appPrefs;
 const reserved = ['拍板', '执行', '军师', '复核', '普通', '无', '群规', '同题对比']; // 不翻
 export const roles = { decide: t('拍板'), do: t('执行'), advise: t('军师'), review: t('复核#role') };
@@ -435,9 +435,9 @@ export function initSettings(api, $, el, changed, show, providers, openMemory, s
     field(app, 'autoUpdate', t('自动更新'), t('每天去 GitHub 查一次，有新版先在后台下好，等你重启或下次打开时换上。只对下载包有效。'));
   }
   if (inApp) {
-    for (const [key, title, note] of [['autostart', t('开机时自动开'), t('开机后先藏在右下角托盘里，定时任务就不会漏跑。')],
+    for (const [key, title, note] of [['autostart', t('开机时自动开'), mac ? '' : t('开机后先藏在右下角托盘里，定时任务就不会漏跑。')],
       ['closeExits', t('点关闭就关掉窗口'), t('不留托盘图标。正在干的活和定时任务照常跑。')],
-      ['drops', t('桌面水滴'), t('屏幕上放几颗小球，看得到谁在干活、额度剩多少，点一下能直接说一句。')]]) {
+      ['drops', t('桌面水滴'), t('屏幕上放几颗小球，看得到谁在干活、额度剩多少，点一下能直接说一句。')]].slice(0, mac ? 1 : 3)) {
       const row = el('div', 'preference'), copy = el('div'), right = el('div', 'choice'), sw = el('input');
       row.dataset.title = title;
       copy.append(el('strong', '', title), el('div', 'explain', note));

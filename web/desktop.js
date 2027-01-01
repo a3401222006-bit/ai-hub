@@ -1,6 +1,7 @@
 // 在自己的窗口里（launcher.cs）打开时，网页能请外壳帮的几件事；在普通浏览器里这些都不出现。
 const host = globalThis.window?.chrome?.webview || null, hands = new Map();
 export const inApp = !!host;
+export const mac = inApp && /Macintosh/.test(navigator.userAgent); // launcher/mac/app.swift：没有托盘、水滴和管理员终端
 // 正显示在别的机器上、经 SSH 嵌进来的那份界面里
 export const embedded = !!globalThis.window && window.self !== window.top;
 export const ask = (cmd, more = {}) => host?.postMessage({ cmd, ...more });

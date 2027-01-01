@@ -26,7 +26,7 @@ async function sizeOf(cwd,files){
   return bytes
 }
 const treeOf=ref=>ref.split('-')[0]
-const fold=s=>process.platform==='win32'?s.toLowerCase():s
+const fold=s=>process.platform==='linux'?s:s.toLowerCase() // Windows 和 Mac 的磁盘默认不分大小写
 // 只认磁盘上真实存在、大小写一致、中间不经过链接或目录联接的普通文件
 function onDisk(root){
   const dirs=new Map()

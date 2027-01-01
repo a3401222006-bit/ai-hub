@@ -66,7 +66,7 @@ test('默认关闭，只听指定地址，核对来源和 Host，网卡变化时
   ips=[ip]
   await waitUntil(()=>portOf(gate.view()))
 })
-test('不同地址同时最多等三台，关配对后全部失效',async t=>{
+test('不同地址同时最多等三台，关配对后全部失效',{skip:process.platform==='darwin'&&'Mac 默认只有 127.0.0.1'},async t=>{
   const {gate,act,listen}=await fixture(t,{allow:addr=>addr.startsWith('127.')})
   const port=await listen()
   act({pairing:true})
