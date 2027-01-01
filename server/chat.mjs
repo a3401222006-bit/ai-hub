@@ -29,6 +29,7 @@ import {Agents,BUILTIN,builtin,external} from './agents.mjs'
 import {pictures,recover,cleanPictures} from './attach.mjs'
 import {decisionText} from './decisions.mjs'
 import {commandLists,local,refuse,slashName,squeeze,withCommand} from './commands.mjs'
+import {DesktopSync,desktopApps,noApps} from './desktop.mjs'
 
 const readsOnly=(provider,permission,role,def)=>permission==='read'||permission==='plan'&&provider!=='claude'||def?.readOnly||external(provider)&&needsRead(role,def)
 const runners=Object.fromEntries(Object.entries(BUILTIN).map(([id,x])=>[id,x.runner]))
@@ -62,7 +63,7 @@ function missed(run,reason,queue=waitingWords(run.queue)){
 // 没有自带计划模式、或自带的会另写文件等批准的，用一段话说清楚
 const PLAN='【计划模式】\n这一轮只出计划：不改文件，也不运行终端命令，看文件用读文件的工具。先看清楚相关文件，再把完整计划直接写在回复里（不要另建文件）：要做的步骤、动哪些文件、做完怎么验、有什么风险。拿不准的先问。用户看过点头后才动手。\n【计划模式到此】\n\n'
 export class Chat{
-  constructor(db,{home,sourceHome,classify,cli={},runners:injected,agents,keys,check:agentCheck,now,minuteMs,treeBase}){ // injected：测试里换假的 runner
+  constructor(db,{home,sourceHome,classify,cli={},runners:injected,agents,keys,check:agentCheck,now,minuteMs,treeBase,apps,appsMs}){ // injected：测试里换假的 runner
     Object.assign(this,{db,sourceHome,cli,runners:injected??runners,active:new Map(),suggestions:new Map(),guesser:guess,starts:new Set(),asking:new Set(),folders:new Set(),emit:()=>{}})
     this.home=home
     this.trees=new Worktrees({home,base:treeBase,chat:this})
@@ -73,6 +74,9 @@ export class Chat{
     this.agents.emit=(type,data)=>this.emit(type,data)
     this.loaded=new Map()
     this.settings=new Settings(home,this.agents)
+    // 只有家目录是真的才碰真的桌面应用
+    this.apps=apps??(!process.env.AI_HUB_SOURCE_HOME&&sourceHome&&path.resolve(sourceHome)===path.resolve(os.homedir())?desktopApps():noApps)
+    this.desk=new DesktopSync(this,{every:appsMs})
     this.guessed=new Map()
     this.guesses=new Set()
     this.reviews=new Reviews(this)
@@ -272,7 +276,20 @@ export class Chat{
     this.available(cwd)
     return this.dir(cwd)
   }
-  desktop(n){return n.provider==='antigravity'&&/[\\/]\.gemini[\\/]antigravity[\\/]/.test(n.path??'')}
+  gemini(...p){return path.join(this.sourceHome??os.homedir(),'.gemini',...p)}
+  // path 要等导入才有；刚建的会话看它的记录落在哪个文件夹
+  desktop(n){
+    if(n.provider!=='antigravity')return false
+    if(n.path)return /[\\/]\.gemini[\\/]antigravity[\\/]/.test(n.path)
+    return !!n.native_id&&fs.existsSync(this.gemini('antigravity','brain',n.native_id))
+  }
+  // 我们上一轮之后别处写过，或从没在这里聊过
+  wroteElsewhere(id,n){
+    const last=this.db.prepare("SELECT max(ended_at) e FROM runs WHERE thread_id=? AND provider='antigravity' AND sent=1").get(id)?.e
+    if(!last)return true
+    const file=n.path??this.gemini('antigravity','brain',n.native_id,'.system_generated','logs','transcript_full.jsonl')
+    return (fs.statSync(file,{throwIfNoEntry:false})?.mtimeMs??0)>last+5000
+  }
 
   writable(id){
     if(this.compares?.hidden(id))throw new HubError(409,'read_only','先在对比里选它，再接着聊。')
@@ -314,8 +331,12 @@ export class Chat{
     if(b.tree!=null&&typeof b.tree!=='boolean')throw bad('请选择是否单独开一份。')
     const tree=b.tree===true&&!parent?await this.trees.create(cwd):null
     if(tree)cwd=tree.cwd
+    const ordinary=!b.side&&b.grp==null // 只有普通的新会话放进桌面应用
+    if(ordinary&&b.provider==='antigravity'&&this.settings.values.desktopSync&&fs.existsSync(this.gemini('antigravity')))options.desktop=true
     try{
-      const r=await this.start({...options,cwd,fresh:this.register(threadId,{...b,permission:options.permission},cwd,now,'app',parent)})
+      const register=this.register(threadId,{...b,permission:options.permission},cwd,now,'app',parent)
+      const fresh=ordinary&&b.provider==='claude'?nativeId=>{register(nativeId);this.desk.mark(threadId)}:register
+      const r=await this.start({...options,cwd,fresh})
       return [202,{threadId,runId:r.id}]
     }catch(e){
       if(tree&&!this.current(threadId))await this.trees.remove({...tree,fresh:true}).catch(()=>{})
@@ -508,7 +529,8 @@ export class Chat{
       if(n&&provider!=='codex'&&now.updated_at>Date.now()-(provider==='claude'?3600000:120000)&&now.updated_at>last+5000&&
         (provider!=='claude'||await busy(n.path)))
         throw new HubError(409,'recently_active',provider==='claude'?'这个会话在别处还有一轮没答完。两边同时聊会把记录弄乱，确定别处已经停了再继续。':'这个会话两分钟内在别处还有动静。两边同时聊会把记录弄乱，确定别处已经停了再继续。')
-      if(n&&this.desktop(n))throw new HubError(409,'desktop_session','这是 Antigravity 桌面版的会话。先关掉桌面版再继续，免得两边同时写。')
+      // 查不出来按开着算
+      if(n&&this.desktop(n)&&this.wroteElsewhere(id,n)&&await this.apps.open('antigravity')!==false)throw new HubError(409,'desktop_session','这是 Antigravity 桌面版的会话。先关掉桌面版再继续，免得两边同时写。')
     }
     let cwd
     try{cwd=await this.cwdOf(n??now)}finally{checkStop()}
@@ -811,6 +833,7 @@ export class Chat{
     if(more)run.skipReview=true // 复核留到最后一轮
     unlock()
     this.active.delete(run.threadId)
+    this.desk?.ended(o,status)
     if(o.compare)this.compares.ended(o.compare)
     else if(!o.scheduleId)this.reviews?.finished(run,r,files)
     clearTimeout(run.timer);run.timer=null
@@ -1185,6 +1208,7 @@ export class Chat{
     await Promise.allSettled(all.map(r=>r.finished))
     await checks
     await down
+    await this.desk?.close()
     await this.schedules?.idle()
     await this.reviews?.idle()
     await this.cleaning

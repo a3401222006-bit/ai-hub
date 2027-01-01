@@ -56,7 +56,7 @@ server/main.mjs（启动、打印网址，不自动开浏览器；`export async 
 - `POST /api/runs/:id/revert` `{path, part?:{oldStart,oldCount,newStart,newCount}, back?:true, force?}`：只退回这一轮里的一个文件或其中一小段，`back` 是放回去。`part` 照抄 diff 接口给的 `parts`。记在 `reverts` 表（删轮次时跟着删）；下次发话时在交接里告诉 AI 退回了哪些、又放回了哪些（各最多列 30 条）。
 - SSE 新增：`event: live`，data = `{threadId,active}`（active 同上，约每 120ms 最多一次，无 id）；`event: run`，data = `{threadId}`，表示一轮开始或结束，要重取 `/run`。
 - GPT 会话被 ChatGPT 应用占用时，普通发送排队交给应用，用那边的模型和权限。90 秒没接就尝试撤回，接走后要到应用里停止。只读、复核或版本不支持排队时返回 409 `open_elsewhere`。
-- 会产生 409 且可带 force 重试的代码：`no_snapshot`、`recently_active`（两分钟内别处有动静，GPT 放行，Claude 只在还没答完时拦，接着聊会补回分叉漏掉的对话；反方向由 Claude 设置里的 UserPromptSubmit 钩子 `server/recall.mjs` 在桌面版发话前补，不装也不影响总管）、`desktop_session`（Antigravity 桌面版的会话，要先关桌面版）、`changed_since`。
+- 会产生 409 且可带 force 重试的代码：`no_snapshot`、`recently_active`（两分钟内别处有动静，GPT 放行，Claude 只在还没答完时拦，接着聊会补回分叉漏掉的对话；反方向由 Claude 设置里的 UserPromptSubmit 钩子 `server/recall.mjs` 在桌面版发话前补，不装也不影响总管）、`desktop_session`（Antigravity 桌面版的会话：桌面版正开着，并且这个会话在我们上一轮之后被别处写过、或从没在总管里聊过，才要先关桌面版；没开不报，查不出开没开按开着算）、`changed_since`。
 
 ## 软件模式
 `AI 总管.exe`（launcher/launcher.cs，用 Windows 自带的 csc 编译）：没启动就在后台拉起 node，不出现黑窗口；用 Edge 的应用窗口打开。
@@ -791,3 +791,16 @@ nextAt 四种规则（跨月、跨年、周几、夏令时两头；用注入的�
 - GPT：只读沙箱 + `turn/start` 的 `collaborationMode:{mode:'plan'}`；记录里的 `Plan` 同样存成一条消息。这个模式会留在会话里，离开后的下一轮要明说 `default`。它用 `requestUserInput` 弹选项时，叫它改成写在回复里。
 - Gemini 和其他 AI：按只读跑，话前面加一段【计划模式】说明，界面上收起来。
 - 计划出来、后面没再动工具时，打字框上方出现「照这个做」（换成改前先问）和「照这个做，不用再问」（换成全放行）；打字框里有字就当补充一起发。侧边会话、只能聊的设备不出现。
+
+## 新会话放进各家桌面端（server/desktop.mjs）
+
+设置项 `desktopSync`（默认开）。只管在总管里新建的普通会话（含手机只读新建的、另开的）；侧边会话、群聊、同题对比、定时任务、复核和请帮忙都不放。
+
+- GPT：总管走 codex app-server，和 ChatGPT 桌面版共用登记，不用做事。
+- Gemini：设置开着、且 `~/.gemini/antigravity` 已经存在时，新会话建在桌面版的数据文件夹（`--app-data-dir antigravity`），否则照旧建在 `antigravity-cli`。导入前没有 path，看 `brain/<编号>` 在哪个文件夹。桌面版开着时新建的，要重开它才看得到。
+- Claude：第一轮正常结束时记一条待办（`meta` 表 `deskapp:<会话>`；第一轮停了或出错的，算之后第一个正常结束的那轮；那时设置关着就不记，以后打开也不补）。只在 Windows 和 Mac、查到桌面版正开着时跑 `claude --desktop --resume <编号>`（没开时这条命令会把它启动起来，所以不跑）。Windows 用 PowerShell `Start-Process -WindowStyle Hidden` 给它一个终端，参数全经环境变量传；Mac 用 `/usr/bin/script`。
+  - 下一轮结束时或每 60 秒（只在有待办时）再试；30 秒超时杀掉进程树；同一会话最多失败 5 次；桌面版没开不算失败。一次只跑一个，后台重启后待办还在。
+  - 每个会话只登记一次，用户在桌面版删掉后不再塞回去；桌面版登记表里已经有的不再跑；会话的文件夹不在了就放弃。
+  - 失败只记一行日志（不含对话内容），不影响聊天。
+- 怎么认桌面版开着：一次查完两家，缓存几秒。Windows 上 Claude 桌面版和命令行版都叫 `claude.exe`，只认路径在 `WindowsApps` 里的。
+- 测试时（家目录不是真的，或设了 `AI_HUB_SOURCE_HOME`）不查进程、不跑命令。

@@ -2615,5 +2615,8 @@
  "这家在这个会话里还没说过话，没有可以压缩的。": "Esta IA ainda não disse nada nesta conversa, então não há nada para compactar.",
  "压缩前面的对话": "Compactar as mensagens anteriores",
  "这个会话正开在 ChatGPT 应用里，要压缩请到那边操作，或先在那边关掉它。": "Esta conversa está aberta no aplicativo ChatGPT. Compacte por lá ou feche-a lá primeiro.",
- "Codex 没有开始压缩": "O Codex não começou a compactar"
+ "Codex 没有开始压缩": "O Codex não começou a compactar",
+ "新会话也放进各家桌面端": "Colocar conversas novas também nos apps de desktop",
+ "在这里新建的会话，Claude、ChatGPT、Gemini 自己的桌面应用里也能看到。Gemini 桌面端开着时，要重开它才会出现。": "As conversas criadas aqui também aparecem nos apps de desktop do Claude, do ChatGPT e do Gemini. Se o app do Gemini estiver aberto, reabra-o para vê-las.",
+ "会话没能放进 Claude 桌面版": "Não foi possível colocar a conversa no app de desktop do Claude"
 }

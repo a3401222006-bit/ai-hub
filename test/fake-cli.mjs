@@ -58,6 +58,11 @@ if (import.meta.main) {
   if (provider) {
     log({ event: 'start', pid: process.pid, cwd: process.cwd(), args: restArgs })
   }
+  if (provider === 'claude' && restArgs.includes('--desktop')) {
+    // 假的「放进桌面版」：记下是不是真终端、在哪个文件夹跑的；文件夹里有 desktop-fail 就算失败
+    log({ event: 'desktop', args: restArgs, cwd: process.cwd(), tty: !!process.stdout.isTTY })
+    process.exit(fs.existsSync('desktop-fail') ? 3 : 0)
+  }
   if (provider === 'claude') {
     runClaude()
   } else if (provider === 'codex') {
@@ -408,6 +413,12 @@ function runAgy() {
     if (msg.id === 'permission-check' && msg.result) { log({ event: 'permission', result: msg.result }); return }
     if (method === 'session/new') {
       sessionId = randomUUID()
+      if (process.env.HUB_FAKE_BRAIN) { // 像真的 agy 一样，记录落在它用的那个数据文件夹里
+        const app = restArgs.includes('--app-data-dir') ? restArgs[restArgs.indexOf('--app-data-dir') + 1] : 'antigravity-cli'
+        const dir = path.join(process.env.HUB_FAKE_BRAIN, '.gemini', app, 'brain', sessionId, '.system_generated', 'logs')
+        fs.mkdirSync(dir, { recursive: true })
+        fs.writeFileSync(path.join(dir, 'transcript_full.jsonl'), '')
+      }
       send({ jsonrpc: '2.0', method: 'session/update', params: { sessionId, update: { sessionUpdate: 'available_commands_update', availableCommands: [{ name: 'goal', description: 'Run until done' }, { name: 'schedule', description: '' }] } } })
       return reply(id, { sessionId })
     }
