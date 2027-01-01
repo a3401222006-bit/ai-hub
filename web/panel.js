@@ -1974,7 +1974,7 @@ export function sidePanel({ attachShot, $, el, api, NAME, markdown, undoRun, rea
   let touched = 0
   for (const type of ['pointerdown','keydown','wheel']) root.addEventListener(type,() => { touched = Date.now() },{capture:true,passive:true})
   const readers = new Map()
-  on('page-text',m => { readers.get(m.token)?.(m); readers.delete(m.token) })
+  on('page-assist',m => { readers.get(m.token)?.(m); readers.delete(m.token) })
   const sleep = ms => new Promise(ok => setTimeout(ok,ms))
   async function assist(m) {
     const s = current
@@ -2005,16 +2005,25 @@ export function sidePanel({ attachShot, $, el, api, NAME, markdown, undoRun, rea
     if (!opened || s.tab !== m.tab || m.origin && new URL(page?.page?.url || page?.p.url).origin !== m.origin) return {error:'changed'}
     if (document.hidden) return {error:'hidden'}
     if (page?.page) for (let i = 0; i < 40 && (visiblePage !== page.page || page.page.loading !== false); i++) await sleep(200)
-    if (m.action === 'text') {
+    if (m.action === 'text' || m.action === 'act') {
       if (!page?.page) return {error:'app'}
+      if (m.op === 'back' || m.op === 'reload') {
+        desktopAsk('page-go',{id:page.page.id,action:m.op})
+        await sleep(1200)
+        return {title:view.tab.title,url:page.page.url}
+      }
       const token = crypto.randomUUID()
       const got = await new Promise(ok => {
         readers.set(token,ok)
         setTimeout(() => { readers.delete(token); ok(null) },6000)
-        desktopAsk('page-text',{id:page.page.id,token})
+        desktopAsk('page-assist',{id:page.page.id,token,origin:m.origin,op:m.op || 'read',index:m.index,label:m.label,text:m.text,enter:m.enter})
       })
-      if (!got || typeof got.text !== 'string') return {error:'text'}
-      return new URL(got.url).origin === m.origin ? {text:got.text} : {error:'changed'}
+      if (!got) return {error:'text'}
+      if (got.error) return {error:got.error,options:got.page?.options}
+      if (m.action === 'text') return got.page ? {...got.page} : {error:'text'}
+      await sleep(600) // 点完可能开始跳转，等它落定再说现在是哪页
+      for (let i = 0; i < 40 && page.page.loading; i++) await sleep(200)
+      return {title:view.tab.title,url:page.page.url}
     }
     if (m.action === 'shot') {
       if (!screenshot) return {error:'app'}

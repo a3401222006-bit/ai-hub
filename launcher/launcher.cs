@@ -358,7 +358,7 @@ class Shell : Form {
     if (p == null) return;
     if (cmd == "page-hide") { p.View.Hide(); return; }
     if (cmd == "page-close") { ClosePage(p); return; }
-    if (cmd == "page-text") { ReadPage(p, Str(m,"token")); return; }
+    if (cmd == "page-assist") { AssistPage(p, m); return; }
     var c = p.View.CoreWebView2;
     if (m.ContainsKey("url")) {
       if (!PageUrl(dest, hubPort)) return;
@@ -373,26 +373,62 @@ class Shell : Form {
     }
   }
   // 用户刚刚真点过网页吗？带 download 的链接不算跳转，只能问浏览器；在隔离环境里问，网页改不了答案
-  static async Task<bool> Clicked(CoreWebView2 c) {
+  async Task<bool> Clicked(CoreWebView2 c) {
     try { return Regex.IsMatch(await Isolated(c, "navigator.userActivation.isActive"), "\"value\":\\s*true"); } catch { return false; }
   }
-  static async Task<string> Isolated(CoreWebView2 c, string code) {
+  async Task<string> Isolated(CoreWebView2 c, string code) {
     var frame = Regex.Match(await c.CallDevToolsProtocolMethodAsync("Page.getFrameTree", "{}"), "\"id\":\\s*\"(\\w+)\"").Groups[1].Value;
     var world = Regex.Match(await c.CallDevToolsProtocolMethodAsync("Page.createIsolatedWorld", "{\"frameId\":\"" + frame + "\"}"), "\\d+").Value;
-    return await c.CallDevToolsProtocolMethodAsync("Runtime.evaluate", "{\"returnByValue\":true,\"expression\":\"" + code + "\",\"contextId\":" + world + "}");
+    return await c.CallDevToolsProtocolMethodAsync("Runtime.evaluate", "{\"returnByValue\":true,\"expression\":" + json.Serialize(code) + ",\"contextId\":" + world + "}");
   }
-  // 读网页上看得见的文字给 AI 用。只跑这一句固定的，界面不能让外壳执行别的
-  async void ReadPage(Page p, string token) {
-    string text = null, url = p.Url;
+  // AI 看网页、点网页。只跑 page.js 这一段固定的，界面只能给参数，不能让外壳执行别的
+  static string pageScript;
+  async Task<Dictionary<string, object>> Script(CoreWebView2 c, object find) {
+    if (pageScript == null) using (var r = new StreamReader(System.Reflection.Assembly.GetExecutingAssembly().GetManifestResourceStream("page.js"))) pageScript = r.ReadToEnd().Trim();
+    var code = pageScript + "(" + (find == null ? "null" : json.Serialize(find)) + ")";
+    var got = json.Deserialize<Dictionary<string, object>>(await Isolated(c, code));
+    return json.Deserialize<Dictionary<string, object>>(Str((Dictionary<string, object>)got["result"], "value"));
+  }
+  static bool SameSite(string a, string b) { Uri x, y; return Uri.TryCreate(a, UriKind.Absolute, out x) && Uri.TryCreate(b, UriKind.Absolute, out y) && x.GetLeftPart(UriPartial.Authority) == y.GetLeftPart(UriPartial.Authority); }
+  async void AssistPage(Page p, Dictionary<string, object> m) {
+    string token = Str(m,"token"), url = p.Url, error = null, text = Str(m,"text");
+    Dictionary<string, object> page = null;
     try {
       var c = p.View.CoreWebView2;
-      if (c != null) {
-        url = c.Source;
-        var r = json.Deserialize<Dictionary<string, object>>(await Isolated(c, "(document.body?document.body.innerText:'').slice(0,20000)"));
-        text = Str((Dictionary<string, object>)r["result"], "value");
+      url = c.Source;
+      if (!SameSite(url, Str(m,"origin"))) error = "changed";
+      else if (Str(m,"op") == "read") page = await Script(c, null);
+      else if (Str(m,"op") == "scroll") {
+        await Mouse(c, "mouseWheel", p.View.Width / 2, p.View.Height / 2, ",\"deltaX\":0,\"deltaY\":" + (text == "up" ? "-" : "") + Math.Max(200, p.View.Height * 3 / 4));
+      } else {
+        var at = await Script(c, new object[] { m["index"], Str(m,"label"), text });
+        if (at.ContainsKey("options")) page = at;
+        foreach (var k in new[] { "changed", "secret", "covered", "options" }) if (at.ContainsKey(k)) error = k;
+        if (error == null && !at.ContainsKey("done")) {
+          double x = Convert.ToDouble(at["x"]), y = Convert.ToDouble(at["y"]);
+          if (Str(m,"op") == "type" && Str(at,"kind") != "输入框") error = "input";
+          else {
+            await Mouse(c, "mouseMoved", x, y, "");
+            await Mouse(c, "mousePressed", x, y, ",\"button\":\"left\",\"clickCount\":1");
+            await Mouse(c, "mouseReleased", x, y, ",\"button\":\"left\",\"clickCount\":1");
+            if (Str(m,"op") == "type") {
+              await Key(c, "a", 65, 2); // 先全选，新写的替掉旧的
+              await c.CallDevToolsProtocolMethodAsync("Input.insertText", "{\"text\":" + json.Serialize(text) + "}");
+              if (m.ContainsKey("enter") && true.Equals(m["enter"])) await Key(c, "Enter", 13, 0);
+            }
+          }
+        }
       }
-    } catch { }
-    Say(new { @event = "page-text", token, url, text });
+    } catch { error = "failed"; }
+    Say(new { @event = "page-assist", token, url, error, page });
+  }
+  static Task Mouse(CoreWebView2 c, string type, double x, double y, string more) {
+    return c.CallDevToolsProtocolMethodAsync("Input.dispatchMouseEvent", "{\"type\":\"" + type + "\",\"x\":" + x.ToString(System.Globalization.CultureInfo.InvariantCulture) + ",\"y\":" + y.ToString(System.Globalization.CultureInfo.InvariantCulture) + more + "}");
+  }
+  static async Task Key(CoreWebView2 c, string key, int code, int mods) {
+    var at = "\"key\":\"" + key + "\",\"code\":\"" + (code == 13 ? "Enter" : "KeyA") + "\",\"windowsVirtualKeyCode\":" + code + ",\"modifiers\":" + mods;
+    await c.CallDevToolsProtocolMethodAsync("Input.dispatchKeyEvent", "{\"type\":\"" + (code == 13 ? "keyDown\",\"text\":\"\\r" : "rawKeyDown\",\"commands\":[\"selectAll\"],\"unmodifiedText\":\"") + "\"," + at + "}");
+    await c.CallDevToolsProtocolMethodAsync("Input.dispatchKeyEvent", "{\"type\":\"keyUp\"," + at + "}");
   }
   async void StartPage(Page p) {
     var w = p.View;
@@ -547,7 +583,7 @@ class Shell : Form {
         Tell();
         if (parent != null) Say(new { @event = "pair", channel });
         break;
-      case "page": case "page-hide": case "page-close": case "page-go": case "page-text": PageCommand(m); break;
+      case "page": case "page-hide": case "page-close": case "page-go": case "page-assist": PageCommand(m); break;
       case "shot": CaptureShot(m); break;
       case "theme": Theme(Str(m, "bg")); break;
       case "folder": var at = Str(m, "path"); BeginInvoke((Action)delegate { Pick(at); }); break;

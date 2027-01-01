@@ -49,7 +49,8 @@ test('AI 用右侧栏：钥匙、越界、先问、多窗口、截图',async()=>
       if(ask.threadId!==threadId)return {away:true}
       if(ask.action==='list')return {open:true,tabs:[{id:'1',kind:'product',title:'例子',url:page,current:true}]}
       if(ask.action==='shot')return {image:'data:image/jpeg;base64,AAAA'}
-      if(ask.action==='text')return {text:'你好'}
+      if(ask.action==='text')return {text:'你好',items:[{kind:'按钮',name:'下一步'},{kind:'按钮',name:'提交订单'},{kind:'密码框',name:'密码'},{kind:'输入框',name:'留言'},{kind:'下拉框',name:'口味'},{kind:'按钮',name:'Absenden',submit:true}]}
+      if(ask.action==='act')return ask.text==='没有'?{error:'options',options:['甜','咸']}:{title:'新页',url:page}
       return {behind:false}
     }))
     await waitUntil(async()=>/例子/.test((await call('panel_look',{})).text),{label:'two windows'})
@@ -73,6 +74,29 @@ test('AI 用右侧栏：钥匙、越界、先问、多窗口、截图',async()=>
     assert.match((await asked).text,/资料[\s\S]*你好/)
     const shot=await call('panel_look',{what:'shot'}) // 同一个网站刚同意过，不再问
     assert.deepEqual(shot.content[1],{type:'image',data:'AAAA',mimeType:'image/jpeg'})
+    // 点和填：编号要先看过；别的网站先问；收不回来的每次都问；密码框不填
+    const act=args=>call('panel_act',args),pending=async()=>(await app.req({path:'/api/approvals'})).json().items.length
+    assert.match((await act({do:'click',on:9})).text,/先用/)
+    assert.match((await act({do:'type',on:2,text:'x'})).text,/自己填/)
+    asked=act({do:'click',on:0})
+    assert.match((await answer('allow-session')).detail,/「下一步」/)
+    assert.match((await asked).text,/做了/)
+    assert.deepEqual([seen.at(-1).op,seen.at(-1).index,seen.at(-1).label],['click',0,'下一步'])
+    assert.equal((await act({do:'click',on:0})).error,false)
+    assert.equal(await pending(),0)
+    for(const on of [1,1,5]){
+      asked=act({do:'click',on})
+      await answer('allow-session')
+      assert.equal((await asked).error,false)
+    }
+    asked=act({do:'type',on:3,text:'你好',enter:true})
+    assert.match((await answer('deny')).detail,/你好 ⏎/)
+    assert.match((await asked).text,/没有同意/)
+    asked=act({do:'type',on:4,text:'没有'})
+    await answer('allow-session')
+    assert.match((await asked).text,/甜、咸/)
+    page='https://other.example/'
+    assert.match((await act({do:'click',on:0})).text,/先用/)
     fs.writeFileSync(gate,'')
     await waitUntil(async()=>!(await app.req({path:'/api/threads/'+threadId+'/run'})).json().active,{label:'done'})
     assert.match((await call('panel_look',{})).text,/结束/)

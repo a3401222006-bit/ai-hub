@@ -37,7 +37,7 @@ foreach ($p1 in $pngs) { $w.Write($p1) }; $w.Close()
 
 $name = 'AI ' + [char]0x603B + [char]0x7BA1   # AI 总管
 $exe = Join-Path $root "$name.exe"
-& "$env:WINDIR\Microsoft.NET\Framework64\v4.0.30319\csc.exe" /nologo /codepage:65001 /target:winexe /platform:x64 /optimize+ "/win32icon:$ico" "/win32manifest:$PSScriptRoot\app.manifest" "/resource:$ico,app.ico" /r:System.Windows.Forms.dll /r:System.Drawing.dll /r:System.Web.Extensions.dll "/r:$PSScriptRoot\webview2\Microsoft.Web.WebView2.Core.dll" "/r:$PSScriptRoot\webview2\Microsoft.Web.WebView2.WinForms.dll" "/out:$exe" (Join-Path $PSScriptRoot 'launcher.cs') (Join-Path $PSScriptRoot 'update.cs') (Join-Path $PSScriptRoot 'lang.cs')
+& "$env:WINDIR\Microsoft.NET\Framework64\v4.0.30319\csc.exe" /nologo /codepage:65001 /target:winexe /platform:x64 /optimize+ "/win32icon:$ico" "/win32manifest:$PSScriptRoot\app.manifest" "/resource:$ico,app.ico" "/resource:$PSScriptRoot\page.js,page.js" /r:System.Windows.Forms.dll /r:System.Drawing.dll /r:System.Web.Extensions.dll "/r:$PSScriptRoot\webview2\Microsoft.Web.WebView2.Core.dll" "/r:$PSScriptRoot\webview2\Microsoft.Web.WebView2.WinForms.dll" "/out:$exe" (Join-Path $PSScriptRoot 'launcher.cs') (Join-Path $PSScriptRoot 'update.cs') (Join-Path $PSScriptRoot 'lang.cs')
 if ($LASTEXITCODE) { throw 'csc failed' }
 & (Join-Path $PSScriptRoot 'drops.ps1') | Out-Null
 & (Join-Path $PSScriptRoot 'pty.ps1') | Out-Null

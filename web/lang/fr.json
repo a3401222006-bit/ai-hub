@@ -2460,5 +2460,7 @@
  "备份版本太新，请先更新软件。": "Cette sauvegarde provient d'une version plus récente. Mettez d'abord l'application à jour.",
  "{0} 想在右侧打开一个网页": "{0} veut ouvrir une page web à droite",
  "{0} 想看右侧的网页": "{0} veut consulter la page web à droite",
- "用右侧栏": "Utiliser le panneau latéral"
+ "用右侧栏": "Utiliser le panneau latéral",
+ "{0} 想点右侧网页里的一处": "{0} veut cliquer sur la page web à droite",
+ "{0} 想在右侧网页里填字": "{0} veut saisir du texte sur la page web à droite"
 }
