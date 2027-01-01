@@ -635,7 +635,9 @@ export function sidePanel({ attachShot, $, el, api, NAME, markdown, undoRun, rea
     s.box.append(box)
     return tab
   }
+  let quietly = false // AI 在后台加标签时不切过去
   function show(key = current?.tab) {
+    if (quietly) return
     if (staging || remote || pending) return
     if (!current) return
     if (key !== current.tab) hidePage()
@@ -1698,6 +1700,7 @@ export function sidePanel({ attachShot, $, el, api, NAME, markdown, undoRun, rea
         back.disabled = !e.canBack
         forward.disabled = !e.canForward
         this.loading = e.loading
+        this.canBack = e.canBack
         refresh.dataset.icon = e.loading ? 'stop' : 'refresh'
         refresh.title = e.loading ? trr('停止') : trr('刷新')
         refresh.setAttribute('aria-label',refresh.title)
@@ -1994,23 +1997,34 @@ export function sidePanel({ attachShot, $, el, api, NAME, markdown, undoRun, rea
     if (m.action === 'open') {
       const before = s.tab, had = new Set(s.views.keys())
       const behind = opened && before !== null && Date.now()-touched < 15000 // 用户正翻着别的，别替他切走
+      const add = run => {
+        quietly = behind
+        try { run() } finally { quietly = false }
+        if (behind) for (const [key,v] of s.views) if (!had.has(key)) { v.box.hidden = true; v.tab.tabIndex = -1 }
+      }
       if (m.url) {
         if (!canVisit(m.url)) return {error:'address'}
-        await visit(m.url,() => { if (current === s) addProduct(s,{kind:'link',key:'url:'+m.url,url:m.url,title:new URL(m.url).host}) })
+        await visit(m.url,() => { if (current === s) add(() => addProduct(s,{kind:'link',key:'url:'+m.url,url:m.url,title:new URL(m.url).host})) })
         if (current !== s || ![...s.opened.values()].some(t => t.p.url === m.url)) return {error:'address'}
-      } else openFile(s,m.path,m.line)
-      if (behind && s.tab !== before && s.views.has(before)) { show(before); s.views.get(before).tab.focus({preventScroll:true}) }
+      } else add(() => openFile(s,m.path,m.line))
       return {behind:behind && s.tab === before && !(had.has(before) && before === (m.url ? 'url:'+m.url : 'doc:'+m.path))}
     }
     if (!opened || s.tab !== m.tab || m.origin && new URL(page?.page?.url || page?.p.url).origin !== m.origin) return {error:'changed'}
     if (document.hidden) return {error:'hidden'}
-    if (page?.page) for (let i = 0; i < 40 && (visiblePage !== page.page || page.page.loading !== false); i++) await sleep(200)
+    // 后台最多等 20 秒，这里几段加起来要更短
+    const until = async (ok,ms) => { for (const end = Date.now()+ms; !ok() && Date.now() < end;) await sleep(150) }
+    if (page?.page) await until(() => visiblePage === page.page && page.page.loading === false,6000)
     if (m.action === 'text' || m.action === 'act') {
       if (!page?.page) return {error:'app'}
+      const landed = async () => {
+        await sleep(600) // 可能开始跳转，等它落定再说现在是哪页
+        await until(() => !page.page.loading,4000)
+        return {title:view.tab.title,url:page.page.url,loading:!!page.page.loading}
+      }
       if (m.op === 'back' || m.op === 'reload') {
+        if (m.op === 'back' && !page.page.canBack) return {error:'first'}
         desktopAsk('page-go',{id:page.page.id,action:m.op})
-        await sleep(1200)
-        return {title:view.tab.title,url:page.page.url}
+        return landed()
       }
       const token = crypto.randomUUID()
       const got = await new Promise(ok => {
@@ -2021,9 +2035,7 @@ export function sidePanel({ attachShot, $, el, api, NAME, markdown, undoRun, rea
       if (!got) return {error:'text'}
       if (got.error) return {error:got.error,options:got.page?.options}
       if (m.action === 'text') return got.page ? {...got.page} : {error:'text'}
-      await sleep(600) // 点完可能开始跳转，等它落定再说现在是哪页
-      for (let i = 0; i < 40 && page.page.loading; i++) await sleep(200)
-      return {title:view.tab.title,url:page.page.url}
+      return landed()
     }
     if (m.action === 'shot') {
       if (!screenshot) return {error:'app'}

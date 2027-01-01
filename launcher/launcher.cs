@@ -411,7 +411,8 @@ class Shell : Form {
             await Mouse(c, "mouseMoved", x, y, "");
             await Mouse(c, "mousePressed", x, y, ",\"button\":\"left\",\"clickCount\":1");
             await Mouse(c, "mouseReleased", x, y, ",\"button\":\"left\",\"clickCount\":1");
-            if (Str(m,"op") == "type") {
+            if (Str(m,"op") == "type" && (await Script(c, new object[] { m["index"], Str(m,"label"), "", true })).Count > 0) error = "input";
+            else if (Str(m,"op") == "type") {
               await Key(c, "a", 65, 2); // 先全选，新写的替掉旧的
               await c.CallDevToolsProtocolMethodAsync("Input.insertText", "{\"text\":" + json.Serialize(text) + "}");
               if (m.ContainsKey("enter") && true.Equals(m["enter"])) await Key(c, "Enter", 13, 0);

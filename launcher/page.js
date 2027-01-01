@@ -17,11 +17,12 @@
     items: all.map(e => ({ kind: kind(e), name: name(e), ...kind(e) === '输入框' && e.value ? { value: clean(e.value) } : {}, ...e.checked ? { on: true } : {}, ...e.type === 'submit' && e.form?.method === 'post' ? { submit: true } : {} })) });
   const e = all[find[0]], pick = find[2];
   if (!e || name(e) !== find[1]) return JSON.stringify({ changed: true });
+  if (find[3]) return JSON.stringify(e === document.activeElement || e.contains(document.activeElement) ? {} : { changed: true }); // 点完光标真在这个框里才打字
   if (kind(e) === '密码框') return JSON.stringify({ secret: true });
   if (e.tagName === 'SELECT') {
     const o = [...e.options].find(o => !o.disabled && clean(o.label) === clean(pick));
     if (!o) return JSON.stringify({ options: [...e.options].slice(0, 60).map(o => clean(o.label)) });
-    e.value = o.value;
+    e.selectedIndex = o.index;
     for (const type of ['input', 'change']) e.dispatchEvent(new Event(type, { bubbles: true }));
     return JSON.stringify({ done: true });
   }
