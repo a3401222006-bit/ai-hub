@@ -18,6 +18,13 @@
 }
 select{background:var(--hover);border-color:var(--btn-bd);border-radius:var(--radius)}
 select option{background:var(--card);color:var(--tx)}
+/* 各页的 select 都写了 background 简写，会把箭头冲掉，所以这里用 !important */
+select{appearance:none;padding-right:1.9rem!important;text-overflow:ellipsis;cursor:pointer;background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 12' fill='none' stroke='%238d8a85' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M3 4.7 6 7.7l3-3'/%3E%3C/svg%3E")!important;background-repeat:no-repeat!important;background-position:right .6rem center!important;background-size:.8rem!important}
+select:hover:not(:disabled){border-color:var(--mu)}
+input[type=checkbox]:not([role=switch]){appearance:none;flex:none;width:1.07rem;height:1.07rem;margin:0 .4rem 0 0;padding:0;vertical-align:-.2rem;border:1px solid var(--mu);border-radius:min(var(--radius),4px);background:var(--card);cursor:pointer}
+input[type=checkbox]:not([role=switch]):checked{border-color:var(--accent);background:var(--accent)}
+input[type=checkbox]:not([role=switch]):checked::before{content:"";display:block;width:30%;height:58%;margin:8% auto 0;border:solid var(--bg);border-width:0 2px 2px 0;transform:rotate(45deg)}
+@media(forced-colors:active){select,input[type=checkbox]:not([role=switch]){appearance:auto;background-image:none!important}input[type=checkbox]:not([role=switch])::before{display:none!important}}
 .p-antigravity .body{letter-spacing:.015em}
 [popover]{color:var(--tx)}
 /* 选中：淡底加一条短竖条，不再整块反白 */

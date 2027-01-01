@@ -13,14 +13,15 @@ html[data-font-size=xlarge]{font-size:19px}
 #settings nav button:hover{color:var(--tx);background:var(--hover)}
 #settings nav [aria-current]{background:var(--on);color:var(--tx);font-weight:600}
 #settings section{scroll-margin-top:58px}
-.pref-find{display:flex;padding:14px 0 2px}
+.pref-find{display:flex;padding:14px 0 12px}
 .preferences{flex:1;min-width:0;overflow-wrap:anywhere}
 #settings section{padding-block:1.2rem;border-bottom:1px solid var(--bd)}
 #settings h2{font-size:1.12rem;margin:0 0 .4rem}
 #settings .alert{position:sticky;top:0;z-index:1}
 .page-top .mem-entry{font-size:.9rem;white-space:nowrap;background:var(--card)}
-#settings input:is([type=number],[type=search]){background:var(--card);border:1px solid var(--bd);border-radius:var(--radius);padding:.3rem .6rem;width:6em}
-#settings input[type=search]{width:100%;min-width:0;padding:7px 12px}
+#settings input:is([type=number],[type=search],[type=time]){background:var(--bg);border:1px solid var(--bd);border-radius:var(--radius);padding:.3rem .6rem;width:6em}
+#settings input[type=time]{width:auto}
+#settings input[type=search]{background:var(--card);width:100%;min-width:0;padding:7px 12px}
 .preference,.setting{display:flex;align-items:center;justify-content:space-between;gap:1rem;padding-block:.8rem}
 [data-density=compact] :is(.preference,.setting){padding-block:.5rem}
 .choice{display:flex;align-items:center;justify-content:flex-end;gap:.65rem;flex-wrap:wrap;flex:none;max-width:60%}
@@ -54,6 +55,8 @@ html[data-font-size=xlarge]{font-size:19px}
   .preference:has(.styles,.role){align-items:stretch}
   .choice{max-width:100%;justify-content:flex-start}
   .role select{max-width:100%}
+  #settings nav{flex-wrap:nowrap;overflow-x:auto;scrollbar-width:none}
+  #settings nav button{flex:none}
 }
 @media(forced-colors:active){
   #settings input[role=switch]{appearance:auto}

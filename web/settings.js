@@ -196,8 +196,10 @@ export function initSettings(api, $, el, changed, show, providers, openMemory, s
     const atEnd = page.scrollTop > 0 && page.scrollTop + page.clientHeight >= page.scrollHeight - 2;
     const active = atEnd ? visible.at(-1) : visible.findLast(s => s.box.getBoundingClientRect().top <= top) || visible[0];
     for (const s of sections) {
-      if (s === active) s.link.setAttribute('aria-current', 'location');
-      else s.link.removeAttribute('aria-current');
+      if (s === active) {
+        if (!s.link.hasAttribute('aria-current')) nav.scrollLeft = s.link.offsetLeft - (nav.clientWidth - s.link.offsetWidth) / 2;
+        s.link.setAttribute('aria-current', 'location');
+      } else s.link.removeAttribute('aria-current');
     }
   }
   page.onscroll = highlight;

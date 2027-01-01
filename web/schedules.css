@@ -5,6 +5,7 @@
 .s-add{background:var(--accent);color:var(--bg);border-color:transparent;font-size:.9rem;font-weight:500}
 .s-add:hover:not(:disabled){opacity:.9;background:var(--accent)}
 .s-note{margin:0 0 16px;color:var(--mu);font-size:.9rem}
+.s-note:has(~.s-empty){max-width:640px;margin:6vh auto -5vh}
 
 .s-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;align-items:start}
 @container(max-width:720px){.s-grid{grid-template-columns:minmax(0,1fr)}}
@@ -70,6 +71,7 @@ button.s-dot:hover{transform:scale(1.12)}
 .s-field textarea{resize:vertical;width:100%}
 .s-field input[type=text]{width:100%}
 .s-row{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.s-field :is(.providers,.quick){display:flex;flex-wrap:wrap;gap:6px}
 .s-days{display:flex;gap:4px;flex-wrap:wrap}
 .s-days button{min-width:34px;padding:4px 7px;font-size:.8667rem;background:var(--card)}
 .s-days button[aria-pressed=true]{background:var(--tx);color:var(--bg);border-color:var(--tx);font-weight:600}
