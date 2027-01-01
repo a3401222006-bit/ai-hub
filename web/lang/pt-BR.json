@@ -936,7 +936,6 @@
  "没查到": "Sem resultados",
  "没查到，再试一次": "Nada encontrado, tente de novo",
  "在 {0} 里找": "Buscar em {0}",
- "成品": "Saídas",
  "改动": "Alterações",
  "文件": "Arquivos",
  "放大": "Ampliar",
@@ -2336,7 +2335,6 @@
  "这个网页想联网，或者想读文件夹里的别的文件，现在显示的可能不全。来路不明的别放开。": "Esta página quer acessar a internet ou outros arquivos da pasta, então pode aparecer incompleta. Não permita se não confiar na origem.",
  "放开": "Permitir",
  "概览": "Visão geral",
- "这里还没有内容。": "Nada aqui ainda.",
  "本机网址": "URLs locais",
  "用管理员身份打开": "Abrir como administrador",
  "没找到终端，请先安装 xterm 或其他终端。": "Nenhum terminal encontrado. Instale o xterm ou outro terminal.",
@@ -2475,5 +2473,14 @@
  "用右侧栏": "Usar o painel lateral",
  "{0} 想点右侧网页里的一处": "{0} quer clicar na página da web à direita",
  "{0} 想在右侧网页里填字": "{0} quer digitar na página da web à direita",
- "读不到快照的排除清单，无法安全撤回。": "Não foi possível ler a lista de exclusões do snapshot, então não é possível desfazer com segurança."
+ "读不到快照的排除清单，无法安全撤回。": "Não foi possível ler a lista de exclusões do snapshot, então não é possível desfazer com segurança.",
+ "做出来的东西": "Saídas",
+ "搜文件，或输入网址": "Buscar arquivos ou digitar URL",
+ "这个会话的进度": "Progresso da conversa",
+ "正在做：{0}": "Em andamento: {0}",
+ "还有 {0} 件": "Pendentes: {0}",
+ "全部任务": "Todas as tarefas",
+ "改过的文件": "Arquivos alterados",
+ "按轮次看": "Por turno",
+ "另外 {0} 个": "Mais {0}"
 }

@@ -900,7 +900,6 @@
  "没查到": "Keine Treffer",
  "没查到，再试一次": "Keine Treffer, nochmal versuchen",
  "在 {0} 里找": "In {0} suchen",
- "成品": "Ergebnisse",
  "改动": "Änderungen",
  "文件": "Dateien",
  "放大": "Vergrößern",
@@ -2286,7 +2285,6 @@
  "这个网页想联网，或者想读文件夹里的别的文件，现在显示的可能不全。来路不明的别放开。": "Diese Seite möchte auf das Internet oder andere Dateien im Ordner zugreifen und wird evtl. unvollständig angezeigt. Unbekannten Seiten nicht erlauben.",
  "放开": "Erlauben",
  "概览": "Übersicht",
- "这里还没有内容。": "Hier gibt es noch nichts.",
  "本机网址": "Lokale URLs",
  "用管理员身份打开": "Als Administrator öffnen",
  "没找到终端，请先安装 xterm 或其他终端。": "Kein Terminal gefunden. Bitte installieren Sie xterm oder ein anderes Terminal.",
@@ -2425,5 +2423,14 @@
  "用右侧栏": "Seitenleiste nutzen",
  "{0} 想点右侧网页里的一处": "{0} möchte rechts auf der Webseite etwas anklicken",
  "{0} 想在右侧网页里填字": "{0} möchte rechts auf der Webseite Text eingeben",
- "读不到快照的排除清单，无法安全撤回。": "Die Ausschlussliste des Snapshots konnte nicht gelesen werden, daher kann nicht sicher rückgängig gemacht werden."
+ "读不到快照的排除清单，无法安全撤回。": "Die Ausschlussliste des Snapshots konnte nicht gelesen werden, daher kann nicht sicher rückgängig gemacht werden.",
+ "做出来的东西": "Ergebnisse",
+ "搜文件，或输入网址": "Dateien suchen oder URL eingeben",
+ "这个会话的进度": "Chat-Fortschritt",
+ "正在做：{0}": "In Arbeit: {0}",
+ "还有 {0} 件": "Noch {0}",
+ "全部任务": "Alle Aufgaben",
+ "改过的文件": "Geänderte Dateien",
+ "按轮次看": "Pro Runde",
+ "另外 {0} 个": "{0} weitere"
 }

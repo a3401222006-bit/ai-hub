@@ -918,7 +918,6 @@
  "没查到": "No results",
  "没查到，再试一次": "No results, try again",
  "在 {0} 里找": "Search in {0}",
- "成品": "Outputs",
  "改动": "Changes",
  "文件": "Files",
  "放大": "Zoom in",
@@ -2316,7 +2315,6 @@
  "这个网页想联网，或者想读文件夹里的别的文件，现在显示的可能不全。来路不明的别放开。": "This page wants to access the internet or other files in this folder, so it may look incomplete. Don't allow untrusted pages.",
  "放开": "Allow",
  "概览": "Overview",
- "这里还没有内容。": "Nothing here yet.",
  "本机网址": "Local URLs",
  "用管理员身份打开": "Open as Administrator",
  "没找到终端，请先安装 xterm 或其他终端。": "No terminal found. Please install xterm or another terminal.",
@@ -2455,5 +2453,14 @@
  "用右侧栏": "Use side panel",
  "{0} 想点右侧网页里的一处": "{0} wants to click something on the web page in the side panel",
  "{0} 想在右侧网页里填字": "{0} wants to type on the web page in the side panel",
- "读不到快照的排除清单，无法安全撤回。": "Couldn't read the snapshot's exclusion list, so undo can't run safely."
+ "读不到快照的排除清单，无法安全撤回。": "Couldn't read the snapshot's exclusion list, so undo can't run safely.",
+ "做出来的东西": "Outputs",
+ "搜文件，或输入网址": "Search files or enter URL",
+ "这个会话的进度": "Chat progress",
+ "正在做：{0}": "Working on: {0}",
+ "还有 {0} 件": "{0} left",
+ "全部任务": "All tasks",
+ "改过的文件": "Changed files",
+ "按轮次看": "By turn",
+ "另外 {0} 个": "{0} more"
 }

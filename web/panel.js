@@ -88,8 +88,25 @@ export function productRequest(p, cwd = '') {
   return 'file?path='+encodeURIComponent(relativePath(p,cwd))
 }
 
-export function overviewGroups(groups) {
-  return Object.entries(groups).filter(([,items]) => items.length)
+// 首页的搜索框：像网址就打开，别的都当文件名找（app.js 这种虽然也像域名，当文件）
+export function homeTarget(text) {
+  const value = text.trim(), url = destination(value)
+  if (!value || url.startsWith('https://www.bing.com/search?')) return {search:value}
+  return !/^https?:|[/:]/i.test(value) && /\.(?:[cm]?[jt]sx?|json|md|py|cs|css|html?|txt|ya?ml|sh|ps1|bat|rs|go|java|cpp|[ch]|pdf|png|jpe?g|gif|svg|csv|docx?|xlsx?|pptx?|zip|exe|log|sql|toml|ini)$/i.test(value)
+    ? {search:value} : {url}
+}
+// 同一个文件改过几轮就合成一行；runs 是新的在前，点开看最近那轮。撤回的不算
+export function changedFiles(runs) {
+  const files = new Map()
+  for (const r of runs) {
+    if (r.undone) continue
+    for (const f of r.files) {
+      const old = files.get(f.path)
+      if (old) { old.add += f.add || 0; old.del += f.del || 0 }
+      else files.set(f.path,{path:f.path,run:r.runId,add:f.add || 0,del:f.del || 0})
+    }
+  }
+  return [...files.values()]
 }
 
 export function closeTab(keys,key,dirty,confirmed) {
@@ -181,7 +198,7 @@ export function sidePanel({ attachShot, $, el, api, NAME, markdown, undoRun, rea
   tabs.setAttribute('aria-label',trr('面板内容'))
   const add = button(trr('添加'),() => {
     const s = current
-    popup(add,[button(trr('浏览器'),() => openProduct(s,{kind:'link',key:'new:'+ ++blank,url:'',title:trr('新标签页')}),'globe'),
+    popup(add,[button(trr('浏览器'),() => blankPage(s),'globe'),
       button(trr('找文件'),() => s.drawer(true),'search'),button(trr('终端'),() => openTerminal(s,true),'terminal')])
     for (const b of menu.children) { b.className = ''; b.title = '' }
   },'plus')
@@ -564,8 +581,29 @@ export function sidePanel({ attachShot, $, el, api, NAME, markdown, undoRun, rea
     setupFiles(s)
     setupChanges(s)
     setupProducts(s)
-    overview.append(s.gallery,s.changesBox,s.tasksBox,s.links,s.empty,
-      row(button(trr('找文件'),() => s.drawer(true)),button(trr('终端'),() => openTerminal(s))))
+    const find = el('form','panel-find'), input = field(trr('搜文件，或输入网址')), glass = el('span','ico')
+    glass.dataset.icon = 'search'
+    find.append(glass,input)
+    find.onsubmit = e => {
+      e.preventDefault()
+      const {url,search} = homeTarget(input.value)
+      if (url) openProduct(s,{kind:'link',key:'url:'+url,url,title:url})
+      else if (search) s.drawer(true,search)
+      else return
+      input.value = ''
+    }
+    const card = (text,run,icon) => {
+      const b = button(text,run), mark = el('span','ico')
+      mark.dataset.icon = icon
+      b.prepend(mark)
+      return b
+    }
+    const cards = el('div','panel-cards')
+    cards.append(card(trr('浏览器'),() => blankPage(s),'globe'),card(trr('文件'),() => s.drawer(true),'folder'),
+      card(trr('终端'),() => openTerminal(s),'terminal'))
+    const column = el('div','panel-home')
+    column.append(find,cards,s.tasksBox,s.changesBox,s.gallery,s.links)
+    overview.append(column)
     overviewPage(s)
     return s
   }
@@ -1000,13 +1038,14 @@ export function sidePanel({ attachShot, $, el, api, NAME, markdown, undoRun, rea
     tree.setAttribute('role','tree')
     tree.setAttribute('aria-label',trr('会话文件'))
 
-    const drawer = s.drawer = shown => {
+    const drawer = s.drawer = (shown,text) => {
       if (shown) hidePage()
       s.box.classList.toggle('browse',shown)
       placePage()
       if (shown) {
         if (!tree.childElementCount || tree.dataset.failed) list(s,'',tree)
         search.focus({preventScroll:true})
+        if (text) { search.value = text; search.oninput() }
       }
     }
     const cover = el('div','panel-cover')
@@ -1366,9 +1405,12 @@ export function sidePanel({ attachShot, $, el, api, NAME, markdown, undoRun, rea
 
   function setupChanges(s) {
     const latest = button(trr('这一轮'), () => filter(true)), all = button(trr('整个会话'), () => filter(false))
-    const cards = s.cards = el('div')
+    const cards = s.cards = el('div'), rounds = row(latest,all)
+    const turn = button(trr('按轮次看'),() => { s.rounds = !s.rounds; paintChanges(s) })
     s.changesBox = el('section')
-    s.changesBox.append(row(el('b','',trr('改动')),latest,all),cards)
+    s.changed = el('small')
+    s.changesBox.append(head(trr('改过的文件'),s.changed,turn),rounds,cards)
+    s.showRounds = () => { rounds.hidden = !s.rounds; turn.setAttribute('aria-pressed',!!s.rounds) }
     function filter(one) {
       s.one = one
       latest.setAttribute('aria-pressed',one)
@@ -1378,7 +1420,22 @@ export function sidePanel({ attachShot, $, el, api, NAME, markdown, undoRun, rea
     }
     filter(true)
   }
+  function head(text,...rest) {
+    const h = el('div','panel-head')
+    h.append(el('b','',text),...rest)
+    return h
+  }
   function paintChanges(s) {
+    const merged = changedFiles(s.runs)
+    s.showRounds()
+    s.changed.textContent = merged.length || ''
+    s.changesBox.hidden = !s.runs.some(r => r.files.length)
+    if (!s.rounds) {
+      const shown = s.expanded.has('files') ? merged : merged.slice(0,4)
+      s.cards.replaceChildren(...shown.map(f => row(fileButton(f.path,f.run),
+        el('span','panel-plus','+'+f.add),el('span','panel-minus','−'+f.del))))
+      return more(s,'files',s.cards,merged.length)
+    }
     const runs = s.one ? s.runs.slice(0,1) : s.runs
     const cards = runs.filter(r => r.files.length)
     let left = s.expanded.has('changes') ? Infinity : 4
@@ -1408,7 +1465,6 @@ export function sidePanel({ attachShot, $, el, api, NAME, markdown, undoRun, rea
     }).filter(Boolean)
     s.cards.replaceChildren(...nodes)
     more(s,'changes',s.cards,runs.flatMap(r => r.files).length)
-    s.changesBox.hidden = !cards.length && !s.runs.some(r => r.files.length)
   }
   function showDiff(s,run,path) {
 
@@ -1484,7 +1540,6 @@ export function sidePanel({ attachShot, $, el, api, NAME, markdown, undoRun, rea
     s.gallery = el('section')
     s.tasksBox = el('section')
     s.links = el('section')
-    s.empty = hint(trr('这里还没有内容。'))
     s.opened = new Map()
 
     s.showImage = path => openProduct(s,s.items?.find(p => p.inside && relativePath(p,folder() || '') === path) ||
@@ -1524,7 +1579,7 @@ export function sidePanel({ attachShot, $, el, api, NAME, markdown, undoRun, rea
       }
       return row(b,back(s,p))
     }
-    s.gallery.replaceChildren(el('b','',trr('成品')))
+    s.gallery.replaceChildren(head(trr('做出来的东西')))
     const grid = el('div','panel-grid')
     grid.append(...s.items.slice(0,s.expanded.has('products') ? undefined : 4).map(productRow))
     s.gallery.append(grid)
@@ -1536,31 +1591,35 @@ export function sidePanel({ attachShot, $, el, api, NAME, markdown, undoRun, rea
   }
   function more(s,key,box,count) {
     if (count <= 4 || s.expanded.has(key)) return
-    box.append(button(trr('全部'),() => {
+    box.append(button(trr('另外 {0} 个',count-4),() => {
       s.expanded.add(key)
       overviewPage(s)
     }))
   }
   function overviewPage(s) {
-    const groups = overviewGroups({products:s.items || [],changes:s.runs.flatMap(r => r.files),
-      tasks:s.tasksList || [],urls:[...s.urls]})
-    s.empty.hidden = !!groups.length
     s.gallery.hidden = !s.items?.length
     if (s.items?.length && !s.overview.hidden) paintProducts(s)
     paintChanges(s)
-    for (const [key,items] of groups) {
-      if (key === 'products' || key === 'changes') continue
-      const tasks = key === 'tasks', box = tasks ? s.tasksBox : s.links
-      box.replaceChildren(el('b','',tasks ? trr('任务') : trr('本机网址')))
-      for (const item of items.slice(0,s.expanded.has(key) ? undefined : 4)) {
-        if (tasks) box.append(el('div','panel-task '+item.status,
-          ({done:trr('✓ 已做完'),doing:trr('● 正在做'),todo:trr('○ 待办')})[item.status]+'　'+item.text))
-        else box.append(button(item,() => openProduct(s,{kind:'link',key:'url:'+item,url:item,title:item})))
-      }
-      more(s,key,box,items.length)
-    }
-    s.tasksBox.hidden = !s.tasksList?.length
-    s.links.hidden = !s.urls.size
+    paintTasks(s)
+    const urls = [...s.urls]
+    s.links.hidden = !urls.length
+    s.links.replaceChildren(head(trr('本机网址')),...urls.slice(0,s.expanded.has('urls') ? undefined : 4)
+      .map(url => button(url,() => openProduct(s,{kind:'link',key:'url:'+url,url,title:url}))))
+    more(s,'urls',s.links,urls.length)
+  }
+  function paintTasks(s) {
+    const tasks = s.tasksList || [], done = tasks.filter(t => t.status === 'done').length
+    const left = tasks.filter(t => t.status === 'todo').length, doing = tasks.find(t => t.status === 'doing')
+    s.tasksBox.hidden = !tasks.length
+    const bar = el('div','panel-progress'), list = el('details')
+    bar.append(...tasks.map(t => el('i',t.status)))
+    list.open = s.expanded.has('tasks')
+    list.ontoggle = () => s.expanded[list.open ? 'add' : 'delete']('tasks')
+    list.append(el('summary','',left ? trr('还有 {0} 件',left) : trr('全部任务')),
+      ...tasks.map(t => el('div','panel-task '+t.status,
+        ({done:trr('✓ 已做完'),doing:trr('● 正在做'),todo:trr('○ 待办')})[t.status]+'　'+t.text)))
+    s.tasksBox.replaceChildren(head(trr('这个会话的进度'),el('small','',done+' / '+tasks.length)),bar,
+      ...doing ? [el('p','',trr('正在做：{0}',doing.text))] : [],list)
   }
   function popup(anchor,nodes) {
     menu.back = anchor
@@ -1617,6 +1676,7 @@ export function sidePanel({ attachShot, $, el, api, NAME, markdown, undoRun, rea
     if (r?.ok === false) window.open(url,'_blank','noopener,noreferrer')
     else show()
   }
+  const blankPage = s => openProduct(s,{kind:'link',key:'new:'+ ++blank,url:'',title:trr('新标签页')})
   function openProduct(s,p) {
     if (route('product',{p})) return
     if (!p.path && p.url) return visit(p.url,() => { if (current === s) addProduct(s,p) })

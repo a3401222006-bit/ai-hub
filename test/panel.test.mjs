@@ -224,11 +224,21 @@ test('面板脚本和样式可从临时服务读取', async t => {
   }
 })
 
-import { destination, overviewGroups, recentTabs, closeTab } from '../web/panel.js'
+import { destination, homeTarget, changedFiles, recentTabs, closeTab } from '../web/panel.js'
 
-test('概览只显示非空分组，保留分组顺序', () => {
-  assert.deepEqual(overviewGroups({products:[],changes:[],tasks:[],urls:[]}),[])
-  assert.deepEqual(overviewGroups({products:[1],changes:[],tasks:[2],urls:[]}),[['products',[1]],['tasks',[2]]])
+test('首页搜索框：网址打开，文件名去找', () => {
+  for (const v of ['example.com','https://a.b/c','localhost:3000','127.0.0.1:80/x','github.com/a/app.js'])
+    assert.ok(homeTarget(v).url,v)
+  for (const v of ['app.js','README.md','登录','server main'])
+    assert.deepEqual(homeTarget(' '+v+' '),{search:v})
+  assert.deepEqual(homeTarget(' '),{search:''})
+})
+test('改过的文件：几轮合成一行，点开是最近那轮，撤回的不算', () => {
+  assert.deepEqual(changedFiles([
+    {runId:'3',undone:true,files:[{path:'b',add:9,del:9}]},
+    {runId:'2',files:[{path:'a',add:1,del:2}]},
+    {runId:'1',files:[{path:'a',add:3},{path:'c',add:1,del:0}]},
+  ]),[{path:'a',run:'2',add:4,del:2},{path:'c',run:'1',add:1,del:0}])
 })
 
 test('切换后关闭回到最近标签，取消放弃编辑保留原顺序', () => {

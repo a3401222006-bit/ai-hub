@@ -930,7 +930,6 @@
  "没查到": "Sin resultados",
  "没查到，再试一次": "Sin resultados, inténtalo de nuevo",
  "在 {0} 里找": "Buscar en {0}",
- "成品": "Salidas",
  "改动": "Cambios",
  "文件": "Archivos",
  "放大": "Ampliar",
@@ -2330,7 +2329,6 @@
  "这个网页想联网，或者想读文件夹里的别的文件，现在显示的可能不全。来路不明的别放开。": "Esta página quiere conectarse a internet o leer otros archivos de la carpeta, por lo que podría verse incompleta. No la permitas si no confías en su origen.",
  "放开": "Permitir",
  "概览": "Resumen",
- "这里还没有内容。": "Aún no hay nada aquí.",
  "本机网址": "URL locales",
  "用管理员身份打开": "Abrir como administrador",
  "没找到终端，请先安装 xterm 或其他终端。": "No se encontró ninguna terminal. Instala xterm u otra terminal.",
@@ -2469,5 +2467,14 @@
  "用右侧栏": "Usar el panel lateral",
  "{0} 想点右侧网页里的一处": "{0} quiere hacer clic en la página web de la derecha",
  "{0} 想在右侧网页里填字": "{0} quiere escribir en la página web de la derecha",
- "读不到快照的排除清单，无法安全撤回。": "No se pudo leer la lista de exclusiones de la instantánea, por lo que no se puede deshacer de forma segura."
+ "读不到快照的排除清单，无法安全撤回。": "No se pudo leer la lista de exclusiones de la instantánea, por lo que no se puede deshacer de forma segura.",
+ "做出来的东西": "Salidas",
+ "搜文件，或输入网址": "Buscar archivos o escribir URL",
+ "这个会话的进度": "Progreso del chat",
+ "正在做：{0}": "En curso: {0}",
+ "还有 {0} 件": "Pendientes: {0}",
+ "全部任务": "Todas las tareas",
+ "改过的文件": "Archivos modificados",
+ "按轮次看": "Por turno",
+ "另外 {0} 个": "{0} más"
 }
