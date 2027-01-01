@@ -2590,5 +2590,10 @@
  "所有电脑的会话": "Chats on all computers",
  "只看这台电脑的会话": "Only chats on this computer",
  "只看「{0}」的会话": "Only chats on \"{0}\"",
- "整页打开「{0}」的总管": "Open AI Hub on \"{0}\" full page"
+ "整页打开「{0}」的总管": "Open AI Hub on \"{0}\" full page",
+ "压缩对话": "Compact chat",
+ "这家在这个会话里还没说过话，没有可以压缩的。": "This AI hasn’t said anything in this chat yet, so there’s nothing to compact.",
+ "压缩前面的对话": "Compacting earlier messages",
+ "这个会话正开在 ChatGPT 应用里，要压缩请到那边操作，或先在那边关掉它。": "This chat is open in the ChatGPT app. Compact it there, or close it there first.",
+ "Codex 没有开始压缩": "Codex didn’t start compacting"
 }

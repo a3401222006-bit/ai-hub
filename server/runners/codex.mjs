@@ -170,7 +170,8 @@ export async function run(o){
 }
 async function begin(e,t,o){
   const {cwd,readOnly,nativeId,want,text,images,model,effort,onNative,live}=o
-  let turn,finish,early=[]
+  if(o.slash&&!want)throw new HubError(400,'bad_request','这家在这个会话里还没说过话，没有可以压缩的。')
+  let turn,finish,early=[],begun
   const finished=new Promise(r=>finish=r)
   const halt=()=>e.c.call('turn/interrupt',{threadId:t.thread,turnId:turn}).catch(()=>{})
   t.exit=()=>finish(t.stopped?{status:'interrupted'}:{status:'error',error:e.p.errorText()||'Codex 意外退出'})
@@ -195,7 +196,11 @@ async function begin(e,t,o){
 
     if(/^(turn|item)\//.test(method))t.heard=true
     if(m.threadId&&t.thread&&m.threadId!==t.thread)return // 子 agent 的事件
-    if(early&&/^(turn|item)\//.test(method))return early.push([method,m]) // 等回包确认轮号，旧轮的开始也可能迟到
+    if(early&&/^(turn|item)\//.test(method)){ // 等回包确认轮号，旧轮的开始也可能迟到
+      early.push([method,m])
+      if(method==='turn/started')begun?.(m.turn.id)
+      return
+    }
     if(method==='turn/completed'||method==='turn/started'?turn&&m.turn.id!==turn:m.turnId&&turn&&m.turnId!==turn)return // 上一轮的尾巴
     if(method==='turn/started'&&t.stopped)halt()
     if(method==='item/agentMessage/delta')live.text(m.delta,m.itemId)
@@ -208,6 +213,7 @@ async function begin(e,t,o){
       else if(i.type==='mcpToolCall')live.tool(i.server==='ai-hub'?'mcp__ai-hub__'+i.tool:i.tool??'工具','')
       else if(i.type==='webSearch')live.tool('搜网页',i.query??'')
       else if(i.type==='imageGeneration')live.tool('生成图片','')
+      else if(i.type==='contextCompaction')live.tool('压缩前面的对话','')
     }
     if(method==='turn/completed')finish(m.turn.status==='completed'?{status:'done'}:m.turn.status==='interrupted'?{status:'interrupted'}:{status:'error',error:m.turn.error?.message??'GPT 这一轮失败了'})
   }
@@ -216,6 +222,7 @@ async function begin(e,t,o){
       ...o.panel&&{config:{mcp_servers:{[o.panel.name]:{url:o.panel.url,http_headers:{Authorization:o.panel.auth},tool_timeout_sec:600,default_tools_approval_mode:'approve'}}}}}
     const r=nativeId?await e.c.call('thread/resume',{threadId:want,...opts}).catch(err=>{
       if(!/active writer/i.test(err.message))throw err
+      if(o.slash)throw elsewhere('这个会话正开在 ChatGPT 应用里，要压缩请到那边操作，或先在那边关掉它。')
       if(o.approve)throw elsewhere('这个会话正开在 ChatGPT 应用里，改之前没法先问你。先在那边关掉它，或把权限换成「全放行」。')
       if(readOnly||o.reviewId)throw elsewhere('ChatGPT 应用没法保证只读，请先在那边关掉这个会话再继续。')
       return null
@@ -231,14 +238,23 @@ async function begin(e,t,o){
       onNative(path.basename(r.thread.path,'.jsonl'))
     }
   }
-  // 计划模式会记在会话里，离开时要明说；平常不带，免得盖掉用户自己的设置
-  const mode=o.permission==='plan'?'plan':e.mode==='plan'?'default':null,use=model||e.model
-  if(mode==='plan'&&!use)throw new Error('codex did not report a model for plan mode')
-  const s=await e.c.call('turn/start',{threadId:t.thread,input:input(text,images),...model&&{model},...effort&&{effort},
-    ...mode&&use&&{collaborationMode:{mode,settings:{model:use,reasoning_effort:effort||null,developer_instructions:null}}}})
-  if(mode)e.mode=mode
-  if(model)e.model=model
-  turn=s.turn.id
+  if(o.slash){ // 压缩的回包里没有轮号，从「开始了」的通知里认
+    early=[]
+    const started=new Promise(ok=>{begun=ok})
+    await e.c.call('thread/compact/start',{threadId:t.thread})
+    let timer
+    turn=await Promise.race([started,finished.then(()=>null),new Promise(ok=>{timer=setTimeout(ok,30000,null)})])
+    clearTimeout(timer)
+    if(!turn)throw new Error('Codex 没有开始压缩')
+  }else{
+    // 计划模式会记在会话里，离开时要明说；平常不带，免得盖掉用户自己的设置
+    const mode=o.permission==='plan'?'plan':e.mode==='plan'?'default':null,use=model||e.model
+    if(mode==='plan'&&!use)throw new Error('codex did not report a model for plan mode')
+    const s=await e.c.call('turn/start',{threadId:t.thread,input:input(text,images),...model&&{model},...effort&&{effort},
+      ...mode&&use&&{collaborationMode:{mode,settings:{model:use,reasoning_effort:effort||null,developer_instructions:null}}}})
+    if(mode)e.mode=mode
+    turn=s.turn.id
+  }
   const l=early;early=null
   for(const [method,m] of l)t.notify(method,m)
   e.model=model;e.effort=effort

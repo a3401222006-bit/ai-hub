@@ -3001,8 +3001,9 @@ async function send(e, card) {
   const cwd = isNew ? $('cwd').value.trim() : '';
   if (isNew && !cwd) { setErr(tr('先选一个文件夹。')); $('folder-pop').showPopover({ source: $('folder-btn') }); $('cwd').focus(); return }
   if (!isNew && (!targetId || !S.thread)) return;
-  const decisionIds = providers ? [] : decisions.getCarried(key);
-  const pendingAsk = !isNew ? decisions.checkPendingAsk(S.items) : null;
+  const plain = /^\/(compact|context|usage|cost|recap)\s*$/.test(text); // 这几个命令不是在跟它说话：决定留着下一句带，也不算回答了它的问题
+  const decisionIds = providers || plain ? [] : decisions.getCarried(key);
+  const pendingAsk = !isNew && !plain ? decisions.checkPendingAsk(S.items) : null;
   const mode = !isNew && !$('mode').hidden && $('mode').value ? $('mode').value : undefined;
   const goal = !card && !providers && !grp && wantGoal();
   goalKeys.delete(key);
@@ -3811,7 +3812,14 @@ async function patch(body, id = S.cur) {
   } catch { notify(tr('没保存成功，再试一次。')) }
 }
 
-const syncContext = bindContext({ api, el, tr, tool: steps.toolUse });
+const syncContext = bindContext({ api, el, tr, tool: steps.toolUse, squeeze: {
+  ready() {
+    const t = S.thread, who = target(selected()).provider;
+    if (!t || S.newChat || !S.run?.canSend || groupInfo() || t.tree?.gone || t.provider !== who || !['claude', 'codex'].includes(who)) return;
+    return !S.run.active && !reviewBusy(S.run.review) && !S.inflight.has(draftKey());
+  },
+  run: () => send(new Event('submit'), { key: draftKey(), line: { value: '/compact' }, draft: {} })
+} });
 
 
 $('tags').onclick = () => {

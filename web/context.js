@@ -1,4 +1,4 @@
-export function bindContext({api, el, tr, tool}) {
+export function bindContext({api, el, tr, tool, squeeze}) {
   const button = document.getElementById('context');
   const card = el('div', 'ctx-card');
   card.setAttribute('popover', 'auto');
@@ -91,6 +91,15 @@ export function bindContext({api, el, tr, tool}) {
       const next = el('button', '', tr('另开会话'));
       next.onclick = () => { card.hidePopover(); another.click() };
       tip.append(next);
+    }
+    const ready = squeeze?.ready(); // 这家不能压缩就不放按钮；正在答的时候放着但点不了
+    if (ready !== undefined) {
+      const b = el('button', '', tr('压缩对话'));
+      b.type = 'button';
+      b.title = tr('把前面的对话压成摘要，腾出地方');
+      b.disabled = !ready;
+      b.onclick = () => { card.hidePopover(); squeeze.run() };
+      tip.append(b);
     }
     if (data.compactedAt) card.append(el('small', '', tr('上次压缩：{0}', new Date(data.compactedAt).toLocaleString(language))));
     if (!data.exact) card.append(el('small', '', tr('按会话记录估算')));

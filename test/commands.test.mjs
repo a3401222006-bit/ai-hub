@@ -27,7 +27,7 @@ test('三家的命令清单；发命令时它在最前面，不认得的照普�
     const get=(q,h={'x-ai-hub':'1'})=>fetch(app.url+'/api/commands?'+q,{headers:h})
     const names=async p=>(await (await get('provider='+p+'&cwd='+encodeURIComponent(cwd))).json()).commands.map(c=>c.insert||c.name)
     assert.deepEqual(await names('claude'),['compact','code-review','pdf'])
-    assert.deepEqual(await names('codex'),['$documents'])
+    assert.deepEqual(await names('codex'),['compact','$documents'])
     assert.deepEqual(await names('antigravity'),['goal'])
     assert.equal((await get('provider=claude&cwd='+encodeURIComponent(cwd),{})).status,403)
     assert.equal((await get('provider=nope')).status,400)
@@ -43,4 +43,25 @@ test('三家的命令清单；发命令时它在最前面，不认得的照普�
     assert.match(await start('/tmp 里有什么'),/\/tmp 里有什么"/)
     assert.equal((await start('/clear')).status,400)
   }finally{await app.close();env.cleanup?.()}
+})
+test('GPT 的「/compact」走它的压缩接口，不当一句话发；没说过话的会话压不了',async()=>{
+  const env=makeEnv('hub-squeeze-'),log=path.join(env.root,'log'),cwd=path.join(env.root,'项目')
+  fs.mkdirSync(cwd)
+  const app=await startApp(env,{cli:makeCli(log)})
+  try{
+    const view=async id=>(await app.req({path:'/api/threads/'+id+'/run'})).json()
+    const end=(id,n)=>waitUntil(async()=>{const r=await view(id);return !r.active&&r.runs?.length===n&&r.runs[0]},{label:'第 '+n+' 轮'})
+    const seen=event=>readLog(log).filter(x=>x.event===event).length
+    const id=(await post(app,'/api/chats',{provider:'codex',cwd,text:'hello'})).json().threadId
+    assert.equal((await end(id,1)).status,'done')
+    assert.equal((await post(app,'/api/threads/'+id+'/send',{text:'/compact'})).status,202)
+    assert.equal((await end(id,2)).status,'done')
+    assert.deepEqual([seen('compact'),seen('prompt')],[1,1])
+    await post(app,'/api/threads/'+id+'/send',{text:'/compact 只留结论'})
+    await end(id,3)
+    assert.deepEqual([seen('compact'),seen('prompt')],[1,2],'带了别的话就照普通话发')
+    const fresh=await post(app,'/api/chats',{provider:'codex',cwd,text:'/compact'})
+    assert.equal(fresh.status,400,fresh.text)
+    assert.equal(seen('compact'),1)
+  }finally{await app.close();env.cleanup()}
 })

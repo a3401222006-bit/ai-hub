@@ -28,7 +28,7 @@ import {Agents,BUILTIN,builtin,external} from './agents.mjs'
 
 import {pictures,recover,cleanPictures} from './attach.mjs'
 import {decisionText} from './decisions.mjs'
-import {commandLists,local,refuse,slashName,withCommand} from './commands.mjs'
+import {commandLists,local,refuse,slashName,squeeze,withCommand} from './commands.mjs'
 
 const runners=Object.fromEntries(Object.entries(BUILTIN).map(([id,x])=>[id,x.runner]))
 const SECRETISH=/(?<![\w-])(?:sk-|gh[pousr]_|github_pat_|AKIA|AIza|xox[a-z]-|eyJ|Bearer)/
@@ -424,7 +424,7 @@ export class Chat{
     const pending=this.sending.get(id)??new Set()
     this.sending.set(id,pending)
     refuse(b.provider??this.current(id)?.provider,b.text)
-    if(mode==='steer'&&slashName(b.text)&&(b.provider??this.current(id)?.provider)!=='codex')b={...b,mode:'queue'} // 命令要在一轮的开头才认
+    if(mode==='steer'&&slashName(b.text)&&((b.provider??this.current(id)?.provider)!=='codex'||squeeze(b.text)))b={...b,mode:'queue'} // 命令要在一轮的开头才认
     const token={images:b.images}
     pending.add(token)
     const checkStop=()=>{

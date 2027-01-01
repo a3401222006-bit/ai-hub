@@ -17,6 +17,8 @@ export function refuse(provider,text){
 }
 // 命令必须在最前面才认，别的说明只能跟在后面
 export const withCommand=(text,rest)=>rest.trim()&&!LOCAL.has(slashName(text))?text+'\n\n'+rest.trim():text
+// 只有单独一句「/compact」才算
+export const squeeze=text=>/^\/compact\s*$/.test(text??'')
 export const local=text=>LOCAL.has(slashName(text))
 
 const one=s=>typeof s==='string'?s.replace(/\s+/g,' ').trim().slice(0,300):''
@@ -43,7 +45,7 @@ const probes={
     await c.call('initialize',{clientInfo:{name:'ai-hub',title:'AI Hub',version:'0.2.0'},capabilities:{experimentalApi:true}})
     c.notify('initialized')
     const r=await c.call('skills/list',{cwds:[cwd]})
-    return tidy(r.data?.flatMap(x=>x.skills)).filter(s=>s.enabled!==false).map(s=>({name:s.name,hint:'',text:one(s.interface?.shortDescription||s.shortDescription||s.description),insert:'$'+s.name}))
+    return [{name:'compact',hint:'',text:'Free up context'},...tidy(r.data?.flatMap(x=>x.skills)).filter(s=>s.enabled!==false).map(s=>({name:s.name,hint:'',text:one(s.interface?.shortDescription||s.shortDescription||s.description),insert:'$'+s.name}))]
   }),
   acp:({cmd,args=[],cwd,env})=>ask(cmd,args,cwd,env,async p=>{
     let got
@@ -77,7 +79,8 @@ export function commandLists(target){
     // 这句是不是这家认得的命令；问不到就当普通话
     async has(provider,cwd,text){
       const name=slashName(text)
-      if(!name||provider==='codex')return false
+      if(!name)return false
+      if(provider==='codex')return squeeze(text) // Codex 的命令行不认斜杠命令，只有压缩我们替它接到接口上
       let timer
       try{
         const found=await Promise.race([list(provider,cwd),new Promise(ok=>{timer=setTimeout(ok,8000,[])})])

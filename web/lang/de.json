@@ -2560,5 +2560,10 @@
  "所有电脑的会话": "Chats aller Computer",
  "只看这台电脑的会话": "Nur Chats auf diesem Computer",
  "只看「{0}」的会话": "Nur Chats auf „{0}“",
- "整页打开「{0}」的总管": "AI Hub auf „{0}“ ganzseitig öffnen"
+ "整页打开「{0}」的总管": "AI Hub auf „{0}“ ganzseitig öffnen",
+ "压缩对话": "Chat verdichten",
+ "这家在这个会话里还没说过话，没有可以压缩的。": "Diese KI hat in diesem Chat noch nichts gesagt, es gibt also nichts zu verdichten.",
+ "压缩前面的对话": "Frühere Nachrichten verdichten",
+ "这个会话正开在 ChatGPT 应用里，要压缩请到那边操作，或先在那边关掉它。": "Dieser Chat ist in der ChatGPT-App geöffnet. Verdichte ihn dort oder schließe ihn dort zuerst.",
+ "Codex 没有开始压缩": "Codex hat nicht mit dem Verdichten begonnen"
 }

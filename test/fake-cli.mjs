@@ -294,6 +294,18 @@ function runCodex() {
       if (tid) completeTurn(tid, 'interrupted')
       return
     }
+    if (method === 'thread/compact/start') {
+      const turnId = `turn-${randomUUID().slice(0, 8)}`
+      log({ event: 'compact', threadId: params.threadId })
+      activeTurnId = turnId
+      reply(id, {})
+      setTimeout(() => {
+        notify('turn/started', { threadId, turn: { id: turnId } })
+        notify('item/started', { threadId, turnId, item: { type: 'contextCompaction', id: 'c1' } })
+        completeTurn(turnId, 'completed')
+      }, 30)
+      return
+    }
     if (method === 'turn/start') {
       const text = (params.input ?? []).map(x => x.text ?? '').join('')
       const turnId = `turn-${randomUUID().slice(0, 8)}`

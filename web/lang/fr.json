@@ -2598,5 +2598,10 @@
  "所有电脑的会话": "Discussions de tous les ordinateurs",
  "只看这台电脑的会话": "Uniquement les discussions de cet ordinateur",
  "只看「{0}」的会话": "Uniquement les discussions de « {0} »",
- "整页打开「{0}」的总管": "Ouvrir AI Hub de « {0} » en pleine page"
+ "整页打开「{0}」的总管": "Ouvrir AI Hub de « {0} » en pleine page",
+ "压缩对话": "Compacter",
+ "这家在这个会话里还没说过话，没有可以压缩的。": "Cette IA n’a encore rien dit dans cette discussion, il n’y a rien à compacter.",
+ "压缩前面的对话": "Compacter les messages précédents",
+ "这个会话正开在 ChatGPT 应用里，要压缩请到那边操作，或先在那边关掉它。": "Cette discussion est ouverte dans l’application ChatGPT. Compactez-la là-bas ou fermez-la d’abord.",
+ "Codex 没有开始压缩": "Codex n’a pas commencé à compacter"
 }
