@@ -1133,6 +1133,7 @@ export class Chat{
         folder.used[provider]=Math.max(folder.used[provider]??0,u??0)
       }catch{}
     }
+    const gone=await Promise.all(folders.map(f=>fs.promises.access(f.cwd).then(()=>false,e=>e.code==='ENOENT'))) // 已经删掉的文件夹选了也开不了
     const members=this.members(true)
     const now=members.map(id=>id+(this.agents.state[id]?.check?.at??'')).join() // 重新自检过的也要重查
     if(!this.models||this.modelMembers!==now||Date.now()-this.modelsAt>3600000){
@@ -1144,7 +1145,7 @@ export class Chat{
       }))
       this.models.then(l=>{if(l.some(p=>p.message))this.models=null}) // 没读全就下次再试
     }
-    return {providers:await this.models,folders,members,agents:this.agents.summary()}
+    return {providers:await this.models,folders:folders.filter((_,i)=>!gone[i]),members,agents:this.agents.summary()}
   }
   // 命令行只认「opus」这种叫法，不说是几点几；看最近一次真用的是哪版，出了新版自己会变
   version(family){

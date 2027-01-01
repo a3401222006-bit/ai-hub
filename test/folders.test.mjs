@@ -7,7 +7,7 @@ import { Chat } from '../server/chat.mjs'
 import { foldersFor, autoFolder, usedFolder } from '../web/sidebar.js'
 import { makeEnv } from './helper.mjs'
 
-test('options 的文件夹带上哪几家用过、各自最近时间，旧字段和顺序不变', async t => {
+test('options 的文件夹带上哪几家用过、各自最近时间；已经删掉的文件夹不列', async t => {
   const env = makeEnv(), db = open(env.home)
   t.after(() => { db.close(); env.cleanup() })
   const both = path.join(env.root, 'both'), only = path.join(env.root, 'only'), seen = path.join(env.root, 'imported')
@@ -17,7 +17,7 @@ test('options 的文件夹带上哪几家用过、各自最近时间，旧字段
     db.prepare('INSERT INTO natives(id,thread_id,provider,origin,native_id,machine,cwd,adapter_version) VALUES(?,?,?,?,?,?,?,1)').run('n' + id, id, provider, origin, id, 'm', cwd)
   }
   add('a', 'claude', both, 10); add('b', 'codex', both, 20); add('c', 'claude', both, 30)
-  add('d', 'codex', only, 40); add('e', 'claude', seen, 50, 'subagent')
+  add('d', 'codex', only, 40); add('e', 'claude', seen, 50, 'subagent'); add('f', 'claude', path.join(env.root, '删掉了'), 60)
   const chat = Object.assign(Object.create(Chat.prototype), {
     db, trees: { treeOf: () => null }, members: () => [], agents: { state: {}, summary: () => [] },
     models: Promise.resolve([]), modelMembers: '', modelsAt: Date.now()
