@@ -88,7 +88,8 @@ export class DesktopSync{
     try{
       if(o.provider==='claude'&&status==='done'&&this.get(o.threadId)==='new')this.set(o.threadId,this.chat.settings.values.desktopSync?'todo:0':'off')
       this.arm()
-      this.kick()
+      // 缓一下：刚答完那个进程还要猜下一句，用户也可能马上接着说
+      if(this.timer)this.soon??=setTimeout(()=>{this.soon=null;this.kick()},this.every/4).unref()
     }catch(e){console.error('会话没能放进 Claude 桌面版',e.code??'')}
   }
   // 有待办才定时查
@@ -118,14 +119,17 @@ export class DesktopSync{
       if(await chat.apps.open('claude')!==true||signal.aborted)return
       const {thread,value}=next
       tried.add(thread)
+      if(chat.active.has(thread))continue
       const n=this.sql("SELECT native_id id,cwd FROM natives WHERE thread_id=? AND provider='claude' AND state!='missing' ORDER BY rowid LIMIT 1").get(thread)
       if(!n||!uuid.test(n.id)||!fs.statSync(n.cwd??'',{throwIfNoEntry:false})?.isDirectory()){this.set(thread,'skip');continue}
       if(claudeListed(chat.sourceHome).has(n.id)){this.set(thread,'done');continue}
       try{
+        await (await chat.runner('claude')).release?.({nativeId:n.id}) // 总管留着等下一句的进程也算「在别的终端里开着」，会被它拒绝
         await chat.apps.register({cmd:chat.cmd('claude'),id:n.id,cwd:n.cwd,signal})
         this.set(thread,'done')
       }catch(e){
         if(signal.aborted)return // 关后台打断的不算失败
+        if(chat.active.has(thread))continue // 登记的当口又开始聊了，也不算
         const fails=+value.slice(5)+1
         this.set(thread,fails<TRIES?'todo:'+fails:'gave')
         console.error('会话没能放进 Claude 桌面版',fails,e.code??'')
@@ -135,6 +139,7 @@ export class DesktopSync{
   async close(){
     this.quit.abort()
     clearInterval(this.timer);this.timer=null
+    clearTimeout(this.soon)
     await this.busy
   }
 }
