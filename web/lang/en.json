@@ -2521,5 +2521,12 @@
  "看看你平时怎么用 Claude Code": "See how you typically use Claude Code",
  "检查 Claude Code 装得对不对": "Check if Claude Code is set up right",
  "「/{0}」在总管里不能用，要在 Claude 自己的窗口里用。": "/{0} doesn't work in AI Hub. Use it in Claude's own window.",
- "没问到命令，稍后再试。": "Couldn't load the commands. Try again later."
+ "没问到命令，稍后再试。": "Couldn't load the commands. Try again later.",
+ "别的机器上的会话": "Chats on other computers",
+ "在「{0}」上": "On “{0}”",
+ "现在连不上": "Can’t connect right now",
+ "和「{0}」断开了，正在重连…": "Lost connection to “{0}”. Reconnecting…",
+ "「{0}」现在连不上：可能睡了、关机，或总管没开。连上后这里会自己打开。": "Can’t reach “{0}” right now. It may be asleep, turned off, or AI Hub isn’t open there. This will open once it’s back.",
+ "还没连上这台机器。": "Not connected to this computer yet.",
+ "那台电脑没响应，稍后再试。": "That computer didn’t respond. Try again in a moment."
 }

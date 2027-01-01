@@ -221,12 +221,21 @@ export class Remotes{
     for(const row of rows){
       if(this.hosts.size>=8)break
       try{
-        const {id,base,installed=false}=row
+        const {id,base,installed=false,on=false}=row
         if(typeof id!=='string'||!/^h[a-z0-9]{6}$/.test(id)||this.hosts.has(id)||!validBase(base)||typeof installed!=='boolean')continue
-        this.hosts.set(id,{id,...fields(row),base,installed,...idle()})
+        this.hosts.set(id,{id,...fields(row),base,installed,on:on===true,...idle()})
       }catch{}
     }
   }
+  // 上次连着的总管，开机自己接着连；那台睡着就一直等
+  resume(){
+    for(const h of this.hosts.values())if(h.kind==='hub'&&h.on&&!h.task){
+      h.task=new Link(this,h)
+      this.change(h,'checking')
+      h.task.connect(true)
+    }
+  }
+  keep(h,on){if(h.kind==='hub'&&!!h.on!==on){h.on=on;try{this.save()}catch{}}}
   view(){
     return {hosts:Array.from(this.hosts.values(),({id,kind,name,target,port,state,code,message,fix,need,base,outdated})=>({
       id,kind,name,target,port,state,...state==='pairing'&&{code},message,fix,need:need&&{...need},url:state==='connected'?local(base):'',outdated
@@ -234,7 +243,7 @@ export class Remotes{
   }
   save(){
     read(this.file)
-    const rows=Array.from(this.hosts.values(),({id,kind,name,target,port,base,installed})=>({id,kind,name,target,port,base,installed}))
+    const rows=Array.from(this.hosts.values(),({id,kind,name,target,port,base,installed,on})=>({id,kind,name,target,port,base,installed,...on&&{on}}))
     const tmp=this.file+'.'+hex()
     try{
       fs.mkdirSync(path.dirname(this.file),{recursive:true})
@@ -317,7 +326,7 @@ export class Remotes{
       this.hosts.delete(id)
       try{this.save()}catch(e){h.removing=false;this.hosts.set(id,h);this.change(h,'off');throw e}
       this.emit(this.view())
-    }else if(action==='disconnect')this.change(h,'off')
+    }else if(action==='disconnect'){this.keep(h,false);this.change(h,'off')}
     else{
       const task=h.task=h.kind==='hub'?new Link(this,h):new AbortController()
       this.change(h,'checking')

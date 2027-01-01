@@ -8,7 +8,7 @@ const said = {
 const busy = ['pairing', 'checking', 'installing', 'starting', 'retrying'];
 
 // 别的机器：设置里管理，左上角切换。那台机器的界面整页嵌进来，它碰不到这边的窗口和文件。
-export function hostsUi({ api, el, $ }) {
+export function hostsUi({ api, el, $, changed }) {
   let hosts = [], current = null;
   const panels = new Set(), frames = new Map();
   const view = el('dialog'), bar = el('div', 'host-bar'), stage = el('div', 'host-stage'), wait = el('div', 'host-wait');
@@ -173,14 +173,14 @@ export function hostsUi({ api, el, $ }) {
     wait.hidden = !!live;
     if (!live) wait.replaceChildren(el('h2', '', h.name), el('p', 'host-state', said[h.state]), detail(h).box);
   }
-  function update(v) { if (!available) visibility?.(available = true); hosts = v?.hosts || []; draw() }
+  function update(v) { if (!available) visibility?.(available = true); hosts = v?.hosts || []; draw(); changed?.(hosts) }
   async function refresh() {
     const before = hosts;
     try {
       const v = await api('/api/hosts');
       if (hosts === before) update(v); // 请求期间可能已收到新名单
     } catch (e) {
-      if (e.status === 403) { available = false; visibility?.(false); hosts = []; draw() }
+      if (e.status === 403) { available = false; visibility?.(false); hosts = []; draw(); changed?.(hosts) }
     }
   }
   function poke() {

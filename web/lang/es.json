@@ -2535,5 +2535,12 @@
  "看看你平时怎么用 Claude Code": "Ver cómo sueles usar Claude Code",
  "检查 Claude Code 装得对不对": "Comprobar si Claude Code está bien instalado",
  "「/{0}」在总管里不能用，要在 Claude 自己的窗口里用。": "/{0} no funciona en AI Hub. Úsalo en la propia ventana de Claude.",
- "没问到命令，稍后再试。": "No se pudieron cargar los comandos. Inténtalo más tarde."
+ "没问到命令，稍后再试。": "No se pudieron cargar los comandos. Inténtalo más tarde.",
+ "别的机器上的会话": "Chats en otros equipos",
+ "在「{0}」上": "En “{0}”",
+ "现在连不上": "Sin conexión ahora",
+ "和「{0}」断开了，正在重连…": "Se perdió la conexión con “{0}”. Reconectando…",
+ "「{0}」现在连不上：可能睡了、关机，或总管没开。连上后这里会自己打开。": "No se puede conectar con “{0}” ahora: puede estar en reposo, apagado o con AI Hub cerrado. Esto se abrirá solo cuando vuelva a conectarse.",
+ "还没连上这台机器。": "Aún no hay conexión con este equipo.",
+ "那台电脑没响应，稍后再试。": "Ese equipo no respondió. Inténtalo de nuevo en un momento."
 }

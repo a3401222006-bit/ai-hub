@@ -1,3 +1,4 @@
+import {Away} from './away.mjs'
 import {shells} from './shells.mjs'
 import {PanelAi} from './panelai.mjs'
 import {cancelRestore,marker,requestRestore} from './restore.mjs'
@@ -163,7 +164,7 @@ export function api(db,chat,home,{port,platform=process.platform,launch=spawn,re
   const emit=(type,data)=>{
     const msg='event: '+type+'\ndata: '+JSON.stringify(data,(_,v)=>mask(v))+'\n\n'
     for(const res of clients.keys()){
-      if(res.remoteHub&&['devices','hosts','backup','panel'].includes(type))continue
+      if(res.remoteHub&&['devices','hosts','away','backup','panel'].includes(type))continue
       res.write(msg)
     }
   }
@@ -221,7 +222,8 @@ export function api(db,chat,home,{port,platform=process.platform,launch=spawn,re
   const panelAi=chat&&port&&!socket?chat.panelAi=new PanelAi({port,emit:(type,data)=>{for(const res of windows)res.write('event: '+type+'\ndata: '+JSON.stringify(data)+'\n\n')},
     windows:()=>windows.size,active:id=>chat.active.get(id),approvals:chat.approvals,folder:id=>threadFolder(id)?.cwd}):null
   if(update)update.emit=view=>emit('update',view)
-  if(remotes)remotes.emit=view=>emit('hosts',view)
+  const away=remotes&&new Away(remotes,data=>emit('away',data))
+  if(remotes)remotes.emit=view=>{emit('hosts',view);away.sync()}
   if(gate){
     gate.emit=view=>emit('devices',view)
     gate.preview=slot=>files?.port(slot)
@@ -754,6 +756,10 @@ export function api(db,chat,home,{port,platform=process.platform,launch=spawn,re
     if(route==='update'&&!id&&update)return send(200,update.view())
     if(route==='devices'&&!id&&gate)return send(200,gate.view())
     if(route==='hosts'&&!id&&remotes)return send(200,remotes.view())
+    if(route==='hosts'&&id&&action==='threads'&&!extra&&remotes){
+      try{return send(200,await away.list(id))}
+      catch(e){return send(e.status??500,{error:e.status?e.code:'host_error',message:e.status?e.message:'没办成，请再试一次。'})}
+    }
     if(route==='dirs'&&!id&&socket)return send(200,{dirs:dirs(String(q.get('path')??'').slice(0,4000))})
     if(route==='agents'&&!id&&chat)return send(200,chat.agents.view())
     if(route==='commands'&&!id&&chat){

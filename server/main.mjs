@@ -52,6 +52,7 @@ export async function start({
   const stopBackup=schedule(home,backupDelayMs,backupIntervalMs,file=>{
     try{app.backedUp({file,files:summary(home).files.map(f=>f.file)})}catch(e){logEvent(home,e.code)}
   })
+  remotes?.resume()
   return {
     url:socket??'http://127.0.0.1:'+server.address().port,
     async close(){

@@ -195,9 +195,9 @@ export class Link{
       return this.listen(tries-1)
     }
   }
-  async connect(){
+  async connect(auto){
     try{
-      this.checkLocal()
+      if(!auto)this.checkLocal()
       if(this.h.saving)await this.h.saving
       this.signal.throwIfAborted()
       try{this.auth=await load(this.r.home,this.id)}catch{fail('读取设备凭证失败，请重新配对。')}
@@ -206,6 +206,12 @@ export class Link{
         const [auth,ip]=this.auth.split('@'),[id,token,extra]=auth.split('.')
         this.auth=extra===undefined&&device.test(id)&&key.test(token)&&isIPv4(ip)?auth:null
         if(this.auth)this.ip=this.trusted(ip)
+      }
+      if(auto){ // 开机自己连：配过对才连，不替用户重新申请
+        if(!this.auth){this.abort();this.h.task=null;return this.r.change(this.h,'off')}
+        await this.listen()
+        this.r.change(this.h,'retrying')
+        return this.retry(true)
       }
       if(!this.auth)await this.resolve()
       if(!this.auth||!await this.hello()){
@@ -222,6 +228,7 @@ export class Link{
   connected(){
     this.signal.throwIfAborted()
     this.misses=0
+    this.r.keep(this.h,true)
     this.r.change(this.h,'connected')
     this.timer=setTimeout(()=>this.poke(),this.r.beat)
   }
@@ -242,11 +249,11 @@ export class Link{
     }finally{this.busy=false}
     this.timer=setTimeout(()=>this.poke(),this.r.beat)
   }
-  async retry(){
+  async retry(now){
     const {delays}=this.r
     for(let i=0;!this.signal.aborted;i++){
       try{
-        await wait(delays[Math.min(i,delays.length-1)],null,{signal:this.signal})
+        if(!now||i)await wait(delays[Math.min(i,delays.length-1)],null,{signal:this.signal})
         if(!await this.hello())return this.revoke()
         return this.connected()
       }catch(e){

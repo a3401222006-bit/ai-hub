@@ -8,7 +8,10 @@ export const mac = inApp && /Macintosh/.test(navigator.userAgent); // launcher/m
 // 正显示在别的机器上、经 SSH 嵌进来的那份界面里。只显示一个会话的也照它办：没有更新、设备这些
 export const embedded = framed || !!only;
 // 嵌在里面的那页，焦点在外面那半边时也算正看着
-export const focused = () => (only && framed ? window.parent.document : document).hasFocus();
+export const focused = () => {
+  if (only && framed) try { return window.parent.document.hasFocus() } catch { } // 嵌在别的机器的总管里时，外面那层看不到
+  return document.hasFocus();
+};
 export const ask = (cmd, more = {}) => host?.postMessage({ cmd, ...more });
 export const on = (event, fn) => hands.set(event, fn);
 export const drop = files => host?.postMessageWithAdditionalObjects({ cmd: 'drop' }, files);
@@ -32,7 +35,7 @@ host?.addEventListener('message', e => {
 const talk = typeof BroadcastChannel === 'function' && globalThis.window ? new BroadcastChannel('hub-open') : null;
 talk?.unref?.(); // 测试里别拖着不退
 export function openInMain(id) {
-  if (framed && window.parent.hubOpen) return window.parent.hubOpen(id);
+  if (framed) try { if (window.parent.hubOpen) return window.parent.hubOpen(id) } catch { return window.parent.postMessage({ hubOpen: id }, '*') }
   talk?.postMessage(id);
   ask('main-focus');
 }

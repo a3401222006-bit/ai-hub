@@ -32,6 +32,7 @@ import { arrivals } from '/arrivals.js';
 import * as desktop from '/desktop.js';
 import { devicesUi } from '/devices.js';
 import { hostsUi } from '/hosts.js';
+import { awayUi } from '/away.js';
 import { updateUi } from '/update.js';
 import { backGesture, swipes } from '/back.js';
 import { splitUi } from '/split.js';
@@ -187,14 +188,16 @@ function treeLabel(tree) {
 }
 function row(t, sub, onclick, hide = []) {
   const b = el('button', 'row p-' + t.provider), title = cleanTitle(t.title);
-  b.type = 'button'; b.dataset.id = t.id;
+  b.type = 'button';
+  if (t.host) { b.dataset.away = t.id; b.classList.toggle('off', t.off) } // 别的机器上的：没有 data-id，拖动、批量、菜单这些本机的事都碰不到它
+  else b.dataset.id = t.id;
   b.title = [title, [NAME[t.provider], projectName(t.project), time(t.updatedAt)].filter(Boolean).join(' · ')].filter(Boolean).join('\n');
   const name = el('b'), dot = el('span', 'live-dot'), more = el('span', 'row-more');
   dot.setAttribute('role', 'img'); more.setAttribute('aria-hidden', 'true'); more.dataset.icon = 'dots';
   const mark = el('span', 'row-faces');
   for (const p of providersOf(t).slice(0, 2)) mark.append(face(p, 'idle', { size: 20 }));
   name.append(mark, el('span', 'vh', t.grp ? tr('群聊，') : ''), el('span', 'vh', NAME[t.provider] ? NAME[t.provider] + sep.comma : ''),
-    el('span', 't-name', title), ...(t.tree ? [treeLabel(t.tree)] : []), dot, el('span', 'r-time', shortTime(t.updatedAt)), more);
+    el('span', 't-name', title), ...(t.tree ? [treeLabel(t.tree)] : []), ...(t.host ? [away.badge(t)] : []), dot, el('span', 'r-time', shortTime(t.updatedAt)), ...t.host ? [] : [more]);
   b.append(name);
   if (hide.includes('time')) b.querySelector('.r-time').remove();
   if (!hide.includes('tags') && t.tags?.length) b.append(el('span', 'tags', t.tags.map(tag => '#' + tag).join(' ')));
@@ -219,9 +222,10 @@ function row(t, sub, onclick, hide = []) {
       e.preventDefault(); e.stopPropagation(); foldKids(e.key === 'ArrowLeft');
     };
   }
-  b.setAttribute('aria-haspopup', 'menu');
+  if (!t.host) b.setAttribute('aria-haspopup', 'menu');
   b.onclick = e => {
     if (e.target.closest('.kids-toggle')) { e.stopPropagation(); return foldKids(!t.closed) }
+    if (t.host) return onclick();
     if (e.target.closest('.row-more')) return rowMenuAt(b, e.clientX, e.clientY);
     if (!picked.size && !special && !t.members && split?.click(e, t.id)) { e.stopPropagation(); if (document.body.classList.contains('side-over')) showSide(false); return }
     if (b.closest('#list') && (picked.size || e.ctrlKey || e.metaKey || e.shiftKey)) {
@@ -233,6 +237,7 @@ function row(t, sub, onclick, hide = []) {
 }
 const stateLabels = { running: tr('正在运行'), needs_you: tr('要你定'), error: tr('出了错'), done: tr('还没看') };
 let split; // 左右各放一个会话，只有主窗口有
+let away = null; // 别的机器上的会话
 // 手动标的未读只存在本机，打开那条会话就清
 let unread = new Set();
 try { unread = new Set(JSON.parse(readLocal('unread')) || []) } catch { }
@@ -242,10 +247,10 @@ function setUnread(id, on) {
   storeLocal('unread', JSON.stringify([...unread]));
   updateMarks();
 }
-const currentMarks = () => states([...itemsToRead, ...[...unread].map(threadId => ({ threadId, kind: 'done' }))], [...S.running, ...comparisons.filter(c => c.running).map(c => c.id)]);
+const currentMarks = () => new Map([...states([...itemsToRead, ...[...unread].map(threadId => ({ threadId, kind: 'done' }))], [...S.running, ...comparisons.filter(c => c.running).map(c => c.id)]), ...away?.marks() || []]);
 let comparisons = [], marks = new Map();
 function updateRow(row) {
-  const id = row.dataset.id, kind = marks.get(id) || '';
+  const id = row.dataset.id || row.dataset.away, kind = marks.get(id) || '';
   if ((row.dataset.state || '') === kind) return;
   row.dataset.state = kind;
   row.classList.toggle('running', kind === 'running');
@@ -259,7 +264,7 @@ function updateMarks() {
   const previous = marks;
   marks = next; renderList(); renderRail(); lensMarks();
   for (const { node } of listCache.values()) {
-    const id = node.dataset.id;
+    const id = node.dataset.id || node.dataset.away;
     if (id && previous.get(id) !== next.get(id)) updateRow(node);
   }
 }
@@ -302,7 +307,7 @@ const prefsFor = key => {
   return Object.hasOwn(projects, key) ? projects[key] : {};
 };
 const projectName = key => prefsFor(key || '').name || originalName(key);
-const important = id => id === (S.cur || compare.id) || ['running', 'needs_you', 'error'].includes(marks.get(id));
+const important = id => id === (S.cur || compare.id || away?.id) || ['running', 'needs_you', 'error'].includes(marks.get(id));
 const foldedKids = foldedGroups(readLocal('foldedKids'));
 const listCache = new Map(), folded = foldedGroups(readLocal('folded'));
 // 旧版按中文标题存折叠状态。
@@ -540,7 +545,7 @@ function renderList() {
   const list = $('list'), entries = [];
   const byTime = mode() === 'time', now = Date.now();
   $('group-by').textContent = byTime ? tr('按时间') : tr('按项目');
-  const groups = new Map(), allRows = S.threads.concat(comparisons);
+  const groups = new Map(), allRows = S.threads.concat(comparisons, special ? [] : away?.rows().filter(t => visibleThread(t, false, { scheduled: !!viewPrefs().scheduled })) || []);
   const shown = allRows.filter(matches).sort((a, b) => Number(!!b.pinned) - Number(!!a.pinned) || b.updatedAt - a.updatedAt);
   if (!byTime && !readLocal('foldedRaw')) {
     for (const t of allRows) {
@@ -573,7 +578,7 @@ function renderList() {
     const key = section ? section.id : project ? 'p:' + k : 'h:' + (k ?? 'pinned');
     const foldKey = section ? section.id : k ?? 'pinned';
     const bucket = section ? sectionFolds : project ? rawFolds : dated ? dates : folded, closed = bucket.has(foldKey);
-    headers.set(key, { rows, bucket, foldKey, ids: projectRows(rows, prefs, now, true, important, foldedKids).visible.map(t => t.id),
+    headers.set(key, { rows, bucket, foldKey, ids: projectRows(rows, prefs, now, true, important, foldedKids).visible.filter(t => !t.host).map(t => t.id),
       storage: section ? 'foldedSections' : project ? 'foldedRaw' : dated ? 'foldedDates' : 'folded',
       expand: () => { bucket.delete(foldKey); if (project) expandedProjects.add(k); renderList() } });
     const update = c => {
@@ -601,7 +606,7 @@ function renderList() {
         entries.push({ key: 'c:' + t.id, sig: JSON.stringify([t, hide, title]), make: () => compare.entry(t, hide) });
         continue;
       }
-      entries.push({ key: 'r:' + t.id, sig: [t.child, String(t.closed), projectName(t.project), hide, t.title, t.provider, NAME[t.provider], t.grp?.members?.map(id => [id, NAME[id]]), t.tags, t.origin, t.archived, t.updatedAt, shortTime(t.updatedAt)].join('\0'), make: () => ({ node: row(t, [[t.grp && t.grp.members.map(id => NAME[id] || id).join(' / '), t.origin === 'scheduled' && tr('定时'), t.archived && tr('已归档')].filter(Boolean).join(' · ')], () => open(t.id), hide) }) });
+      entries.push({ key: 'r:' + t.id, sig: [t.child, String(t.closed), projectName(t.project), hide, t.title, t.provider, NAME[t.provider], t.grp?.members?.map(id => [id, NAME[id]]), t.tags, t.origin, t.archived, t.updatedAt, shortTime(t.updatedAt), t.hostName, t.off].join('\0'), make: () => ({ node: row(t, [[t.grp && t.grp.members.map(id => NAME[id] || id).join(' / '), t.origin === 'scheduled' && tr('定时'), t.archived && tr('已归档')].filter(Boolean).join(' · ')], () => t.host ? away.open(t.id) : open(t.id), hide) }) });
     }
     if (project && more && !special) entries.push({ key: 'more:' + k, sig: [expanded, count].join(), make: () => {
       const node = el('button', 'project-more', expanded ? tr('收起') : tr('查看全部（{0}）', count));
@@ -625,8 +630,8 @@ function renderList() {
   groupDots();
   // 当前项和运行中的标记不进 sig（它们变得勤），这里单独对一遍：只碰有变化的行
   for (const { node } of listCache.values()) {
-    if (!node.dataset.id) continue;
-    const current = node.dataset.id === (S.cur || compare.id) || !!split?.shown && node.dataset.id === split.shown;
+    if (!node.dataset.id && !node.dataset.away) continue;
+    const current = node.dataset.away ? node.dataset.away === away.id : node.dataset.id === (S.cur || compare.id) || !!split?.shown && node.dataset.id === split.shown;
     if (current !== node.hasAttribute('aria-current')) {
       if (current) node.setAttribute('aria-current', 'true'); else node.removeAttribute('aria-current');
     }
@@ -3240,6 +3245,7 @@ function leaveFlows() {
   schedules.leave();
   memory.leave();
   compare.leave();
+  away?.close();
   $('back-compare').hidden = true;
   cancelFlowRefresh();
   Object.assign(S, { flowView: '', flowId: null, flow: null });
@@ -3257,7 +3263,7 @@ function enterFlows(view, id) {
   document.body.classList.add('reading');
   finishName(false); actions.hidePopover();
   $('head').hidden = $('newbox').hidden = $('stage').hidden = $('foot').hidden = $('latest').hidden = true;
-  if (view === 'compare') { ++S.token; return true }
+  if (view === 'compare' || view === 'away') { ++S.token; return true }
   if (['usage', 'decisions', 'board', 'schedules', 'memory'].includes(view)) ++S.token;
   if (['settings', 'usage', 'decisions', 'board', 'schedules', 'memory'].includes(view)) {
     pageHead(pageTops[view] ??= $(view).querySelector('.page-top'));
@@ -3622,12 +3628,13 @@ function connect() {
   if (devices) es.addEventListener('devices', e => devices.update(JSON.parse(e.data)));
   if (updates) es.addEventListener('update', e => updates.update(JSON.parse(e.data)));
   if (machines) es.addEventListener('hosts', e => machines.update(JSON.parse(e.data)));
+  if (away) es.addEventListener('away', e => away.changed(JSON.parse(e.data).id));
   es.addEventListener('decisions', () => decisions.onUpdate());
   es.addEventListener('memory', () => memory.onUpdate());
   es.addEventListener('schedules', () => { schedules.onUpdate(); board.schedule(); lazyInbox(); lazyThreads() });
   es.addEventListener('thread.updated', e => { lazyThreads(); lazyStatus(); board.schedule(); const id = JSON.parse(e.data).threadId; if (resuming?.id === id) resuming.changed = true; if (id === S.cur) lazyRefresh(); if (S.flowId) scheduleFlowRefresh() });
   es.addEventListener('progress', () => { lazyStatus(); lazyThreads(); board.schedule() });
-  es.addEventListener('resync', () => { updates?.refresh(); machines?.refresh(); devices?.refresh(); compare.schedule(); board.schedule(); schedules.onUpdate(); reloadItems(); reloadSettings(); lazyThreads(); lazyStatus(); lazyRefresh(); if (S.cur) loadRun(S.cur, S.token); if (S.flowId) scheduleFlowRefresh() });
+  es.addEventListener('resync', () => { updates?.refresh(); machines?.refresh(); away?.refresh(); devices?.refresh(); compare.schedule(); board.schedule(); schedules.onUpdate(); reloadItems(); reloadSettings(); lazyThreads(); lazyStatus(); lazyRefresh(); if (S.cur) loadRun(S.cur, S.token); if (S.flowId) scheduleFlowRefresh() });
   es.addEventListener('settings', reloadSettings);
   es.addEventListener('lanes', () => {
     board.lanesChanged(); lazyThreads();
@@ -3674,7 +3681,7 @@ function connect() {
       } catch { }
       return;
     }
-    machines?.refresh(); devices?.refresh(); compare.schedule(); board.schedule(); schedules.onUpdate(); lazyThreads(); syncInbox(); reloadSettings(); if (S.cur) loadRun(S.cur, S.token);
+    machines?.refresh(); away?.refresh(); devices?.refresh(); compare.schedule(); board.schedule(); schedules.onUpdate(); lazyThreads(); syncInbox(); reloadSettings(); if (S.cur) loadRun(S.cur, S.token);
   });
   es.addEventListener('run', e => {
     lazyInbox();
@@ -4033,7 +4040,7 @@ function clearDrop() {
 }
 const dragList = $('list');
 dragList.onpointerdown = e => {
-  const row = e.target.closest('.row');
+  const row = e.target.closest('.row[data-id]');
   if (row) row.draggable = e.pointerType === 'mouse' && e.button === 0 && !e.target.closest('.row-more,.kids-toggle');
   const head = e.target.closest('h2');
   if (head) head.draggable = e.pointerType === 'mouse' && e.button === 0 && !special && !e.target.closest('.ico,input') && sortHeads(head).length > 1;
@@ -4061,7 +4068,7 @@ dragList.ondragstart = e => {
     e.dataTransfer.setData('text/plain', head.querySelector('.fold span')?.textContent || ''); e.dataTransfer.effectAllowed = 'move';
     return void setTimeout(startSort, 0, head); // 当场改布局，浏览器会取消拖动
   }
-  const row = e.target.closest('.row');
+  const row = e.target.closest('.row[data-id]');
   if (!row || !row.draggable) return;
   dragging = row.dataset.id;
   if (!row.dataset.compare && !special) split?.drag(dragging);
@@ -4226,11 +4233,11 @@ async function copyPart(t, part) {
   } catch { notify(tr('复制失败，请再试一次。')) }
 }
 $('list').oncontextmenu = e => {
-  const node = e.target.closest('.row'); if (!node) return;
+  const node = e.target.closest('.row[data-id]'); if (!node) return;
   e.preventDefault(); rowMenuAt(node, e.clientX, e.clientY);
 };
 $('list').addEventListener('keydown', e => {
-  const node = e.target.closest('.row');
+  const node = e.target.closest('.row[data-id]');
   if (!node || e.target.matches('input')) return;
   if (e.key === 'Delete' && special !== 'trash') {
     e.preventDefault(); if (!e.repeat) batch(picked.has(node.dataset.id) ? [...picked] : [node.dataset.id], 'delete');
@@ -4465,7 +4472,9 @@ document.addEventListener('visibilitychange', markSeen);
 document.addEventListener('visibilitychange', () => { if (!document.hidden) askGuess() });
 const devices = desktop.embedded ? null : devicesUi({ api, el });
 const updates = desktop.embedded ? null : updateUi({ api, el, $ });
-const machines = desktop.embedded ? null : hostsUi({ api, el, $ });
+if (!desktop.embedded && !desktop.panelOnly) away = awayUi({ api, el, $, readLocal, storeLocal, cleanTitle, changed: () => { if (S.loaded) updateMarks() }, leave: () => openNewChat(),
+  enter(id, top) { if (!enterFlows('away', id)) return false; pageHead(top); renderHead(); return true } });
+const machines = desktop.embedded ? null : hostsUi({ api, el, $, changed: list => away?.update(list) });
 const { openRoles, openAgents, refreshAgents, reload: reloadSettings, optionsChanged, save: saveSetting, open: openSettingsPage, place: settingsPlace, restore: restoreSettings } = initSettings(api, $, el, () => {
   renderPermission();
   renderSuggestion(); askGuess();

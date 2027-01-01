@@ -2491,5 +2491,12 @@
  "看看你平时怎么用 Claude Code": "Sehen, wie du Claude Code sonst nutzt",
  "检查 Claude Code 装得对不对": "Prüfen, ob Claude Code richtig eingerichtet ist",
  "「/{0}」在总管里不能用，要在 Claude 自己的窗口里用。": "/{0} funktioniert in AI Hub nicht. Nutze es in Claudes eigenem Fenster.",
- "没问到命令，稍后再试。": "Befehle konnten nicht abgerufen werden. Versuch es später noch mal."
+ "没问到命令，稍后再试。": "Befehle konnten nicht abgerufen werden. Versuch es später noch mal.",
+ "别的机器上的会话": "Chats auf anderen Computern",
+ "在「{0}」上": "Auf „{0}“",
+ "现在连不上": "Gerade nicht erreichbar",
+ "和「{0}」断开了，正在重连…": "Verbindung zu „{0}“ getrennt. Verbinde neu…",
+ "「{0}」现在连不上：可能睡了、关机，或总管没开。连上后这里会自己打开。": "„{0}“ ist gerade nicht erreichbar: vielleicht im Ruhezustand, ausgeschaltet oder AI Hub läuft dort nicht. Öffnet sich hier automatisch, sobald die Verbindung steht.",
+ "还没连上这台机器。": "Noch nicht mit diesem Computer verbunden.",
+ "那台电脑没响应，稍后再试。": "Der Computer antwortet nicht. Versuch es gleich noch einmal."
 }
