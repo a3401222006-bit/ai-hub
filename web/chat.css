@@ -110,6 +110,14 @@ div.math{margin:.7em 0;overflow-x:auto;overflow-y:hidden;padding:2px 0}
 .msg-pics button{padding:0;border:1px solid var(--bd);border-radius:var(--radius);background:none;overflow:hidden;cursor:zoom-in;max-width:100%}
 .msg-pics img{display:block;max-width:260px;max-height:200px;min-width:40px;min-height:40px}
 .msg-pics .big{cursor:zoom-out}
+.drawn{margin:8px 0}
+.drawn>div{position:relative;max-width:min(420px,100%)}
+.drawn>div:has(.big){max-width:100%}
+.drawn button{display:block}
+.drawn button:not(.big) img{max-width:100%;max-height:420px}
+.drawn a{position:absolute;right:8px;bottom:10px;padding:3px 10px;border-radius:var(--pill);background:rgb(0 0 0/.6);color:#fff;font-size:.8rem;text-decoration:none;opacity:0;transition:opacity .15s}
+.drawn>div:is(:hover,:focus-within) a{opacity:1}
+@media(hover:none){.drawn a{opacity:1}}
 .msg-pics .big img{max-width:100%;max-height:85vh}
 #permission[data-mode=full]{color:var(--accent);background:color-mix(in srgb,var(--accent) 13%,transparent);border-color:color-mix(in srgb,var(--accent) 40%,transparent)}
 #approvals{max-height:55vh;overflow:auto}

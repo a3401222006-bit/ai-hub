@@ -756,3 +756,10 @@ nextAt 四种规则（跨月、跨年、周几、夏令时两头；用注入的�
 - 换边、关掉之前先让那一页存草稿（`hubFlush`），再把存下的读回来（`rereadDraft`）。
 - 右侧栏这时盖在上面，占一半，不挤两个会话；切会话时不自动打开。
 - 右边那页里按 Ctrl+K、Ctrl+B、Ctrl+Shift+O，转给主窗口。
+
+## GPT 画的图（2027-01-01）
+
+- Codex 记录里是 `item_completed`，`type:'Extension'`、`kind:'image_gen.…'`；`result` 是整张图的 base64，没有时看 `savedPath`（`~/.codex/generated_images/<会话>/`）。入库成工具 `generate_image`，输入是它改写后的画图说明，输出只记 `[{"type":"image"}]`，图本身回原文件取（`/api/items/<id>/image`）。
+- `savedPath` 只认 `generated_images` 里面的图片，解开链接后仍要在里面，别处一律 404。
+- 画完它会把同一张图再给自己看一遍（`custom_tool_call_output`），同一轮里按张数抵掉，不重复显示。
+- 界面上成果图比过程截图大（最宽、最高 420），不限张数，点一下放大，悬停有「下载」（手机一直显示）。画坏了显示它给的原因。

@@ -87,11 +87,18 @@ function line(fd,pos){
   }
 }
 // 库里只记「[图片]」，图本身回原文件取：第 n 个「[图片]」对应这句话里的第 n 张
-import {image,preview,codexOutput} from './output.mjs'
+import {image,preview,codexOutput,drawn} from './output.mjs'
 function result(i,r){
   if(i.provider==='claude')return r.message.content.find(b=>b.tool_use_id===i.native_key)?.content
   if(i.provider==='codex')return codexOutput(r.payload.item??r.payload)
   return builtin(i.provider)?r.content??r.error:r.output
+}
+// 只认 Codex 自己放图的那个文件夹
+function saved(file){
+  const root=fs.realpathSync(path.join(os.homedir(),'.codex','generated_images')),real=fs.realpathSync(file)
+  const type={'.png':'png','.jpg':'jpeg','.jpeg':'jpeg','.webp':'webp'}[path.extname(real).toLowerCase()]
+  if(!type||!real.startsWith(root+path.sep)||fs.statSync(real).size>50e6)throw Error()
+  return {type:'image/'+type,data:fs.readFileSync(real)}
 }
 function picture(i,n){
   const fd=fs.openSync(i.path,'r')
@@ -103,6 +110,7 @@ function picture(i,n){
     const at=/:(\d+)$/.exec(i.native_key)?.[1]
     if(!tool&&i.provider==='claude'&&at&&Array.isArray(list))list=[list[at]]
     const b=Array.isArray(list)&&list.filter(image)[n]
+    if(b.path)return saved(b.path)
     const [,type,data]=b.source?.type==='base64'?[,b.source.media_type,b.source.data]:/^data:([^;,]+);base64,(.+)$/s.exec(b.image_url)
     if(!/^image\/(?:png|jpeg|gif|webp)$/.test(type))throw Error()
     return {type,data:Buffer.from(data,'base64')}
@@ -118,7 +126,7 @@ function full(i){
         input=o.message.content.find(b=>b.id===i.native_key)?.input
       }else if(i.provider==='codex'){
         const x=o.payload.item??o.payload
-        input=x.command??x.changes??x.arguments??x.tool??x.path
+        input=drawn(x)?{prompt:x.revisedPrompt??''}:x.command??x.changes??x.arguments??x.tool??x.path
         output=codexOutput(x)
       }else if(!builtin(i.provider)){
         input=o.input

@@ -1264,20 +1264,27 @@ function toolGroup(items, old, now = '') {
     const was = old.querySelectorAll('.steps > details');
     [...line.children].forEach((d, k) => { if (was[k]?.open) d.open = true });
   }
-  const pics = [];
+  const pics = [], drawn = [];
   for (const i of items) if (i.id) {
     const count = toolPics(i.toolOutput);
+    if (i.toolName === 'generate_image') { for (let n = 0; n < count; n++) drawn.push([i.id, n]); continue } // 画出来的是成果，不是过程
     for (let n = Math.max(0, count - 6); n < count; n++) pics.push([i.id, n]);
   }
-  if (!why && !pics.length) return g;
+  if (!why && !pics.length && !drawn.length) return g;
   const box = el('div', 'act-box');
   box.append(g);
-  if (pics.length) {
-    const row = el('div', 'msg-pics');
-    for (const [id, n] of pics.slice(-6)) {
-      const key = id + ':' + n, button = [...(old?.closest('.act-box')?.querySelectorAll('.msg-pics button') || [])].find(b => b.dataset.pic === key) || picButton(id, n);
-      button.dataset.pic = key;
-      row.append(button);
+  const kept = (id, n) => {
+    const key = id + ':' + n, button = [...(old?.closest('.act-box')?.querySelectorAll('.msg-pics button') || [])].find(b => b.dataset.pic === key) || picButton(id, n);
+    button.dataset.pic = key;
+    return button;
+  };
+  if (pics.length) { const row = el('div', 'msg-pics'); row.append(...pics.slice(-6).map(p => kept(...p))); box.append(row) }
+  if (drawn.length) {
+    const row = el('div', 'msg-pics drawn');
+    for (const [id, n] of drawn) {
+      const one = el('div'), save = el('a', '', tr('下载'));
+      save.href = '/api/items/' + encodeURIComponent(id) + '/image?n=' + n; save.download = '';
+      one.append(kept(id, n), save); row.append(one);
     }
     box.append(row);
   }

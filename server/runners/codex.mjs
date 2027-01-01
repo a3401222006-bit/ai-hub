@@ -205,6 +205,7 @@ async function begin(e,t,o){
       else if(i.type==='fileChange')live.tool('改文件',(i.changes??[]).map(x=>path.basename(x.path)).join('、'))
       else if(i.type==='mcpToolCall')live.tool(i.server==='ai-hub'?'mcp__ai-hub__'+i.tool:i.tool??'工具','')
       else if(i.type==='webSearch')live.tool('搜网页',i.query??'')
+      else if(i.type==='imageGeneration')live.tool('生成图片','')
     }
     if(method==='turn/completed')finish(m.turn.status==='completed'?{status:'done'}:m.turn.status==='interrupted'?{status:'interrupted'}:{status:'error',error:m.turn.error?.message??'GPT 这一轮失败了'})
   }
