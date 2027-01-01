@@ -2477,5 +2477,12 @@
  "电脑上这一轮能改文件，等它做完再从这里聊。": "This turn on your computer can edit files. Wait for it to finish before chatting here.",
  "群聊要在电脑上聊。": "Group chats are only available on your computer.",
  "这类文件里可能有密钥，只能在电脑上看。": "This kind of file may contain keys. View it on your computer.",
- "这个会话是只读的。想让它改，先在打字框下面换权限。": "This chat is read-only. To let it make changes, switch the permission below the message box first."
+ "这个会话是只读的。想让它改，先在打字框下面换权限。": "This chat is read-only. To let it make changes, switch the permission below the message box first.",
+ "侧边会话": "Side chat",
+ "只读，不打断主会话": "Read-only · won't interrupt main chat",
+ "拆成小窗": "Pop out",
+ "全部退出总管再打开，就能拆成小窗了。": "Fully quit and reopen AI Hub to pop this out.",
+ "顺便问一句…": "Ask a quick question…",
+ "它看得到这个会话说过的话，只回答，不改文件，也不打断这边。": "It can see this chat, but only answers: no file edits, no interruptions.",
+ "侧边会话要从一个会话里开。": "Open a chat first to start a side chat."
 }

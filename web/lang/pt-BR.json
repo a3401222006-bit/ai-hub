@@ -2497,5 +2497,12 @@
  "电脑上这一轮能改文件，等它做完再从这里聊。": "Este turno no computador pode editar arquivos. Espere terminar para conversar aqui.",
  "群聊要在电脑上聊。": "Conversas em grupo só funcionam no computador.",
  "这类文件里可能有密钥，只能在电脑上看。": "Este tipo de arquivo pode conter chaves. Abra-o no computador.",
- "这个会话是只读的。想让它改，先在打字框下面换权限。": "Esta conversa é somente leitura. Para permitir alterações, mude antes a permissão abaixo da caixa de texto."
+ "这个会话是只读的。想让它改，先在打字框下面换权限。": "Esta conversa é somente leitura. Para permitir alterações, mude antes a permissão abaixo da caixa de texto.",
+ "侧边会话": "Chat lateral",
+ "只读，不打断主会话": "Somente leitura · não interrompe o chat principal",
+ "拆成小窗": "Destacar",
+ "全部退出总管再打开，就能拆成小窗了。": "Feche totalmente o AI Hub e abra novamente para destacar.",
+ "顺便问一句…": "Fazer uma pergunta rápida…",
+ "它看得到这个会话说过的话，只回答，不改文件，也不打断这边。": "Ele vê este chat, mas apenas responde: não edita arquivos nem interrompe seu trabalho.",
+ "侧边会话要从一个会话里开。": "Abra um chat primeiro para iniciar um chat lateral."
 }
