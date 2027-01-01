@@ -280,12 +280,12 @@ export function usageApi(db){
       else task?.resolve(data)
     })
     me.worker.on('error',fail)
-    me.worker.on('exit',()=>fail(new Error('统计线程停了'))) // 下次查询会重新起一个
+    me.worker.on('exit',()=>fail(new Error('用量统计已停止'))) // 下次查询会重新起一个
     return me
   }
   async function query(args){
     if(!file)return read(args)
-    if(stopped)throw new Error('总管正在关闭')
+    if(stopped)throw new Error('AI 总管正在关闭')
     const me=current??=launch()
     return new Promise((resolve,reject)=>{
       me.queue.push({resolve,reject})

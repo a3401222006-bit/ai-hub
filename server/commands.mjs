@@ -13,7 +13,7 @@ const LOCAL=new Set('compact context usage cost recap'.split(' ')) // 说明、�
 export const slashName=text=>SHAPE.exec(text??'')?.[1]
 export function refuse(provider,text){
   const name=slashName(text)
-  if(provider==='claude'&&name&&BLOCK.has(name))throw new HubError(400,'bad_request','「/'+name+'」在总管里不能用，要在 Claude 自己的窗口里用。')
+  if(provider==='claude'&&name&&BLOCK.has(name))throw new HubError(400,'bad_request','「/'+name+'」无法在 AI 总管中使用，请在 Claude 原生窗口中使用。')
 }
 // 命令必须在最前面才认，别的说明只能跟在后面
 export const withCommand=(text,rest)=>rest.trim()&&!LOCAL.has(slashName(text))?text+'\n\n'+rest.trim():text

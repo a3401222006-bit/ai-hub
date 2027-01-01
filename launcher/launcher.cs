@@ -70,7 +70,7 @@ class Backend {
   public bool Taken() { try { using (var c = new System.Net.Sockets.TcpClient()) { var u = new Uri(url); c.Connect(u.Host, u.Port); return true; } } catch { return false; } }
   public Process Start() {
     string main = Path.Combine(root, "server", "main.mjs"), own = Path.Combine(root, "runtime", "node.exe");
-    if (!File.Exists(main)) throw new Exception(L.T("找不到 server\\main.mjs。这个程序要留在它自己的文件夹里，桌面上放快捷方式。"));
+    if (!File.Exists(main)) throw new Exception(L.T("未找到 server\\main.mjs。请将程序保留在原文件夹中，桌面仅放置快捷方式。"));
     Directory.CreateDirectory(Path.GetDirectoryName(log));
     // 刚退的那个后台可能还占着日志，cmd 打不开就直接退了：等一等，还不行就写到另一个文件
     string usual = Path.Combine(Path.GetDirectoryName(log), "server.log"); log = usual;
@@ -97,7 +97,7 @@ class Backend {
         Thread.Sleep(200);
       }
     }
-    throw new Exception(Taken() ? L.T("后台没有启动成功：{0} 端口被占着，可能是别的程序，也可能是旧版还没退干净。", new Uri(url).Port) : L.T("后台没有启动成功。"));
+    throw new Exception(Taken() ? L.T("后台服务启动失败：端口 {0} 已被占用，可能是其他程序或未完全退出的旧进程。", new Uri(url).Port) : L.T("后台服务启动失败。"));
   }
   // 正在干的活有几件；问不到算 -1
   public int Busy() { int shells; return Busy(out shells); }
@@ -253,7 +253,7 @@ class Shell : Form {
       web.CoreWebView2.Navigate(url);
       misses = 0; watch.Start(); up = true; Drops();
     } catch (Exception e) {
-      note.Text = L.T("{0}\n\n日志在 {1}\n点这里再试一次", e.Message, back.Log);
+      note.Text = L.T("{0}\n\n日志路径：{1}\n点击重试", e.Message, back.Log);
       note.Cursor = Cursors.Hand; note.Click -= Again; note.Click += Again;
     }
   }
@@ -525,7 +525,7 @@ class Shell : Form {
         foreach (var f in Directory.GetFiles(from)) if (Path.GetFileName(f) != "LOCK") File.Copy(f, Path.Combine(half, Path.GetFileName(f)));
         Directory.Move(half, to); prefs.Moved = true; prefs.Save(home); return;
       } catch (IOException) {
-        if (MessageBox.Show(L.T("旧的「AI 总管」窗口还开着。先把它关掉再点「重试」，草稿和钉住的会话就能一起搬过来。\n\n点「取消」就先不打开。"), L.T("AI 总管"), MessageBoxButtons.RetryCancel, MessageBoxIcon.Information) != DialogResult.Retry) Environment.Exit(0);
+        if (MessageBox.Show(L.T("旧的「AI 总管」窗口仍在运行。请先将其关闭再点击「重试」，以迁移草稿和置顶的会话。\n\n点击「取消」暂不打开。"), L.T("AI 总管"), MessageBoxButtons.RetryCancel, MessageBoxIcon.Information) != DialogResult.Retry) Environment.Exit(0);
       } catch (UnauthorizedAccessException) { return; }
     }
   }
@@ -551,7 +551,7 @@ class Shell : Form {
       if (k == CoreWebView2ProcessFailedKind.BrowserProcessExited || give) {
         if (web != null) { Controls.Remove(web); web.Dispose(); web = null; } note.Visible = true;
         if (!give) { Boot(); return; }
-        note.Text = L.T("界面连着崩了几次，先停一下。正在干的活不受影响。\n\n点这里再试一次"); note.Cursor = Cursors.Hand; note.Click -= Again; note.Click += Again;
+        note.Text = L.T("界面连续崩溃，已暂停加载。运行中的任务不受影响。\n\n点击重试"); note.Cursor = Cursors.Hand; note.Click -= Again; note.Click += Again;
       } else web.CoreWebView2.Reload();
     });
   }
@@ -697,11 +697,11 @@ class Shell : Form {
   void BuildTray() {
     tray.Icon = Icon == null ? SystemIcons.Application : new Icon(Icon, SystemInformation.SmallIconSize); tray.Text = Text;
     menu.Font = new Font("Microsoft YaHei UI", 9.5f); menu.Renderer = new MenuLook(BackColor); menu.Padding = new Padding(0, 5, 0, 5);
-    state = Item("都闲着", null); state.Enabled = false;
+    state = Item("全部空闲", null); state.Enabled = false;
     Item("打开", delegate { Up(); }); Item("新会话", delegate { Up(); Say(new { @event = "new" }); });
     menu.Items.Add(new ToolStripSeparator());
-    auto = Item("开机时自动开（先藏在这里）", delegate { AutoStart(!AutoStarts()); Tell(); });
-    closeExits = Item("点关闭就退出窗口", delegate { prefs.CloseExits = !prefs.CloseExits; prefs.Save(home); Tell(); });
+    auto = Item("开机自启动（最小化到托盘）", delegate { AutoStart(!AutoStarts()); Tell(); });
+    closeExits = Item("点击关闭按钮时退出窗口", delegate { prefs.CloseExits = !prefs.CloseExits; prefs.Save(home); Tell(); });
     dropsItem = Item("桌面水滴", delegate { SetDrops(!prefs.Drops); Tell(); });
     Item("重新载入界面", delegate { if (web != null && web.CoreWebView2 != null) web.CoreWebView2.Reload(); });
     menu.Items.Add(new ToolStripSeparator());
@@ -712,7 +712,7 @@ class Shell : Form {
     tray.Visible = true;
   }
   ToolStripMenuItem Item(string text, EventHandler click) { var i = new ToolStripMenuItem(L.T(text), null, click); i.Tag = text; i.Padding = new Padding(4, 5, 4, 5); menu.Items.Add(i); return i; }
-  async void Count() { int n = await Task.Run((Func<int>)back.Busy); if (!IsDisposed) state.Text = n > 0 ? L.T("在忙 {0} 件", n) : n == 0 ? L.T("都闲着") : L.T("后台没开"); }
+  async void Count() { int n = await Task.Run((Func<int>)back.Busy); if (!IsDisposed) state.Text = n > 0 ? L.T("{0} 项运行中", n) : n == 0 ? L.T("全部空闲") : L.T("后台服务未运行"); }
   void Tip(string title, string body, Action click) { afterTip = click; tray.ShowBalloonTip(8000, string.IsNullOrEmpty(title) ? L.T("AI 总管") : title, string.IsNullOrEmpty(body) ? " " : body, ToolTipIcon.None); }
   static string Exe { get { return Application.ExecutablePath; } }
   static bool AutoStarts() { using (var k = Registry.CurrentUser.OpenSubKey(RunKey)) { var v = k == null ? null : k.GetValue(RunName) as string; return v != null && v.IndexOf(Exe, StringComparison.OrdinalIgnoreCase) >= 0; } }
@@ -746,7 +746,7 @@ class Shell : Form {
     }
     if (!quitting && e.CloseReason == CloseReason.UserClosing && !prefs.CloseExits) {
       e.Cancel = true; if (panel != null) panel.Hide(); Hide(); Memory(true);
-      if (!prefs.Hinted) { prefs.Hinted = true; prefs.Save(home); Tip(L.T("AI 总管收到托盘里了"), L.T("活和定时照常跑。右键这个图标可以改，或者全部退出。"), null); }
+      if (!prefs.Hinted) { prefs.Hinted = true; prefs.Save(home); Tip(L.T("AI 总管已最小化到系统托盘"), L.T("任务和定时任务将继续在后台运行。右键点击此图标可修改设置或全部退出。"), null); }
       return;
     }
     FinishPanel(); quitting = true; Drops(); tray.Visible = false; SystemEvents.PowerModeChanged -= Power; base.OnFormClosing(e);
@@ -757,7 +757,7 @@ class Shell : Form {
     int shells = 0;
     int n = await Task.Run(() => back.Busy(out shells));
     if (n < 0 && !await Task.Run((Func<bool>)back.Taken)) n = 0; // 后台本来就没开
-    if (n != 0) { Up(); if (MessageBox.Show(this, (shells > 0 ? L.T("还有 {0} 个终端、{1} 件其他活在运行，退出会让它们停下。", shells, n - shells) : n > 0 ? L.T("还有 {0} 件活在干，退出会让它们停下。", n) : L.T("问不到后台在忙什么，可能有活在干，退出会让它停下。")) + (swap ? "" : "\n" + L.T("定时任务也要等下次打开才会跑。")), swap ? L.T("现在换上新版？") : L.T("全部退出？"), MessageBoxButtons.OKCancel, MessageBoxIcon.Warning, MessageBoxDefaultButton.Button2) != DialogResult.OK) return; }
+    if (n != 0) { Up(); if (MessageBox.Show(this, (shells > 0 ? L.T("还有 {0} 个终端和 {1} 个其他任务正在运行，退出将停止它们。", shells, n - shells) : n > 0 ? L.T("还有 {0} 个任务正在运行，退出将停止这些任务。", n) : L.T("无法获取后台服务状态，可能仍有任务正在运行，退出将停止这些任务。")) + (swap ? "" : "\n" + L.T("定时任务要等下次打开后才会运行。")), swap ? L.T("立即更新到新版本？") : L.T("全部退出？"), MessageBoxButtons.OKCancel, MessageBoxIcon.Warning, MessageBoxDefaultButton.Button2) != DialogResult.OK) return; }
     if (quitting) return; watch.Stop(); quitting = true; Drops(); if (panel != null) panel.Hide(); foreach (var x in sides.ToArray()) x.Close(); Hide();
     while (checking) await Task.Delay(100); // 看护正拉到一半的话等它完，免得刚关又起来
     if (swap) { // 停后台也交给换包器，它有个小窗口告诉用户在换
@@ -774,7 +774,7 @@ class Shell : Form {
     });
     if (still) {
       Up();
-      if (MessageBox.Show(this, L.T("后台没停下来，正在干的活和定时任务可能还在跑。\n\n点「重试」回到窗口，过一会儿再退；点「取消」只关掉窗口。"), L.T("AI 总管"), MessageBoxButtons.RetryCancel, MessageBoxIcon.Warning) == DialogResult.Retry) { quitting = false; watch.Start(); Drops(); return; }
+      if (MessageBox.Show(this, L.T("后台服务停止失败，当前任务和定时任务可能仍在运行。\n\n点击「重试」返回窗口，稍后再退出；点击「取消」仅关闭窗口。"), L.T("AI 总管"), MessageBoxButtons.RetryCancel, MessageBoxIcon.Warning) == DialogResult.Retry) { quitting = false; watch.Start(); Drops(); return; }
     }
     Close();
   }
@@ -806,7 +806,7 @@ static class FolderPicker {
   public static string Ask(IntPtr owner, string at) {
     var d = (IFileDialog)new Dialog();
     try {
-      uint o; d.GetOptions(out o); d.SetOptions(o | 0x20 | 0x40); d.SetTitle(L.T("在哪个文件夹里干活")); d.SetOkButtonLabel(L.T("就用这个"));
+      uint o; d.GetOptions(out o); d.SetOptions(o | 0x20 | 0x40); d.SetTitle(L.T("选择工作文件夹")); d.SetOkButtonLabel(L.T("选择此文件夹"));
       if (at != "") try { var id = typeof(IShellItem).GUID; IShellItem i; SHCreateItemFromParsingName(at.Replace('/', '\\'), IntPtr.Zero, ref id, out i); d.SetFolder(i); } catch { }
       if (d.Show(owner) != 0) return null;
       IShellItem r; string p; d.GetResult(out r); r.GetDisplayName(0x80058000, out p); return p;
@@ -832,7 +832,7 @@ static class Launcher {
     if (Array.IndexOf(args, "--swap") >= 0) { int pid; int.TryParse(Arg(args, "--parent", ""), out pid); L.Load(Arg(args, "--root", ""), home); return Updater.Run(Arg(args, "--root", ""), Arg(args, "--exe", ""), home, url, pid, Array.IndexOf(args, "--tray") >= 0, "Local\\" + Key(home)); }
     L.Load(root, home);
     if (Array.IndexOf(args, "--no-window") >= 0) {
-      var backend = new Backend(url, root, home); try { backend.Ensure(); return 0; } catch (Exception e) { Fail(L.T("{0}\n\n日志在 {1}", e.Message, backend.Log)); return 1; }
+      var backend = new Backend(url, root, home); try { backend.Ensure(); return 0; } catch (Exception e) { Fail(L.T("{0}\n\n日志路径：{1}", e.Message, backend.Log)); return 1; }
     }
     string key = Key(home);
     bool first; using (var one = new Mutex(true, "Local\\" + key, out first)) using (var call = new EventWaitHandle(false, EventResetMode.AutoReset, "Local\\" + key + ".show")) {
@@ -858,7 +858,7 @@ static class Launcher {
   }
   // 系统里没有 WebView2（很少见）：退回用浏览器打开
   static int Plain(string url, string home) {
-    var backend = new Backend(url, root, home); try { backend.Ensure(); } catch (Exception e) { Fail(L.T("{0}\n\n日志在 {1}", e.Message, backend.Log)); return 1; }
+    var backend = new Backend(url, root, home); try { backend.Ensure(); } catch (Exception e) { Fail(L.T("{0}\n\n日志路径：{1}", e.Message, backend.Log)); return 1; }
     Process.Start(new ProcessStartInfo(url) { UseShellExecute = true });
     return 0;
   }

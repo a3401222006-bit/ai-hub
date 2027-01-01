@@ -3,9 +3,9 @@ import { t as tr } from './i18n.js';
 // wrap_up 的应用动作换成按钮文字和要发的话
 const ACTIONS = {
   commit: tr('提交这次改动'),
-  create_pr: tr('开一个 PR'),
+  create_pr: tr('创建 PR'),
   merge: tr('合并这个 PR'),
-  fix_ci: tr('修好没过的检查'),
+  fix_ci: tr('修复未通过的检查'),
   address_comments: tr('处理评审意见'),
   resolve_conflicts: tr('解决合并冲突'),
   verify: tr('在界面里实际验证一遍')

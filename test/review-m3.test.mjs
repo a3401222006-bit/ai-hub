@@ -96,7 +96,7 @@ test('连着打断两次只做最后那句，被取代的那句会写明没发�
   assert.deepEqual((await run()).active.queued.map(q=>q.text), ['打断的C', '排队的Q'])
   release(); await first
   await waitUntil(async () => { const v = await run(); return !v.active && v.runs.length === 4 })
-  assert.match((await run()).runs[2].error, /有 1 句被后来的打断取代，没有发出/)
+  assert.match((await run()).runs[2].error, /有 1 条消息被后续打断取代，未发送/)
   assert.deepEqual((await run()).runs[2].unsent, ['打断的B'])
 })
 function gptEnv(t, body) {
@@ -108,7 +108,7 @@ function gptEnv(t, body) {
   t.after(() => { for (const k of ['MODEL_TRIAGE_ROUTER', 'TYPESAFE_API_KEY']) saved[k] === undefined ? delete process.env[k] : process.env[k] = saved[k] })
   return { env, log: path.join(env.root, 'log'), cmd: [process.execPath, writeFile(path.join(env.root, 'gpt.cjs'), `const fs=require('fs'),a=process.argv;fs.appendFileSync(${JSON.stringify(path.join(env.root, 'log'))},process.pid+'\\n');fs.writeFileSync(${JSON.stringify(path.join(env.root, 'log.dir'))},process.cwd());let s='';process.stdin.on('data',d=>s+=d).on('end',()=>{${body}})`)] }
 }
-test('Jev 用不了时用本地规则，十分钟内不再问 Jev，一次都不碰 GPT', async t => {
+test('Jev 用不了时用本地规则，十分钟内不再向 Jev 提问，一次都不碰 GPT', async t => {
   const { env, log, cmd } = gptEnv(t, 'setInterval(()=>{},1000)')
   const db = open(env.home); t.after(() => { db.close(); env.cleanup() })
   const chat = { db, cmd: () => cmd, list: async () => ['opus', 'sonnet', 'haiku'].map(id => ({ id })), settings: { values: { lowQuota: 70 } } }

@@ -21,7 +21,7 @@ const agy = (s, ask, answer) => [
   { step_index: 1, type: 'PLANNER_RESPONSE', source: 'MODEL', created_at: iso(s + 3), content: answer },
 ]
 
-test('AI 之间：按编号、原文、时间和上级编号对上，主页只留用户自己的会话', async () => {
+test('AI 协作：按编号、原文、时间和上级编号对上，主页只留用户自己的会话', async () => {
   const env = makeEnv(), H = env.sourceHome, long = '超长任务' + '很长'.repeat(3000)
   writeLines(claudePath(H, 'C--w-proj', 'main.jsonl'), [
     user(0, '帮我做事'),
@@ -37,7 +37,7 @@ test('AI 之间：按编号、原文、时间和上级编号对上，主页只�
     call(210, 'c6', 'mcp__jev__ask_jev', { state: 'x', questions: { ok: { type: 'noul', instructions: 'Is it ok?' } } }),
     back(211, 'c6', '{"answers":{"ok":{"type":"noul","noul":0.9}}}\n[log: y]'),
     call(300, 'c7', 'Bash', { command: 'node probe.mjs "请只回复两个字：收到"' }), // 用脚本派的
-    say(320, '做完了'),
+    say(320, '已完成'),
   ])
   writeLines(claudePath(H, 'C--w-proj', 'main', 'subagents', 'agent-abc123.jsonl'), [user(61, '去找文件', 'k1'), say(65, '找到了')])
   const gpt = (id, ...a) => writeLines(claudePath(H, '..', 'codex-gpt', 'sessions', `rollout-2026-12-01T10-00-00-${id}.jsonl`), codex(id, ...a))
@@ -55,7 +55,7 @@ test('AI 之间：按编号、原文、时间和上级编号对上，主页只�
     assert.deepEqual(mine.map(t => t.title).sort(), ['帮我做事', '我自己问的'].sort())
 
     const { flows } = await get('/api/flows')
-    assert.deepEqual(flows.map(f => [f.title, f.count]), [['帮我做事', 6], ['没认出是谁派的活', 1]])
+    assert.deepEqual(flows.map(f => [f.title, f.count]), [['帮我做事', 6], ['无法识别任务委派方', 1]])
     assert.deepEqual(flows[0].to, ['codex', 'claude', 'antigravity', 'jev'])
 
     const f = await get('/api/flows/' + flows[0].threadId), [a, b, c, d, e] = f.steps
@@ -63,8 +63,8 @@ test('AI 之间：按编号、原文、时间和上级编号对上，主页只�
     assert.deepEqual(a.steps.map(s => [s.from, s.to, s.answer]), [['codex', 'codex', '子任务好了']])
     assert.equal(b.answer, '长任务完成')
     assert.ok(b.ask.startsWith('超长任务'))
-    assert.deepEqual([c.label, c.ask, c.answer], ['子 agent · runner', '去找文件', '找到了'])
-    assert.deepEqual([d.to, d.label, d.ask, d.answer], ['antigravity', '命令行派活', '写页面，要有流程图', '页面写好了'])
+    assert.deepEqual([c.label, c.ask, c.answer], ['子 Agent · runner', '去找文件', '找到了'])
+    assert.deepEqual([d.to, d.label, d.ask, d.answer], ['antigravity', '命令行委派', '写页面，要有流程图', '页面写好了'])
     assert.deepEqual([e.to, e.ask, e.answer], ['jev', '- Is it ok?', 'ok：0.9'])
     // 对话里点「请 GPT 帮忙」：用那一步的编号找到它开的会话
     for (const x of [a, b, c]) assert.equal((await get(`/api/items/${encodeURIComponent(x.id)}/child`)).threadId, x.childThreadId)
@@ -78,14 +78,14 @@ test('AI 之间：按编号、原文、时间和上级编号对上，主页只�
     assert.ok((await search()).length)
     assert.equal((await act('delete')).status, 200)
     assert.deepEqual((await get('/api/threads?mine=1&all=1')).threads.map(t => t.title), ['我自己问的'])
-    assert.deepEqual((await get('/api/flows')).flows.map(x => x.title), ['没认出是谁派的活'])
+    assert.deepEqual((await get('/api/flows')).flows.map(x => x.title), ['无法识别任务委派方'])
     assert.equal((await search()).length, 0)
     await act('restore')
     assert.equal((await get('/api/flows')).flows.length, 2)
   } finally { await app.close(); env.cleanup() }
 })
 
-test('AI 之间：派活前言相同、任务不同，不能串到别的会话', async () => {
+test('AI 协作：派活前言相同、任务不同，不能串到别的会话', async () => {
   const env = makeEnv(), H = env.sourceHome, prefix = '项目背景'.repeat(40)
   writeLines(claudePath(H, 'C--w-proj', 'main.jsonl'), [
     user(0, '帮我做事'),
@@ -106,7 +106,7 @@ test('我的会话搜索：派出去的活不占前 50 个名额', async () => {
   for (let i = 1; i <= 50; i++) {
     const ask = '查找旧记录第' + i + '份'
     lines.push(call(i, 'b' + i, 'Bash', { command: 'agy -p "' + ask + '"' }))
-    writeLines(antigravityPath(H, AGY.slice(0, -4) + String(i).padStart(4, '0')), agy(100 + i, ask, '好了'))
+    writeLines(antigravityPath(H, AGY.slice(0, -4) + String(i).padStart(4, '0')), agy(100 + i, ask, '完成'))
   }
   writeLines(claudePath(H, 'C--w-proj', 'main.jsonl'), lines)
   const app = await startApp(env)

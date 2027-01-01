@@ -254,7 +254,7 @@ export function api(db,chat,home,{port,platform=process.platform,launch=spawn,re
     const [,prefix,route,id,action,extra]=pathname.split('/')
     const level=res.remoteHub?['chat','full'].includes(req.headers['x-ai-hub-level'])?req.headers['x-ai-hub-level']:'view':null
     if(level&&level!=='full'&&!get&&!(level==='chat'&&prefix==='api'&&chatOnly(req.method,route,id,action,extra)))
-      return send(403,{error:'device_level',message:level==='view'?'这台设备只能看。':'这台设备只能看和只读聊。'})
+      return send(403,{error:'device_level',message:level==='view'?'此设备仅支持查看。':'此设备仅支持查看和只读对话。'})
     const localTerminal=!socket&&!res.remoteHub&&['127.0.0.1','::1','::ffff:127.0.0.1'].includes(req.socket.remoteAddress)
     if(prefix==='api'&&route==='terminal'&&!localTerminal)return send(403)
     if(prefix==='api'&&route==='shells'){
@@ -348,13 +348,13 @@ export function api(db,chat,home,{port,platform=process.platform,launch=spawn,re
         if(settings)return send(400,{error:'bad_request',message:'设置内容的格式不对。'})
         throw e
       }
-      if(res.remoteHub&&localOnly(route,req.method,body))return send(403,{error:'local_only',message:'这个只能在那台电脑上改'})
+      if(res.remoteHub&&localOnly(route,req.method,body))return send(403,{error:'local_only',message:'此项只能在那台电脑上修改'})
       if(body&&typeof body==='object'){ // 外面写进来的不算，只有这里能定
         delete body.limit
         if(level==='chat')Object.assign(body,{limit:'read'},post==='create'?{permission:'read',tree:false}:{})
       }
       if(post==='approve'){
-        if(level&&body?.choice==='allow-session')return send(403,{message:'这个只能在那台电脑上改'})
+        if(level&&body?.choice==='allow-session')return send(403,{message:'此项只能在那台电脑上修改'})
         if(!Object.hasOwn(body??{},'choice')||q.size)return send(400)
         if(!body||Object.keys(body).length!==1||!['allow','deny','allow-session'].includes(body.choice))return send(400)
         return chat.approvals.resolve(id,body.choice)?send(200,{ok:true}):send(409,{message:'这次请求已处理。'})
@@ -365,17 +365,17 @@ export function api(db,chat,home,{port,platform=process.platform,launch=spawn,re
         if(!row)return send(404,{message:'找不到这个会话。'})
         try{
           if(await terminal(row.cwd||os.homedir(),launch))return send(200,{ok:true})
-          return send(503,{message:'没找到终端，请先安装 xterm 或其他终端。'})
-        }catch{return send(500,{message:'打不开终端，请检查会话文件夹。'})}
+          return send(503,{message:'未找到终端，请先安装 xterm 或其他终端。'})
+        }catch{return send(500,{message:'无法打开终端，请检查会话文件夹。'})}
       }
       if(backupPost){
         if(!localTerminal)return send(403)
         if(id==='restore'){
           if(!body||typeof body.file!=='string'||Object.keys(body).length!==1||q.size)return send(400)
-          if(chat.schedules.current||chat.schedules.queue.length)return send(409,{message:'还有定时任务没做完，请等它结束再恢复。'})
-          if(chat.active.size||chat.starts.size||chat.asking.size||chat.sending?.size||chat.reviews.jobs.size||chat.reviews.waiting.size)return send(409,{message:'AI 正在工作，请等它结束再恢复。'})
-          if(terminals.count)return send(409,{message:'还有终端开着，请先关闭再恢复。'})
-          if(!requestRestore(home,body.file))return send(400,{message:'找不到这份备份，请重新选择。'})
+          if(chat.schedules.current||chat.schedules.queue.length)return send(409,{message:'仍有定时任务正在运行，请等待其结束后再恢复。'})
+          if(chat.active.size||chat.starts.size||chat.asking.size||chat.sending?.size||chat.reviews.jobs.size||chat.reviews.waiting.size)return send(409,{message:'AI 正在运行，请等待其结束后再恢复。'})
+          if(terminals.count)return send(409,{message:'还有终端未关闭，请先关闭后再恢复。'})
+          if(!requestRestore(home,body.file))return send(400,{message:'未找到此备份，请重新选择。'})
           return send(200,{...summary(home),pending:true})
         }
         if(!body||typeof body!=='object'||Array.isArray(body)||Object.keys(body).length)return send(400)
@@ -404,7 +404,7 @@ export function api(db,chat,home,{port,platform=process.platform,launch=spawn,re
             }catch(e){results.push({branch,ok:false,message:e.status?e.message:'清理失败，请重新检查分支。'})}
           }
           return send(200,{results})
-        }catch(e){return send(409,{message:e.status?e.message:'没能恢复，请检查是否已有同名分支。'})}
+        }catch(e){return send(409,{message:e.status?e.message:'恢复失败，请检查是否已有同名分支。'})}
         finally{await lanes.refresh().catch(()=>{})}
       }
       if(agentWrite){
@@ -412,16 +412,16 @@ export function api(db,chat,home,{port,platform=process.platform,launch=spawn,re
         catch(e){return send(e.status??500,{error:e.status?e.code:'agent_error',message:e.status?e.message:'保存失败，请检查文件权限。'})}
       }
       if(cardWrite){
-        if(!body||typeof body!=='object'||Array.isArray(body)||typeof body.creditId!=='string'||!body.creditId||body.creditId.length>300)return send(400,{message:'请求格式不对。'})
+        if(!body||typeof body!=='object'||Array.isArray(body)||typeof body.creditId!=='string'||!body.creditId||body.creditId.length>300)return send(400,{message:'请求格式无效。'})
         try{return send(200,{outcome:await chat.useReset(body.creditId)})}
-        catch(e){return send(e.status??500,{error:e.status?e.code:'reset_error',message:e.status?e.message:'没办成，请再试一次。'})}
+        catch(e){return send(e.status??500,{error:e.status?e.code:'reset_error',message:e.status?e.message:'操作失败，请重试。'})}
       }
       if(updateWrite&&id==='apply'&&terminals.count)return send(409,{message:`还有 ${terminals.count} 个终端在运行，请先关闭再更新。`})
       if(updateWrite)return send(...update.request(id))
       if(deviceWrite)return send(...gate.request(id,action,body))
       if(hostWrite){
         try{return send(...await remotes.request(id,action,body))}
-        catch(e){return send(e.status??500,{error:e.status?e.code:'host_error',message:e.status?e.message:'没办成，请再试一次。'})}
+        catch(e){return send(e.status??500,{error:e.status?e.code:'host_error',message:e.status?e.message:'操作失败，请重试。'})}
       }
       if(openPost){
         if(!body||typeof body!=='object'||Array.isArray(body)||typeof body.threadId!=='string'||!body.threadId.trim())return send(400,{error:'bad_request',message:'请提供会话编号。'})
@@ -521,7 +521,7 @@ export function api(db,chat,home,{port,platform=process.platform,launch=spawn,re
             const had=claims.get(id)
             if(had&&had.key===body.key)return send(200,{unsent:had.unsent}) // 上次的回信没收到，再问一遍还给同一批
             const row=P('SELECT error,unsent FROM runs WHERE id=?').get(id)
-            const error=row?.error?.split('\n').filter(l=>!/^有 \d+ 句.*没有发出$/.test(l)).join('\n')||null
+            const error=row?.error?.split('\n').filter(l=>!/^有 \d+ (?:句.*没有发出|条.*未发送)$/.test(l)).join('\n')||null
             P('UPDATE runs SET unsent=NULL,error=? WHERE id=?').run(error,id)
             const unsent=JSON.parse(row?.unsent??'[]')
             if(body.key&&unsent.length){claims.set(id,{key:body.key,unsent});if(claims.size>50)claims.delete(claims.keys().next().value)}
@@ -766,14 +766,14 @@ export function api(db,chat,home,{port,platform=process.platform,launch=spawn,re
     if(route==='hosts'&&!id&&remotes)return send(200,remotes.view())
     if(route==='hosts'&&id&&action==='threads'&&!extra&&remotes){
       try{return send(200,await away.list(id))}
-      catch(e){return send(e.status??500,{error:e.status?e.code:'host_error',message:e.status?e.message:'没办成，请再试一次。'})}
+      catch(e){return send(e.status??500,{error:e.status?e.code:'host_error',message:e.status?e.message:'操作失败，请重试。'})}
     }
     if(route==='dirs'&&!id&&socket)return send(200,{dirs:dirs(String(q.get('path')??'').slice(0,4000))})
     if(route==='agents'&&!id&&chat)return send(200,chat.agents.view())
     if(route==='commands'&&!id&&chat){
       if(!q.get('thread')&&res.remoteHub)return send(200,{commands:[]}) // 没有会话就是随便一个文件夹，别的设备不给查
       try{return send(200,{commands:await chat.commandList(q.get('provider')??'',q.get('thread'),q.get('cwd')?.slice(0,4000))})}
-      catch(e){return send(e.status??502,{error:e.code??'failed',message:e.status?e.message:'没问到命令，稍后再试。'})}
+      catch(e){return send(e.status??502,{error:e.code??'failed',message:e.status?e.message:'获取命令列表失败，请稍后重试。'})}
     }
     if(route==='options'&&chat)return send(200,{...await chat.options(),terminal:localTerminal&&platform==='linux'})
     if(route==='threads'&&action==='card'&&chat){

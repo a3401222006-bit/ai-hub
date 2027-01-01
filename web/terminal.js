@@ -88,7 +88,7 @@ export async function mount(box,thread,attach) {
   const headers = {'x-ai-hub':'1'}
   const post = (url,body,extra = {}) => fetch(url,{method:'POST',headers,body:JSON.stringify(body),...extra})
   const early = []
-  const local = trr('只能在这台电脑上用')
+  const local = trr('仅限在这台电脑上使用')
   const ended = () => term.writeln('\r\n'+trr('已结束，按回车重新打开'))
   let connected
   const ready = new Promise(resolve => { connected = resolve })
@@ -185,7 +185,7 @@ export async function mount(box,thread,attach) {
     e.preventDefault()
     e.stopPropagation()
     const text = e.clipboardData.getData('text/plain').replace(/[\r\n]+$/,''), lines = text.split(/\r\n|\r|\n/).length
-    if (lines > 1 && !term.modes.bracketedPasteMode && !confirm(trr('要粘贴 {0} 行，会一行行直接执行。继续吗？',lines))) return
+    if (lines > 1 && !term.modes.bracketedPasteMode && !confirm(trr('即将粘贴 {0} 行内容，将逐行直接执行。是否继续？',lines))) return
     term.paste(text)
   },true)
   function dispose(release = false) {

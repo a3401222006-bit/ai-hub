@@ -90,7 +90,7 @@ test('安装记录没存成，下次缺程序时仍要确认',async t=>{
   const rows=fs.readFileSync(file('hosts.json'))
   fs.writeFileSync(file('hosts.json'),'[')
   await act('connect',{install:true})
-  assert.match((await state('error')).message,/机器名单/)
+  assert.match((await state('error')).message,/机器列表/)
   fs.writeFileSync(file('hosts.json'),rows)
   scenario({info:{app:'no'}})
   await act('connect')
@@ -202,7 +202,7 @@ test('SSH 超时后跳板还占着管道也能结束',async t=>{
   r.run=()=>child
   try{
     const job=r.command({target:'box'},new AbortController().signal,'',10)
-    await assert.rejects(Promise.race([job,wait(300,null,{ref:false})]),/等了太久/)
+    await assert.rejects(Promise.race([job,wait(300,null,{ref:false})]),/连接超时/)
   }finally{child.emit('close',null)}
 })
 test('名单损坏时保留原文',async t=>{
@@ -236,7 +236,7 @@ test('切回旧端口时名单保存失败，旧端口仍不能转给别的机�
   await new Promise((resolve,reject)=>busy.once('error',reject).listen(h.base,'127.0.0.1',resolve))
   t.after(()=>busy.close())
   write('hosts.json','[')
-  await assert.rejects(r.reserve(h),/机器名单/)
+  await assert.rejects(r.reserve(h),/机器列表/)
   write('hosts.json',JSON.stringify(saved))
   await act('remove')
   await add()

@@ -9,9 +9,9 @@ import {addresses,tail} from './gate.mjs'
 import {load,save,drop} from './keys.mjs'
 
 const local='127.0.0.1'
-const offline='这台电脑的 Tailscale 没连上'
-const silent='那台电脑没响应：可能睡了、关机，或它的 Tailscale 没连上'
-const outside='这不是 Tailscale 地址，没有连过去。请填那台电脑的 Tailscale IP（100 开头）。'
+const offline='这台电脑的 Tailscale 未连接'
+const silent='那台电脑无响应：可能已休眠、关机，或 Tailscale 未连接'
+const outside='这不是 Tailscale 地址，未发起连接。请填写那台电脑的 Tailscale IP（以 100 开头）。'
 const removed='那台电脑已经移除了这台设备，请重新连接配对'
 const allowed=['accept','content-type','content-length','range','last-event-id','x-ai-hub','if-none-match']
 const returned=['content-type','content-length','content-range','accept-ranges','cache-control','etag','last-modified',
@@ -26,7 +26,7 @@ export function validTarget(target){
   return host.length<=253&&host.split('.').every(s=>/^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/i.test(s))
 }
 function message(e){
-  if(e.code==='ECONNREFUSED')return '那台电脑开着，但总管没开，或没打开允许连接'
+  if(e.code==='ECONNREFUSED')return '那台电脑已开机，但 AI 总管未运行，或未开启允许连接'
   if(['ENOTFOUND','EAI_AGAIN'].includes(e.code))return '找不到那台电脑，请检查主机名。'
   return e instanceof LinkError?e.message:silent
 }
@@ -156,9 +156,9 @@ export class Link{
   }
   async pair(){
     const {status,data}=await this.call('/gate/pair',{kind:'hub',name:os.hostname().slice(0,80)})
-    if(status===403)fail('先在那台电脑的总管里点「添加设备」，再试一次')
+    if(status===403)fail('请先在那台电脑的 AI 总管中点击「添加设备」，然后重试')
     if(status===429)fail('配对申请太多，请稍后再试。')
-    if(status===409)fail('那台电脑的设备名单已满。')
+    if(status===409)fail('那台电脑的设备列表已满。')
     if(typeof data?.id!=='string'||!device.test(data.id)||typeof data.secret!=='string'||!key.test(data.secret)||typeof data.code!=='string'||!/^\d{6}$/.test(data.code))fail('申请配对失败。')
     const {id,secret,code}=data
     this.r.change(this.h,'pairing',{code})
@@ -191,7 +191,7 @@ export class Link{
       if(e.code!=='EADDRINUSE')throw e
       // 看的时候空着，去占时被别的程序抢了：换一组
       for(const server of this.servers.splice(0))if(server.listening)server.close()
-      if(tries<=1)fail('本机的端口都被占着，请重启总管再试。')
+      if(tries<=1)fail('本机端口均已被占用，请重启 AI 总管后再试。')
       return this.listen(tries-1)
     }
   }

@@ -290,7 +290,7 @@ for(const mode of ['损坏','版本太新','替换失败'])test('恢复失败回
   const result=openRestored(home,()=>{attempted=true;throw new Error('替换失败')})
   try{
     assert.equal(attempted,mode==='替换失败')
-    assert.match(result.restoreError,mode==='损坏'?/损坏/:mode==='版本太新'?/版本太新/:/替换/)
+    assert.match(result.restoreError,mode==='损坏'?/损坏/:mode==='版本太新'?/版本过高/:/替换/)
     assert.equal(result.db.prepare('SELECT n FROM sample').get().n,2)
     assert.equal(JSON.parse(fs.readFileSync(path.join(home,'settings.json'))).snapshotDays,5)
   }finally{result.db.close()}

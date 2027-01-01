@@ -55,7 +55,7 @@ test('补历史时不从半个表情开始',async t=>{
   assert.equal(answer.isWellFormed(),true)
 })
 test('登录和版本错误，缺只读模式时不发话',async t=>{
-  await assert.rejects(acp.run(fixture(t,'login')),/没登录/)
+  await assert.rejects(acp.run(fixture(t,'login')),/尚未登录/)
   await assert.rejects(acp.run(fixture(t,'bad')),/版本/)
   await assert.rejects(acp.run({...fixture(t,'nomode'),readOnly:true}),/只读模式/)
 })

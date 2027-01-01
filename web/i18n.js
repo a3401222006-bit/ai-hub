@@ -89,7 +89,7 @@ async function browser() {
     root.lang = code;
     // 样式表里的字
     const { t } = api;
-    for (const [name,text] of [['drop',t('松手，把图片加进来')],['copy',t('复制')],['copied',t('已复制')]]) root.style.setProperty('--t-' + name,JSON.stringify(text));
+    for (const [name,text] of [['drop',t('松开即可添加图片')],['copy',t('复制')],['copied',t('已复制')]]) root.style.setProperty('--t-' + name,JSON.stringify(text));
     const translate = s => s.replace(/^(\s*)([\s\S]*?)(\s*)$/, (_,a,b,c) => a + api.t(b) + c);
     function visit(node) {
       if (node.nodeType === 3) node.data = translate(node.data);

@@ -36,7 +36,7 @@ test('Markdown 编辑时不能切预览丢掉草稿', () => {
   buttons['编辑'].click()
   d.editor.value = '草稿'
   d.editor.oninput()
-  if (!buttons['看预览'].hidden) buttons['看预览'].click()
+  if (!buttons['预览'].hidden) buttons['预览'].click()
   assert.equal(d.editor?.value,'草稿')
 })
 
@@ -137,7 +137,7 @@ test('冲突后读取失败，再读到同一新版时恢复冲突按钮', () =>
   ctx.error(Error('读取失败'))
   ctx.checkFile(s,d)
   ctx.done({hash:'新'})
-  assert.match(note.textContent,/看看新的/)
+  assert.match(note.textContent,/查看新版/)
 })
 
 test('覆盖保存还在途中时，采用新版不能销毁正在保存的编辑器', async () => {
@@ -151,8 +151,8 @@ test('覆盖保存还在途中时，采用新版不能销毁正在保存的编�
     api:async()=>({hash:'已写入'}),button:(label,click)=>buttons[label] = {click}}
   vm.runInNewContext(src.slice(src.indexOf('  function conflict('),src.indexOf('  function codeView(')),ctx)
   ctx.conflict(current,d)
-  const saving = buttons['用我的盖掉'].click()
-  buttons['看看新的'].click()
+  const saving = buttons['覆盖磁盘版本'].click()
+  buttons['查看新版'].click()
   buttons['采用新版'].click()
   await saving
   assert.equal(d.data.text,'修改')
@@ -263,7 +263,7 @@ test('首页搜索框：网址打开，文件名去找', () => {
     assert.deepEqual(homeTarget(' '+v+' '),{search:v})
   assert.deepEqual(homeTarget(' '),{search:''})
 })
-test('改过的文件：几轮合成一行，点开是最近那轮，撤回的不算', () => {
+test('已修改的文件：几轮合成一行，点开是最近那轮，撤回的不算', () => {
   assert.deepEqual(changedFiles([
     {runId:'3',undone:true,files:[{path:'b',add:9,del:9}]},
     {runId:'2',files:[{path:'a',add:1,del:2}]},

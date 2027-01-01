@@ -73,7 +73,7 @@ test('history needs text before restore and ignores a late reply after leave', a
   await ui.finish()
   ui.nodes.findLast(n => n.textContent === '历史').onclick()
   await tick()
-  assert.equal(ui.nodes.findLast(n => n.textContent === '恢复到这一版').disabled, true)
+  assert.equal(ui.nodes.findLast(n => n.textContent === '恢复此版本').disabled, true)
   const before = ui.editor()
   ui.page.leave()
   version.resolve({ text: 'old' })
@@ -104,7 +104,7 @@ test('撤回所有输入后，Windows 换行的文件不应提示未保存', asy
 test('恢复遇到冲突后可以再次恢复历史版本', async t => {
   const ui = await restoring(t)
   await ui.finish({ status: 409, data: { hash: 'disk', text: 'disk' } })
-  assert.equal(ui.nodes.findLast(n => n.textContent === '恢复到这一版').disabled, false)
+  assert.equal(ui.nodes.findLast(n => n.textContent === '恢复此版本').disabled, false)
 })
 
 test('切换文件等待正文时，旧历史不能重新显示旧编辑器', async t => {
@@ -128,7 +128,7 @@ async function restoring(t) {
   await ui.finish()
   ui.nodes.findLast(n => n.textContent === '历史').onclick()
   await tick()
-  ui.nodes.findLast(n => n.textContent === '恢复到这一版').onclick()
+  ui.nodes.findLast(n => n.textContent === '恢复此版本').onclick()
   return ui
 }
 

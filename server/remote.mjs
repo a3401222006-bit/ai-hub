@@ -22,7 +22,7 @@ function fields({kind='ssh',target,name,port}){
     port=null
   }else if(kind!=='ssh'||typeof target!=='string'||!/^[A-Za-z0-9_][A-Za-z0-9_.@:%+-]{0,199}$/.test(target))throw bad('请填 SSH 别名或 用户名@主机名。')
   if(name===undefined)name=target.slice(0,20)
-  if(typeof name!=='string'||!name.trim()||[...name].length>20||/[\r\n\u2028\u2029]/.test(name))throw bad('名字要写 1～20 个字，不能换行。')
+  if(typeof name!=='string'||!name.trim()||[...name].length>20||/[\r\n\u2028\u2029]/.test(name))throw bad('名称需为 1～20 个字，不能换行。')
   if(port==null||port==='')port=null
   else if(!Number.isInteger(port)||port<1||port>65535)throw bad('端口要填 1～65535 的整数。')
   return {kind,name,target,port}
@@ -35,20 +35,20 @@ function client(){
 // 还没把钥匙放过去：给一行能直接粘贴的命令，密码由用户自己在终端里输
 function login(h){
   const dir=path.join(os.homedir(),'.ssh'),key=['id_ed25519.pub','id_ecdsa.pub','id_rsa.pub'].map(n=>path.join(dir,n)).find(f=>fs.existsSync(f))
-  const to=(h.port?'-p '+h.port+' ':'')+h.target,text='登录没通过。总管只用密钥登录，不会问密码。'
-  if(!key)return Object.assign(Error(text+'这台电脑还没有密钥，先生成一把。'),{fix:'ssh-keygen -t ed25519'})
-  return Object.assign(Error(text+'下面这行会把这台电脑的公钥放过去，中间要输一次那台机器的密码。'),
+  const to=(h.port?'-p '+h.port+' ':'')+h.target,text='登录失败。AI 总管仅使用密钥登录，不会要求输入密码。'
+  if(!key)return Object.assign(Error(text+'这台电脑还没有密钥，请先生成一个。'),{fix:'ssh-keygen -t ed25519'})
+  return Object.assign(Error(text+'以下命令会将本机公钥复制到目标机器，过程中需要输入一次该机器的密码。'),
     {fix:process.platform==='win32'?'type "'+key+'" | ssh '+to+' "umask 077; mkdir -p .ssh; cat >> .ssh/authorized_keys"':'ssh-copy-id -i "'+key+'" '+to})
 }
 function failure(h,s,tunnel=false){
-  if(/REMOTE HOST IDENTIFICATION HAS CHANGED/i.test(s))return Error('这台机器的指纹变了，可能重装过系统，也可能有人冒充。先弄清楚再连。')
-  if(/Host key verification failed/i.test(s)&&!/changed/i.test(s))return Object.assign(Error('第一次连这台机器，要先核对它的指纹'),{fix:'ssh '+(h.port?'-p '+h.port+' ':'')+h.target})
+  if(/REMOTE HOST IDENTIFICATION HAS CHANGED/i.test(s))return Error('这台机器的指纹已变化，可能重装过系统，也可能存在冒充风险。请核实后再连接。')
+  if(/Host key verification failed/i.test(s)&&!/changed/i.test(s))return Object.assign(Error('首次连接这台机器，请先核对它的指纹'),{fix:'ssh '+(h.port?'-p '+h.port+' ':'')+h.target})
   if(/Permission denied/i.test(s))return login(h)
   if(/AllowStreamLocalForwarding|administratively prohibited|forwarding failed|forwarding request failed|cannot listen to port/i.test(s))return Error('这台机器不允许转发，请检查 SSH 的端口和套接字转发设置。')
   const message=/Could not resolve hostname/i.test(s)?'找不到这台机器，请检查地址和网络。':
-    /timed out/i.test(s)?'等了太久，请检查网络和远程机器。':
+    /timed out/i.test(s)?'连接超时，请检查网络和远程机器。':
     /refused/i.test(s)?'这台机器拒绝连接，请检查 SSH 端口。':
-    /No route/i.test(s)?'网络不通，暂时到不了这台机器。':mask(s.trim()).split(/\r?\n/).at(-1).replace(/[\p{Cc}\p{Cf}]/gu,' ').slice(0,200)||'SSH 连接断了。'
+    /No route/i.test(s)?'网络不通，暂时无法连接到这台机器。':mask(s.trim()).split(/\r?\n/).at(-1).replace(/[\p{Cc}\p{Cf}]/gu,' ').slice(0,200)||'SSH 连接已断开。'
   return Object.assign(Error(message),{retry:tunnel||/resolve hostname|timed out|refused|No route|reset|broken pipe|closed|lost connection|unreachable|disconnected/i.test(s)||!s.trim()})
 }
 
@@ -74,7 +74,7 @@ function bundle(root){
         while(cut>0&&Buffer.byteLength(name.slice(0,cut))>155)cut=name.lastIndexOf('/',cut-1)
         prefix=name.slice(0,cut)
         tail=name.slice(cut+1)
-        if(cut<1||Buffer.byteLength(prefix)>155||Buffer.byteLength(tail)>100)throw Error('文件路径太长，打包不了。')
+        if(cut<1||Buffer.byteLength(prefix)>155||Buffer.byteLength(tail)>100)throw Error('文件路径过长，无法打包。')
       }
       b.write(tail)
       b.write(prefix,345)
@@ -129,9 +129,9 @@ done
 function installer(info){
   if(!['Linux','Darwin'].includes(info.os))throw Error('只支持 macOS 和 Linux')
   const arch=info.arch==='x86_64'?'x64':['aarch64','arm64'].includes(info.arch)?'arm64':''
-  if(!arch)throw Error('这台机器的处理器暂时装不了自带的 Node。')
-  if(info.curl!=='yes'&&info.wget!=='yes')throw Error('请先在远程机器上装 curl 或 wget。')
-  if(info.sha256sum!=='yes'&&info.shasum!=='yes')throw Error('请先在远程机器上装 sha256sum 或 shasum。')
+  if(!arch)throw Error('这台机器的处理器暂不支持安装自带的 Node。')
+  if(info.curl!=='yes'&&info.wget!=='yes')throw Error('请先在远程机器上安装 curl 或 wget。')
+  if(info.sha256sum!=='yes'&&info.shasum!=='yes')throw Error('请先在远程机器上安装 sha256sum 或 shasum。')
   return `set -e
 umask 077
 dir="$HOME/.ai-hub-remote"
@@ -198,7 +198,7 @@ async function available(base){
 const idle=()=>({state:'off',code:undefined,message:'',fix:'',need:null,outdated:false})
 const options=['-T',...['BatchMode=yes','ConnectTimeout=15','ServerAliveInterval=15','ServerAliveCountMax=3','ForwardAgent=no','ForwardX11=no','PermitLocalCommand=no','ControlMaster=no','ControlPath=none','RemoteCommand=none','RequestTTY=no'].flatMap(x=>['-o',x])]
 const local=base=>'http://127.0.0.1:'+base+'/'
-const broken=()=>new HubError(500,'bad_hosts','机器名单读不出来，请先修好 hosts.json。')
+const broken=()=>new HubError(500,'bad_hosts','读取机器列表失败，请先修复 hosts.json。')
 function read(file){
   try{
     const rows=JSON.parse(fs.readFileSync(file,'utf8'))
@@ -249,7 +249,7 @@ export class Remotes{
       fs.mkdirSync(path.dirname(this.file),{recursive:true})
       fs.writeFileSync(tmp,JSON.stringify(rows,null,2),{mode:0o600,flag:'wx'})
       fs.renameSync(tmp,this.file)
-    }catch{throw new HubError(500,'save_hosts','机器名单存不了，请检查目录权限。')}
+    }catch{throw new HubError(500,'save_hosts','保存机器列表失败，请检查目录权限。')}
     finally{fs.rmSync(tmp,{force:true})}
   }
   async allocate(h,signal){
@@ -296,7 +296,7 @@ export class Remotes{
     if(!id){
       const input=fields(body??{})
       const job=this.queue.then(async()=>{
-        if(this.hosts.size>=8)throw new HubError(409,'host_limit','最多加 8 台机器。')
+        if(this.hosts.size>=8)throw new HubError(409,'host_limit','最多添加 8 台机器。')
         let id
         do{id='h'+hex().slice(0,6)}while(this.hosts.has(id))
         await this.allocate({id,...input,installed:false,...idle()})
@@ -312,7 +312,7 @@ export class Remotes{
       if(h.kind==='hub'&&h.state==='connected')h.task?.poke()
       return [200,this.view()]
     }
-    if(!['connect','disconnect','stop','remove'].includes(action)||action==='stop'&&h.kind==='hub')throw bad('不认识这个操作。')
+    if(!['connect','disconnect','stop','remove'].includes(action)||action==='stop'&&h.kind==='hub')throw bad('未知操作。')
     if(h.removing)throw new HubError(409,'removing','正在移除这台机器。')
     if(action==='connect'&&h.task)return [202,this.view()]
     h.task?.abort()
@@ -372,7 +372,7 @@ export class Remotes{
       p.stdout.on('data',b=>{out=Buffer.concat([out,b]).subarray(-1048576)})
       p.stderr.on('data',b=>{err=Buffer.concat([err,b]).subarray(-8192)})
       p.stdin.on('error',()=>{})
-      p.on('error',()=>{problem=Error('本机启动不了 SSH，请检查安装。')})
+      p.on('error',()=>{problem=Error('本机启动 SSH 失败，请检查安装。')})
       p.once('close',code=>{
         clearTimeout(timer)
         signal.removeEventListener('abort',kill)
@@ -395,8 +395,8 @@ export class Remotes{
     const out=await this.command(h,signal,script,100000)
     let result
     try{result=JSON.parse(out.trim().split('\n').at(-1))}catch{}
-    if(result?.ok!==true)throw Error(mask(String(result?.message||'远程后台没回话。')).replace(/[\p{Cc}\p{Cf}]/gu,' ').slice(0,200))
-    return {outdated:result.outdated===true,message:result.plain===true?'那台 Mac 现在没人登录桌面，Claude 可能显示没登录。登录桌面后断开再连一次就好。':''}
+    if(result?.ok!==true)throw Error(mask(String(result?.message||'远程后台无响应。')).replace(/[\p{Cc}\p{Cf}]/gu,' ').slice(0,200))
+    return {outdated:result.outdated===true,message:result.plain===true?'那台 Mac 当前无人登录桌面，Claude 可能显示未登录。登录桌面后断开重连即可。':''}
   }
   // 隧道还在、那头的后台却没了时，ssh 自己不会说，得定时敲一下
   async watch(base,signal){
@@ -429,16 +429,16 @@ export class Remotes{
           this.change(h,'off')
           return
         }
-        if(!info.home?.startsWith('/')||/[:'"\p{Cc}]/u.test(info.home))throw Error('远程家目录的路径不合适，没法转发。')
+        if(!info.home?.startsWith('/')||/[:'"\p{Cc}]/u.test(info.home))throw Error('远程用户主目录路径不支持转发。')
         const dir=info.home+'/.ai-hub-remote/run/'
-        if(Buffer.byteLength(dir+'hub.sock')>100)throw Error('远程家目录太长，放不下套接字路径。')
+        if(Buffer.byteLength(dir+'hub.sock')>100)throw Error('远程用户主目录路径过长，无法容纳套接字路径。')
         if(!info.node||info.app!=='yes'){
           if(!install&&(!h.installed||!info.node)){
             this.change(h,'confirm',{need:{node:!info.node,app:true}})
             return
           }
           this.change(h,'installing')
-          if(info.tar!=='yes')throw Error('请先在远程机器上装 tar。')
+          if(info.tar!=='yes')throw Error('请先在远程机器上安装 tar。')
           const end=Date.now()+600000
           if(!info.node)await this.command(h,signal,installer(info),600000)
           signal.throwIfAborted()
@@ -497,5 +497,5 @@ async function hello(base,signal){
     if(await alive(base,signal,1000))return
     await wait(100,null,{signal})
   }
-  throw Object.assign(Error('等了 20 秒，远程后台还没连通。'),{retry:true})
+  throw Object.assign(Error('等待 20 秒后，远程后台仍未连通。'),{retry:true})
 }

@@ -174,7 +174,7 @@ test('换到一半时后台不碰那些文件；连不上时说清楚',async t=>
   fs.writeFileSync(path.join(up,'swap.json'),'{}')
   const u=make({send:async()=>{throw Error('断网')}})
   await u.check()
-  assert.match(u.view().error,/没连上/)
+  assert.match(u.view().error,/连接 GitHub 失败/)
   assert.equal(u.view().state,'idle')
   assert.ok(fs.existsSync(path.join(up,'stage')))
 })

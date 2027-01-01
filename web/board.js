@@ -31,7 +31,7 @@ export function boardPage({
   const armTimers = new Map(); // key -> { timer, reset }
 
   /* ---- 左侧入口按钮：文字 + 轻活动点 + 待处理数字 ---- */
-  const btnText = el('span', 'b-btn-tx', tr('状态台'));
+  const btnText = el('span', 'b-btn-tx', tr('任务状态'));
   const btnDot = el('span', 'b-dot');
   btnDot.hidden = true;
   btnDot.setAttribute('aria-hidden', 'true');
@@ -43,9 +43,9 @@ export function boardPage({
     btnDot.hidden = running <= 0;
     btnBadge.hidden = waiting <= 0;
     btnBadge.textContent = waiting > 0 ? String(waiting) : '';
-    const parts = [tr('状态台')];
-    if (waiting > 0) parts.push(tr('{0} 件等你', waiting));
-    if (running > 0) parts.push(tr('{0} 件正在干', running));
+    const parts = [tr('任务状态')];
+    if (waiting > 0) parts.push(tr('{0} 项待你确认', waiting));
+    if (running > 0) parts.push(tr('{0} 项运行中', running));
     btn.setAttribute('aria-label', parts.join(sep.comma));
   }
 
@@ -54,7 +54,7 @@ export function boardPage({
   const back = el('button', 'mob-back', tr('会话'));
   back.type = 'button';
   back.onclick = () => document.body.classList.remove('reading');
-  const heading = el('h1', '', tr('状态台'));
+  const heading = el('h1', '', tr('任务状态'));
   heading.tabIndex = -1;
   top.append(back, heading);
 
@@ -73,12 +73,12 @@ export function boardPage({
     const head = el('div', 'b-prov-head');
     const name = el('span', 'b-prov-name');
     name.append(el('span', 'dot p-' + id), NAME[id]);
-    const busyTx = el('span', 'b-prov-busy', tr('闲着'));
+    const busyTx = el('span', 'b-prov-busy', tr('空闲'));
     head.append(name, busyTx);
     const meter = el('div', 'b-prov-meter');
     const bar = el('span', 'b-bar'), fill = el('i');
     bar.append(fill);
-    const leftTx = el('span', 'b-prov-left', tr('5 小时额度还没查到'));
+    const leftTx = el('span', 'b-prov-left', tr('5 小时额度暂未获取'));
     meter.append(bar, leftTx);
     card.append(head, meter);
     provStrip.append(card);
@@ -91,7 +91,7 @@ export function boardPage({
   waitSec.hidden = true;
   const waitHead = el('div', 'b-sec-head');
   const waitCount = el('span', 'b-cnt');
-  const waitTitle = el('h2', '', tr('等你'));
+  const waitTitle = el('h2', '', tr('待你确认'));
   waitTitle.append(waitCount);
   waitHead.append(waitTitle);
   const waitList = el('div', 'b-wait-grid');
@@ -105,12 +105,12 @@ export function boardPage({
   runSec.id = 'b-running';
   const runHead = el('div', 'b-sec-head');
   const runCount = el('span', 'b-cnt');
-  const runTitle = el('h2', '', tr('正在干'));
+  const runTitle = el('h2', '', tr('运行中'));
   runTitle.append(runCount);
   runHead.append(runTitle);
   const runIdle = el('div', 'b-idle');
   // 都闲着：三张脸在长椅上打盹，碰一下就醒，点谁就把活派给谁
-  const bench = el('div', 'b-bench'), say = el('p', 'b-say', tr('都闲着，等你派活')), ask = el('form', 'b-ask'), line = el('input'), go = el('button', 'ico', tr('派出去')), chips = el('div', 'b-chips');
+  const bench = el('div', 'b-bench'), say = el('p', 'b-say', tr('全部空闲，可委派任务')), ask = el('form', 'b-ask'), line = el('input'), go = el('button', 'ico', tr('委派任务')), chips = el('div', 'b-chips');
   const beds = new Map(); let picked = '', dozing;
   function wake(id) {
     for (const [p, { b, f }] of beds) { const up = p === id; b.classList.toggle('up', up); b.setAttribute('aria-pressed', String(p === picked)); f.classList.toggle('live', up); setMood(f, p, up ? 'listen' : napping(p), p) }
@@ -119,22 +119,22 @@ export function boardPage({
   const doze = () => { clearTimeout(dozing); dozing = setTimeout(() => wake(line.value || document.activeElement === line ? picked : ''), 400) };
   function addBed(id) {
     const b = el('button'), f = face(id, 'sleep', { size: 60, key: id });
-    b.type = 'button'; b.setAttribute('aria-label', tr('派给 {0}', NAME[id])); b.title = tr('派给 {0}', NAME[id]); b.append(f, el('span', '', NAME[id]));
+    b.type = 'button'; b.setAttribute('aria-label', tr('委派给 {0}', NAME[id])); b.title = tr('委派给 {0}', NAME[id]); b.append(f, el('span', '', NAME[id]));
     b.onpointerenter = () => { clearTimeout(dozing); wake(id) }; b.onpointerleave = doze;
-    b.onclick = () => { picked = id; clearTimeout(dozing); line.placeholder = tr('{0} 醒了，要它干什么？', NAME[id]); line.focus(); wake(id) };
+    b.onclick = () => { picked = id; clearTimeout(dozing); line.placeholder = tr('{0} 已就绪，需要做什么？', NAME[id]); line.focus(); wake(id) };
     beds.set(id, { b, f }); bench.append(b);
   }
-  line.type = 'text'; line.placeholder = tr('点醒一位，或直接说要干什么'); line.setAttribute('aria-label', tr('要干什么')); line.autocomplete = 'off';
+  line.type = 'text'; line.placeholder = tr('选择一个 AI，或直接输入需求'); line.setAttribute('aria-label', tr('任务内容')); line.autocomplete = 'off';
   line.onfocus = () => { clearTimeout(dozing); picked ||= enabled()[0] || shown()[0]; wake(picked) }; line.onblur = doze;
-  go.type = 'submit'; go.dataset.icon = 'send'; go.title = tr('放进新会话');
+  go.type = 'submit'; go.dataset.icon = 'send'; go.title = tr('新建会话');
   ask.append(line, go);
   ask.onsubmit = e => { e.preventDefault(); const text = line.value.trim(); line.value = ''; startWith(picked || enabled()[0] || shown()[0], text) };
   runIdle.append(bench, say, ask, chips);
   function drawChips() {
     const t = recent(), list = [];
     if (t) list.push([tr('继续「{0}」', cleanTitle(t.title)), () => open(t.id)]);
-    if (enabled().filter(canRead).length > 1) list.push([tr('同题比一比'), () => startWith('compare', '')]);
-    if (enabled().length > 1) list.push([tr('拉个群商量'), () => startWith('group', '')]);
+    if (enabled().filter(canRead).length > 1) list.push([tr('同题对比'), () => startWith('compare', '')]);
+    if (enabled().length > 1) list.push([tr('发起群聊'), () => startWith('group', '')]);
     chips.replaceChildren(...list.map(([text, click]) => { const b = el('button', '', text); b.type = 'button'; b.title = text; b.onclick = click; return b }));
   }
   const runList = el('div', 'b-run-list');
@@ -148,7 +148,7 @@ export function boardPage({
   failSec.hidden = true;
   const failHead = el('div', 'b-sec-head');
   const failCount = el('span', 'b-cnt');
-  const failTitle = el('h2', '', tr('没做成'));
+  const failTitle = el('h2', '', tr('失败'));
   failTitle.append(failCount);
   failHead.append(failTitle);
   const failList = el('div', 'b-stack');
@@ -159,14 +159,14 @@ export function boardPage({
   doneSec.id = 'b-done';
   const doneHead = el('div', 'b-sec-head');
   const doneCount = el('span', 'b-cnt');
-  const doneTitle = el('h2', '', tr('刚交卷'));
+  const doneTitle = el('h2', '', tr('刚刚完成'));
   doneTitle.append(doneCount);
-  const seenAllBtn = el('button', 'b-seen-all', tr('都看过了'));
+  const seenAllBtn = el('button', 'b-seen-all', tr('全部标为已读'));
   seenAllBtn.type = 'button';
   seenAllBtn.hidden = true;
   seenAllBtn.onclick = markAllSeen;
   doneHead.append(doneTitle, seenAllBtn);
-  const doneEmpty = el('p', 'b-muted', tr('最近做完的都看过了'));
+  const doneEmpty = el('p', 'b-muted', tr('最近完成的均已查看'));
   const doneList = el('div', 'b-stack');
   doneSec.append(doneHead, doneEmpty, doneList);
 
@@ -176,7 +176,7 @@ export function boardPage({
   const lanesSec = el('section', 'b-sec'), lanesHead = el('div', 'b-sec-head');
   lanesSec.id = 'b-lanes';
   lanesSec.hidden = true;
-  lanesHead.append(el('h2', '', tr('线路图')));
+  lanesHead.append(el('h2', '', tr('分支图')));
   lanesSec.append(lanesHead);
   let lanesText = '', lanesOpen = null, lanesAt = 0, lanesBusy = false, lanesAgain = false;
   const trees = actions({ api, notify, desktop, refresh: () => { lanesText = ''; loadLanes(true) } });
@@ -230,7 +230,7 @@ export function boardPage({
 
   function membersChanged() {
     const ids = shown();
-    if (picked && !ids.includes(picked)) { picked = ''; line.placeholder = tr('点醒一位，或直接说要干什么') }
+    if (picked && !ids.includes(picked)) { picked = ''; line.placeholder = tr('选择一个 AI，或直接输入需求') }
     for (const id of beds.keys()) {
       if (!ids.includes(id)) { beds.delete(id); provCards.delete(id) }
     }
@@ -239,7 +239,7 @@ export function boardPage({
       provCards.get(id).card.querySelector('.b-prov-name').lastChild.textContent = NAME[id];
       const button = beds.get(id).b;
       button.lastChild.textContent = NAME[id];
-      button.title = tr('派给 {0}', NAME[id]);
+      button.title = tr('委派给 {0}', NAME[id]);
       button.setAttribute('aria-label', button.title);
     }
     provStrip.replaceChildren(...ids.map(id => provCards.get(id).card));
@@ -257,12 +257,12 @@ export function boardPage({
     const low = settings.lowQuota ?? 70;
     for (const id of shown()) {
       const c = provCards.get(id), n = busy[id];
-      c.busyTx.textContent = n > 0 ? tr('在忙 {0} 件', n) : tr('闲着');
+      c.busyTx.textContent = n > 0 ? tr('{0} 项运行中', n) : tr('空闲');
       c.busyTx.classList.toggle('is-busy', n > 0);
       const q = reading(quotas, id, '300m');
       c.bar.parentElement.hidden = !q && !BUILTINS.includes(id);
       if (c.bar.parentElement.hidden) {
-        c.card.setAttribute('aria-label', tr('{0}，{1}，点开看用量统计', NAME[id], c.busyTx.textContent));
+        c.card.setAttribute('aria-label', tr('{0}，{1}，点击查看用量统计', NAME[id], c.busyTx.textContent));
         continue;
       }
       c.bar.classList.remove('warn', 'full');
@@ -273,13 +273,13 @@ export function boardPage({
         c.bar.hidden = false;
         const cls = q.used >= 90 ? 'full' : q.used >= low ? 'warn' : '';
         if (cls) { c.bar.classList.add(cls); c.leftTx.classList.add(cls) }
-        c.leftTx.textContent = tr('5 小时剩 {0}%', left);
-        c.card.setAttribute('aria-label', tr('{0}，{1}，5 小时剩 {2}%，点开看用量统计', NAME[id], n > 0 ? tr('在忙 {0} 件', n) : tr('闲着'), left));
+        c.leftTx.textContent = tr('5 小时剩余 {0}%', left);
+        c.card.setAttribute('aria-label', tr('{0}，{1}，5 小时额度剩余 {2}%，点击查看用量统计', NAME[id], n > 0 ? tr('{0} 项运行中', n) : tr('空闲'), left));
       } else {
         c.fill.style.width = '0%';
         c.bar.hidden = true;
-        c.leftTx.textContent = tr('5 小时额度还没查到');
-        c.card.setAttribute('aria-label', tr('{0}，{1}，5 小时额度还没查到，点开看用量统计', NAME[id], n > 0 ? tr('在忙 {0} 件', n) : tr('闲着')));
+        c.leftTx.textContent = tr('5 小时额度暂未获取');
+        c.card.setAttribute('aria-label', tr('{0}，{1}，5 小时额度暂未获取，点击查看用量统计', NAME[id], n > 0 ? tr('{0} 项运行中', n) : tr('空闲')));
       }
     }
   }
@@ -297,7 +297,7 @@ export function boardPage({
           const card = el('article', 'b-card b-wait' + (item.provider ? ' p-' + item.provider : ''));
           const head = el('div', 'b-card-head');
           head.append(whoBadge(item.provider));
-          const tag = el('span', 'b-tag', item.kind === 'ask' ? (item.outside ? tr('别的应用在问你') : tr('在问你')) : item.quiet ? tr('好像卡住了') : tr('要你定'));
+          const tag = el('span', 'b-tag', item.kind === 'ask' ? (item.outside ? tr('其他应用待你回复') : tr('待你回复')) : item.quiet ? tr('可能卡住了') : tr('待你确认'));
           const titleBtn = el('button', 'b-title', cleanTitle(item.title));
           titleBtn.type = 'button';
           titleBtn.onclick = () => item.scheduleId ? openSchedule(item.scheduleId) : open(item.threadId);
@@ -306,7 +306,7 @@ export function boardPage({
           head.append(tag, titleBtn, tm);
           card.append(head);
 
-          const text = item.quiet ? tr('很久没动静了。可能在跑很慢的命令，也可能卡住了。') : item.text;
+          const text = item.quiet ? tr('长时间无响应。可能正在运行耗时较长的命令，也可能已卡住。') : item.text;
           if (text) card.append(el('p', 'b-clamp', text));
 
           const acts = el('div', 'b-acts');
@@ -323,26 +323,26 @@ export function boardPage({
                     reloadInbox();
                     load();
                   } catch (e) {
-                    notify(e.message || tr('没处理成，再试一次。'));
+                    notify(e.message || tr('操作失败，请重试。'));
                     allBtns.forEach(x => { x.disabled = false });
                   }
                 };
                 acts.append(b);
               };
-              postResolve(tr('就这样'), 'accept', true);
-              if (item.canFix) postResolve(tr('让它按意见改'), 'fix', false);
+              postResolve(tr('保持不变'), 'accept', true);
+              if (item.canFix) postResolve(tr('按意见修改'), 'fix', false);
             }
-            const look = el('button', '', tr('看看'));
+            const look = el('button', '', tr('查看'));
             look.type = 'button';
             look.onclick = () => item.scheduleId ? openSchedule(item.scheduleId) : open(item.threadId);
             acts.append(look);
           } else if (item.outside) {
-            const look = el('button', '', tr('看看'));
+            const look = el('button', '', tr('查看'));
             look.type = 'button';
             look.onclick = () => open(item.threadId);
-            acts.append(el('span', 'b-out-note', tr('只能去原应用里回答')), look);
+            acts.append(el('span', 'b-out-note', tr('需前往原应用回复')), look);
           } else {
-            const reply = el('button', 'b-primary', tr('去回答'));
+            const reply = el('button', 'b-primary', tr('去回复'));
             reply.type = 'button';
             reply.onclick = async () => {
               await open(item.threadId);
@@ -429,9 +429,9 @@ export function boardPage({
           metaParts.push(NAME[item.provider] || item.provider);
         }
         if (item.project) metaParts.push(projectName(item.project));
-        if (item.finished) metaParts.push(tr('已出 {0}', item.finished));
+        if (item.finished) metaParts.push(tr('已完成 {0}', item.finished));
         if (item.queued > 0) metaParts.push(tr('排队 {0}', item.queued));
-        if (!item.mine) metaParts.push(tr('别的应用'));
+        if (!item.mine) metaParts.push(tr('其他应用'));
         rec.meta.textContent = metaParts.join(' · ');
 
         const actText = [ts(item.activity), ts(item.note)].filter(Boolean).join(' · ');
@@ -484,8 +484,8 @@ export function boardPage({
               if (!armTimers.has(key)) {
                 stopBtn.className = 'b-stop b-arm';
                 delete stopBtn.dataset.icon;
-                stopBtn.textContent = tr('停？');
-                stopBtn.title = tr('再点一次确认停止');
+                stopBtn.textContent = tr('确认停止？');
+                stopBtn.title = tr('再次点击确认停止');
                 stopBtn.setAttribute('aria-label', tr('再次点击确认停止 {0}', rec.item.title || tr('任务')));
                 const timer = setTimeout(() => {
                   armTimers.delete(key);
@@ -503,7 +503,7 @@ export function boardPage({
                 reloadInbox();
                 schedule();
               } catch (e) {
-                notify(e.message || tr('没停下来，再试一次。'));
+                notify(e.message || tr('停止失败，请重试。'));
                 if (rec.item.since === cur.since) stopBtn.disabled = false;
               }
             };
@@ -540,10 +540,10 @@ export function boardPage({
           const tm = el('time', 'b-time', item.at ? relativeTime(item.at) : '');
           if (item.at) { tm.dataset.at = String(item.at); tm.title = new Date(item.at).toLocaleString(lang) }
           head.append(title, tm);
-          const raw = (item.providers ? ts(item.summary || item.text) : item.summary || item.text) || tr('这一轮出错了'), err = el('p', 'b-err', plainError(raw));
+          const raw = (item.providers ? ts(item.summary || item.text) : item.summary || item.text) || tr('本轮执行出错'), err = el('p', 'b-err', plainError(raw));
           err.title = raw;
           const acts = el('div', 'b-acts');
-          const look = el('button', '', tr('看看'));
+          const look = el('button', '', tr('查看'));
           look.type = 'button';
           look.onclick = () => item.compareId ? openCompare(item.compareId) : open(item.threadId);
           acts.append(look);
@@ -577,7 +577,7 @@ export function boardPage({
           head.append(title, tm);
           card.append(head);
           if (item.summary) card.append(el('p', 'b-sum', item.providers ? ts(item.summary) : item.summary));
-          if (item.files > 0) card.append(el('span', 'b-files', tr('改了 {0} 个文件', item.files)));
+          if (item.files > 0) card.append(el('span', 'b-files', tr('修改了 {0} 个文件', item.files)));
           return { node: card };
         }
       };
@@ -616,11 +616,11 @@ export function boardPage({
         ? api('/api/compares/' + item.compareId + '/seen', { at: item.at }, 'POST')
         : api('/api/threads/' + item.threadId + '/seen', { at: item.at }, 'POST')));
       const failed = results.find(r => r.status === 'rejected');
-      if (failed) notify(failed.reason?.message || tr('没标成已看，再试一次。'));
+      if (failed) notify(failed.reason?.message || tr('标记已读失败，请重试。'));
       reloadInbox();
       await load();
     } catch (e) {
-      notify(e.message || tr('没标成已看，再试一次。'));
+      notify(e.message || tr('标记已读失败，请重试。'));
     } finally {
       seenAllBtn.disabled = false;
     }
@@ -641,7 +641,7 @@ export function boardPage({
     } catch (e) {
       if (token !== reqToken || !isOpen) return;
       statusLine.hidden = false;
-      statusLine.textContent = e.message || tr('没读到工作状态，稍后再试。');
+      statusLine.textContent = e.message || tr('加载任务状态失败，请稍后重试。');
     } finally {
       fetching = false;
       if (needAgain && isOpen && !document.hidden) {
@@ -673,7 +673,7 @@ export function boardPage({
     isOpen = true;
     root.hidden = false;
     btn.setAttribute('aria-current', 'true');
-    document.title = tr('状态台 · AI 总管');
+    document.title = tr('任务状态 · AI 总管');
     renderProviders();
     heading.focus({ preventScroll: true });
     clearInterval(clockTimer);

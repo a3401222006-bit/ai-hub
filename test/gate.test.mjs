@@ -237,7 +237,7 @@ test('浏览器 Cookie、Origin 和跨站检查，Bearer 拒绝 Origin，禁止�
     for(const path of ['/api/'+route,'//api//'+route,'/x/../api/'+route,'/api/%2e/'+route,'/%61pi%2F'+route,'/API/'+route.toUpperCase(),'/api\\'+route,'/api/%5C'+route]){
       const r=await req(path+'?x=1',{...hub.headers,...write},'POST')
       assert.equal(r.status,403,path)
-      assert.match(r.text,/这个只能在那台电脑上改/)
+      assert.match(r.text,/此项只能在那台电脑上修改/)
     }
     if(!route.startsWith('agents'))assert.equal((await req('/api/'+route,cookie)).status,403)
   }
@@ -251,7 +251,7 @@ test('远程不能留下长期生效的东西，看和界面偏好照常，本�
     ['PATCH','settings',{delegate:true}],['PATCH','settings',{density:'compact',claudePick:'auto'}]]){
     const r=await go(port,method,path,body)
     assert.equal(r.status,403,path+r.text)
-    assert.match(r.text,/这个只能在那台电脑上改/)
+    assert.match(r.text,/此项只能在那台电脑上修改/)
   }
   assert.equal((await go(port,'PATCH','settings',{density:'compact'})).status,200)
   for(const path of ['settings','schedules'])assert.equal((await go(port,'GET',path)).status,200)

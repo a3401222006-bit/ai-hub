@@ -107,7 +107,7 @@ class LayoutCard {
                 var task=s.running.FirstOrDefault(i=>i.provider==row.id);
                 Add("dot",14,y,14,48,"",accent,"select",row.id);
                 Add("bold",32,y,column,48,row.name,Fg,"select",row.id);
-                Add("text",32+column,y,202-column,48,task==null?L.T("闲着"):Title(task.title),task==null?Dim:Fg,"select",row.id);
+                Add("text",32+column,y,202-column,48,task==null?L.T("空闲"):Title(task.title),task==null?Dim:Fg,"select",row.id);
                 var bill=Of(s,row);
                 if(bill!=null) {
                     Add("right",238,y+6,82,18,L.T("今天"),Dim);
@@ -120,8 +120,8 @@ class LayoutCard {
         }
         accent=Tint(d.color);
         if(s.offline) {
-            Add("center",16,22,304,32,L.T("总管没开"),Fg);
-            Add("button",106,66,124,34,L.T("打开总管"),accent,"hub");
+            Add("center",16,22,304,32,L.T("AI 总管未运行"),Fg);
+            Add("button",106,66,124,34,L.T("打开 AI 总管"),accent,"hub");
             size=new Size(U(336),U(124)); return;
         }
         var info=s.detail!=null && s.detail.provider==d.id?s.detail:new Detail {
@@ -138,15 +138,15 @@ class LayoutCard {
         y=44;
         if(info.tasks.Length==0) {
             var last=info.recent.FirstOrDefault();
-            Add("text",16,y,304,27,last==null?L.T("闲着"):last.kind=="done"?L.T("闲着 · {0}做完",Age(last.at,true)):L.T("闲着 · {0}聊过",Age(last.at,true)),Dim);
+            Add("text",16,y,304,27,last==null?L.T("空闲"):last.kind=="done"?L.T("空闲 · {0}完成",Age(last.at,true)):L.T("空闲 · {0}对话过",Age(last.at,true)),Dim);
             y+=28;
         }
         foreach(var t in info.tasks.Take(tip?1:2)) {
             int w=t.mine&&!tip?270:304;
             Add("bold",16,y,w,21,Title(t.title),Fg,"open",t.threadId);
             var meta=new List<string>();
-            if(t.from!=null) meta.Add(L.T("帮 {0}",Name(t.from,drops)));
-            if(t.to!=null) meta.Add(L.T("在等 {0}",Name(t.to,drops)));
+            if(t.from!=null) meta.Add(L.T("协助 {0}",Name(t.from,drops)));
+            if(t.to!=null) meta.Add(L.T("等待 {0}",Name(t.to,drops)));
             if(!String.IsNullOrEmpty(t.project)) meta.Add(t.project);
             if(t.since.HasValue) meta.Add(Age(t.since));
             if(t.tool!=null) meta.Add(L.T(t.tool));
@@ -160,16 +160,16 @@ class LayoutCard {
             y+=44;
         }
         if(tip) {
-            if(meter!=null) Add("small",16,y,304,30,(meter.Priced?L.T("今天约花 {0}",days.Length==0?"—":Spent(meter,days.Last())):L.T("今天用了 {0}",days.Length==0?"—":Spent(meter,days.Last())))+"　·　"+L.T("本月 {0}",Spent(meter,meter.month)),Dim);
-            else Add("small",16,y,304,30,L.T("5 小时剩 {0}",Left(d.hour))+"　·　"+L.T("每周剩 {0}",Left(d.week)),Dim);
+            if(meter!=null) Add("small",16,y,304,30,(meter.Priced?L.T("今日预估 {0}",days.Length==0?"—":Spent(meter,days.Last())):L.T("今日已用 {0}",days.Length==0?"—":Spent(meter,days.Last())))+"　·　"+L.T("本月 {0}",Spent(meter,meter.month)),Dim);
+            else Add("small",16,y,304,30,L.T("5 小时剩余 {0}",Left(d.hour))+"　·　"+L.T("每周剩余 {0}",Left(d.week)),Dim);
             size=new Size(U(336),U(y+8+30)); return;
         }
         y+=4;
         if(meter!=null) {
-            Add("small",16,y,156,18,meter.Priced?L.T("今天约花"):L.T("今天用了"),Dim);
+            Add("small",16,y,156,18,meter.Priced?L.T("今日预估花费"):L.T("今日已用"),Dim);
             Add("big",16,y+18,156,32,days.Length==0?"—":Spent(meter,days.Last()),Fg);
             Add("small",16,y+50,156,18,L.T("本月 {0}",Spent(meter,meter.month))+" · "+L.T("{0} 次",(int)meter.month.count),Dim);
-            if(meter.page!=null) Add("small",16,y+68,156,18,L.T("看账单和余额"),accent,"page",meter.page);
+            if(meter.page!=null) Add("small",16,y+68,156,18,L.T("查看账单余额"),accent,"page",meter.page);
         } else for(int i=0;i<2;i++) {
             var q=i==0?d.hour:d.week;
             int x=10+82*i;
@@ -191,9 +191,9 @@ class LayoutCard {
         candidate=Default(info);
         previous=candidate??info.recent.FirstOrDefault(r=>r.threadId==info.last);
         var target=draft.chosen?(draft.thread==null?null:new Work{title=draft.title,threadId=draft.thread}):candidate;
-        var tag=Add("tag",14,y,96,height,draft.status!=""?draft.status:target==null?info.folder==null?L.T("新开会话"):L.T("新开：{0}",Path.GetFileName(info.folder.TrimEnd('\\','/'))):L.T("接着：{0}",Title(target.title)),accent,"toggle");
+        var tag=Add("tag",14,y,96,height,draft.status!=""?draft.status:target==null?info.folder==null?L.T("新建会话"):L.T("新建：{0}",Path.GetFileName(info.folder.TrimEnd('\\','/'))):L.T("继续：{0}",Title(target.title)),accent,"toggle");
         tag.id=target==null?null:target.threadId;
-        Add("input",110,y,212,height,draft.text==""?L.T("跟 {0} 说一句…",d.name):draft.text,Dim,"edit");
+        Add("input",110,y,212,height,draft.text==""?L.T("给 {0} 发消息…",d.name):draft.text,Dim,"edit");
         size=new Size(U(336),U(y+height+12));
     }
     public static Point Place(Rectangle anchor,Size size,Rectangle area,Rectangle[] others,int gap) {
@@ -347,7 +347,7 @@ class Card : QuietForm {
         request(new { @do="send",provider=current.id,text,thread,cwd=folder },delegate(Reply reply) {
             sent.sending=false;
             sent.until=DateTime.UtcNow.AddSeconds(4);
-            sent.status=reply.done?(sent.revision==revision?L.T("已发出"):""):L.T(reply.message??"");
+            sent.status=reply.done?(sent.revision==revision?L.T("已发送"):""):L.T(reply.message??"");
             if(reply.done && sent.revision==revision) {
                 sent.text=""; sent.chosen=false;
                 if(sent==draft) { loading=true; input.Clear(); loading=false; lines=1; }
@@ -478,9 +478,9 @@ static class CardChecks {
             var drops=new State().providers.Select(id=>new Drop(id)).ToArray();
             var d=drops[1];
             long now=(DateTime.UtcNow.Ticks-621355968000000000L)/10000;
-            var task=new Work{threadId="a",title="给会话列表加上项目筛选",project="总管",since=now-600000,tool="改文件",mine=true};
+            var task=new Work{threadId="a",title="给会话列表加上项目筛选",project="AI 总管",since=now-600000,tool="编辑文件",mine=true};
             if(name=="help") { task.from="claude"; task.mine=false; }
-            if(name=="wait") { task.to="antigravity"; task.tool="派活"; }
+            if(name=="wait") { task.to="antigravity"; task.tool="已委派"; }
             if(name=="long") task.title=new String('长',512);
             var info=new Detail{provider=d.id,model="GPT-5.5",tasks=new[]{task},recent=new[]{
                 new Work{threadId="b",title="整理昨天的用量记录",at=now-180000,kind="done",unread=true},

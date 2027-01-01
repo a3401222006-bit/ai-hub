@@ -32,7 +32,7 @@ test('GPT 用完、Claude 先替、换回后 GPT 拿到中间聊的；手动换�
   const chat=new Chat(db,{home:env.home,sourceHome:env.sourceHome,cli})
   t.after(async()=>{await chat.close();db.close();env.cleanup()})
   const done=id=>waitUntil(()=>!chat.active.has(id),{label:'这一轮答完'}),view=id=>chat.view?.(id)??chat.run(id)
-  const id=(await chat.create({provider:'codex',cwd,text:'第一句'}))[1].threadId;await done(id)
+  const id=(await chat.create({provider:'codex',cwd,text:'首条消息'}))[1].threadId;await done(id)
   assert.equal(view(id).full,undefined)
   const until=Date.now()+3600000
   db.prepare('INSERT INTO quotas VALUES(?,?,?,?,?,?,?)').run('q','codex','codex/300m',100,until,Date.now(),'t')
@@ -58,7 +58,7 @@ test('替了两句以上，换回前先写接力报告；GPT 收到报告和原�
   const chat=new Chat(db,{home:env.home,sourceHome:env.sourceHome,cli})
   t.after(async()=>{await chat.close();db.close();env.cleanup()})
   const done=id=>waitUntil(()=>!chat.active.has(id),{label:'这一轮答完'})
-  const id=(await chat.create({provider:'codex',cwd,text:'第一句'}))[1].threadId;await done(id)
+  const id=(await chat.create({provider:'codex',cwd,text:'首条消息'}))[1].threadId;await done(id)
   db.prepare('INSERT INTO quotas VALUES(?,?,?,?,?,?,?)').run('q','codex','codex/300m',100,Date.now()+3600000,Date.now(),'t')
   await chat.send(id,{provider:'claude',text:'替一',standIn:true});await done(id)
   const long='长'.repeat(2500)

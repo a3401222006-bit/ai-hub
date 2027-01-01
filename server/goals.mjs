@@ -61,7 +61,7 @@ export class Goals{
   next(id){
     const last=this.chat.db.prepare('SELECT provider,model,effort FROM runs WHERE thread_id=? ORDER BY started_at DESC,rowid DESC LIMIT 1').get(id)
     const same=last&&last.provider===this.chat.current(id)?.provider
-    const going=this.chat.send(id,{text:words(this.chat.settings.values.language).t('继续朝目标做。'),mode:'queue',...same&&{model:last.model,effort:last.effort}})
+    const going=this.chat.send(id,{text:words(this.chat.settings.values.language).t('继续朝目标推进。'),mode:'queue',...same&&{model:last.model,effort:last.effort}})
       .catch(e=>{if(this.pause(id,'error'))console.error('goal: next round not sent '+(e.code??''));this.chat.emit('run',{threadId:id});return Promise.reject(e)})
     const done=going.catch(()=>{}).then(()=>this.chat.starts.delete(done))
     this.chat.starts.add(done)
@@ -77,16 +77,16 @@ export class Goals{
   }
   async request(id,{action}){
     const g=this.row(id)
-    if(!g)throw new HubError(404,'not_found','没有这个目标')
+    if(!g)throw new HubError(404,'not_found','未找到该目标')
     if(action==='clear'){
-      if(g.status==='on')throw new HubError(409,'goal_on','先停下再结束目标。')
+      if(g.status==='on')throw new HubError(409,'goal_on','请先停止运行，再结束目标。')
       this.chat.db.prepare('DELETE FROM goals WHERE thread_id=?').run(id)
       this.chat.emit('run',{threadId:id})
       return [200,{}]
     }
     if(action!=='resume')throw new HubError(400,'bad_request','unknown action')
     if(g.status==='on')return [200,{}]
-    if(this.chat.permission(id)==='plan')throw new HubError(409,'goal_plan','计划模式只出计划，先换个权限再朝目标做。')
+    if(this.chat.permission(id)==='plan')throw new HubError(409,'goal_plan','计划模式仅生成计划，请先切换权限再启动目标。')
     this.chat.db.prepare("UPDATE goals SET status='on',why=NULL,max_rounds=CASE WHEN rounds>=max_rounds THEN rounds+? ELSE max_rounds END WHERE thread_id=?").run(MAX,id)
     return this.next(id)
   }

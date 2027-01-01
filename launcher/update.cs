@@ -56,7 +56,7 @@ static class Updater {
   }
   // 小窗口：告诉用户在换，别去动它。数据库大的时候备份要一会儿
   static void Wait(Job job) {
-    var f = new Card(job.home, L.T("正在换上新版，马上就好…"), true);
+    var f = new Card(job.home, L.T("正在更新至新版本，请稍候…"), true);
     job.hide = delegate { try { f.BeginInvoke((Action)f.Hide); } catch { } };
     // 互斥锁归拿到它的那个线程，所以活都在主线程上排队干，画面靠另一个线程
     var t = new Thread((ThreadStart)delegate { Application.Run(f); }); t.SetApartmentState(ApartmentState.STA); t.IsBackground = true; t.Start();
@@ -125,12 +125,12 @@ static class Updater {
       try { File.Delete(Path.Combine(home, "updater.log")); } catch { }
       Log("开始");
       try {
-        if (!Quiet()) { message = L.T("后台没停下来，这次没有换。"); Open(); return; }
+        if (!Quiet()) { message = L.T("后台服务未能停止，本次未更新。"); Open(); return; }
         Log("后台停了");
         if (Interrupted(root)) { Recover(); return; }
         if (!Ready(root)) { Open(); return; }
         Swap();
-      } catch (Exception e) { Log("出错：" + e); bad = true; message = L.T("换新版时出错了，再打开一次软件会接着退回原来的版本。\n\n{0}", e.Message); }
+      } catch (Exception e) { Log("出错：" + e); bad = true; message = L.T("更新出错，请重新打开软件以继续回退到原版本。\n\n{0}", e.Message); }
     }
     bool Quiet() {
       bool told = false;
@@ -150,8 +150,8 @@ static class Updater {
       Clear(old); File.Delete(Dir("ok"));
       // exe 放最后换：前面断了，双击的还是旧的，它认得怎么退回
       var items = Directory.GetFileSystemEntries(stage).Select(Path.GetFileName).OrderBy(n => n.Equals(Path.GetFileName(exe), StringComparison.OrdinalIgnoreCase)).ToArray();
-      if (!items.Contains(Path.GetFileName(exe), StringComparer.OrdinalIgnoreCase)) { Failed(to); Clear(stage); message = L.T("安装包里的内容不对，这次没有换。"); Open(); return; }
-      try { Backup(); } catch (Exception e) { message = L.T("聊天记录没备份成，这次没有换。\n\n{0}", e.Message); Open(); return; }
+      if (!items.Contains(Path.GetFileName(exe), StringComparer.OrdinalIgnoreCase)) { Failed(to); Clear(stage); message = L.T("安装包内容无效，本次未更新。"); Open(); return; }
+      try { Backup(); } catch (Exception e) { message = L.T("聊天记录备份失败，本次未更新。\n\n{0}", e.Message); Open(); return; }
       Directory.CreateDirectory(old);
       var fresh = items.Where(n => !Has(Path.Combine(root, n))).ToArray(); // 新版才有的，退回时要拿走
       Mark(from, to, "swap", items, fresh);
@@ -212,7 +212,7 @@ static class Updater {
         if (!Quiet()) Kill(server);
         for (int i = 0; i < 50 && back.Taken(); i++) Thread.Sleep(200);
       }
-      if (!Hold(60000)) throw new IOException(L.T("窗口还开着。"));
+      if (!Hold(60000)) throw new IOException(L.T("窗口尚未关闭。"));
       string stage = Dir("stage"), old = Dir("old"); Directory.CreateDirectory(stage);
       // 先还原聊天记录再搬文件，并且记下「正在退回」：这时再断电，后台不肯启动（main.mjs），下次打开接着退，不会被当成已经换成
       if (data) { Mark(VersionOf(root), to, "back", items, fresh); Restore(); }
@@ -225,7 +225,7 @@ static class Updater {
       Failed(to); File.Delete(Dir("swap.json"));
       foreach (var n in new[] { "ready.json", "ok" }) try { File.Delete(Dir(n)); } catch { }
       foreach (var n in new[] { "stage", "old" }) try { Clear(Dir(n)); } catch { }
-      message = L.T("新版没打开成功，已经退回原来的版本，聊天记录没动。");
+      message = L.T("新版本启动失败，已回退至原版本，聊天记录未受影响。");
       Open();
     }
     void Failed(string to) { var s = Read(Dir("state.json")) ?? new Dictionary<string, object>(); s["failed"] = to; try { Write(Dir("state.json"), s); File.Delete(Dir("ready.json")); } catch { } }
@@ -237,7 +237,7 @@ static class Updater {
       foreach (var f in new[] { Kept, Kept + "-wal" }) File.Delete(f); // 只留最近一次的
       if (!File.Exists(Db)) return;
       long need = new FileInfo(Db).Length + (File.Exists(Db + "-wal") ? new FileInfo(Db + "-wal").Length : 0);
-      if (new DriveInfo(Path.GetPathRoot(home)).AvailableFreeSpace < need + (100L << 20)) throw new IOException(L.T("硬盘空间不够。"));
+      if (new DriveInfo(Path.GetPathRoot(home)).AvailableFreeSpace < need + (100L << 20)) throw new IOException(L.T("磁盘空间不足。"));
       if (File.Exists(Db + "-wal")) File.Copy(Db + "-wal", Kept + "-wal");
       File.Copy(Db, Kept + ".tmp", true); File.Move(Kept + ".tmp", Kept);
     }

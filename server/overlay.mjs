@@ -83,11 +83,11 @@ export function overlay(db,pending,now=Date.now(),providers=[...all]){
 
 function toolName(name){
   if(!name)return null
-  if(ASK[name]||/agent|task$|delegate/i.test(name))return '派活'
-  if(/edit|write|patch|replace/i.test(name))return '改文件'
-  if(/bash|shell|command|exec/i.test(name))return '跑命令'
-  if(/web|fetch|browser/i.test(name))return '上网查'
-  if(/read|grep|glob|view|list|search/i.test(name))return '看文件'
+  if(ASK[name]||/agent|task$|delegate/i.test(name))return '已委派'
+  if(/edit|write|patch|replace/i.test(name))return '编辑文件'
+  if(/bash|shell|command|exec/i.test(name))return '运行命令中'
+  if(/web|fetch|browser/i.test(name))return '搜索网页中'
+  if(/read|grep|glob|view|list|search/i.test(name))return '读取文件中'
   return '其他'
 }
 
@@ -130,7 +130,7 @@ export function detail(db,state,provider,now=Date.now()){
   const tasks=state.running.filter(r=>r.provider===provider).map(r=>{
     const i=info.get(r.threadId)
     return {threadId:r.threadId,title:r.title,project:i.project,since:r.since??i.since??i.at,
-      tool:r.from?null:r.to?'派活':i.status==='running'?toolName(i.tool):null,from:r.from??null,to:r.to??null,mine:!!r.mine}
+      tool:r.from?null:r.to?'已委派':i.status==='running'?toolName(i.tool):null,from:r.from??null,to:r.to??null,mine:!!r.mine}
   })
   const recent=db.prepare(`SELECT t.id threadId,t.title,t.updated_at at,coalesce(s.at,0)<t.updated_at unread,
     (SELECT status FROM runs WHERE thread_id=t.id ORDER BY started_at DESC,rowid DESC LIMIT 1) status
@@ -161,7 +161,7 @@ export async function action(hub,{do:op,id,provider,text,thread,cwd}){
     let data
     try { data=await res.json() }
     catch {
-      if(op==='send'&&res.ok&&res.status!==204)return {done:false,message:'未收到确认，请查看总管'}
+      if(op==='send'&&res.ok&&res.status!==204)return {done:false,message:'未收到确认，请查看 AI 总管'}
     }
     data??={}
     return res.ok?{done:true,message:'',...(op==='open'?{windows:data.windows}:{})}:{done:false,message:data.message??res.statusText}

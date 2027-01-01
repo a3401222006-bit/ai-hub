@@ -9,23 +9,23 @@ export function updateUi({ api, el, $ }) {
   const post = (action, b) => {
     if (b) b.disabled = true;
     return api('/api/update/' + action, {}, 'POST').then(r => { if (r.version) update(r); return true })
-      .catch(e => { box.append(el('p', 'explain bad', ts(e.data?.message) || t('没办成，请再试一次。'))) });
+      .catch(e => { box.append(el('p', 'explain bad', ts(e.data?.message) || t('操作失败，请重试。'))) });
   };
   // Windows 的窗口自己停后台、换文件、再打开；忙着的时候它会先问
   const swap = b => v?.platform === 'win32' ? ask('update') : post('apply', b).then(ok => {
     if (!ok) { b.disabled = false; return; }
-    b.textContent = t('正在换，一会儿刷新就好');
+    b.textContent = t('正在更新，请稍后刷新');
     setTimeout(refresh, 60000); // 还是老样子就把按钮放回来
   });
   const canSwap = () => v.platform === 'linux' || inApp;
   pill.onclick = () => swap(pill);
   function words() {
-    if (v.state === 'checking') return t('正在查…');
+    if (v.state === 'checking') return t('正在检查…');
     if (v.state === 'downloading') return t('正在下载 {0}：{1}%', v.latest, v.percent);
-    if (v.state === 'ready') return canSwap() ? t('{0} 已经下好，重启就换上。下次打开软件时也会自动换。', v.latest) : t('{0} 已经下好，从托盘全部退出再打开就换上。', v.latest);
-    if (v.failed) return t('{0} 上次没换成，已经退回现在这版。', v.latest);
-    if (v.state === 'available') return v.mode === 'git' ? t('有新版 {0}。这份是用 git 装的，拉一下代码再重开就行。', v.latest) : t('有新版 {0}。', v.latest);
-    return v.latest ? t('已经是最新。') : '';
+    if (v.state === 'ready') return canSwap() ? t('{0} 已下载完成，重启即可更新，或在下次打开软件时自动安装。', v.latest) : t('{0} 已下载完成，从系统托盘全部退出并重新打开即可更新。', v.latest);
+    if (v.failed) return t('{0} 上次更新失败，已回退至当前版本。', v.latest);
+    if (v.state === 'available') return v.mode === 'git' ? t('发现新版本 {0}。当前通过 git 安装，请拉取最新代码后重启。', v.latest) : t('发现新版本 {0}。', v.latest);
+    return v.latest ? t('已是最新版本。') : '';
   }
   function button(label, run) {
     const b = el('button', '', label);
@@ -36,9 +36,9 @@ export function updateUi({ api, el, $ }) {
     pill.hidden = !v || v.state !== 'ready' || !canSwap();
     gear.classList.toggle('has-new', !!v && v.state === 'available' && !v.failed);
     if (!v) return box.replaceChildren();
-    if (!pill.hidden) pill.title = t('换上新版 {0}', v.latest);
+    if (!pill.hidden) pill.title = t('更新至 {0}', v.latest);
     const row = el('div', 'preference'), copy = el('div'), acts = el('div', 'choice');
-    copy.append(el('strong', '', t('现在是 {0}', v.version)), el('div', 'explain', words()));
+    copy.append(el('strong', '', t('当前版本：{0}', v.version)), el('div', 'explain', words()));
     copy.lastChild.setAttribute('role', 'status');
     if (v.state === 'checking' || v.state === 'downloading') {
       const wave = el('span', 'up-wave');
@@ -49,9 +49,9 @@ export function updateUi({ api, el, $ }) {
     if (v.error) copy.append(el('div', 'explain bad', ts(v.error)));
     if (v.state === 'idle') acts.append(button(t('检查更新'), b => post('check', b)));
     if (v.state === 'available' && v.mode === 'package') acts.append(button(v.failed ? t('再试一次') : t('下载'), b => post('download', b)));
-    if (v.state === 'ready' && canSwap()) acts.append(button(t('重启换上'), swap));
+    if (v.state === 'ready' && canSwap()) acts.append(button(t('重启并更新'), swap));
     if (v.state !== 'idle' && v.latest) {
-      const a = el('a', '', t('看看改了什么'));
+      const a = el('a', '', t('查看更新日志'));
       a.href = v.page; a.target = '_blank'; a.rel = 'noreferrer';
       acts.append(a);
     }

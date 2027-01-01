@@ -33,9 +33,9 @@ test('列头显示模型和强度',async t=>{
 test('没有新消息时，列头的静默时间也会走',async t=>{
   t.mock.timers.enable({apis:['Date','setInterval'],now:660000})
   const meta=await column(t,{live:{quietAt:60000,live:[]}})
-  assert.match(meta.children[1],/10 分钟没动静了/)
+  assert.match(meta.children[1],/10 分钟无响应/)
   t.mock.timers.tick(60000)
-  assert.match(meta.children[1],/11 分钟没动静了/)
+  assert.match(meta.children[1],/11 分钟无响应/)
 })
 
 test('标为已读失败后，窗口再次聚焦能重试',async t=>{
@@ -74,7 +74,7 @@ test('只带已答完的其他家正文，不把草稿发出去',()=>{
 })
 
 test('直播快照只读正文，计时在结束时停住',()=>{
-  const m={status:'starting',startedAt:1000,live:{live:[{kind:'user',text:'问'},{kind:'text',text:'甲'},{kind:'tool',text:'看文件'},{kind:'text',text:'乙'}]}}
+  const m={status:'starting',startedAt:1000,live:{live:[{kind:'user',text:'问'},{kind:'text',text:'甲'},{kind:'tool',text:'读取文件中'},{kind:'text',text:'乙'}]}}
   assert.ok(busy(m))
   assert.equal(answerOf(m),'甲\n\n乙')
   assert.equal(elapsed(m,63000),'1 分 2 秒')

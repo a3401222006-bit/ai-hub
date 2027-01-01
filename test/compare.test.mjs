@@ -56,7 +56,7 @@ test('重试换掉的会话重新导入也不露出来，选中的那家能搜�
   await waitUntil(()=>calls.length===3)
   const [old,b,c]=calls
   old.finish('不完整','error')
-  b.finish('答完了')
+  b.finish('已完成')
   await waitUntil(()=>!chat.active.has(old.threadId)&&!chat.active.has(b.threadId))
   await req(url+'/retry',{provider:old.provider})
   await waitUntil(()=>calls.length===4)
@@ -153,9 +153,9 @@ test('答完只提醒一次，停下的那家有内容也能选，藏着时不�
   const url=await create()
   await waitUntil(()=>calls.length===3)
   const [a,b,c]=calls
-  a.live.text('先看文件。','1');a.live.tool('读文件','a.txt');a.live.text('写到一半','2')
+  a.live.text('先看文件。','1');a.live.tool('读取文件','a.txt');a.live.text('写到一半','2')
   await req(url+'/stop',{provider:a.provider})
-  b.finish('答完了')
+  b.finish('已完成')
   await waitUntil(()=>chat.active.size===1)
   assert.equal(ended.length,0)
   c.finish('','error')
@@ -177,7 +177,7 @@ test('带图的能重试；看过一会儿再选也能马上接着聊；按旧�
   await waitUntil(()=>calls.length===3)
   const [a,b]=calls
   assert.equal(a.images[0].type,'image/png')
-  a.finish('','error');b.finish('答完了')
+  a.finish('','error');b.finish('已完成')
   await waitUntil(()=>chat.active.size===1)
   const seen=await req(url)
   assert.deepEqual(seen.images,[id])
@@ -211,11 +211,11 @@ test('工作目录已删时重试保留原回答',async t=>{
 test('结果没存成时不会一直显示在跑，能重试',async t=>{
   const {chat,db,req,calls,create}=await rig(t),url=await create()
   await waitUntil(()=>calls.length===3)
-  for(const c of calls)c.finish('答完了')
+  for(const c of calls)c.finish('已完成')
   await waitUntil(()=>!chat.active.size)
   db.prepare("UPDATE runs SET status='running',answer=NULL WHERE thread_id=?").run(calls[0].threadId)
   const r=await req(url)
-  assert.equal(r.members[0].status,'error');assert.match(r.members[0].error,/没存成/);assert.equal(r.running,false)
+  assert.equal(r.members[0].status,'error');assert.match(r.members[0].error,/保存失败/);assert.equal(r.running,false)
   assert.equal((await req(url+'/retry',{provider:r.members[0].provider})).status,202)
 })
 

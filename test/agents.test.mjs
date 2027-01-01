@@ -217,8 +217,8 @@ test('查余额：先查成再存，密钥不外泄，只发给官方地址，�
   await req(route,{key:secret},403,{})
   for(const key of [1,'a b','密钥','x'.repeat(301)])await req(route,{key},400)
   assert.equal(used.length,0)
-  answer=()=>{throw Object.assign(new Error('密钥不对或过期了。'),{known:true})}
-  assert.equal((await req(route,{key:secret},400)).message,'密钥不对或过期了。')
+  answer=()=>{throw Object.assign(new Error('密钥无效或已过期。'),{known:true})}
+  assert.equal((await req(route,{key:secret},400)).message,'密钥无效或已过期。')
   answer=()=>{throw new Error(secret)}
   await req(route,{key:secret},500)
   assert.equal(vault.size,0)
@@ -238,7 +238,7 @@ test('查余额：先查成再存，密钥不外泄，只发给官方地址，�
   assert.equal((await now()).rows[0].left,12.345)
   answer=()=>{throw new Error(secret)}
   await agents.refreshBalances()
-  assert.deepEqual([(await now()).rows[0].left,(await now()).error],[12.345,'没查到余额，请稍后再试。'])
+  assert.deepEqual([(await now()).rows[0].left,(await now()).error],[12.345,'余额查询失败，请稍后重试。'])
   await req(route,{key:''})
   assert.deepEqual([vault.size,await now()],[0,{own:true,hasKey:false}])
   answer=()=>[{unit:'¥',left:1}]
@@ -251,8 +251,8 @@ test('查余额：先查成再存，密钥不外泄，只发给官方地址，�
   assert.deepEqual(await readBalance('dsh','k',reply(200,{balance_infos:[info('CNY','8.50'),info('USD','0.00')]})),[{unit:'¥',left:8.5}])
   assert.deepEqual(await readBalance('dsh','k',reply(200,{balance_infos:[info('CNY','0'),info('USD','0')]})),[{unit:'¥',left:0}])
   assert.deepEqual(calls[0],['https://api.deepseek.com/user/balance','Bearer k','error'])
-  for(const bad of ['x',{},{balance_infos:[]},{balance_infos:[info('CNY','')]},{balance_infos:[info('XXX','1')]},{balance_infos:[null]}])await assert.rejects(readBalance('dsh','k',reply(200,bad)),/看不懂/)
-  await assert.rejects(readBalance('dsh','k',reply(401,'')),/密钥不对/)
+  for(const bad of ['x',{},{balance_infos:[]},{balance_infos:[info('CNY','')]},{balance_infos:[info('XXX','1')]},{balance_infos:[null]}])await assert.rejects(readBalance('dsh','k',reply(200,bad)),/无法识别/)
+  await assert.rejects(readBalance('dsh','k',reply(401,'')),/密钥无效/)
   await assert.rejects(readBalance('dsh','k',async()=>{throw new Error('k')}),/连不上/)
 })
 
@@ -263,17 +263,17 @@ test('GPT 重置卡：没卡不发请求，断网重试用同一个编号，用�
   t.after(()=>{readers.codex=read})
   let answer=async()=>'reset'
   const use=(cmd,key,id)=>{calls.push([key,id]);return answer()}
-  await assert.rejects(chat.useReset('a',use),/用不了/)
+  await assert.rejects(chat.useReset('a',use),/不可用/)
   await req('quotas/reset',{creditId:'a'},403,{})
   for(const creditId of [1,'',null])await req('quotas/reset',{creditId},400)
   assert.equal((await req('quotas/reset',{creditId:'a'},409)).error,'no_card')
   chat.resetCards=resetCards({availableCount:3,credits:[{id:'b',status:'available',expiresAt:20},{id:'a',status:'available',expiresAt:10,title:' 卡 '},{id:'x',status:'redeemed',expiresAt:1}]})
   assert.deepEqual(chat.resetCards.list.map(c=>[c.id,c.title,c.expiresAt]),[['a','卡',10000],['b',null,20000]])
   assert.equal((await req('quotas')).resetCards.count,3)
-  await assert.rejects(chat.useReset('x',use),/用不了/)
-  await assert.rejects(chat.useReset(undefined,use),/用不了/)
+  await assert.rejects(chat.useReset('x',use),/不可用/)
+  await assert.rejects(chat.useReset(undefined,use),/不可用/)
   assert.equal(calls.length,0)
-  answer=async()=>{throw new Error('没有返回')}
+  answer=async()=>{throw new Error('无响应')}
   await assert.rejects(chat.useReset('a',use),/不确定/)
   await assert.rejects(chat.useReset('b',use),/上一张/) // 结果不明时不许换一张
   let done
@@ -290,7 +290,7 @@ test('GPT 重置卡：没卡不发请求，断网重试用同一个编号，用�
   const late=query.call(chat,['codex'])
   await new Promise(r=>setTimeout(r,5));chat.resetDone=Date.now();back();await late
   assert.equal(chat.resetCards.count,2) // 晚到的旧查询不能把用掉的卡写回来
-  await assert.rejects(chat.useReset('a',use),/用不了/)
+  await assert.rejects(chat.useReset('a',use),/不可用/)
   assert.equal(calls.length,2)
   answer=async()=>'nothingToReset'
   assert.equal(await chat.useReset('b',use),'nothingToReset')

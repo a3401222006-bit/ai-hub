@@ -1,6 +1,6 @@
 import { t, lang, ts } from './i18n.js';
-const levels = () => [['view', t('只看'), t('能看会话和文件，不能发消息')], ['chat', t('只读聊'), t('能聊天，AI 只看不改')],
-  ['full', t('完全控制'), t('能让 AI 改文件、跑命令，也能替你点允许')]];
+const levels = () => [['view', t('仅查看'), t('可查看会话和文件，不能发送消息')], ['chat', t('只读对话'), t('可发送消息，AI 仅查看不修改')],
+  ['full', t('完全控制'), t('可让 AI 修改文件、运行命令，也可在此批准权限请求')]];
 export function devicesUi({ api, el }) {
   const box = el('div', 'preference agent-list'), dialog = el('dialog', 'device-dialog');
   dialog.setAttribute('aria-label', t('有设备申请连接'));
@@ -18,7 +18,7 @@ export function devicesUi({ api, el }) {
       try { update(await api('/api/devices' + path, body, 'POST')) }
       catch (e) {
         if (e.status === 404) return refresh();
-        b.after(el('p', 'host-note', ts(e.data?.message) || t('没办成，请再试一次。')));
+        b.after(el('p', 'host-note', ts(e.data?.message) || t('操作失败，请重试。')));
       } finally { b.disabled = false }
     };
     return b;
@@ -26,7 +26,7 @@ export function devicesUi({ api, el }) {
   const chosen = new Map();
   function picker(value, change) {
     const select = el('select'), note = el('small');
-    select.setAttribute('aria-label', t('这台设备能做什么'));
+    select.setAttribute('aria-label', t('设备权限'));
     for (const [id, label] of levels()) { const o = el('option', '', label); o.value = id; select.append(o) }
     select.value = value;
     const explain = () => { note.textContent = levels().find(([id]) => id === select.value)[2] };
@@ -43,7 +43,7 @@ export function devicesUi({ api, el }) {
     const body = { level: chosen.get(p.id) || 'chat' };
     row.append(deny, button(t('同意'), body, '/' + p.id + '/approve'));
     card.append(el('h3', '', p.name), el('small', '', p.address), el('strong', 'pair-code', p.code),
-      el('p', '', t('核对那台设备上的数字，一样再同意')),
+      el('p', '', t('请核对该设备上的数字，一致后再同意')),
       picker(body.level, level => { body.level = level; chosen.set(p.id, level) }), row);
     return card;
   }
@@ -66,19 +66,19 @@ export function devicesUi({ api, el }) {
     const { on, devices, listening, error, pairingUntil } = state;
     const row = el('div', 'device-on'), toggle = el('input');
     toggle.type = 'checkbox'; toggle.checked = on;
-    toggle.setAttribute('role', 'switch'); toggle.setAttribute('aria-label', t('允许别的设备连进来'));
+    toggle.setAttribute('role', 'switch'); toggle.setAttribute('aria-label', t('允许其他设备连接'));
     toggle.onchange = async () => {
       if (on && devices.length && !confirm(t('关闭后会马上断开并移除全部设备，确定关闭吗？'))) return toggle.checked = on;
       toggle.disabled = true;
       try { update(await api('/api/devices', { on: !on }, 'POST')) }
-      catch (e) { toggle.checked = on; toggle.disabled = false; row.after(el('p', 'host-note', ts(e.data?.message) || t('没办成，请再试一次。'))) }
+      catch (e) { toggle.checked = on; toggle.disabled = false; row.after(el('p', 'host-note', ts(e.data?.message) || t('操作失败，请重试。'))) }
     };
-    row.append(el('p', '', t('打开后，你点过同意的设备可以经 Tailscale 打开这台电脑的总管。每台能做什么，由你来选。')), toggle);
+    row.append(el('p', '', t('开启后，经你批准的设备可通过 Tailscale 访问这台电脑的 AI 总管。你可以为每台设备单独设置权限。')), toggle);
     box.append(row);
     if (error) box.append(el('p', 'host-note', error));
     if (!on) return;
     for (const address of listening) box.append(el('p', 'device-address', t('手机用浏览器打开 http://{0}', address)));
-    if (listening.length) box.append(el('p', 'host-note', t('想像 app 一样用：手机打开后先选「分享 → 添加到主屏幕」，再从桌面图标进去申请连接。')));
+    if (listening.length) box.append(el('p', 'host-note', t('如需像应用一样使用：在手机浏览器打开后，选择「分享 → 添加到主屏幕」，再从桌面图标打开并申请连接。')));
     const expires = Math.min(...pending.map(p => p.expiresAt));
     if (pairingUntil > now) {
       const left = el('p');
@@ -102,7 +102,7 @@ export function devicesUi({ api, el }) {
         picker(d.level, async (level, select) => {
           select.disabled = true;
           try { update(await api('/api/devices/' + d.id + '/level', { level }, 'POST')) }
-          catch (e) { draw(); box.append(el('p', 'host-note', ts(e.data?.message) || t('没办成，请再试一次。'))) }
+          catch (e) { draw(); box.append(el('p', 'host-note', ts(e.data?.message) || t('操作失败，请重试。'))) }
         }),
         button(t('移除'), {}, '/' + d.id + '/remove', t('移除「{0}」？它会马上断开。', d.name)));
       box.append(card);

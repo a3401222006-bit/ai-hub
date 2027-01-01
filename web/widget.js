@@ -68,7 +68,7 @@ export function initWidgets(thread, onPrompt) {
         let url;
         try { url = new URL(d.url) } catch { return }
         if (!['http:', 'https:'].includes(url.protocol)) return;
-        if (confirm(tr('演示想打开这个网址，要打开吗？') + '\n' + url.href)) window.open(url.href, '_blank', 'noopener,noreferrer');
+        if (confirm(tr('演示请求打开此网址，是否打开？') + '\n' + url.href)) window.open(url.href, '_blank', 'noopener,noreferrer');
       }
     }
   }
@@ -89,7 +89,7 @@ export function widgetNode(url, { wide, title, key }) {
     widget.port?.close();
     const p = document.createElement('p');
     p.className = 'act-why';
-    p.textContent = tr('演示显示不了，原文件可能已经删了。');
+    p.textContent = tr('无法显示演示，原文件可能已被删除。');
     figure.replaceChildren(p);
   };
   widgets.set(frame, widget);

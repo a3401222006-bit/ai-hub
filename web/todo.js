@@ -2,7 +2,7 @@ import { t as tr, sep } from './i18n.js';
 
 const STATUS_LABEL = {
   done: tr('已完成'),
-  doing: tr('正在做'),
+  doing: tr('进行中'),
   todo: tr('未开始')
 };
 

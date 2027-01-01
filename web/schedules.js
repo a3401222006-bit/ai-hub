@@ -9,8 +9,8 @@ const RUN_LABEL = {
   error: tr('失败'),
   stopped: tr('已停止'),
   skipped: tr('已跳过'),
-  missed: tr('错过了'),
-  running: tr('正在跑')
+  missed: tr('已错过'),
+  running: tr('运行中')
 };
 const RUN_GLYPH = {
   done: '✓',
@@ -23,23 +23,23 @@ const RUN_GLYPH = {
 
 const EXAMPLES = [
   {
-    title: tr('早上看看项目昨天改了什么'),
+    title: tr('每天早上查看项目昨日改动'),
     sub: tr('每天 08:30 · 只读'),
-    name: tr('早上看昨天改动'),
+    name: tr('每天早上查看昨日改动'),
     text: '看看这个项目昨天改了哪些文件、做了哪些提交，总结重点和需要注意的地方。', // 不翻
     rule: { type: 'daily', time: '08:30' }
   },
   {
-    title: tr('每周整理没做完的事'),
+    title: tr('每周整理未完成事项'),
     sub: tr('每周一 09:00 · 只读'),
     name: tr('每周整理待办'),
     text: '翻一下项目里的待办事项、TODO 注释和还没做完的改动，整理成简短清单。', // 不翻
     rule: { type: 'weekly', days: [1], time: '09:00' }
   },
   {
-    title: tr('隔几小时看看有没有新报错'),
+    title: tr('每隔几小时检查是否有新报错'),
     sub: tr('每 6 小时 · 只读'),
-    name: tr('定时看报错'),
+    name: tr('定时检查报错'),
     text: '翻一下项目里最近更新的日志文件，有新的报错就说是什么、在哪个文件、可能的原因；没有就说没有。', // 不翻
     rule: { type: 'every', hours: 6 }
   }
@@ -74,13 +74,13 @@ function shortDateTime(ms) {
 export function relativeNext(ms, now = Date.now()) {
   if (!ms) return '';
   const diff = ms - now;
-  if (diff <= 60000) return tr('马上跑');
+  if (diff <= 60000) return tr('即将运行');
   const mins = Math.round(diff / 60000);
-  if (mins < 60) return tr('{0} 分钟后跑', mins);
+  if (mins < 60) return tr('{0} 分钟后运行', mins);
   const hours = Math.round(diff / 3600000);
-  if (hours < 24) return tr('{0} 小时后跑', hours);
+  if (hours < 24) return tr('{0} 小时后运行', hours);
   const days = Math.round(diff / 86400000);
-  return tr('{0} 天后跑', days);
+  return tr('{0} 天后运行', days);
 }
 
 export function missedLabel(dueAt, now = Date.now()) {
@@ -188,13 +188,13 @@ export function schedulesFeature({
   back.onclick = () => document.body.classList.remove('reading');
   const heading = el('h1', '', tr('定时任务'));
   heading.tabIndex = -1;
-  const addBtn = el('button', 's-add', tr('新建定时'));
+  const addBtn = el('button', 's-add', tr('新建定时任务'));
   addBtn.type = 'button';
   addBtn.dataset.icon = 'plus';
   addBtn.onclick = () => openModal();
   top.append(back, heading, addBtn);
 
-  const note = el('p', 's-note', tr('总管开着的时候才会跑'));
+  const note = el('p', 's-note', tr('仅在 AI 总管运行时执行'));
   const statusBox = el('div', 's-empty');
   statusBox.hidden = true;
   const grid = el('div', 's-grid');
@@ -223,7 +223,7 @@ export function schedulesFeature({
       node.setAttribute('role', 'img');
     }
     node.title = tip;
-    node.setAttribute('aria-label', tip + (run.threadId ? tr('，点开看会话') : ''));
+    node.setAttribute('aria-label', tip + (run.threadId ? tr('，点击查看会话') : ''));
     return node;
   }
 
@@ -252,11 +252,11 @@ export function schedulesFeature({
     const name = el('h2', 's-name', item.name);
     name.title = item.name;
     head.append(sw, name);
-    if (item.running) head.append(el('span', 's-badge s-running', tr('正在跑')));
+    if (item.running) head.append(el('span', 's-badge s-running', tr('运行中')));
     else if (paused) head.append(el('span', 's-badge', tr('已暂停')));
 
     const acts = el('div', 's-acts');
-    const playBtn = iconBtn(tr('马上跑'), 'play', () => runNow(item, playBtn));
+    const playBtn = iconBtn(tr('即将运行'), 'play', () => runNow(item, playBtn));
     playBtn.disabled = item.running;
     acts.append(
       playBtn,
@@ -269,7 +269,7 @@ export function schedulesFeature({
     const when = el('div', 's-when');
     when.append(el('span', '', formatRule(item.rule)));
     if (!paused) {
-      const nextText = item.nextAt ? relativeNext(item.nextAt) : tr('已跑完');
+      const nextText = item.nextAt ? relativeNext(item.nextAt) : tr('已完成');
       const nxt = el('span', 's-next', nextText);
       if (item.nextAt) nxt.title = tr('下次运行：{0}', shortDateTime(item.nextAt));
       when.append(nxt);
@@ -281,8 +281,8 @@ export function schedulesFeature({
     who.append(el('span', 'dot p-' + item.provider), NAME[item.provider] || item.provider);
     const folder = el('span', 's-folder', item.folder);
     folder.title = item.cwd;
-    meta.append(who, '·', folder, el('span', 's-tag', item.canWrite ? tr('可改文件') : tr('只读')));
-    if (item.model === 'auto') meta.append(el('span', 's-tag', tr('自动选模型')));
+    meta.append(who, '·', folder, el('span', 's-tag', item.canWrite ? tr('可修改文件') : tr('只读')));
+    if (item.model === 'auto') meta.append(el('span', 's-tag', tr('自动选择模型')));
     else if (item.model) meta.append(el('span', 's-tag', [item.model, item.effort].filter(Boolean).join('/')));
     card.append(meta);
 
@@ -306,20 +306,20 @@ export function schedulesFeature({
     const latest = item.runs?.[0];
     if (latest?.status === 'missed' && !dismissed.has(latest.id)) {
       const banner = el('div', 's-banner');
-      const rerun = el('button', 's-go', tr('现在补跑'));
+      const rerun = el('button', 's-go', tr('立即运行'));
       rerun.type = 'button';
       rerun.disabled = item.running;
       rerun.onclick = () => runNow(item, rerun);
-      const skip = el('button', '', tr('算了'));
+      const skip = el('button', '', tr('取消'));
       skip.type = 'button';
       skip.onclick = () => dismissMissed(latest.id);
-      banner.append(el('span', '', tr('{0} 没开着，错过了', missedLabel(latest.dueAt))), rerun, skip);
+      banner.append(el('span', '', tr('{0} 时软件未打开，已错过', missedLabel(latest.dueAt))), rerun, skip);
       card.append(banner);
     }
 
     if (item.runs?.length) {
       const runs = el('div', 's-runs');
-      runs.append(el('span', 's-runs-lbl', tr('最近记录')));
+      runs.append(el('span', 's-runs-lbl', tr('最近运行记录')));
       for (const r of [...item.runs].reverse()) runs.append(runDot(r));
       card.append(runs);
     }
@@ -331,16 +331,16 @@ export function schedulesFeature({
     if (triggerBtn) triggerBtn.disabled = true;
     try {
       const res = await api(`/api/schedules/${item.id}/run`, {}, 'POST');
-      notify(res.queued ? tr('已排进定时队列，马上跑') : tr('已经开始跑了'));
+      notify(res.queued ? tr('已加入队列，即将运行') : tr('已开始运行'));
       load();
     } catch (e) {
-      notify(e.message || tr('没启动成'));
+      notify(e.message || tr('启动失败'));
       if (triggerBtn) triggerBtn.disabled = false;
     }
   }
 
   async function removeSchedule(item) {
-    if (!confirm(tr('确定删掉定时任务「{0}」？以前跑出来的会话会留着。', item.name))) return;
+    if (!confirm(tr('确定删除定时任务「{0}」？已生成的历史会话将会保留。', item.name))) return;
     try {
       await api(`/api/schedules/${item.id}/delete`, {}, 'POST');
       notify(tr('已删除'));
@@ -352,7 +352,7 @@ export function schedulesFeature({
     grid.replaceChildren();
     if (!items.length) {
       statusBox.hidden = false;
-      statusBox.replaceChildren(el('p', '', tr('还没有定时任务。点右上角「新建定时」，或先从下面挑一个改改看：')));
+      statusBox.replaceChildren(el('p', '', tr('暂无定时任务。点击右上角「新建定时任务」，或从下方模板开始：')));
       const exGrid = el('div', 's-examples');
       for (const ex of EXAMPLES) {
         const b = el('button', 's-example');
@@ -381,7 +381,7 @@ export function schedulesFeature({
       items = [];
       grid.replaceChildren();
       statusBox.hidden = false;
-      statusBox.replaceChildren(el('p', '', e.message || tr('没读到定时任务，稍后再试。')));
+      statusBox.replaceChildren(el('p', '', e.message || tr('加载定时任务失败，请稍后重试。')));
     }
   }
 
@@ -421,22 +421,22 @@ export function schedulesFeature({
   const mTitle = el('h2', '', tr('新建定时任务'));
   mTitle.id = 's-modal-title';
 
-  const fText = el('label', 's-field', tr('要做什么'));
+  const fText = el('label', 's-field', tr('任务内容'));
   const mText = el('textarea');
   mText.rows = 4;
   mText.maxLength = 10000;
-  mText.placeholder = tr('写清楚每次到点要 AI 做什么（最多 10000 字）');
+  mText.placeholder = tr('请输入每次定时运行要 AI 执行的内容（最多 10000 字）');
   fText.append(mText);
 
-  const fName = el('label', 's-field', tr('名字（选填）'));
+  const fName = el('label', 's-field', tr('名称（选填）'));
   const mName = el('input');
   mName.type = 'text';
   mName.maxLength = 60;
-  mName.placeholder = tr('空着就自动用内容第一句');
+  mName.placeholder = tr('留空则自动使用内容第一句');
   fName.append(mName);
 
   const fProv = el('div', 's-field');
-  fProv.append(el('span', '', tr('用哪家 AI')));
+  fProv.append(el('span', '', tr('使用 AI')));
   const mProvRow = el('div', 'providers');
   mProvRow.setAttribute('role', 'group');
   mProvRow.setAttribute('aria-label', tr('选择 AI'));
@@ -449,13 +449,13 @@ export function schedulesFeature({
   mCwd.id = 's-cwd-input';
   mCwd.type = 'text';
   mCwd.setAttribute('list', 'all-folders');
-  mCwd.placeholder = tr('选择或输入绝对路径');
+  mCwd.placeholder = tr('选择或输入完整路径');
   mCwd.autocomplete = 'off';
   const mRecent = el('div', 'quick');
   fCwd.append(cwdLbl, mCwd, mRecent);
 
   const fWhen = el('div', 's-field');
-  fWhen.append(el('span', '', tr('什么时候跑')));
+  fWhen.append(el('span', '', tr('运行时间')));
   const ruleTabs = el('div', 's-rule-tabs');
   ruleTabs.setAttribute('role', 'group');
   ruleTabs.setAttribute('aria-label', tr('定时方式'));
@@ -482,24 +482,24 @@ export function schedulesFeature({
   const writeLbl = el('label', 's-check-row');
   const mWrite = el('input');
   mWrite.type = 'checkbox';
-  writeLbl.append(mWrite, tr('允许它改文件'));
-  const writeNote = el('p', 's-sub', tr('改之前会存一份，可以撤回'));
+  writeLbl.append(mWrite, tr('允许修改文件'));
+  const writeNote = el('p', 's-sub', tr('修改前会自动备份，支持撤回'));
   writeNote.hidden = true;
   mWrite.onchange = () => { writeNote.hidden = !mWrite.checked };
   fWrite.append(writeLbl, writeNote);
 
   const fLimit = el('div', 's-field');
-  fLimit.append(el('span', '', tr('最多跑几分钟 / 模型和强度')));
+  fLimit.append(el('span', '', tr('运行限时 / 模型与思考强度')));
   const mExtraRow = el('div', 's-row');
   const mLimit = el('input', 's-num');
   mLimit.type = 'number';
   mLimit.min = '1';
   mLimit.max = '120';
-  mLimit.setAttribute('aria-label', tr('最多跑几分钟'));
+  mLimit.setAttribute('aria-label', tr('运行限时（分钟）'));
   const mModel = el('select');
   mModel.setAttribute('aria-label', tr('选择模型'));
   const mEffort = el('select');
-  mEffort.setAttribute('aria-label', tr('选择强度'));
+  mEffort.setAttribute('aria-label', tr('选择思考强度'));
   mEffort.hidden = true;
   mExtraRow.append(mLimit, el('span', '', tr('分钟')), mModel, mEffort);
   fLimit.append(mExtraRow);
@@ -550,7 +550,7 @@ export function schedulesFeature({
     }
     if (rule.type === 'once') {
       if (!Number.isFinite(rule.at)) { mPreview.textContent = tr('请选择日期和时间。'); return }
-      if (rule.at <= now) { mPreview.textContent = tr('这个时间已经过了，请选一个将来的时间。'); return }
+      if (rule.at <= now) { mPreview.textContent = tr('该时间已过，请选择未来的时间。'); return }
       mPreview.textContent = tr('运行时间：{0}', shortDateTime(rule.at));
       return;
     }
@@ -562,7 +562,7 @@ export function schedulesFeature({
 
   function renderRuleControls() {
     ruleTabs.replaceChildren();
-    for (const [k, label] of [['daily', tr('每天')], ['weekly', tr('每周')], ['every', tr('隔几小时')], ['once', tr('就一次')]]) {
+    for (const [k, label] of [['daily', tr('每天')], ['weekly', tr('每周')], ['every', tr('按小时间隔')], ['once', tr('仅一次')]]) {
       const b = el('button', '', label);
       b.type = 'button';
       b.setAttribute('aria-pressed', String(modalCtx.ruleType === k));
@@ -607,10 +607,10 @@ export function schedulesFeature({
       const info = map.get(id);
       const b = el('button', 'p-' + id);
       b.type = 'button';
-      b.append(el('span', 'dot p-' + id), (NAME[id] || id) + (shown().includes(id) ? '' : tr('（没装）')));
+      b.append(el('span', 'dot p-' + id), (NAME[id] || id) + (shown().includes(id) ? '' : tr('（未安装）')));
       const blocked = !canRead(id) && !mWrite.checked;
       b.disabled = blocked || (!!opts && !info?.ok && modalCtx.provider !== id);
-      if (blocked) b.title = tr('这家不支持只读，请先勾选可改文件。');
+      if (blocked) b.title = tr('该 AI 不支持只读，请先勾选允许修改文件。');
       b.setAttribute('aria-pressed', String(modalCtx.provider === id));
       b.onclick = () => {
         if (modalCtx.provider === id) return;
@@ -644,7 +644,7 @@ export function schedulesFeature({
     const model = prov?.models?.find(m => m.id === mModel.value);
     const list = mModel.value && mModel.value !== 'auto' && model?.efforts?.length ? model.efforts : [];
     mEffort.hidden = !list.length;
-    mEffort.replaceChildren(new Option(tr('默认强度'), ''));
+    mEffort.replaceChildren(new Option(tr('默认思考强度'), ''));
     for (const ef of list) mEffort.add(new Option(ef, ef));
     mEffort.value = list.includes(modalCtx.effort) ? modalCtx.effort : '';
   }
@@ -721,7 +721,7 @@ export function schedulesFeature({
       return;
     }
     const text = mText.value.trim();
-    if (!text) { mErr.textContent = tr('请写清楚要 AI 做什么。'); mText.focus(); return }
+    if (!text) { mErr.textContent = tr('请输入任务内容。'); mText.focus(); return }
     const name = mName.value.trim() || clip(firstSentence(text) || text.split(/\r?\n/)[0].trim(), 60);
     const cwd = mCwd.value.trim();
     if (!cwd) { mErr.textContent = tr('请选择或填写文件夹路径。'); mCwd.focus(); return }
@@ -754,12 +754,12 @@ export function schedulesFeature({
         notify(tr('已保存修改'));
       } else {
         await api('/api/schedules', body, 'POST');
-        notify(tr('定时任务已建好'));
+        notify(tr('定时任务已创建'));
       }
       if (modalCtx === ctx) modal.close();
       load();
     } catch (err) {
-      if (modalCtx === ctx) mErr.textContent = err.message || tr('没保存成功，再试一次。');
+      if (modalCtx === ctx) mErr.textContent = err.message || tr('保存失败，请重试。');
     } finally {
       ctx.saving = false;
       if (modalCtx === ctx) mSave.disabled = false;

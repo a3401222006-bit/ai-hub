@@ -35,11 +35,11 @@ export function mergeRole(roles, { key, change }) {
 
 export function roleError(value, list, id) {
   const name = value.trim();
-  if (!name) return t('请写个名字。');
-  if ([...name].length > 12) return t('名字最多 12 个字。');
-  if (/[\r\n【】:：·/@]/.test(value)) return t('名字里不能有换行、{0}。', '【】:：·/@');
+  if (!name) return t('请输入名称。');
+  if ([...name].length > 12) return t('名称最多 12 个字。');
+  if (/[\r\n【】:：·/@]/.test(value)) return t('名称不能包含换行或 {0}。', '【】:：·/@');
   if (reserved.includes(name) ||
-      list.some(r => r.id !== id && !r.off && r.name.toLowerCase() === name.toLowerCase())) return t('这个名字已经有人用了。');
+      list.some(r => r.id !== id && !r.off && r.name.toLowerCase() === name.toLowerCase())) return t('该名称已被使用。');
   return '';
 }
 
@@ -133,16 +133,16 @@ export function matches(query, ...parts) {
 
 export function hint(key, value) {
   if (key === 'busyMode') return {
-    steer: t('直接加进它正在做的这一轮。Gemini 不支持，会改成排队。'),
-    queue: t('等它做完这一轮再发。'),
-    interrupt: t('停下现在这一轮，马上做新的。')
+    steer: t('直接插入当前正在运行的轮次。Gemini 不支持，将自动排队。'),
+    queue: t('等待当前轮次完成后再发送。'),
+    interrupt: t('停止当前轮次，立即开始新一轮。')
   }[value];
   if (key === 'sendKey') return value === 'enter' ? t('Shift + Enter 换行。') : t('Enter 换行。');
-  if (key === 'snapshotDays') return value ? t('过期后，这一轮就不能撤回了。0 表示一直留。') : t('一直留，直到你改保留天数。');
-  if (key === 'claudePick') return value === 'auto' ? t('简单的给 Sonnet，难的给 Opus。') : t('每一句都用 Opus 中档，不看难度。单独选了模型的那句除外。');
-  if (key === 'autoPick') return value ? t('会把这句话发给 Jev 判断难度，密码和密钥会先遮掉。Jev 连不上时会请 GPT 判断。') : t('用各家默认的模型和强度。');
-  if (key === 'delegate') return value ? t('会多用一点额度，被请的 AI 只能看，不能改。') : t('AI 不会自己找别家帮忙。');
-  if (key === 'autoReview') return value ? t('会把你的原话、最后的回答和改动发给另一家，密钥会先遮住。') : t('改完文件后不会自动发给别家看。');
+  if (key === 'snapshotDays') return value ? t('过期后该轮改动无法撤回。填 0 表示永久保留。') : t('永久保留，直到修改保留天数。');
+  if (key === 'claudePick') return value === 'auto' ? t('简单问题使用 Sonnet，复杂问题使用 Opus。') : t('每条消息均使用 Opus 中档，不区分难度；手动指定模型的除外。');
+  if (key === 'autoPick') return value ? t('会将消息发送给 Jev 判断难度（密码和密钥会先隐藏）。Jev 不可用时改由 GPT 判断。') : t('使用各家默认的模型和思考强度。');
+  if (key === 'delegate') return value ? t('会多消耗少量额度，协助的 AI 仅可查看，不能修改文件。') : t('AI 不会自动向其他 AI 求助。');
+  if (key === 'autoReview') return value ? t('会将你的提问、最终回答和文件改动发送给其他 AI（密钥会先隐藏）。') : t('修改文件后不自动请其他 AI 复核。');
   return '';
 }
 
@@ -169,11 +169,11 @@ export function initSettings(api, $, el, changed, show, providers, openMemory, s
   }
   const search = el('input'), nav = el('nav'), content = el('div', 'preferences');
   search.type = 'search';
-  search.placeholder = t('找设置');
-  search.setAttribute('aria-label', t('找设置'));
+  search.placeholder = t('搜索设置');
+  search.setAttribute('aria-label', t('搜索设置'));
   nav.setAttribute('aria-label', t('设置分类'));
   const find = el('div', 'pref-find'); find.append(search);
-  const empty = el('div', '', t('没有找到')), all = el('button', '', t('全部恢复默认'));
+  const empty = el('div', '', t('未找到结果')), all = el('button', '', t('全部恢复默认'));
   empty.setAttribute('role', 'status');
   content.append(find, error, empty);
   page.append(head, nav, content);
@@ -314,20 +314,20 @@ export function initSettings(api, $, el, changed, show, providers, openMemory, s
     return input;
   }
   const look = section(t('外观'));
-  field(look, 'language', t('语言'), t('只换界面文字，不影响对话内容'), { auto: t('跟随系统'), ...Object.fromEntries(LANGS.map(x => [x.code, x.name])) });
+  field(look, 'language', t('语言'), t('仅更改界面文字，不影响对话内容'), { auto: t('跟随系统'), ...Object.fromEntries(LANGS.map(x => [x.code, x.name])) });
   field(look, 'style', t('风格'), '', styles);
-  field(look, 'fontSize', t('字号'), t('只管这台设备，电脑和手机各调各的。'), { small: t('小'), normal: t('标准'), large: t('大'), xlarge: t('特大') });
+  field(look, 'fontSize', t('字号'), t('仅对当前设备生效，电脑与手机端独立设置。'), { small: t('小'), normal: t('标准'), large: t('大'), xlarge: t('特大') });
   field(look, 'density', t('间距'), '', { comfy: t('宽松'), compact: t('紧凑') });
   const chat = section(t('聊天'));
-  field(chat, 'defaultPermission', t('新会话默认权限'), '', { read: t('只读'), ask: t('改前先问'), full: t('全放行') });
-  field(chat, 'sendKey', t('按哪个键发送'), '', { enter: 'Enter', 'ctrl-enter': 'Ctrl / ⌘ + Enter' });
-  field(chat, 'busyMode', t('AI 忙时再发一句'), '', { steer: t('插话'), queue: t('排队'), interrupt: t('打断') });
-  field(chat, 'decisionHint', t('定完事提醒我记成决定'), t('同题对比选好、回答完 AI 提问后，在输入框上面问你要不要记下来。'));
-  field(chat, 'suggest', t('猜我下一句想说什么'), t('Claude 和 GPT 答完后，在空的输入框里显示，按 Tab 填入。每轮会多花一点它自己的额度。'));
-  field(chat, 'desktopSync', t('新会话也放进各家桌面端'), t('在这里新建的会话，Claude、ChatGPT、Gemini 自己的桌面应用里也能看到。Gemini 桌面端开着时，要重开它才会出现。'));
+  field(chat, 'defaultPermission', t('新会话默认权限'), '', { read: t('只读'), ask: t('修改前确认'), full: t('完全权限') });
+  field(chat, 'sendKey', t('发送快捷键'), '', { enter: 'Enter', 'ctrl-enter': 'Ctrl / ⌘ + Enter' });
+  field(chat, 'busyMode', t('AI 运行中发消息'), '', { steer: t('中途补充'), queue: t('排队'), interrupt: t('打断') });
+  field(chat, 'decisionHint', t('确认后提醒保存为决定'), t('完成同题对比选择或回答 AI 提问后，在输入框上方提示是否保存为决定。'));
+  field(chat, 'suggest', t('下一句输入建议'), t('Claude 和 GPT 回复完成后，在空输入框中显示建议，按 Tab 填入。每轮会额外消耗少量对应额度。'));
+  field(chat, 'desktopSync', t('将新会话同步到各桌面应用'), t('在此新建的会话也会同步显示在 Claude、ChatGPT、Gemini 各自的桌面应用中。若 Gemini 桌面端正在运行，需重启后才会显示。'));
   const notifications = section(t('通知'));
-  const toggle = field(notifications, 'notify', t('做完、出错、等我决定时通知我'), t('没在看这条会话时，弹出通知。'));
-  const trial = el('button', '', t('试试浏览器通知')), message = el('div', 'bad');
+  const toggle = field(notifications, 'notify', t('任务完成、出错或待你确认时通知'), t('未查看当前会话时弹出通知。'));
+  const trial = el('button', '', t('测试浏览器通知')), message = el('div', 'bad');
   message.setAttribute('role', 'alert');
   toggle.parentElement.append(trial, message);
   async function notify(test) {
@@ -336,12 +336,12 @@ export function initSettings(api, $, el, changed, show, providers, openMemory, s
     message.textContent = '';
     try {
       if ((test || on) && (!window.Notification || (Notification.permission !== 'granted' && await Notification.requestPermission() !== 'granted')))
-        return message.textContent = t('浏览器没允许通知，请在网站设置里打开通知权限。');
+        return message.textContent = t('浏览器未开启通知权限，请在网站设置中允许。');
       if (test) {
-        const n = new Notification(t('AI 总管'), { body: t('收到这条通知就可以了。') });
-        n.onerror = () => { message.textContent = t('没能打开通知，请再试一次。') };
+        const n = new Notification(t('AI 总管'), { body: t('收到此通知说明通知功能正常。') });
+        n.onerror = () => { message.textContent = t('显示通知失败，请重试。') };
       } else await save('notify', on);
-    } catch { message.textContent = t('没能打开通知，请再试一次。') }
+    } catch { message.textContent = t('显示通知失败，请重试。') }
     finally {
       toggle.disabled = trial.disabled = false;
       toggle.checked = !!settings.notify;
@@ -349,25 +349,25 @@ export function initSettings(api, $, el, changed, show, providers, openMemory, s
   }
   trial.onclick = () => notify(true);
   toggle.onchange = () => notify(false);
-  const phone = field(notifications, 'bark', t('手机通知（Bark）'), t('先在手机装 Bark，把它给你的地址粘进来。'));
+  const phone = field(notifications, 'bark', t('手机通知（Bark）'), t('请先在手机安装 Bark，再将应用提供的地址粘贴到此处。'));
   const help = phone.parentElement.parentElement.querySelector('.explain');
   const address = el('input'), state = el('span'), store = el('button', '', t('保存地址'));
   address.type = 'password';
   address.autocomplete = 'off';
   address.placeholder = t('粘贴 Bark 地址或密钥');
   address.setAttribute('aria-label', address.placeholder);
-  const replace = el('button', '', t('换一个')), remove = el('button', '', t('删掉'));
-  const test = el('button', '', t('发一条试试')), result = el('div', 'explain');
+  const replace = el('button', '', t('更换地址')), remove = el('button', '', t('移除'));
+  const test = el('button', '', t('发送测试')), result = el('div', 'explain');
   result.setAttribute('role', 'status');
   phone.parentElement.append(state, replace, remove, address, store, test, result);
   let info = {}, editing = false, busy = false, phoneVersion = 0;
   function drawPhone() {
     const { ready, tail, last } = info;
     phone.disabled = busy || !ready;
-    help.textContent = ready ? t('手机上只显示你自己起的标题；没起过的只写项目名。') : t('先在手机装 Bark，把它给你的地址粘进来。');
-    state.textContent = ready && !editing ? t('已设好 ····{0}', tail) : '';
+    help.textContent = ready ? t('手机通知仅显示自定义标题；未设置标题时仅显示项目名。') : t('请先在手机安装 Bark，再将应用提供的地址粘贴到此处。');
+    state.textContent = ready && !editing ? t('已保存 ····{0}', tail) : '';
     replace.hidden = remove.hidden = test.hidden = !ready;
-    replace.textContent = editing ? t('取消') : t('换一个');
+    replace.textContent = editing ? t('取消') : t('更换地址');
     address.hidden = store.hidden = ready && !editing;
     for (const button of [replace, remove, test, store, address]) button.disabled = busy;
     result.textContent = last ? new Date(last.at).toLocaleString(lang) + ' · ' + ts(last.message) : '';
@@ -382,7 +382,7 @@ export function initSettings(api, $, el, changed, show, providers, openMemory, s
       if (action === 'test') data = await api('/api/bark/test', {}, 'POST');
       else if (action) {
         const key = action === 'remove' ? '' : address.value.trim();
-        if (action === 'save' && !key) throw new Error(t('先粘贴 Bark 地址。'));
+        if (action === 'save' && !key) throw new Error(t('请先粘贴 Bark 地址。'));
         data = await api('/api/bark', { key }, 'POST');
         editing = false;
         address.value = '';
@@ -396,7 +396,7 @@ export function initSettings(api, $, el, changed, show, providers, openMemory, s
       if (version !== phoneVersion) return;
       busy = false;
       drawPhone();
-      result.textContent = e.message || t('没连上总管，请稍后再试。');
+      result.textContent = e.message || t('连接 AI 总管失败，请稍后重试。');
     }
   }
   replace.onclick = () => {
@@ -408,18 +408,18 @@ export function initSettings(api, $, el, changed, show, providers, openMemory, s
   store.onclick = () => phoneRequest('save');
   remove.onclick = () => phoneRequest('remove');
   test.onclick = () => phoneRequest('test');
-  field(notifications, 'barkWhen', t('什么时候推'), t('两分钟没操作就算离开。'), { away: t('离开时'), always: t('随时') });
-  field(notifications, 'barkEvents', t('推哪些'), '', { all: t('全部'), wait: t('等我处理和没做成') });
-  field(notifications, 'quietFrom', t('安静时段开始'), t('按电脑时间算，可以跨零点。留空就关闭。'));
-  field(notifications, 'quietTo', t('安静时段结束'), t('等你处理的事会合成一条发来。'));
+  field(notifications, 'barkWhen', t('推送时机'), t('无操作 2 分钟即视为离开。'), { away: t('离开时'), always: t('随时') });
+  field(notifications, 'barkEvents', t('推送内容'), '', { all: t('全部'), wait: t('待你处理和任务失败') });
+  field(notifications, 'quietFrom', t('安静时段开始'), t('按本机时间计算，可跨零点，留空则关闭。'));
+  field(notifications, 'quietTo', t('安静时段结束'), t('待你确认的事项会合并为一条发送。'));
   drawPhone();
   const keys = el('button', '', t('快捷键'));
   keys.onclick = () => {
     const list = $('key-list');
     list.replaceChildren();
     for (const [action, key] of [[t('发送'), settings.sendKey === 'enter' ? 'Enter' : 'Ctrl / ⌘ + Enter'],
-      [t('换行'), settings.sendKey === 'enter' ? 'Shift + Enter' : 'Enter'], [t('找会话、调命令、派活'), 'Ctrl / ⌘ + K'],
-      [t('新会话'), 'Ctrl / ⌘ + Shift + O'], [t('切换会话'), 'Alt + ↑ / ↓'], [t('换谁来答'), 'Alt + 1 / 2 / 3'], [t('收放左栏'), 'Ctrl / ⌘ + B'], [t('停止当前任务（输入框为空时）'), 'Esc']]) {
+      [t('换行'), settings.sendKey === 'enter' ? 'Shift + Enter' : 'Enter'], [t('搜索会话、执行命令、委派任务'), 'Ctrl / ⌘ + K'],
+      [t('新会话'), 'Ctrl / ⌘ + Shift + O'], [t('切换会话'), 'Alt + ↑ / ↓'], [t('切换 AI'), 'Alt + 1 / 2 / 3'], [t('展开或收起侧栏'), 'Ctrl / ⌘ + B'], [t('停止当前任务（输入框为空时）'), 'Esc']]) {
       const tr = el('tr');
       tr.append(el('th', '', action), el('td', '', key));
       list.append(tr);
@@ -433,12 +433,12 @@ export function initSettings(api, $, el, changed, show, providers, openMemory, s
   const app = inApp || updates ? section(t('软件')) : null;
   if (updates) {
     app.append(updates.box);
-    field(app, 'autoUpdate', t('自动更新'), t('每天去 GitHub 查一次，有新版先在后台下好，等你重启或下次打开时换上。只对下载包有效。'));
+    field(app, 'autoUpdate', t('自动更新'), t('每天从 GitHub 检查一次更新，有新版本将在后台自动下载，并在重启或下次打开时安装。仅适用于安装包版本。'));
   }
   if (inApp) {
-    for (const [key, title, note] of [['autostart', t('开机时自动开'), mac ? '' : t('开机后先藏在右下角托盘里，定时任务就不会漏跑。')],
-      ['closeExits', t('点关闭就关掉窗口'), t('不留托盘图标。正在干的活和定时任务照常跑。')],
-      ['drops', t('桌面水滴'), t('屏幕上放几颗小球，看得到谁在干活、额度剩多少，点一下能直接说一句。')]].slice(0, mac ? 1 : 3)) {
+    for (const [key, title, note] of [['autostart', t('开机自动启动'), mac ? '' : t('开机后最小化至系统托盘，确保定时任务准时运行。')],
+      ['closeExits', t('直接关闭窗口'), t('不保留托盘图标。运行中的任务和定时任务将继续执行。')],
+      ['drops', t('桌面水滴'), t('在屏幕上显示悬浮水滴，可查看谁在运行中及剩余额度，点击即可快速发消息。')]].slice(0, mac ? 1 : 3)) {
       const row = el('div', 'preference'), copy = el('div'), right = el('div', 'choice'), sw = el('input');
       row.dataset.title = title;
       copy.append(el('strong', '', title), el('div', 'explain', note));
@@ -450,15 +450,15 @@ export function initSettings(api, $, el, changed, show, providers, openMemory, s
     on('prefs', p => { for (const key in appPrefs) appPrefs[key].checked = !!p[key] });
   }
   const models = section(t('模型和额度'));
-  field(models, 'autoPick', t('新的一句怎么选模型'), '', { true: t('按难度自动'), false: t('用各家默认') });
-  field(models, 'claudePick', t('自动选时，Claude 用哪一档'), '', { fixed: t('固定 Opus 中'), auto: t('按难度') });
-  field(models, 'lowQuota', t('额度用到多少提醒'), t('到这条线，额度条变黄，自动选的档降一档，也不再自动请这一家帮忙。'));
+  field(models, 'autoPick', t('模型选择方式'), '', { true: t('按难度自动'), false: t('用各家默认') });
+  field(models, 'claudePick', t('自动模式下 Claude 档位'), '', { fixed: t('固定 Opus 中档'), auto: t('按难度') });
+  field(models, 'lowQuota', t('额度提醒比例'), t('达到此比例后，额度条变黄、自动选择的档位降级，且不再自动请该 AI 协助。'));
   const roleSection = section(t('角色')), roleBox = el('div', 'role-list');
   const addRole = el('button', '', t('新建角色')), example = el('select'), undoBox = el('div');
-  example.setAttribute('aria-label', t('从例子开始'));
-  example.append(new Option(t('从例子开始'), ''), ...examples.map(([name], i) => new Option(name, i)));
+  example.setAttribute('aria-label', t('从示例开始'));
+  example.append(new Option(t('从示例开始'), ''), ...examples.map(([name], i) => new Option(name, i)));
   roleSection.tabIndex = -1;
-  roleSection.append(el('p', 'explain', t('给 AI 一个身份：写清它负责什么、能不能改文件。开新会话时选它，或在输入框左边换。')), roleBox, undoBox, addRole, example);
+  roleSection.append(el('p', 'explain', t('为 AI 设定身份，说明其职责及能否修改文件。可在新建会话时选择，或在输入框左侧切换。')), roleBox, undoBox, addRole, example);
   const names = NAME;
 
   function aiOptions(input, current, auto = false, readOnly = false) {
@@ -468,7 +468,7 @@ export function initSettings(api, $, el, changed, show, providers, openMemory, s
       const name = names[p];
       if (!shown().includes(p) && p !== current) continue;
       const blocked = (auto || readOnly) && !canRead(p);
-      const suffix = blocked ? t('（不支持只读）') : shown().includes(p) ? '' : t('（没装）');
+      const suffix = blocked ? t('（不支持只读）') : shown().includes(p) ? '' : t('（未安装）');
       const option = new Option(name + suffix, p);
       option.disabled = blocked;
       input.append(option);
@@ -488,7 +488,7 @@ export function initSettings(api, $, el, changed, show, providers, openMemory, s
     function update(change) {
       save(custom ? { customChange: { id: key, change } } : { roleChange: { key, change } });
     }
-    const name = custom && control(t('名字'), 'input'), warning = el('div', 'bad');
+    const name = custom && control(t('名称'), 'input'), warning = el('div', 'bad');
     if (name) {
       let edited = false;
       warning.setAttribute('role', 'alert');
@@ -507,8 +507,8 @@ export function initSettings(api, $, el, changed, show, providers, openMemory, s
         name.removeAttribute('aria-invalid');
       };
     }
-    const prompt = control(t('说明（最多 2000 字）'), 'textarea'), ai = control('AI'), model = control(t('模型')), effort = control(t('强度'));
-    const read = control(t('只看不改'), 'input');
+    const prompt = control(t('说明（最多 2000 字）'), 'textarea'), ai = control('AI'), model = control(t('模型')), effort = control(t('思考强度'));
+    const read = control(t('只读'), 'input');
     ai.onchange = () => update({ provider: ai.value, model: '', effort: '' });
     model.onchange = () => update({ model: model.value, effort: '' });
     effort.onchange = () => update({ effort: effort.value });
@@ -538,7 +538,7 @@ export function initSettings(api, $, el, changed, show, providers, openMemory, s
     function draw() {
       const r = roleConfig(key), title = r.name || roles[key], models = providers().find(p => p.id === r.provider)?.models || [];
       if (name && document.activeElement !== name) name.value = title;
-      summary.textContent = [title, names[r.provider] || r.provider || t('谁来答都行'), r.readOnly && t('只读')].filter(Boolean).join(' · ');
+      summary.textContent = [title, names[r.provider] || r.provider || t('任意 AI'), r.readOnly && t('只读')].filter(Boolean).join(' · ');
       reset.hidden = !custom && !modified(r, original.roles[key]);
       reset.setAttribute('aria-label', title + reset.textContent);
       aiOptions(ai, r.provider, false, r.readOnly || key === 'advise' || key === 'review');
@@ -550,7 +550,7 @@ export function initSettings(api, $, el, changed, show, providers, openMemory, s
       if (r.model && !models.some(m => m.id === r.model)) model.append(new Option(r.model, r.model));
       model.value = r.model;
       const list = models.find(m => m.id === r.model)?.efforts || [];
-      effort.replaceChildren(new Option(t('默认强度'), ''));
+      effort.replaceChildren(new Option(t('默认思考强度'), ''));
       for (const v of list) effort.append(new Option(v, v));
       effort.value = list.includes(r.effort) ? r.effort : '';
       effort.disabled = !list.length;
@@ -569,7 +569,7 @@ export function initSettings(api, $, el, changed, show, providers, openMemory, s
       cards.get(key).draw();
     }
     addRole.disabled = example.disabled = cards.size >= 34;
-    addRole.textContent = addRole.disabled ? t('最多建 30 个角色') : t('新建角色');
+    addRole.textContent = addRole.disabled ? t('最多创建 30 个角色') : t('新建角色');
   });
   function createRole([title, prompt] = []) {
     const add = newRole(settings.customRoles, title, prompt);
@@ -581,7 +581,7 @@ export function initSettings(api, $, el, changed, show, providers, openMemory, s
   }
   addRole.onclick = () => createRole();
   example.onchange = () => { if (example.value) createRole(examples[example.value]); example.value = '' };
-  const agents = section(t('加一家 AI'));
+  const agents = section(t('添加 AI'));
   agents.tabIndex = -1;
   const panel = agentPanel({ api, el, agents, recheck });
   function localPanel(ui, title) {
@@ -591,19 +591,19 @@ export function initSettings(api, $, el, changed, show, providers, openMemory, s
       filter();
     });
   }
-  if (hosts) localPanel(hosts, t('别的机器'));
-  if (devices) localPanel(devices, t('允许别的设备连进来'));
+  if (hosts) localPanel(hosts, t('其他机器'));
+  if (devices) localPanel(devices, t('允许其他设备连接'));
   const team = section(t('协作'));
-  field(team, 'autoReview', t('改了文件自动请别家复核'));
-  const reviewer = field(team, 'reviewer', t('谁来复核'), t('自动时会选另一家来看这一轮。'), { auto: t('自动'), ...Object.fromEntries(BUILTINS.map(id => [id, names[id]])) });
+  field(team, 'autoReview', t('修改文件自动请其他 AI 复核'));
+  const reviewer = field(team, 'reviewer', t('复核 AI'), t('自动模式下将选其他 AI 复核本轮。'), { auto: t('自动'), ...Object.fromEntries(BUILTINS.map(id => [id, names[id]])) });
   editors.push(() => aiOptions(reviewer, settings.reviewer, true));
-  field(team, 'delegate', t('让 AI 自己找别家帮忙'));
+  field(team, 'delegate', t('允许 AI 向其他 AI 求助'));
   $('auto-review').onchange = () => save('autoReview', $('auto-review').checked);
   const undo = section(t('改动和撤回'));
-  undo.append(el('p', 'preference', t('AI 改文件、跑命令不会问你；每轮前后自动存一份，文件改动可以撤回。.gitignore 里排除的文件、文件夹以外的改动和联网操作撤不回；文件夹太大存不了时会提示。')));
-  field(advanced(undo), 'snapshotDays', t('撤回能保留几天'));
+  undo.append(el('p', 'preference', t('AI 修改文件和运行命令不会提前询问；每轮前后会自动备份，支持撤回文件改动。.gitignore 排除的文件、文件夹外的改动及联网操作无法撤回；文件夹过大无法备份时会提示。')));
+  field(advanced(undo), 'snapshotDays', t('撤回记录保留天数'));
   const backups = el('div', 'preference'), backupInfo = el('div'), backupActions = el('div');
-  const backupNow = el('button', '', t('现在备份一份')), backupFolder = el('button', '', t('打开备份文件夹'));
+  const backupNow = el('button', '', t('立即备份')), backupFolder = el('button', '', t('打开备份文件夹'));
   backupActions.append(backupNow, backupFolder);
   backups.append(backupInfo, backupActions);
   const backupList = el('div'), restoreStatus = el('p', 'explain');
@@ -611,7 +611,7 @@ export function initSettings(api, $, el, changed, show, providers, openMemory, s
   undo.append(backups, restoreStatus, backupList);
   function drawBackups(data) {
     backupList.replaceChildren();
-    restoreStatus.textContent = data.pending ? t('请从托盘全部退出总管，再打开就会恢复。') :
+    restoreStatus.textContent = data.pending ? t('请从系统托盘全部退出 AI 总管，重新打开后即可恢复。') :
       data.restoreError ? t('上次恢复失败：{0}', ts(data.restoreError)) : '';
     if (data.pending) {
       const undoRestore = el('button', '', t('取消恢复'));
@@ -619,7 +619,7 @@ export function initSettings(api, $, el, changed, show, providers, openMemory, s
       backupList.append(undoRestore);
     }
     for (const item of data.files) {
-      const row = el('div', 'preference'), restore = el('button', '', t('恢复到这一份'));
+      const row = el('div', 'preference'), restore = el('button', '', t('恢复此备份'));
       const time = new Date(item.at).toLocaleString(lang);
       const kind = item.upgrade ? t('升级前备份') : t('日常备份');
       row.append(el('div', '', t('{0} · {1} · {2} MB', kind, time, (item.size / 1048576).toFixed(2))), restore);
@@ -630,8 +630,8 @@ export function initSettings(api, $, el, changed, show, providers, openMemory, s
         cancel.autofocus = true;
         ok.value = 'restore';
         form.append(cancel, ok);
-        dialog.append(el('p', '', t('恢复到 {0}？全部退出总管再打开后生效，索引、设置和草稿会回到当时。AI 自己的原始会话文件不受影响，之后会重新读进来。', time)),
-          el('p', '', t('只有这份备份里保存的设置和本浏览器当时留存的草稿能恢复。')), form);
+        dialog.append(el('p', '', t('恢复到 {0}？全部退出 AI 总管并重新打开后生效，索引、设置和草稿将还原至该时间点。各 AI 的原始会话文件不受影响，之后会重新加载。', time)),
+          el('p', '', t('仅可恢复此备份中保存的设置以及当前浏览器当时留存的草稿。')), form);
         dialog.onclose = () => {
           dialog.remove();
           if (dialog.returnValue === 'restore') backup('/restore', { file: item.file });
@@ -652,7 +652,7 @@ export function initSettings(api, $, el, changed, show, providers, openMemory, s
         else backupInfo.textContent = t('在资源管理器地址栏粘贴这个路径：') + data.folder;
       } else {
         drawBackups(data);
-        backupInfo.textContent = data.count ? t('上次备份 {0} · 共 {1} 份 · {2} MB', new Date(data.at).toLocaleString(lang), data.count, (data.bytes / 1048576).toFixed(2)) : t('还没备份过');
+        backupInfo.textContent = data.count ? t('上次备份 {0} · 共 {1} 份 · {2} MB', new Date(data.at).toLocaleString(lang), data.count, (data.bytes / 1048576).toFixed(2)) : t('暂无备份');
       }
     } catch (e) { backupInfo.textContent = ts(e.message) }
     finally { backupNow.disabled = backupFolder.disabled = false; filter() }
@@ -700,7 +700,7 @@ export function initSettings(api, $, el, changed, show, providers, openMemory, s
       if (version !== revision || pending.length || !data.settings) return;
       accept(data);
       apply();
-    } catch { error.hidden = false; error.textContent = t('没读到设置，先按默认的来。') }
+    } catch { error.hidden = false; error.textContent = t('加载设置失败，暂按默认配置运行。') }
   }
   async function writeChange(action) {
       let patch = action;
@@ -732,7 +732,7 @@ export function initSettings(api, $, el, changed, show, providers, openMemory, s
       } catch {
         error.hidden = false;
         pending[0].failed?.();
-        error.textContent = t('没保存成功，已恢复原值。');
+        error.textContent = t('保存失败，已恢复原值。');
       }
       pending.shift();
       apply();
@@ -741,7 +741,7 @@ export function initSettings(api, $, el, changed, show, providers, openMemory, s
     reload();
   }
 
-  const health = section(t('自检')), retry = el('button', '', t('重新检查')), results = el('div');
+  const health = section(t('检测')), retry = el('button', '', t('重新检查')), results = el('div');
   health.tabIndex = -1;
   const status = el('div', 'preference');
   status.append(results, retry);
@@ -758,7 +758,7 @@ export function initSettings(api, $, el, changed, show, providers, openMemory, s
       const skipped = optionalInstalls(items, BUILTINS);
       const count = items.filter(i => i.state === 'bad' && !skipped.has(i)).length;
       $('health-link').hidden = !count;
-      $('health-link').textContent = t('自检 {0} 项', count);
+      $('health-link').textContent = t('检测 {0} 项', count);
       results.replaceChildren();
       const list = el('details');
       if (items.every(i => i.state === 'ok')) {
@@ -768,12 +768,12 @@ export function initSettings(api, $, el, changed, show, providers, openMemory, s
       for (const i of items) {
         const row = el('div', 'health-row');
         if (skipped.has(i)) row.style.color = 'var(--mu)';
-        row.append(el('strong', i.state === 'bad' && !skipped.has(i) ? 'bad' : '', [i.name, i.version, skipped.has(i) ? t('没装，想用再装') : states[i.state]].filter(Boolean).join(' · ')));
+        row.append(el('strong', i.state === 'bad' && !skipped.has(i) ? 'bad' : '', [i.name, i.version, skipped.has(i) ? t('未安装（可选）') : states[i.state]].filter(Boolean).join(' · ')));
         if (i.message && !skipped.has(i)) row.append(el('div', '', ts(i.message)));
         if (i.fix) row.append(el('code', '', i.fix));
         (list.isConnected ? list : results).append(row);
       }
-    } catch { results.textContent = t('没查成，请稍后重试。') }
+    } catch { results.textContent = t('检测失败，请稍后重试。') }
     finally { retry.disabled = false; filter() }
   }
   retry.onclick = () => check(true);

@@ -10,9 +10,9 @@ import * as codex from './runners/codex.mjs'
 import * as antigravity from './runners/antigravity.mjs'
 
 export const BUILTIN={
-  claude:{name:'Claude',runner:claude,missing:'没找到 Claude 命令行'},
-  codex:{name:'GPT',runner:codex,missing:'没找到 codex 命令行'},
-  antigravity:{name:'Gemini',runner:antigravity,missing:'没找到 agy 命令行'}
+  claude:{name:'Claude',runner:claude,missing:'未找到 Claude 命令行'},
+  codex:{name:'GPT',runner:codex,missing:'未找到 codex 命令行'},
+  antigravity:{name:'Gemini',runner:antigravity,missing:'未找到 agy 命令行'}
 }
 export const builtin=id=>typeof id==='string'&&Object.hasOwn(BUILTIN,id)
 const reserved=new Set('jev user peer system hub group compare all review'.split(' '))
@@ -34,7 +34,7 @@ const deepseek={unit:'¥',models:{'deepseek-flash':flash,'deepseek-v4-flash':fla
 presets[0].price=deepseek
 presets[0].color='#4a86ff'
 presets.push({id:'deepseek',name:'DeepSeek',kind:'openai',baseUrl:'https://api.deepseek.com',model:'deepseek-flash',price:deepseek,color:'#4a86ff',
-  about:'只能聊天和对比，碰不到电脑里的文件',home:'https://platform.deepseek.com/api_keys'})
+  about:'仅支持聊天和对比，无法访问本地文件',home:'https://platform.deepseek.com/api_keys'})
 
 const bad=m=>new HubError(400,'bad_agent',m)
 const conflict=m=>new HubError(409,'agent_conflict',m)
@@ -48,31 +48,31 @@ function checkPrice(p){
     (p.page===undefined||typeof p.page==='string'&&/^https:\/\/[\w.-]+(\/[\w./?=&%-]*)?$/.test(p.page))&&
     (k===undefined||k&&positive(k.times)&&Number.isInteger(k.zone)&&Math.abs(k.zone)<=14&&Array.isArray(k.days)&&k.days.every(d=>Number.isInteger(d)&&d>=0&&d<=6)&&
       Array.isArray(k.hours)&&k.hours.every(h=>Array.isArray(h)&&h.length===2&&h.every(x=>Number.isInteger(x)&&x>=0&&x<=24)))
-  if(!ok)throw bad('price 的写法不对，请照接入指南里的例子写。')
+  if(!ok)throw bad('price 格式不正确，请参考接入指南中的示例填写。')
 }
 function validate(s,id){
-  if(!s||typeof s!=='object'||Array.isArray(s))throw bad('说明文件要写成 JSON 对象。')
-  if(!external(s.id)||s.id!==id)throw bad('id 要和文件名相同，用 2–24 个小写字母、数字或短横线，字母开头，避开保留名。')
-  if(typeof s.name!=='string'||!s.name.trim()||[...s.name].length>20||/[\r\n\u2028\u2029]/.test(s.name))throw bad('name 要写 1–20 个字，不能换行。')
+  if(!s||typeof s!=='object'||Array.isArray(s))throw bad('说明文件必须为 JSON 对象。')
+  if(!external(s.id)||s.id!==id)throw bad('id 须与文件名一致，由 2–24 个小写字母、数字或短横线组成，以字母开头，且不能使用保留名称。')
+  if(typeof s.name!=='string'||!s.name.trim()||[...s.name].length>20||/[\r\n\u2028\u2029]/.test(s.name))throw bad('name 须为 1–20 个字，不能包含换行。')
   if(!['acp','openai'].includes(s.kind))throw bad('kind 只能填 acp 或 openai。')
   const acp=s.kind==='acp'
   const fields=['id','name','kind','color','about','install','login','home','price',...acp?['command','readOnlyMode','writeMode','readOnlyEnv']:['baseUrl','model','models']]
   for(const k of Object.keys(s)){
-    if(!fields.includes(k))throw bad('不认识字段 '+k+'。')
-    if(!['command','models','readOnlyEnv','price'].includes(k)&&typeof s[k]!=='string')throw bad(k+' 要写成字符串。')
+    if(!fields.includes(k))throw bad('未知字段 '+k+'。')
+    if(!['command','models','readOnlyEnv','price'].includes(k)&&typeof s[k]!=='string')throw bad(k+' 必须为字符串。')
   }
-  if('color' in s&&!/^#[a-f\d]{6}$/i.test(s.color))throw bad('color 要写成 #rrggbb。')
+  if('color' in s&&!/^#[a-f\d]{6}$/i.test(s.color))throw bad('color 格式必须为 #rrggbb。')
   if('about' in s&&[...s.about].length>40)throw bad('about 最多写 40 个字。')
   if('price' in s)checkPrice(s.price)
   if(acp){
-    if(!strings(s.command)||!s.command[0]?.trim()||s.command.length>20)throw bad('command 要写 1–20 个字符串，第一个是程序。')
+    if(!strings(s.command)||!s.command[0]?.trim()||s.command.length>20)throw bad('command 须包含 1–20 个字符串，第一项为程序。')
     const bin=s.command[0]
     if(/^[\\/]{2}/.test(bin))throw bad('command 不能指向网络上的共享文件夹。')
     const env=s.readOnlyEnv
     if(env!==undefined&&(!env||typeof env!=='object'||Array.isArray(env)||!Object.keys(env).length||Object.keys(env).length>5||
       Object.entries(env).some(([k,v])=>!/^[A-Z][A-Z0-9_]{1,60}$/.test(k)||/^(PATH|NODE_|LD_|DYLD_|ELECTRON_|COMSPEC|SYSTEMROOT)/.test(k)||typeof v!=='string'||!/^[\w.-]{1,60}$/.test(v))))
-      throw bad('readOnlyEnv 要写成 1–5 个大写变量名和简单的值，不能改系统变量。')
-    if(!path.isAbsolute(bin)&&(/[\\/:]/.test(bin)||bin==='.'||bin==='..'))throw bad('command 第一个要写程序名或绝对路径。')
+      throw bad('readOnlyEnv 须包含 1–5 个大写变量名和简单值，且不能覆盖系统变量。')
+    if(!path.isAbsolute(bin)&&(/[\\/:]/.test(bin)||bin==='.'||bin==='..'))throw bad('command 第一项须为程序名或绝对路径。')
   }else{
     try{
       const u=new URL(s.baseUrl)
@@ -80,7 +80,7 @@ function validate(s,id){
         u.username||u.password||/[?#\s\\]/.test(s.baseUrl)||/^https?:\/\/[^/]*@/i.test(s.baseUrl))throw Error()
     }catch{throw bad('baseUrl 要用 HTTPS（本机可用 HTTP），不能含账号密码、问号或井号。')}
     if(!s.model?.trim())throw bad('model 要填默认模型。')
-    if('models' in s&&!strings(s.models))throw bad('models 要写成字符串数组。')
+    if('models' in s&&!strings(s.models))throw bad('models 必须为字符串数组。')
   }
   return s
 }
@@ -113,7 +113,7 @@ function write(file,value){
   }finally{fs.rmSync(tmp,{force:true})}
 }
 const stamp=s=>s&&[s.mtimeNs,s.ctimeNs,s.ino,s.size].join('/')
-const messages={missing:'没找到命令，请写 .exe 或 .js 的完整路径。',needs_allow:'请核对后允许。',needs_key:'请先填写密钥。',needs_check:'请运行自检。',ready:''}
+const messages={missing:'未找到该命令，请填写 .exe 或 .js 文件的完整路径。',needs_allow:'请核对后允许。',needs_key:'请先填写密钥。',needs_check:'请运行检测。',ready:''}
 const defaultCheck=async opts=>(await import('./agent-check.mjs')).check(opts)
 const defaultKeys=await import('./keys.mjs').catch(e=>{if(e.code!=='ERR_MODULE_NOT_FOUND')throw e})
 
@@ -218,9 +218,9 @@ export class Agents{
       let next
       const key=await load()
       try{
-        if(!key)throw Object.assign(new Error('密钥读不出来，请重新填。'),{known:true})
+        if(!key)throw Object.assign(new Error('密钥读取失败，请重新填写。'),{known:true})
         next={rows:await this.balance(a.id,key),at:Date.now(),error:null}
-      }catch(e){next={...this.balances.get(a.id),error:e.known?e.message:'没查到余额，请稍后再试。'}}
+      }catch(e){next={...this.balances.get(a.id),error:e.known?e.message:'余额查询失败，请稍后重试。'}}
       if(await load()!==key||this.closed||this.asks.get(a.id)!==turn)return // 查的时候换了密钥，或后面又查了一次
       this.balances.set(a.id,next)
       this.emit('quota',{provider:a.id})
@@ -229,7 +229,7 @@ export class Agents{
   arts(){return Object.fromEntries([...this.scan().keys()].map(id=>[id,art.load(this.dir,id).text]).filter(([,text])=>text))}
   artOf(id){
     const {text,wrong,back}=art.load(this.dir,id),job=this.drawing.get(id)
-    return {has:!!text,back:!!back,drawing:!!job&&!job.error,done:job?.done??0,message:job?.error??(wrong?'画稿文件有 '+wrong.length+' 处不合格：'+wrong[0]:'')}
+    return {has:!!text,back:!!back,drawing:!!job&&!job.error,done:job?.done??0,message:job?.error??(wrong?'画稿文件存在 '+wrong.length+' 处问题：'+wrong[0]:'')}
   }
   view(){
     const agents=this.list().map(a=>({...a,art:this.artOf(a.id)}))
@@ -238,8 +238,8 @@ export class Agents{
   }
   ready(id,readOnly=false){
     const a=this.get(id)
-    if(a?.state!=='ready')throw conflict((a?.name??id)+' 现在不能用，请去「设置 → 加一家 AI」重新允许并自检。')
-    if(readOnly&&!a.canReadOnly)throw bad(a.name+' 没通过只读自检，不能用于只读任务、军师、复核或同题对比。')
+    if(a?.state!=='ready')throw conflict((a?.name??id)+' 当前不可用，请前往「设置 → 添加 AI」重新允许并检测。')
+    if(readOnly&&!a.canReadOnly)throw bad(a.name+' 未通过只读检测，不能用于只读任务、军师、复核或同题对比。')
     return {home:this.home,agent:this.files.get(id).agent,cmd:a.command}
   }
   persist(id,value){
@@ -261,19 +261,19 @@ export class Agents{
     return this.get(a.id)
   }
   async request(id,action,body){
-    if(!body||typeof body!=='object'||Array.isArray(body))throw bad('请求格式不对。')
+    if(!body||typeof body!=='object'||Array.isArray(body))throw bad('请求格式无效。')
     if(!id)return [201,{agent:this.add(body)}]
-    if(!external(id)&&action!=='remove')throw bad('id 不对。')
+    if(!external(id)&&action!=='remove')throw bad('id 无效。')
     const a=this.get(id)
-    if(!a)throw new HubError(404,'not_found','找不到这家 AI。')
+    if(!a)throw new HubError(404,'not_found','未找到该 AI。')
     if(this.writing.has(id))throw conflict('正在保存，请稍后再试。')
     if(action==='allow'){
-      if(!a.hash||a.hash!==body.hash)throw conflict('说明文件变了，请刷新后重新允许。')
+      if(!a.hash||a.hash!==body.hash)throw conflict('说明文件已变更，请刷新后重新允许。')
       if(this.state[id]?.allowed!==a.hash){
         const {keyFor}=this.state[id]??{}
         if(a.kind==='openai'&&keyFor!==a.baseUrl&&this.keys?.has(this.home,id)){
           this.writing.add(id)
-          try{await this.keys.drop(this.home,id)}catch{throw new HubError(500,'key_failed','网址变了，旧密钥没删掉，请重试。')}
+          try{await this.keys.drop(this.home,id)}catch{throw new HubError(500,'key_failed','网址已变更，旧密钥删除失败，请重试。')}
           finally{this.writing.delete(id)}
         }
         this.persist(id,{allowed:a.hash,...keyFor===a.baseUrl&&{keyFor}})
@@ -284,30 +284,30 @@ export class Agents{
       if(job&&job.hash!==a.hash){
         job.controller.abort()
         await job.done
-        if(this.get(id)?.hash!==a.hash)throw conflict('说明文件变了，请刷新后重新允许。')
+        if(this.get(id)?.hash!==a.hash)throw conflict('说明文件已变更，请刷新后重新允许。')
         return this.request(id,action,body)
       }
       if(!this.jobs.has(id))this.start(a)
       return [202,{agent:this.get(id)}]
     }else if(action==='draw'){
-      if(a.state!=='ready')throw conflict(a.message||'先过了自检才能画。')
-      if(this.closed)throw conflict('总管正在关闭。')
+      if(a.state!=='ready')throw conflict(a.message||'通过检测后才能生成画稿。')
+      if(this.closed)throw conflict('AI 总管正在关闭。')
       if(!this.drawing.has(id)||this.drawing.get(id).error)this.draw(a)
       return [202,{agent:this.get(id)}]
     }else if(action==='undraw'){
-      if(this.artOf(id).drawing)throw conflict('正在画，等它画完再换。')
+      if(this.artOf(id).drawing)throw conflict('正在生成画稿，请等待完成后再切换。')
       art.swap(this.dir,id)
       this.changed(id)
     }else if(action==='balance'){
       const slot=this.balanceSlot(a),key=body.key
-      if(!slot||slot===this.home)throw bad('这家不用另填查余额的密钥。')
+      if(!slot||slot===this.home)throw bad('该 AI 无需另填查询余额的密钥。')
       if(key&&(!a.hash||this.state[id]?.allowed!==a.hash))throw conflict(messages.needs_allow)
       if(typeof key!=='string'||key.length>300||/[^\x21-\x7e]/.test(key))throw bad('密钥里不能有空格、换行或中文。')
       this.writing.add(id)
       try{
         let rows
-        if(key)try{rows=await this.balance(id,key)}catch(e){throw e.known?bad(e.message):new HubError(500,'balance_failed','没查到余额，请稍后再试。')} // 先查成了再存
-        if(this.closed)throw conflict('总管正在关闭。')
+        if(key)try{rows=await this.balance(id,key)}catch(e){throw e.known?bad(e.message):new HubError(500,'balance_failed','余额查询失败，请稍后重试。')} // 先查成了再存
+        if(this.closed)throw conflict('AI 总管正在关闭。')
         this.asks.set(id,(this.asks.get(id)??0)+1)
         try{await(key?this.keys.save(slot,id,key):this.keys.drop(slot,id))}
         catch{throw new HubError(500,'key_failed','密钥保存或删除失败，请重试。')}
@@ -317,7 +317,7 @@ export class Agents{
       return [200,{balance:this.balanceOf(this.get(id))}]
     }else if(action==='remove'||action==='key'){
       if(action==='key'&&(a.kind!=='openai'||typeof body.key!=='string'))throw bad('请填写字符串密钥。')
-      if(action==='key'&&(!a.hash||this.state[id]?.allowed!==a.hash))throw conflict('请先核对网址并点允许，再填密钥。')
+      if(action==='key'&&(!a.hash||this.state[id]?.allowed!==a.hash))throw conflict('请先核对网址并点击允许，再填写密钥。')
       this.writing.add(id)
       try{
         const job=this.jobs.get(id)
@@ -339,7 +339,7 @@ export class Agents{
         }
         this.persist(id,{allowed:this.state[id]?.allowed,...body.key&&{keyFor:a.baseUrl}})
       }finally{this.writing.delete(id)}
-    }else throw new HubError(404,'not_found','没有这个操作。')
+    }else throw new HubError(404,'not_found','未知操作。')
     return [200,{agent:this.get(id)}]
   }
   draw({id,command,canReadOnly}){
@@ -347,12 +347,12 @@ export class Agents{
     this.drawing.set(id,job)
     job.end=art.draw({home:this.home,agent:this.files.get(id).agent,cmd:command,readOnly:canReadOnly,signal:controller.signal,onStep:n=>{job.done=n;this.changed(id)}})
       .then(text=>{if(this.closed)return;art.save(this.dir,id,text);this.drawing.delete(id)})
-      .catch(e=>{job.error=controller.signal.aborted?'画太久了，先停了，可以再试一次。':'没画成：'+e.message})
+      .catch(e=>{job.error=controller.signal.aborted?'生成画稿超时，已停止，请重试。':'生成画稿失败：'+e.message})
       .finally(()=>{clearTimeout(timer);if(!this.closed)this.changed(id)})
     this.changed(id)
   }
   start({id,hash,command}){
-    if(this.closed)throw conflict("总管正在关闭。")
+    if(this.closed)throw conflict("AI 总管正在关闭。")
     const controller=new AbortController(),job={controller,hash,at:Date.now(),steps:[]}
     this.jobs.set(id,job)
     const {signal}=controller,agent=this.files.get(id).agent
@@ -365,7 +365,7 @@ export class Agents{
       if(signal.aborted||this.get(id)?.hash!==hash)return
       let result
       try{result=await this.check({home:this.home,agent,cmd:command,signal,onStep})}
-      catch{result={steps:[{id:'start',name:'能启动',ok:false,message:'自检失败，请检查配置后重试。'}]}}
+      catch{result={steps:[{id:'start',name:'正常启动',ok:false,message:'检测失败，请检查配置后重试。'}]}}
       if(signal.aborted||this.get(id)?.hash!==hash||this.state[id]?.allowed!==hash)return
       const {steps,canReadOnly,canResume,canImage,models}=result
       this.persist(id,{...this.state[id],check:{hash,at:Date.now(),steps,canReadOnly,canResume,canImage,models}})

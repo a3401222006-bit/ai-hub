@@ -9,7 +9,7 @@ const MAX_FILES=20000,MAX_BYTES=1024**3
 export class HubError extends Error{
   constructor(status,code,message,files){super(message);Object.assign(this,{status,code,files})}
 }
-const noSnapshot=why=>new HubError(409,'no_snapshot',`存不了改动前的快照：${why}。继续的话，这一轮改了什么就不能一键撤回。`)
+const noSnapshot=why=>new HubError(409,'no_snapshot',`保存改动前快照失败：${why}。如果继续，本轮改动将无法一键撤回。`)
 
 export function folderKey(dir){
   const real=fs.realpathSync.native(dir)
@@ -48,7 +48,7 @@ function inspect(dir,cutoff,files){
   let recent=false
   for(const name of fs.readdirSync(dir)){
     const file=path.join(dir,name),s=fs.lstatSync(file)
-    if(s.isSymbolicLink()||!s.isDirectory()&&(!s.isFile()||s.nlink!==1)||name.endsWith('.lock'))throw Error('仓库里有链接或正在写的文件')
+    if(s.isSymbolicLink()||!s.isDirectory()&&(!s.isFile()||s.nlink!==1)||name.endsWith('.lock'))throw Error('仓库中有链接或正在写入的文件')
     if(s.mtimeMs>=cutoff)recent=true
     if(s.isDirectory()){
       if(inspect(file,cutoff,files))recent=true
@@ -80,14 +80,14 @@ export class Snapshots{
     return new Promise((resolve,reject)=>{
       const p=spawn('git',['-c','core.autocrlf=false','-c','core.longpaths=true','-c','core.fsmonitor=false','-c','gc.auto=0','-c','core.precomposeunicode=false','-c','core.hooksPath='+path.join(dir,'none'),...args],{cwd,env,windowsHide:true})
       const out=[],err=[]
-      const timer=setTimeout(()=>{p.kill();reject(noSnapshot('文件太多，一分钟内没存完'))},60000)
+      const timer=setTimeout(()=>{p.kill();reject(noSnapshot('文件过多，1 分钟内未保存完成'))},60000)
       let bytes=0
       p.stdout.on('data',d=>{
         if(bytes<limit)out.push(d.subarray(0,limit-bytes))
         bytes+=d.length
       });p.stderr.on('data',d=>err.push(d))
       p.stdin.on('error',()=>{})
-      p.on('error',()=>{clearTimeout(timer);reject(noSnapshot('没找到 git'))})
+      p.on('error',()=>{clearTimeout(timer);reject(noSnapshot('未找到 git'))})
       p.on('close',code=>{
         clearTimeout(timer)
         code!==0?reject(Object.assign(new Error(Buffer.concat(err).toString().slice(0,500)),{git:true})):resolve(Buffer.concat(out).toString(encoding))
@@ -126,7 +126,7 @@ export class Snapshots{
         const dir=path.join(this.root,name)
         if(!stat(this.root)?.isDirectory()||!stat(dir)?.isDirectory())continue
         await this.prune(dir,keep,cutoff,days,!!key)
-      }catch(e){console.error('快照清理没完成',name,e.message)}
+      }catch(e){console.error('快照清理未完成',name,e.message)}
       finally{unlock()}
     }
   }
@@ -184,7 +184,7 @@ export class Snapshots{
   async take(cwd){return (await this.scan(cwd)).ref}
   async scan(cwd){
     const key=folderKey(cwd)
-    if(key===folderKey(this.home)||path.dirname(key)===key)throw noSnapshot('这是家目录或整个盘，范围太大')
+    if(key===folderKey(this.home)||path.dirname(key)===key)throw noSnapshot('这是用户主目录或整个磁盘，范围过大')
     const dir=await this.init(cwd)
     const empty=path.join(dir,'empty-index')
     for(const x of ['index.lock','empty-index','empty-index.lock'])fs.rmSync(path.join(dir,x),{force:true}) // 上次中途被杀留下的
@@ -219,7 +219,7 @@ export class Snapshots{
         const saved=JSON.parse(fs.readFileSync(f,'utf8'))
         if(Array.isArray(saved)&&saved.every(x=>typeof x==='string'))return saved
       }catch{}
-      throw new HubError(409,'undo_failed','读不到快照的排除清单，无法安全撤回。')
+      throw new HubError(409,'undo_failed','读取快照排除清单失败，无法安全撤回。')
     }
     fs.mkdirSync(path.dirname(f),{recursive:true})
     fs.writeFileSync(f,JSON.stringify(list))
@@ -234,7 +234,7 @@ export class Snapshots{
   }
   async revertPart(cwd,before,after,file,part,back){
     const limit=4*1024*1024,at=path.join(cwd,file)
-    const large=()=>new HubError(409,'cannot_undo','文件超过 4 MB，只能整个退回。')
+    const large=()=>new HubError(409,'cannot_undo','文件超过 4 MB，只能整个撤回。')
     const changed=()=>new HubError(409,'changed_since','刚刚又被改过，再试一次。',[file])
     const check=()=>{
       const s=linkedParent(cwd,file)?null:stat(at)
@@ -254,7 +254,7 @@ export class Snapshots{
     // 空区间在 Git 里指前一行，界面计数器已经走到了下一行。
     const found=Array.from(patch.matchAll(/\n@@ -(\d+)(?:,(\d+))? \+(\d+)(?:,(\d+))? @@/g)).some(([,a,b='1',c,d='1'])=>
       +b===oldCount&&+d===newCount&&+a+Number(!oldCount)===oldStart&&+c+Number(!newCount)===newStart)
-    if(!found)throw new HubError(404,'not_found','没有这一小段')
+    if(!found)throw new HubError(404,'not_found','未找到这段内容')
     const without=next.slice(0,offset(next,newStart))+old.slice(offset(old,oldStart),offset(old,oldStart+oldCount))+next.slice(offset(next,newStart+newCount))
     if(without.length>limit)throw large()
     const {outside}=await this.scan(cwd)
@@ -276,7 +276,7 @@ export class Snapshots{
       result=Buffer.from(await this.git(cwd,['merge-file','-p',...names],'',null,dir,limit+1,'latin1'),'latin1')
     }catch(e){
       if(e.code!=='no_snapshot')throw e
-      throw new HubError(409,'changed_since',`这一段后来又被改过，没法单独${back?'放回':'退回'}。`,[file])
+      throw new HubError(409,'changed_since',`这段内容后来被修改过，无法单独${back?'恢复':'撤回'}。`,[file])
     }finally{fs.rmSync(work,{recursive:true,force:true})}
     if(result.length>limit)throw large()
     const mode=check().mode&0o7777
@@ -312,10 +312,10 @@ export class Snapshots{
     const added=new Set(changes.filter(f=>f.status==='A').map(f=>fold(f.path)))
     const later=new Set((await this.diff(cwd,after,now)).map(f=>f.path))
     const clash=changes.filter(f=>later.has(f.path)||f.status==='D'&&!added.has(fold(f.path))&&stat(at(f.path))?.isFile()).map(f=>f.path)
-    if(clash.length&&!force)throw new HubError(409,'changed_since','这些文件在那一轮之后又被改过，撤回会把后来的改动也盖掉。',clash)
-    const fail=(why,files)=>new HubError(409,'undo_failed','没撤回，文件都保持原样：'+why,files)
+    if(clash.length&&!force)throw new HubError(409,'changed_since','这些文件在那轮之后又被修改过，撤回会覆盖后续改动。',clash)
+    const fail=(why,files)=>new HubError(409,'undo_failed','已取消撤回，文件保持原样：'+why,files)
     const linked=f=>linkedParent(cwd,f)
-    for(const {path:f} of changes)if(linked(f))throw fail(`「${linked(f)}」现在是指向别处的链接，撤回会改到这个文件夹外面。`,[f])
+    for(const {path:f} of changes)if(linked(f))throw fail(`「${linked(f)}」当前是指向外部的链接，撤回会修改此文件夹之外的文件。`,[f])
     const scanned=new Map((await this.git(cwd,['ls-tree','-r','-z',treeOf(now)])).split('\0').filter(Boolean).map(l=>[fold(l.slice(l.indexOf('\t')+1)),l.split(/[ \t]/)[2]]))
     // 先在暂存文件夹里写好要还原的，再把要删、要盖的挪进来，最后把还原的挪出去；中途失败就倒着挪回去
     const hold=at('.ai-hub-undo-'+randomUUID().slice(0,8)),moved=[],removed=[],placed=[],made=[],back=changes.filter(f=>f.status!=='A').map(f=>f.path)
@@ -327,11 +327,11 @@ export class Snapshots{
         fs.rmSync(index,{force:true})
         await this.git(cwd,['read-tree',treeOf(before)],'',index)
         await this.git(cwd,['checkout-index','-z','--stdin','--prefix='+path.basename(hold)+'/new/'],back.join('\0')+'\0',index)
-        for(const f of back)if(!stat(path.join(hold,'new',f))){file=f;throw new Error('旧内容没取出来')}
+        for(const f of back)if(!stat(path.join(hold,'new',f))){file=f;throw new Error('恢复旧内容失败')}
       }
       // 从这里到结束都不等别的事，中间不会被总管自己的其他操作插进来
       for({path:file} of changes){
-        if(linked(file))throw new Error('所在的文件夹刚被换成了指向别处的链接')
+        if(linked(file))throw new Error('所在文件夹刚被替换为指向外部的链接')
         const s=stat(at(file))
         const id=scanned.get(fold(file))
         if(!s||s.isDirectory()){
@@ -351,21 +351,21 @@ export class Snapshots{
       for(const {path:f} of changes.filter(f=>f.status==='A'))
         for(let d=path.dirname(at(f));d.length>cwd.length;d=path.dirname(d))try{fs.rmdirSync(d);removed.push(d)}catch{break} // 只删空文件夹
       for(file of back){
-        if(linked(file))throw new Error('所在的文件夹刚被换成了指向别处的链接')
+        if(linked(file))throw new Error('所在文件夹刚被替换为指向外部的链接')
         for(const d of file.split('/').slice(0,-1).map((_,i,l)=>l.slice(0,i+1).join('/')))if(!stat(at(d))){fs.mkdirSync(at(d));made.push(at(d))}
-        if(stat(at(file)))throw new Error('原来的位置被别的东西占着')
+        if(stat(at(file)))throw new Error('原位置已被其他内容占用')
         const from=path.join(hold,'new',file)
         fs.renameSync(from,at(file))
         placed.push([at(file),from])
       }
     }catch(e){
-      const why=(file?`「${file}」`:'')+(['EPERM','EBUSY','EACCES'].includes(e.code)?'正被别的程序占着，关掉再试。':e.message)
+      const why=(file?`「${file}」`:'')+(['EPERM','EBUSY','EACCES'].includes(e.code)?'正被其他程序占用，请关闭后再试。':e.message)
       const stuck=[],step=fn=>{try{fn()}catch(x){stuck.push(x.message)}} // 一个放不回去不耽误别的
       for(const [to,from] of placed.reverse())step(()=>fs.renameSync(to,from))
       for(const d of made.reverse())step(()=>fs.rmdirSync(d))
       for(const d of removed.reverse())step(()=>{if(!stat(d))fs.mkdirSync(d)})
-      for(const [from,to] of moved.reverse())step(()=>{if(stat(from))throw new Error(from+' 被占着');fs.renameSync(to,from)})
-      if(stuck.length)throw new HubError(500,'undo_failed',`撤回到一半出错，也没能全部放回去（${stuck[0]}）。没放回的文件都还在：${hold}`)
+      for(const [from,to] of moved.reverse())step(()=>{if(stat(from))throw new Error(from+' 已被占用');fs.renameSync(to,from)})
+      if(stuck.length)throw new HubError(500,'undo_failed',`撤回中途出错，部分文件未能恢复（${stuck[0]}）。未恢复的文件保存在：${hold}`)
       try{fs.rmSync(hold,{recursive:true,force:true})}catch{}
       throw fail(why,file?[file]:undefined)
     }finally{fs.rmSync(index,{force:true})}

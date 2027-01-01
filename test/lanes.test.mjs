@@ -37,7 +37,7 @@ test('线路图只读扫描、会话刷新和改名路径',async t=>{
   git('branch','旧分支')
   git('worktree','add','-b','中文',tree)
   git('-C',tree,'mv','旧.txt','新.txt')
-  git('-C',tree,'commit','-m','改名')
+  git('-C',tree,'commit','-m','重命名')
   git('commit','--allow-empty','-m','主线')
   fs.writeFileSync(path.join(tree,'草稿'),'x')
   fs.mkdirSync(path.join(tree,'子目录'))

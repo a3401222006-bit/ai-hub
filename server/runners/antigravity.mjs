@@ -103,10 +103,10 @@ async function begin(e,t,{cwd,readOnly,approve,reviewId,help,nativeId,desktop,te
   t.sent=true
   const ask=x=>e.c.call('session/prompt',{sessionId:id,prompt:[{type:'text',text:x}]})
   text=prompt(text,images)
-  const turn=ask(reviewId&&readOnly?text+'\n\n（这里不能运行终端命令，要看文件就用读文件工具。）':text)
+  const turn=ask(reviewId&&readOnly?text+'\n\n（此处无法运行终端命令，如需查看文件请使用读取文件工具。）':text)
     // 只读时权限一被拒，它整轮就结束、一个字不写（2026-12-25 实测），再让它直接写一次
     .then(r=>readOnly&&denied&&!spoke&&!t.stopped?ask('命令不能运行。不要再用工具，按已有材料直接'+(reviewId&&!help?'写复核意见和最后一行结论。':'回答。')):r)
-    .then(r=>t.stopped||r.stopReason==='cancelled'?{status:'interrupted'}:r.stopReason==='end_turn'?{status:'done'}:{status:'error',error:'Gemini 提前停了：'+r.stopReason},
+    .then(r=>t.stopped||r.stopReason==='cancelled'?{status:'interrupted'}:r.stopReason==='end_turn'?{status:'done'}:{status:'error',error:'Gemini 提前停止：'+r.stopReason},
       err=>t.stopped?{status:'interrupted'}:{status:'error',error:err.message})
   return {
     steer:()=>false,

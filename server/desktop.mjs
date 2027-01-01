@@ -90,7 +90,7 @@ export class DesktopSync{
       this.arm()
       // 缓一下：刚答完那个进程还要猜下一句，用户也可能马上接着说
       if(this.timer)this.soon??=setTimeout(()=>{this.soon=null;this.kick()},this.every/4).unref()
-    }catch(e){console.error('会话没能放进 Claude 桌面版',e.code??'')}
+    }catch(e){console.error('同步会话到 Claude 桌面版失败',e.code??'')}
   }
   // 有待办才定时查
   arm(){
@@ -102,7 +102,7 @@ export class DesktopSync{
   kick(){
     if(this.quit.signal.aborted||!this.timer)return this.busy
     if(this.busy){this.again=true;return this.busy}
-    return this.busy=this.drain().catch(e=>console.error('会话没能放进 Claude 桌面版',e.code??'')).finally(()=>{
+    return this.busy=this.drain().catch(e=>console.error('同步会话到 Claude 桌面版失败',e.code??'')).finally(()=>{
       this.busy=null
       if(this.quit.signal.aborted)return
       this.arm()
@@ -132,7 +132,7 @@ export class DesktopSync{
         if(chat.active.has(thread))continue // 登记的当口又开始聊了，也不算
         const fails=+value.slice(5)+1
         this.set(thread,fails<TRIES?'todo:'+fails:'gave')
-        console.error('会话没能放进 Claude 桌面版',fails,e.code??'')
+        console.error('同步会话到 Claude 桌面版失败',fails,e.code??'')
       }
     }
   }

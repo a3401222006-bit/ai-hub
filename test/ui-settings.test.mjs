@@ -63,8 +63,8 @@ test('移除失败的角色改动后，下一笔只改自己的字段并保留�
 })
 
 test('过滤忽略大小写和两头空格，能找到说明和选项', () => {
-  assert.ok(matches('  gEmIni ', 'AI 忙时再发一句', hint('busyMode', 'steer')))
-  assert.ok(matches('排队', '聊天', '插话', '排队', '打断'))
+  assert.ok(matches('  gEmIni ', 'AI 运行中发消息', hint('busyMode', 'steer')))
+  assert.ok(matches('排队', '聊天', '中途补充', '排队', '打断'))
   assert.ok(matches('', '外观'))
   assert.equal(matches('找不到', '模型', '额度'), false)
 })
@@ -93,9 +93,9 @@ test('连续恢复和编辑按队列顺序显示，失败移除后回到最近�
 test('说明跟随发送键、忙时操作、保留天数和开关', () => {
   assert.match(hint('sendKey', 'enter'), /Shift/)
   assert.equal(hint('sendKey', 'ctrl-enter'), 'Enter 换行。')
-  assert.equal(hint('busyMode', 'queue'), '等它做完这一轮再发。')
+  assert.equal(hint('busyMode', 'queue'), '等待当前轮次完成后再发送。')
   assert.match(hint('busyMode', 'interrupt'), /停/)
-  assert.match(hint('snapshotDays', 0), /一直留/)
+  assert.match(hint('snapshotDays', 0), /永久保留/)
   for (const key of ['autoPick', 'autoReview', 'delegate']) {
     assert.notEqual(hint(key, false), hint(key, true))
   }

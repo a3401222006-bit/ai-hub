@@ -140,7 +140,7 @@ test('排队的第一句没启动成功，后面几句也记下来', async () =>
   Object.assign(c, { goals: { after() {}, pause() {} }, approvals: { end() {} }, db: { prepare: () => ({ run: (...a) => saved.push(a), get: () => null }) }, starts: new Set(), active: new Map(), emit() {}, native: () => ({ native_id: 'n' }), desktop: () => false, launch: async () => { throw Error('坏了') } })
   await c.finish({ o: {}, id: 'A', handle: { done: Promise.resolve({ status: 'done' }) }, queue: [{ text: 'B' }, { text: 'C' }] }, () => {})
   await new Promise(r => setTimeout(r, 20))
-  assert.match(saved.at(-1)[0], /坏了\n有 2 句排队的话没有发出/)
+  assert.match(saved.at(-1)[0], /坏了\n有 2 条排队中的消息未发送/)
   assert.deepEqual(JSON.parse(saved.at(-1)[1]), ['B','C'])
 })
 
@@ -170,7 +170,7 @@ test('已有 ALL_PROXY 时不再加代理；自动加代理时保留原来的例
   }
 })
 
-test('别的网站打不开查询接口；命令行派活不会带走用户自己的 Gemini 会话', async () => {
+test('别的网站打不开查询接口；命令行委派不会带走用户自己的 Gemini 会话', async () => {
   const env = makeEnv('ai-hub-mis-'), T = Date.now() - 3600000, iso = s => new Date(T + s * 1000).toISOString()
   const sh = (s, id, command) => ({ type: 'assistant', uuid: 'a' + id, timestamp: iso(s), message: { content: [{ type: 'tool_use', id, name: 'Bash', input: { command } }] } })
   const agy = (n, s, ask) => writeLines(antigravityPath(env.sourceHome, `aaaaaaaa-0000-4000-8000-00000000000${n}`), [

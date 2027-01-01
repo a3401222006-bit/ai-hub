@@ -222,18 +222,18 @@ export function sidePanel({ attachShot, $, el, api, NAME, markdown, undoRun, rea
   const add = button(trr('添加'),() => {
     const s = current
     popup(add,[button(trr('浏览器'),() => blankPage(s),'globe'),
-      button(trr('找文件'),() => s.drawer(true),'search'),button(trr('终端'),() => openTerminal(s,true),'terminal'),
+      button(trr('查找文件'),() => s.drawer(true),'search'),button(trr('终端'),() => openTerminal(s,true),'terminal'),
       button(trr('侧边会话'),() => openSide(s),'chat')])
     for (const b of menu.children) { b.className = ''; b.title = '' }
   },'plus')
   add.setAttribute('aria-haspopup','menu')
-  const detach = button(trr('拆成窗口'),transfer,'outside')
+  const detach = button(trr('拆为独立窗口'),transfer,'outside')
   const capability = () => { detach.hidden = panelOnly || !detachable }
   capability()
   window.addEventListener('panelcapability',capability)
   if (panelOnly) {
     zoom.hidden = true
-    close.title = trr('放回去')
+    close.title = trr('收回主窗口')
     close.setAttribute('aria-label',close.title)
     close.onclick = transfer
   }
@@ -612,7 +612,7 @@ export function sidePanel({ attachShot, $, el, api, NAME, markdown, undoRun, rea
     setupFiles(s)
     setupChanges(s)
     setupProducts(s)
-    const find = el('form','panel-find'), input = field(trr('搜文件，或输入网址')), glass = el('span','ico')
+    const find = el('form','panel-find'), input = field(trr('搜索文件或输入网址')), glass = el('span','ico')
     glass.dataset.icon = 'search'
     find.append(glass,input)
     find.onsubmit = e => {
@@ -813,8 +813,8 @@ export function sidePanel({ attachShot, $, el, api, NAME, markdown, undoRun, rea
       frame.title = tab.title
       frame.src = '/?only='+encode(id)
       const bar = row(el('span','panel-hint',trr('只读，不打断主会话')))
-      const out = button(trr('拆成小窗'),() => {
-        if (inApp && !sideWindows) return alert(trr('全部退出总管再打开，就能拆成小窗了。'))
+      const out = button(trr('弹出小窗'),() => {
+        if (inApp && !sideWindows) return alert(trr('全部退出 AI 总管并重新打开后，即可弹出小窗。'))
         if (inApp) desktopAsk('side-open',{id})
         else if (!window.open('/?only='+encode(id),'side-'+id,'popup,width=480,height=720')) return
         view.bar.lastChild.click()
@@ -828,7 +828,7 @@ export function sidePanel({ attachShot, $, el, api, NAME, markdown, undoRun, rea
     else {
       const form = el('form','side-ask'), input = el('textarea'), send = button(trr('发送'),() => {},'send'), wrong = el('p','bad')
       input.rows = 3
-      input.placeholder = trr('顺便问一句…')
+      input.placeholder = trr('快速提问…')
       input.setAttribute('aria-label',input.placeholder)
       send.type = 'submit'
       wrong.setAttribute('role','alert')
@@ -847,7 +847,7 @@ export function sidePanel({ attachShot, $, el, api, NAME, markdown, undoRun, rea
           if (s.views.get(key) === view) talk()
         } catch (err) { send.disabled = input.readOnly = false; wrong.textContent = err.message }
       }
-      form.append(el('p','panel-hint',trr('它看得到这个会话说过的话，只回答，不改文件，也不打断这边。')),input,send,wrong)
+      form.append(el('p','panel-hint',trr('可参考当前会话内容，仅作回答，不会修改文件，也不打断主会话。')),input,send,wrong)
       box.append(form)
       view.load = () => { if (!view.side.id) requestAnimationFrame(() => input.focus()) }
     }
@@ -952,7 +952,7 @@ export function sidePanel({ attachShot, $, el, api, NAME, markdown, undoRun, rea
       })
       return pending.promise
     }
-    const loading = hint(trr('正在读…'))
+    const loading = hint(trr('正在加载…'))
     const timer = setTimeout(() => {
       if (version === epoch && target && !target.childElementCount) target.append(loading)
     },200)
@@ -1134,7 +1134,7 @@ export function sidePanel({ attachShot, $, el, api, NAME, markdown, undoRun, rea
   }
 
   function setupFiles(s) {
-    const search = field(trr('搜文件名'),'search'), left = el('div','panel-tree')
+    const search = field(trr('搜索文件名'),'search'), left = el('div','panel-tree')
     const tree = s.tree = el('div'), results = el('div')
     tree.setAttribute('role','tree')
     tree.setAttribute('aria-label',trr('会话文件'))
@@ -1163,8 +1163,8 @@ export function sidePanel({ attachShot, $, el, api, NAME, markdown, undoRun, rea
       if (query) timer = setTimeout(() => request(s,'find?q='+encode(query),results,data => {
         if (query !== search.value.trim()) return
         results.replaceChildren(...data.results.filter(f => !f.dir).map(f => entry(s,f.path,f.path)))
-        if (!data.results.length) results.append(hint(trr('没找到。')))
-        if (data.truncated) results.append(hint(trr('只列了一部分。')))
+        if (!data.results.length) results.append(hint(trr('未找到结果。')))
+        if (data.truncated) results.append(hint(trr('仅显示部分结果。')))
       }),220)
     }
   }
@@ -1199,7 +1199,7 @@ export function sidePanel({ attachShot, $, el, api, NAME, markdown, undoRun, rea
             if (value == null || truncated) throw new Error()
             await navigator.clipboard.writeText(value)
             menu.hidePopover()
-          } catch { text.textContent = trr('这个文件没法整份复制') }
+          } catch { text.textContent = trr('无法整份复制此文件') }
         })
         actions.push(button(trr('打开'), () => { menu.hidePopover(); b.click() }),text)
       }
@@ -1250,7 +1250,7 @@ export function sidePanel({ attachShot, $, el, api, NAME, markdown, undoRun, rea
         group.append(sub)
       }
       if (!data.files.length) group.append(hint(trr('文件夹是空的。')))
-      if (data.truncated) group.append(hint(trr('只列了前 2000 项。')))
+      if (data.truncated) group.append(hint(trr('仅显示前 2000 项。')))
     })
   }
   function titles(s) {
@@ -1317,9 +1317,9 @@ export function sidePanel({ attachShot, $, el, api, NAME, markdown, undoRun, rea
     if (d.asked === latest.hash) return
     d.asked = latest.hash
     d.box.querySelector('.panel-latest')?.remove()
-    d.note.replaceChildren(trr('文件变了。'), button(trr('看看新的'), () => {
+    d.note.replaceChildren(trr('文件已变更。'), button(trr('查看新版'), () => {
       const view = el('div','panel-latest')
-      view.append(row(button(trr('回去修改'), () => view.remove()),button(trr('采用新版'), () => {
+      view.append(row(button(trr('返回编辑'), () => view.remove()),button(trr('采用新版'), () => {
         if (d.saving) return
         d.dirty = false
         d.data = latest
@@ -1328,10 +1328,10 @@ export function sidePanel({ attachShot, $, el, api, NAME, markdown, undoRun, rea
         titles(s)
       })))
       if (latest.text != null) view.append(codeView(latest.text,d.path))
-      else view.append(hint(trr('新版不是文字。')))
+      else view.append(hint(trr('新版不是文本文件。')))
       d.box.append(view)
       view.querySelector('.panel-code')?.paint()
-    }),button(trr('用我的盖掉'), () => save(s,d,latest.hash)))
+    }),button(trr('覆盖磁盘版本'), () => save(s,d,latest.hash)))
   }
   async function save(s,d,hash = d.data.hash) {
     if (d.saving || !d.dirty || !opened || s !== current) return
@@ -1368,8 +1368,8 @@ export function sidePanel({ attachShot, $, el, api, NAME, markdown, undoRun, rea
     d.editor = null
     d.scroll = null
     const coded = f.text != null && (d.raw || d.jump || !(f.kind === 'html' && f.url))
-    if (f.truncated) d.note.textContent = trr('只显示开头，不能改。')
-    else if (f.mixed && coded) d.note.textContent = trr('这份文件里有两种换行，改了会弄乱，只能看。')
+    if (f.truncated) d.note.textContent = trr('仅显示开头部分，不可编辑。')
+    else if (f.mixed && coded) d.note.textContent = trr('此文件包含多种换行格式，编辑可能错乱，仅限查看。')
     if (f.text != null) {
       const rendered = ['markdown','html','csv','image'].includes(f.kind) && (f.url || ['markdown','csv'].includes(f.kind))
       if (rendered && d.jump) d.raw = true
@@ -1378,7 +1378,7 @@ export function sidePanel({ attachShot, $, el, api, NAME, markdown, undoRun, rea
         drawFile(s,d)
       }
       const shown = !d.raw && rendered
-      const swap = button(shown ? trr('看原文') : trr('看预览'),flip)
+      const swap = button(shown ? trr('查看原文') : trr('预览'),flip)
       if (shown && f.kind === 'html') { browser(s,area,f,[swap]); return } // 网页上面只留一行，其余进「更多」
       if (rendered) tools.append(swap)
       if (shown) { preview(s,area,f); return }
@@ -1415,7 +1415,7 @@ export function sidePanel({ attachShot, $, el, api, NAME, markdown, undoRun, rea
         }
         const saveBtn = d.save = button(trr('保存'), () => save(s,d))
         saveBtn.hidden = true
-        tools.replaceChildren(saveBtn,button(trr('看代码'), () => {
+        tools.replaceChildren(saveBtn,button(trr('查看代码'), () => {
           if (d.dirty) {
             const code = codeView(editor.value,d.path)
             area.append(code)
@@ -1517,10 +1517,10 @@ export function sidePanel({ attachShot, $, el, api, NAME, markdown, undoRun, rea
     s.notesBar = el('div','panel-notes')
     const latest = button(trr('这一轮'), () => filter(true)), all = button(trr('整个会话'), () => filter(false))
     const cards = s.cards = el('div'), rounds = row(latest,all)
-    const turn = button(trr('按轮次看'),() => { s.rounds = !s.rounds; paintChanges(s) })
+    const turn = button(trr('按轮次查看'),() => { s.rounds = !s.rounds; paintChanges(s) })
     s.changesBox = el('section')
     s.changed = el('small')
-    s.changesBox.append(s.notesBar,head(trr('改过的文件'),s.changed,turn),rounds,cards)
+    s.changesBox.append(s.notesBar,head(trr('已修改的文件'),s.changed,turn),rounds,cards)
     s.showRounds = () => { rounds.hidden = !s.rounds; turn.setAttribute('aria-pressed',!!s.rounds) }
     function filter(one) {
       s.one = one
@@ -1540,10 +1540,10 @@ export function sidePanel({ attachShot, $, el, api, NAME, markdown, undoRun, rea
     if (!bar) return
     bar.replaceChildren()
     if (!s.notes.length) return
-    bar.append(el('span','',trr('{0} 条意见',s.notes.length)),button(trr('放进打字框'),() => {
+    bar.append(el('span','',trr('{0} 条意见',s.notes.length)),button(trr('填入输入框'),() => {
       insert(remarkText(s.notes))
       saveNotes(s,[])
-    }),button(trr('全部清掉'),() => saveNotes(s,[])))
+    }),button(trr('全部清空'),() => saveNotes(s,[])))
   }
   function saveNotes(s,notes) {
     s.notes = notes.slice(-50)
@@ -1568,14 +1568,14 @@ export function sidePanel({ attachShot, $, el, api, NAME, markdown, undoRun, rea
     const kept = f => s.kept.includes(keptKey(f.run,f.path))
     const seen = files.filter(f => f.reverted || kept(f)).length
     function mark(item,f) {
-      if (f.reverted) item.append(el('span','',trr('已退回')))
+      if (f.reverted) item.append(el('span','',trr('已撤回')))
       else if (kept(f)) item.prepend(el('span','','✓'))
       if (f.reverted || kept(f)) item.classList.add('panel-seen')
       return item
     }
     noteBar(s,s.notesBar)
     s.showRounds()
-    s.changed.textContent = seen ? trr('看过 {0}/{1}',seen,files.length) : files.length || ''
+    s.changed.textContent = seen ? trr('已查看 {0}/{1}',seen,files.length) : files.length || ''
     s.changesBox.hidden = !s.notes.length && !s.runs.some(r => r.files.length)
     if (!s.rounds) {
       const shown = s.expanded.has('files') ? merged : merged.slice(0,4)
@@ -1606,7 +1606,7 @@ export function sidePanel({ attachShot, $, el, api, NAME, markdown, undoRun, rea
       if (r.source === 'tools') card.append(el('small','',trr('从操作记录还原，可能不全')))
       for (const f of files) {
         const b = fileButton(f.path,r.runId)
-        const item = row(el('small','',({new:trr('新'),gone:trr('删'),edit:trr('改')})[f.status]),b,
+        const item = row(el('small','',({new:trr('新'),gone:trr('删除'),edit:trr('编辑')})[f.status]),b,
           el('span','panel-plus','+'+f.add),el('span','panel-minus','−'+f.del))
         card.append(mark(item,{...f,run:r.runId}))
       }
@@ -1635,7 +1635,7 @@ export function sidePanel({ attachShot, $, el, api, NAME, markdown, undoRun, rea
     const area = el('div','panel-area')
     area.dataset.path = path
     const notes = el('div','panel-notes'), error = el('div','bad')
-    const keep = button(trr('收下'),() => {
+    const keep = button(trr('保留'),() => {
       const id = keptKey(run,path)
       s.kept = toggleKept(s.kept,id)
       storeLocal('kept:'+s.id,JSON.stringify(s.kept))
@@ -1647,7 +1647,7 @@ export function sidePanel({ attachShot, $, el, api, NAME, markdown, undoRun, rea
       else show(null)
       view.bar.lastElementChild.click() // 看完就关掉这个标签，不然一路收下去会堆一排
     })
-    const bar = row(button(trr('回到清单'),() => show(null),'back'),button(path,() => go(path)),keep)
+    const bar = row(button(trr('返回列表'),() => show(null),'back'),button(path,() => go(path)),keep)
     bar.classList.add('panel-review')
     view.sync = () => {
       keep.setAttribute('aria-pressed',s.kept.includes(keptKey(run,path)))
@@ -1694,7 +1694,7 @@ export function sidePanel({ attachShot, $, el, api, NAME, markdown, undoRun, rea
     const line = (sign,num,parts) => diffLine(s,run,path,sign,num,parts)
     request(s,key,area,d => {
       if (!active()) return
-      if (d.canRevert) bar.append(action(d.reverted ? trr('放回去#restore') : trr('退回这个文件'),null,d.reverted))
+      if (d.canRevert) bar.append(action(d.reverted ? trr('恢复#restore') : trr('撤回此文件'),null,d.reverted))
       if (d.reverted) area.classList.add('panel-seen')
       if (d.before || d.after) {
         const pair = el('div','panel-pair'), range = field(trr('左右对比'),'range')
@@ -1706,7 +1706,7 @@ export function sidePanel({ attachShot, $, el, api, NAME, markdown, undoRun, rea
         }
         range.oninput = () => pair.style.gridTemplateColumns = range.value+'fr '+(100-range.value)+'fr'
         area.append(pair,range)
-      } else if (d.binary) area.append(hint(trr('这个文件没法按行对比。')))
+      } else if (d.binary) area.append(hint(trr('此文件不支持按行对比。')))
       else {
         for (const h of d.hunks) {
           const block = el('div','panel-hunk')
@@ -1717,7 +1717,7 @@ export function sidePanel({ attachShot, $, el, api, NAME, markdown, undoRun, rea
             while (h.lines[i]?.[0] === ' ') context.push(h.lines[i++][1])
             if (context.length) {
               const fold = el('details')
-              fold.append(el('summary','',trr('{0} 行没改', context.length)))
+              fold.append(el('summary','',trr('{0} 行未改动', context.length)))
               for (const text of context) {
                 const item = line(' ',old++,[[false,text]])
                 if (s.notes.length && item.querySelector('.panel-remark:not(:empty)')) fold.open = true
@@ -1736,7 +1736,7 @@ export function sidePanel({ attachShot, $, el, api, NAME, markdown, undoRun, rea
             if (d.canRevert && d.status === 'edit' && !d.reverted && !d.truncated) {
               const back = d.parts.some(p => samePart(p,part))
               group.classList.toggle('panel-back',back)
-              group.append(action(back ? trr('放回去#restore') : trr('退回这段'),part,back))
+              group.append(action(back ? trr('恢复#restore') : trr('撤回此段'),part,back))
             }
             removed.forEach((v,n) => group.append(line('-',old++,pairs[n]?.[0] || [[false,v]])))
             added.forEach((v,n) => group.append(line('+',next++,pairs[n]?.[1] || [[false,v]])))
@@ -1746,7 +1746,7 @@ export function sidePanel({ attachShot, $, el, api, NAME, markdown, undoRun, rea
         }
         if (!d.hunks.length) area.append(hint(trr('没有可以对比的文字。')))
       }
-      if (d.truncated) area.append(hint(trr('只显示了部分改动。')))
+      if (d.truncated) area.append(hint(trr('仅显示部分改动。')))
     },undefined,fresh)
   }
   function diffLine(s,run,path,sign,num,parts) {
@@ -1755,7 +1755,7 @@ export function sidePanel({ attachShot, $, el, api, NAME, markdown, undoRun, rea
     line.dataset.sign = sign
     const note = el('div','panel-remark')
     const number = button(num+' '+sign,edit)
-    number.setAttribute('aria-label',trr('在这行写意见'))
+    number.setAttribute('aria-label',trr('在此行添加意见'))
     line.append(number)
     for (const [change,text] of parts) line.append(change ? el('mark','',text) : text)
     const match = n => n.run === run && n.path === path && n.sign === sign && n.line === num
@@ -1769,7 +1769,7 @@ export function sidePanel({ attachShot, $, el, api, NAME, markdown, undoRun, rea
       const input = el('textarea')
       input.maxLength = 2000
       input.rows = 2
-      input.setAttribute('aria-label',trr('在这行写意见'))
+      input.setAttribute('aria-label',trr('在此行添加意见'))
       input.value = s.notes.find(match)?.text || ''
       const cancel = () => { note.paint(); number.focus() }
       const save = () => {
@@ -1786,7 +1786,7 @@ export function sidePanel({ attachShot, $, el, api, NAME, markdown, undoRun, rea
         if (e.key === 'Escape') { e.preventDefault(); cancel() }
         if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) { e.preventDefault(); save() }
       }
-      note.replaceChildren(input,button(trr('记下'),save),button(trr('算了'),cancel))
+      note.replaceChildren(input,button(trr('保存'),save),button(trr('取消'),cancel))
       input.focus()
     }
     if (s.notes.length) note.paint()
@@ -1805,7 +1805,7 @@ export function sidePanel({ attachShot, $, el, api, NAME, markdown, undoRun, rea
       {kind:'file',inside:true,path,key:'image:'+path,title:path.split(/[\\/]/).at(-1)})
   }
   function back(s,p) {
-    return button(trr('回到这句话'), () => {
+    return button(trr('跳转到该消息'), () => {
       if (!panelOnly && (narrow || large)) hide()
       if (panelOnly) {
         send('jump',{id:s.id,ord:p.ord})
@@ -1838,7 +1838,7 @@ export function sidePanel({ attachShot, $, el, api, NAME, markdown, undoRun, rea
       }
       return row(b,back(s,p))
     }
-    s.gallery.replaceChildren(head(trr('做出来的东西')))
+    s.gallery.replaceChildren(head(trr('生成结果')))
     const grid = el('div','panel-grid')
     grid.append(...s.items.slice(0,s.expanded.has('products') ? undefined : 4).map(productRow))
     s.gallery.append(grid)
@@ -1879,11 +1879,11 @@ export function sidePanel({ attachShot, $, el, api, NAME, markdown, undoRun, rea
     bar.append(...tasks.map(t => el('i',t.status)))
     list.open = s.expanded.has('tasks')
     list.ontoggle = () => s.expanded[list.open ? 'add' : 'delete']('tasks')
-    list.append(el('summary','',left ? trr('还有 {0} 件',left) : trr('全部任务')),
+    list.append(el('summary','',left ? trr('剩余 {0} 项',left) : trr('全部任务')),
       ...tasks.map(t => el('div','panel-task '+t.status,
-        ({done:trr('✓ 已做完'),doing:trr('● 正在做'),todo:trr('○ 待办')})[t.status]+'　'+t.text)))
-    s.tasksBox.replaceChildren(head(trr('这个会话的进度'),el('small','',done+' / '+tasks.length)),bar,
-      ...doing ? [el('p','',trr('正在做：{0}',doing.text))] : [],list)
+        ({done:trr('✓ 已完成'),doing:trr('● 进行中'),todo:trr('○ 待办')})[t.status]+'　'+t.text)))
+    s.tasksBox.replaceChildren(head(trr('当前会话进度'),el('small','',done+' / '+tasks.length)),bar,
+      ...doing ? [el('p','',trr('正在进行：{0}',doing.text))] : [],list)
   }
   function popup(anchor,nodes) {
     menu.back = anchor
@@ -1912,7 +1912,7 @@ export function sidePanel({ attachShot, $, el, api, NAME, markdown, undoRun, rea
       (!selection.isCollapsed && (t.area.contains(selection.anchorNode) || t.area.contains(selection.focusNode)))
     if (t.box.hidden && (!t.ready || autoRefresh(t.kind,busy))) reloadProduct(s,t)
     else if (!t.box.querySelector('.product-refresh')) {
-      const refresh = button(trr('有新版，点这里刷新'),() => reloadProduct(s,t))
+      const refresh = button(trr('有新版本，点击刷新'),() => reloadProduct(s,t))
       refresh.className = 'product-refresh'
       t.box.prepend(refresh)
     }
@@ -1967,7 +1967,7 @@ export function sidePanel({ attachShot, $, el, api, NAME, markdown, undoRun, rea
           tools.append(reveal)
           if (p.item != null) tools.append(button(trr('在文件中打开'),() => go(path),'edit'))
         }
-        if (p.url) tools.append(button(trr('打开线上版'),() => window.open(p.url,'_blank','noopener,noreferrer'),'outside'))
+        if (p.url) tools.append(button(trr('打开在线页面'),() => window.open(p.url,'_blank','noopener,noreferrer'),'outside'))
       }
       box.append(tools)
       box.append(area)
@@ -2122,7 +2122,7 @@ export function sidePanel({ attachShot, $, el, api, NAME, markdown, undoRun, rea
     // 搜索结果多半要开新窗口：不放行的话点了没反应。开出去的是浏览器里的普通网页，动不了总管
     frame.setAttribute('sandbox','allow-scripts allow-forms allow-same-origin allow-popups allow-popups-to-escape-sandbox')
     frame.src = p.url
-    const help = button(trr('有些网站不许放进来，空白就点这里在浏览器里开'),external.onclick)
+    const help = button(trr('部分网站禁止嵌入，如页面空白，请点此在浏览器中打开'),external.onclick)
     help.className = 'product-help'
     area.append(form,help,frame)
   }
@@ -2133,7 +2133,7 @@ export function sidePanel({ attachShot, $, el, api, NAME, markdown, undoRun, rea
     return img
   }
   function preview(s,area,f) {
-    if (f.truncated) area.append(hint(trr('只显示开头。')))
+    if (f.truncated) area.append(hint(trr('仅显示开头部分。')))
     if (f.kind === 'markdown') {
       const article = el('article','body panel-markdown')
       article.append(markdown(f.text))
@@ -2144,7 +2144,7 @@ export function sidePanel({ attachShot, $, el, api, NAME, markdown, undoRun, rea
       const code = codeView(f.text,f.path)
       area.append(code)
       code.paint()
-    } else if (!f.url) area.append(hint(trr('这个文件没法预览。')))
+    } else if (!f.url) area.append(hint(trr('无法预览此文件。')))
     else if (f.kind === 'image') {
       const canvas = el('div','panel-canvas'), img = image(f.url,f.path)
       let scale = 1, drag
@@ -2174,11 +2174,11 @@ export function sidePanel({ attachShot, $, el, api, NAME, markdown, undoRun, rea
       frame.title = f.path
       frame.src = f.url
       area.append(frame)
-    } else area.append(hint(trr('这个文件没法预览。')))
+    } else area.append(hint(trr('无法预览此文件。')))
   }
   function table(area,text) {
     const [header,...rows] = csv(text)
-    if (!header) { area.append(hint(trr('表里还没有内容。'))); return }
+    if (!header) { area.append(hint(trr('表格暂无内容。'))); return }
     const filter = field(trr('筛选表格'),'search'), table = el('table'), head = table.createTHead().insertRow()
     const body = table.createTBody(), scroll = el('div','panel-area')
     scroll.append(table)
@@ -2234,7 +2234,7 @@ export function sidePanel({ attachShot, $, el, api, NAME, markdown, undoRun, rea
     frame.title = f.path
     frame.referrerPolicy = 'no-referrer'
     const external = button(trr('在浏览器里打开'), () => window.open(current,'_blank','noopener,noreferrer'),'outside')
-    const point = button(trr('指一处，告诉 AI 改哪里'), () => pick(picking?.frame === frame ? false : { frame,origin:run || !f.safe ? origin : 'null',point,path:f.path }),'target')
+    const point = button(trr('点选要让 AI 修改的位置'), () => pick(picking?.frame === frame ? false : { frame,origin:run || !f.safe ? origin : 'null',point,path:f.path }),'target')
     const load = () => {
       try {
         const text = address.value.trim()
@@ -2253,13 +2253,13 @@ export function sidePanel({ attachShot, $, el, api, NAME, markdown, undoRun, rea
         frame.src = current = url.href
         kept.address = text
         address.setCustomValidity('')
-      } catch { address.setCustomValidity(trr('请填本机地址或 HTTPS 网址。')); address.reportValidity() }
+      } catch { address.setCustomValidity(trr('请输入本机地址或 HTTPS 网址。')); address.reportValidity() }
     }
     address.oninput = () => address.setCustomValidity('')
     form.onsubmit = e => { e.preventDefault(); load() }
     const widths = el('div','panel-seg'), viewport = el('div','panel-viewport')
     widths.setAttribute('role','group')
-    widths.setAttribute('aria-label',trr('按多宽来看'))
+    widths.setAttribute('aria-label',trr('预览宽度'))
     let size = kept.size
     // 面板比要看的宽度窄时，整页等比缩小，看到的还是那个宽度下的排版
     const fit = () => {
@@ -2269,7 +2269,7 @@ export function sidePanel({ attachShot, $, el, api, NAME, markdown, undoRun, rea
       frame.style.transform = scale < 1 ? 'scale('+scale+')' : ''
       frame.style.marginInline = scale < 1 ? '0' : 'auto'
     }
-    for (const [name,value,icon] of [[trr('跟面板一样宽'),0,'fit'],[trr('手机宽度'),390,'phone'],[trr('平板宽度'),768,'tablet'],[trr('电脑宽度'),1280,'screen']]) {
+    for (const [name,value,icon] of [[trr('适应面板宽度'),0,'fit'],[trr('手机宽度'),390,'phone'],[trr('平板宽度'),768,'tablet'],[trr('电脑宽度'),1280,'screen']]) {
       const b = button(name, () => {
         size = kept.size = value
         fit()
@@ -2280,7 +2280,7 @@ export function sidePanel({ attachShot, $, el, api, NAME, markdown, undoRun, rea
     }
     const free = button('',() => trust(!run))
     const more = button(trr('更多'),() => {
-      free.textContent = run ? trr('不再联网和读文件夹') : trr('允许联网和读文件夹')
+      free.textContent = run ? trr('禁止联网和读取文件夹') : trr('允许联网和读取文件夹')
       free.setAttribute('aria-label',free.textContent)
       popup(more,own ? [...extra,widths,external,free] : [...extra,widths,external])
     },'dots')
@@ -2297,11 +2297,11 @@ export function sidePanel({ attachShot, $, el, api, NAME, markdown, undoRun, rea
     }
     const ask = el('div','panel-row panel-run')
     let unlock
-    const allow = button(trr('放开'),() => trust(true))
-    allow.title = trr('允许联网和读文件夹') + ' ' + f.root
+    const allow = button(trr('允许'),() => trust(true))
+    allow.title = trr('允许联网和读取文件夹') + ' ' + f.root
     allow.setAttribute('aria-label',allow.title)
-    ask.append(el('span','',trr('这个网页想联网，或者想读文件夹里的别的文件，现在显示的可能不全。来路不明的别放开。')),
-      allow,button(trr('不用'),() => { kept.quiet = ask.hidden = true },'close'))
+    ask.append(el('span','',trr('此网页请求联网或读取该文件夹中的其他文件，当前显示可能不完整。请勿对来源不明的网页授权。')),
+      allow,button(trr('跳过'),() => { kept.quiet = ask.hidden = true },'close'))
     ask.hidden = true
     frame.blocked = () => {
       if (!own || run || kept.quiet || !ask.hidden) return

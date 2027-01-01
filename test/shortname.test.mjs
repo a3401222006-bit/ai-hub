@@ -27,10 +27,10 @@ test('主目录是短名时，后台不崩，新会话照样进来',{skip:!has},
   const src=path.join(fs.realpathSync.native(env.root),'user with long name');fs.mkdirSync(src)
   const s=short(src);if(!/~\d/.test(s))return t.skip('这块盘没开短名')
   const row=(id,text)=>({type:'user',uuid:id,sessionId:'s1',timestamp:new Date().toISOString(),cwd:src,message:{role:'user',content:text}})
-  writeLines(claudePath(src,'p','s1.jsonl'),[row('u1','第一句')])
+  writeLines(claudePath(src,'p','s1.jsonl'),[row('u1','首条消息')])
   hub=await start({port:0,home:env.home,sourceHome:s,cli:{claude:['x'],codex:['x'],antigravity:['x']}})
   const count=async()=>(await (await fetch(hub.url+'/api/threads?all=1',{headers:{'x-ai-hub':'1'}})).json()).threads[0]?.messageCount
   await waitUntil(async()=>await count()===1,{label:'导入'})
-  writeLines(claudePath(src,'p','s1.jsonl'),[row('u1','第一句'),row('u2','第二句')])
+  writeLines(claudePath(src,'p','s1.jsonl'),[row('u1','首条消息'),row('u2','第二句')])
   await waitUntil(async()=>await count()===2,{label:'监听到新增',timeoutMs:8000})
 })

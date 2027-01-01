@@ -42,7 +42,7 @@ function mockRig(t, { clockStart = Date.parse('2026-06-01T00:00:00Z'), minuteMs 
       const { promise, resolve } = Promise.withResolvers()
       const finish = (text = '完成', status = 'done', error = null) => {
         if (text) o.live.text(text)
-        resolve({ status, error: status === 'error' ? (error || '出错了') : null })
+        resolve({ status, error: status === 'error' ? (error || '出错') : null })
       }
       const stop = () => finish('', 'interrupted')
       const entry = { ...o, finish, stop }
@@ -138,7 +138,7 @@ test('nextAt 四种规则：跨月、闰年、跨年、周几和夏令时两头'
   assert.equal(formatRule({ type: 'daily', time: '08:30' }), '每天 08:30')
   assert.equal(formatRule({ type: 'weekly', days: [3, 1], time: '09:00' }), '每周一、三 09:00')
   assert.equal(formatRule({ type: 'every', hours: 6 }), '每 6 小时')
-  assert.equal(relativeNext(t0 + 2 * 3600_000, t0), '2 小时后跑')
+  assert.equal(relativeNext(t0 + 2 * 3600_000, t0), '2 小时后运行')
   assert.match(missedLabel(Date.now() - 86400_000), /^昨天 \d\d:\d\d$/)
 })
 
@@ -268,7 +268,7 @@ test('到点跑一次且只一次、同时只跑一个并排队、同任务未�
   advance(3600_000)
   chat.schedules.tick()
   const runsA = chat.schedules.one(s1.id).runs
-  assert.equal(runsA.some(r => r.status === 'skipped' && r.note === '上一次还没跑完'), true)
+  assert.equal(runsA.some(r => r.status === 'skipped' && r.note === '上一次尚未完成'), true)
   assert.equal(calls.length, 1)
 
   // 甲完成后，乙自动接着跑
@@ -320,7 +320,7 @@ test('额度达到提醒线跳过（5 小时与每周），过期或无数据照
   assert.equal(calls.length, 0)
   let latest = chat.schedules.one(s.id).runs[0]
   assert.equal(latest.status, 'skipped')
-  assert.match(latest.note, /GPT 额度到 72% 了/)
+  assert.match(latest.note, /GPT 额度已达 72%/)
 
   // 5 小时额度已过重置时间 -> 照跑
   db.prepare("UPDATE quotas SET resets_at=? WHERE pool='codex/300m'").run(getClock() - 1000)
@@ -339,7 +339,7 @@ test('额度达到提醒线跳过（5 小时与每周），过期或无数据照
   assert.equal(calls.length, 1)
   latest = chat.schedules.one(s.id).runs[0]
   assert.equal(latest.status, 'skipped')
-  assert.match(latest.note, /GPT 额度到 85% 了/)
+  assert.match(latest.note, /GPT 额度已达 85%/)
 })
 
 test('换时区不补跑创建前的任务', t => {
@@ -408,7 +408,7 @@ test('连败 2 次自动暂停并进收件箱，手动停不算失败，成功�
   // 成功一次 -> fails 清零
   chat.schedules.runNow(s.id)
   await waitUntil(() => calls.length === 3)
-  calls[2].finish('好了')
+  calls[2].finish('完成')
   await waitUntil(() => !chat.schedules.current)
   assert.equal(chat.schedules.one(s.id).fails, 0)
 
@@ -448,7 +448,7 @@ test('到 limit_min 超时走 chat.halt 停下，记 stopped 且算失败', asyn
 
   const after1 = chat.schedules.one(s.id)
   assert.equal(after1.runs[0].status, 'stopped')
-  assert.equal(after1.runs[0].note, '超过 1 分钟，停了')
+  assert.equal(after1.runs[0].note, '超过 1 分钟，已停止')
   assert.equal(after1.fails, 1)
 
   // 再超时一次 -> 自动暂停
@@ -479,7 +479,7 @@ test('can_write=0 三家真的只读，can_write=1 可改文件且能撤回', as
   for (const provider of ['claude', 'codex', 'antigravity']) {
     const s = (await post('/api/schedules', {
       name: '只读-' + provider,
-      text: '只看不改',
+      text: '只读',
       provider,
       cwd,
       rule: { type: 'daily', time: '08:00' },
@@ -531,7 +531,7 @@ test('重启把遗留 running 收尾成 error，只留 100 条记录，删除不
   // 先正常跑一次拿到 threadId
   chat.schedules.runNow(s.id)
   await waitUntil(() => calls.length === 1)
-  calls[0].finish('好了')
+  calls[0].finish('完成')
   await waitUntil(() => !chat.schedules.current)
   const threadId = chat.schedules.one(s.id).runs[0].threadId
   assert.ok(threadId)
@@ -546,7 +546,7 @@ test('重启把遗留 running 收尾成 error，只留 100 条记录，删除不
   const restarted = new Schedules(chat)
   const leftover = db.prepare('SELECT status,note FROM schedule_runs WHERE id=?').get('leftover')
   assert.equal(leftover.status, 'error')
-  assert.equal(leftover.note, '总管中途退出了')
+  assert.equal(leftover.note, 'AI 总管中途退出')
   restarted.shutdown()
 
   // 删除任务：schedule_runs 跟着删，threads 保留

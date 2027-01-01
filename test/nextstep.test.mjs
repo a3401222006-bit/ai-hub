@@ -32,7 +32,7 @@ test('nextStep：正常解析 wrap_up 并保留应用动作与自定义动作', 
     actions: [
       { label: '提交这次改动', text: '提交这次改动', action: 'commit' },
       { label: '先看 diff', text: '先看 diff', action: '' },
-      { label: '开一个 PR', text: '开一个 PR', action: 'create_pr' },
+      { label: '创建 PR', text: '创建 PR', action: 'create_pr' },
       { label: '在界面里实际验证一遍', text: '在界面里实际验证一遍', action: 'verify' }
     ]
   });
@@ -53,7 +53,7 @@ test('nextStep：全部内置动作都按表映射，archive / new_session / 不
   })]);
   assert.deepEqual(mapped.actions, [
     { label: '合并这个 PR', text: '合并这个 PR', action: 'merge' },
-    { label: '修好没过的检查', text: '修好没过的检查', action: 'fix_ci' },
+    { label: '修复未通过的检查', text: '修复未通过的检查', action: 'fix_ci' },
     { label: '处理评审意见', text: '处理评审意见', action: 'address_comments' },
     { label: '解决合并冲突', text: '解决合并冲突', action: 'resolve_conflicts' }
   ]);
@@ -84,7 +84,7 @@ test('nextStep：超长裁掉、非字符串忽略、没有 ask 仍返回对象�
 });
 
 test('后面又接着干活了，旧框作废', () => {
-  const box = { id: 'w', kind: 'tool', author: 'claude', toolName: 'mcp__ccd_turn__wrap_up', toolInput: '{"ask":"改吗？","actions":[{"label":"改"}]}' };
-  assert.ok(nextStep([box, { kind: 'message', author: 'claude', text: '好了' }]));
+  const box = { id: 'w', kind: 'tool', author: 'claude', toolName: 'mcp__ccd_turn__wrap_up', toolInput: '{"ask":"改吗？","actions":[{"label":"编辑"}]}' };
+  assert.ok(nextStep([box, { kind: 'message', author: 'claude', text: '完成' }]));
   assert.equal(nextStep([box, { kind: 'tool', author: 'claude', toolName: 'Bash', toolInput: '{}' }]), null);
 });

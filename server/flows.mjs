@@ -5,7 +5,7 @@ import {widgetText} from '../web/widget-markers.js'
 // 「AI 之间」：从会话记录里现算谁派给了谁。规则见 SPEC.md。
 const GPT='mcp__gpt__ask_gpt',GEM='mcp__gemini__ask_gemini',JEV='mcp__jev__ask_jev'
 const TOOLS=[GPT,GEM,JEV,'Agent','Task']
-const KIND={review:'复核',code:'写代码',coding:'写代码',plan:'出方案',debug:'查错',factual:'查事实',knowledge:'查事实',mechanical:'杂活',language:'文字',reasoning:'推理',security:'安全',copy:'文案'}
+const KIND={review:'复核',code:'写代码',coding:'写代码',plan:'出方案',debug:'查错',factual:'查事实',knowledge:'查事实',mechanical:'日常事务',language:'写作',reasoning:'推理',security:'安全',copy:'文案'}
 const AGY=/\bagy(\.exe)?["']?\s+(-p|--print|--prompt|--mode|--model|--conversation|-r)\b/
 const UUID='[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}'
 const flat=s=>strip(s).replace(/\s+/g,'')
@@ -175,7 +175,7 @@ export function flows(db){
     const step={id:c.id,from:g.byRef.get(c.native_ref)?.provider??from,to,label:'',createdAt:c.at,ask:null,answer:null,jev:null,childThreadId:kid?.thread_id??null,status:failed?'error':'done',steps:[]}
     if(s.review){
       const r=s.review
-      step.label=r.kind==='help'?'请帮忙':(s.fix?'发回复核意见':'复核')+' · 第 '+r.review_round+' 次'
+      step.label=r.kind==='help'?'请求协助':(s.fix?'发回复核意见':'复核')+' · 第 '+r.review_round+' 次'
       step.from=s.fix?r.reviewer:r.initiator??from
       step.ask=r.kind==='help'?r.question:cut(strip(r.text))
       step.answer=cut(r.answer)
@@ -200,8 +200,8 @@ export function flows(db){
       if(KIND[kind])tag.push(KIND[kind])
       const m=out.match(/model: ([\w.-]+)(?: \| effort: (\w+))?/)
       if(m)tag.push(m[2]?m[1]+'/'+m[2]:m[1])
-    }else if(kid?.origin==='subagent'||c.name==='Agent'||c.name==='Task'){tag.push('子 agent');if(typeof kind==='string')tag.push(kind)}
-    else if(c.name)tag.push('命令行派活')
+    }else if(kid?.origin==='subagent'||c.name==='Agent'||c.name==='Task'){tag.push('子 Agent');if(typeof kind==='string')tag.push(kind)}
+    else if(c.name)tag.push('命令行委派')
     step.label=tag.join(' · ')
     step.jev=gate(out)
     const task=field(c.input,c.name===GPT||c.name===GEM?'task':'prompt')
@@ -221,7 +221,7 @@ export function flows(db){
     }else if(c.status==='running'&&Date.now()-c.at<3600000)step.status='running'
     return step
   }
-  const LOST='没认出是谁派的活'
+  const LOST='无法识别任务委派方'
   // 对话里的一步派活 → 它开出来的会话。分支会话里抄来的那一步，认的是同一次调用
   function child(itemId){
     const i=P('SELECT i.native_key,v.provider FROM items i JOIN natives v ON v.id=i.native_ref WHERE i.id=?').get(itemId)

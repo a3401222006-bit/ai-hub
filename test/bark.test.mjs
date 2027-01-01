@@ -120,7 +120,7 @@ test('看过就不推，满 20 秒只推一次，重启跳过旧条目，正文�
   await step()
   await step(20)
   await step(100)
-  assert.deepEqual(sent,[{device_key:secret,group:'AI 总管',title:'GPT 做完了',body:'整理计划'}])
+  assert.deepEqual(sent,[{device_key:secret,group:'AI 总管',title:'GPT 已完成',body:'整理计划'}])
   bark.stop()
   const restarted=create()
   await step(30)
@@ -142,13 +142,13 @@ test('有窗口且两分钟内动过就不推，关掉最后一个窗口算离�
   add('error',{provider:'antigravity'})
   await step()
   await step(20)
-  assert.equal(sent[0].title,'Gemini 没做成')
+  assert.equal(sent[0].title,'Gemini 失败')
   bark.presence()
   closeWindow()
   add('needs_you',{provider:'claude'})
   await step()
   await step(20)
-  assert.equal(sent[1].title,'Claude 等你处理')
+  assert.equal(sent[1].title,'Claude 待你处理')
   assert.equal(sent[1].level,'timeSensitive')
 })
 
@@ -163,7 +163,7 @@ test('安静时段跨零点，结束时只合并还没看的待处理事项',asy
   await step(1)
   await step(60)
   assert.equal(sent.length,1)
-  assert.equal(sent[0].title,'有 2 件事等你看')
+  assert.equal(sent[0].title,'有 2 项待你查看')
   assert.equal(sent[0].level,'timeSensitive')
 })
 
@@ -173,7 +173,7 @@ test('一分钟内四条合成一条',async t=>{
   await step()
   await step(20)
   assert.equal(sent.length,1)
-  assert.equal(sent[0].title,'有 4 件事等你看')
+  assert.equal(sent[0].title,'有 4 项待你查看')
   assert.equal(sent[0].body,'')
 })
 
@@ -188,7 +188,7 @@ test('陆续来的几条都等满二十秒再合并，看过的从里面拿掉',
   items.pop()
   await step(6)
   assert.equal(sent.length,1)
-  assert.equal(sent[0].title,'有 4 件事等你看')
+  assert.equal(sent[0].title,'有 4 项待你查看')
 })
 
 test('只推待处理和失败，同题对比不带提问',async t=>{
@@ -199,7 +199,7 @@ test('只推待处理和失败，同题对比不带提问',async t=>{
   await step()
   await step(20)
   assert.equal(sent.length,1)
-  assert.equal(sent[0].title,'同题对比出结果了')
+  assert.equal(sent[0].title,'同题对比结果已生成')
   assert.equal(sent[0].body,'')
 })
 

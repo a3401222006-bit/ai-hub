@@ -17,7 +17,7 @@ async function listOff(cmd,cwd){
   const off=['--disable','plugins']
   const {stdout}=await promisify(execFile)(cmd[0],[...cmd.slice(1),...off,'mcp','list','--json'],{cwd,windowsHide:true,timeout:20000,env:await childEnv()})
   for(const {name} of JSON.parse(stdout)){
-    if(!/^[\w-]+$/.test(name))throw new Error('关不掉外部工具「'+name+'」，没有启动复核')
+    if(!/^[\w-]+$/.test(name))throw new Error('无法关闭外部工具「'+name+'」，未启动复核')
     off.push('-c','mcp_servers.'+name+'.enabled=false')
   }
   return process.platform==='win32'?['--enable','prefer_mxc',...off]:off
@@ -70,7 +70,7 @@ export async function close(){
 
 const elsewhere=message=>new HubError(409,'open_elsewhere',message)
 async function queued(e,t,{want:threadId,nativePath,text,images,live,queueMs=90000}){
-  const blocked=()=>elsewhere('请先在 ChatGPT 应用里关掉这个会话，再回来接着聊。')
+  const blocked=()=>elsewhere('请先在 ChatGPT 应用中关闭此会话，再返回继续对话。')
   if(!nativePath)throw blocked()
   let pos=(await fs.promises.stat(nativePath)).size
   if(t.killed)throw new Error('已停止')
@@ -84,7 +84,7 @@ async function queued(e,t,{want:threadId,nativePath,text,images,live,queueMs=900
   if(!queuedSubmissionId)throw blocked()
   const decoder=new StringDecoder(),buf=Buffer.alloc(65536),abort=new AbortController()
   let tail='',turn,stopping=false,taken=false,lastMessage=''
-  live.tool('桌面版在答','这个会话在 ChatGPT 应用里开着，用的是它那边的模型和权限')
+  live.tool('桌面版正在回复','此会话正在 ChatGPT 应用中打开，当前使用该应用的模型和权限')
   const release=()=>{
     taken=true;t.end();e.p.end()
     const timer=setTimeout(e.kill,1000)
@@ -131,10 +131,10 @@ async function queued(e,t,{want:threadId,nativePath,text,images,live,queueMs=900
         if(!taken&&(stopping||Date.now()>=until)){
           const timer=setTimeout(e.kill,5000)
           const {deleted}=await e.c.call('thread/queue/delete',{threadId,queuedSubmissionId}).finally(()=>clearTimeout(timer))
-          if(deleted)return stopping?{status:'interrupted',sent:false}:{status:'error',sent:false,error:'桌面版没有接这句，已经撤出队列，没有发出去。'}
+          if(deleted)return stopping?{status:'interrupted',sent:false}:{status:'error',sent:false,error:'桌面版未接收此消息，已移出队列且未发送。'}
           release() // 删不掉是刚被取走了，等它写进文件
         }
-        if(stopping)return {status:'error',error:'这一轮是 ChatGPT 应用在跑，请到那边点停止'}
+        if(stopping)return {status:'error',error:'本轮正在 ChatGPT 应用中运行，请前往该应用停止'}
         const {bytesRead}=await f.read(buf,0,buf.length,pos)
         pos+=bytesRead
         if(bytesRead)t.at=Date.now() // 桌面版在答时进程已经放掉了，动静只在文件里
@@ -170,7 +170,7 @@ export async function run(o){
 }
 async function begin(e,t,o){
   const {cwd,readOnly,nativeId,want,text,images,model,effort,onNative,live}=o
-  if(o.slash&&!want)throw new HubError(400,'bad_request','这家在这个会话里还没说过话，没有可以压缩的。')
+  if(o.slash&&!want)throw new HubError(400,'bad_request','该 AI 在此会话中尚未发言，暂无可压缩内容。')
   let turn,finish,early=[],begun
   const finished=new Promise(r=>finish=r)
   const halt=()=>e.c.call('turn/interrupt',{threadId:t.thread,turnId:turn}).catch(()=>{})
@@ -210,22 +210,22 @@ async function begin(e,t,o){
       const i=m.item
       if(o.approve&&i.id)changes.set(i.id,i)
       if(i.type==='commandExecution')live.tool('运行命令',String(i.command).split('\n')[0].slice(0,160))
-      else if(i.type==='fileChange')live.tool('改文件',(i.changes??[]).map(x=>path.basename(x.path)).join('、'))
+      else if(i.type==='fileChange')live.tool('编辑文件',(i.changes??[]).map(x=>path.basename(x.path)).join('、'))
       else if(i.type==='mcpToolCall')live.tool(i.server==='ai-hub'?'mcp__ai-hub__'+i.tool:i.tool??'工具','')
-      else if(i.type==='webSearch')live.tool('搜网页',i.query??'')
+      else if(i.type==='webSearch')live.tool('搜索网页',i.query??'')
       else if(i.type==='imageGeneration')live.tool('生成图片','')
-      else if(i.type==='contextCompaction')live.tool('压缩前面的对话','')
+      else if(i.type==='contextCompaction')live.tool('压缩之前的对话','')
     }
-    if(method==='turn/completed')finish(m.turn.status==='completed'?{status:'done'}:m.turn.status==='interrupted'?{status:'interrupted'}:{status:'error',error:m.turn.error?.message??'GPT 这一轮失败了'})
+    if(method==='turn/completed')finish(m.turn.status==='completed'?{status:'done'}:m.turn.status==='interrupted'?{status:'interrupted'}:{status:'error',error:m.turn.error?.message??'GPT 本轮回复失败'})
   }
   if(!(want&&e.thread===want)){ // 进程里还没有这个会话：接旧的或新建
     const opts={cwd,approvalPolicy:o.approve?'on-request':'never',sandbox:readOnly||o.approve?'read-only':'danger-full-access',...model&&{model},
       ...o.panel&&{config:{mcp_servers:{[o.panel.name]:{url:o.panel.url,http_headers:{Authorization:o.panel.auth},tool_timeout_sec:600,default_tools_approval_mode:'approve'}}}}}
     const r=nativeId?await e.c.call('thread/resume',{threadId:want,...opts}).catch(err=>{
       if(!/active writer/i.test(err.message))throw err
-      if(o.slash)throw elsewhere('这个会话正开在 ChatGPT 应用里，要压缩请到那边操作，或先在那边关掉它。')
-      if(o.approve)throw elsewhere('这个会话正开在 ChatGPT 应用里，改之前没法先问你。先在那边关掉它，或把权限换成「全放行」。')
-      if(readOnly||o.reviewId)throw elsewhere('ChatGPT 应用没法保证只读，请先在那边关掉这个会话再继续。')
+      if(o.slash)throw elsewhere('此会话正在 ChatGPT 应用中打开，请在那边执行压缩，或先关闭后再操作。')
+      if(o.approve)throw elsewhere('此会话正在 ChatGPT 应用中打开，无法在修改前向你确认。请先在那边关闭，或将权限切换为「完全权限」。')
+      if(readOnly||o.reviewId)throw elsewhere('ChatGPT 应用无法保证只读模式，请先在那边关闭此会话后再继续。')
       return null
     }):await e.c.call('thread/start',opts)
     if(!r){
@@ -235,7 +235,7 @@ async function begin(e,t,o){
     }
     t.thread=e.thread=r.thread.id;e.file=r.thread.path;e.model=r.model;e.mode=r.collaborationMode?.mode
     if(!nativeId){
-      if(!r.thread.path)throw new Error('Codex 没有给出会话文件的位置')
+      if(!r.thread.path)throw new Error('Codex 未提供会话文件路径')
       onNative(path.basename(r.thread.path,'.jsonl'))
     }
   }
@@ -246,7 +246,7 @@ async function begin(e,t,o){
     let timer
     turn=await Promise.race([started,finished.then(()=>null),new Promise(ok=>{timer=setTimeout(ok,30000,null)})])
     clearTimeout(timer)
-    if(!turn)throw new Error('Codex 没有开始压缩')
+    if(!turn)throw new Error('Codex 未开始压缩')
   }else{
     // 计划模式会记在会话里，离开时要明说；平常不带，免得盖掉用户自己的设置
     const mode=o.permission==='plan'?'plan':e.mode==='plan'?'default':null,use=model||e.model

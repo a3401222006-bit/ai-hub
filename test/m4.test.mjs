@@ -90,7 +90,7 @@ test('标签整体校验、坏数据、跨站检查和重导',async t=>{
   const tags=['甲','乙']
   assert.deepEqual((await patch({tags:[' 甲 ','乙','甲',' ']})).json().tags,tags)
   for(const invalid of [null,'甲',[3],['长'.repeat(21)],Array.from('123456789')]){
-    assert.equal((await patch({title:'改名',tags:invalid})).status,400)
+    assert.equal((await patch({title:'重命名',tags:invalid})).status,400)
   }
   assert.equal((await patch({tags:[],pinned:1})).status,400)
   assert.equal((await app.req({path,headers:{...headers,Origin:'https://example.com'},method:'PATCH',body:{tags:[]}})).status,403)

@@ -197,7 +197,7 @@ test('内嵌 git 仓库不进快照且撤回时不被动', async () => {
   }
 })
 
-test('后来又改过的文件不带 force 抛 changed_since 且一个文件都不动，带 force 才还原', async () => {
+test('后来又已修改的文件不带 force 抛 changed_since 且一个文件都不动，带 force 才还原', async () => {
   const { env, workDir, snaps } = makeSnapEnv('ai-hub-snap-clash-')
   try {
     writeFile(path.join(workDir, 'a.txt'), 'a-orig\n')

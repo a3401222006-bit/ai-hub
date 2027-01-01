@@ -30,7 +30,7 @@ const broke = m => m.balance.rows.every(b => b.left <= 0);
 // 密钥直接交给后台加密存好，不留在页面上
 function askKey(id, m) {
   const d = el('dialog', 'ask'), form = el('form'), input = el('input'), said = el('p', 'ask-error'), foot = el('div');
-  const cancel = el('button', '', t('取消')), save = el('button', '', t('查一下并存好')), link = el('a', '', t('去拿密钥'));
+  const cancel = el('button', '', t('取消')), save = el('button', '', t('查询并保存')), link = el('a', '', t('获取密钥'));
   d.setAttribute('aria-label', t('显示 {0} 余额', NAME[id]));
   input.type = 'password'; input.autocomplete = 'off'; input.spellcheck = false; input.placeholder = t('粘贴密钥'); input.setAttribute('aria-label', t('DeepSeek 密钥'));
   link.href = 'https://platform.deepseek.com/api_keys'; link.target = '_blank'; link.rel = 'noopener noreferrer';
@@ -43,7 +43,7 @@ function askKey(id, m) {
       const r = await fetch('/api/agents/' + id + '/balance', { method: 'POST', headers: { 'content-type': 'application/json', 'x-ai-hub': '1' }, body: JSON.stringify({ key }) });
       if (!r.ok) throw Error((await r.json().catch(() => ({}))).message);
       input.value = ''; d.close();
-    } catch (e) { said.textContent = e.message && !(e instanceof TypeError) ? e.message : t('没连上总管，请再试一次。') }
+    } catch (e) { said.textContent = e.message && !(e instanceof TypeError) ? e.message : t('连接 AI 总管失败，请重试。') }
     busy = input.readOnly = false;
     for (const b of foot.children) b.disabled = false;
     save.disabled = !input.value.trim();
@@ -52,17 +52,17 @@ function askKey(id, m) {
   form.onsubmit = e => { e.preventDefault(); if (!save.disabled) post(input.value.trim()) };
   if (m.balance.hasKey) { const drop = el('button', 'danger', t('不再显示余额')); drop.type = 'button'; drop.onclick = () => post(''); foot.append(drop) }
   foot.append(cancel, save);
-  form.append(el('h2', '', t('显示 DeepSeek 余额')), el('p', '', t('粘贴你的 DeepSeek 密钥。它只存在这台电脑上，只发给 DeepSeek 官方查余额，不会拿去聊天。')), input, link, said, foot);
+  form.append(el('h2', '', t('显示 DeepSeek 余额')), el('p', '', t('粘贴你的 DeepSeek 密钥。密钥仅保存在本机，仅用于向 DeepSeek 官方查询余额，不会用于对话。')), input, link, said, foot);
   d.append(form); d.onclose = () => { input.value = ''; d.remove() }; document.body.append(d); d.showModal(); input.focus();
 }
 const day = ms => { const d = new Date(ms); return lang !== 'zh-CN' ? d.toLocaleDateString(lang, { month: 'numeric', day: 'numeric' }) : t('{0}月{1}日', d.getMonth() + 1, d.getDate()) };
-const DONE = { reset: t('已经重置。上面的额度要过一会儿才更新。'), alreadyRedeemed: t('这张卡之前已经用掉了，没有再扣别的卡。'), nothingToReset: t('现在没有可以重置的额度，卡没有用掉。'), noCredit: t('这张卡已经不能用了。') };
+const DONE = { reset: t('额度已重置，上方数据将稍后更新。'), alreadyRedeemed: t('此重置卡此前已使用，未扣除其他卡。'), nothingToReset: t('当前没有可重置的额度，未消耗重置卡。'), noCredit: t('此重置卡已失效。') };
 // 用卡前先确认：用掉就没了
 function askReset(cards, quotas) {
   const d = el('dialog', 'ask'), form = el('form'), pick = el('div', 'ask-pick'), said = el('p', 'ask-error'), foot = el('div');
-  const cancel = el('button', '', t('先不用')), go = el('button', '', t('用掉这张')), list = cards.list;
-  const lefts = [[t('5 小时'), '300m'], [t('每周'), '10080m']].map(([n, w]) => [n, reading(quotas, 'codex', w)]).filter(x => x[1]).map(([n, q]) => t('{0}剩 {1}%', n, left(q)));
-  d.setAttribute('aria-label', t('用一张 GPT 重置卡')); said.setAttribute('role', 'alert'); cancel.type = 'button';
+  const cancel = el('button', '', t('暂不使用')), go = el('button', '', t('使用此卡')), list = cards.list;
+  const lefts = [[t('5 小时'), '300m'], [t('每周'), '10080m']].map(([n, w]) => [n, reading(quotas, 'codex', w)]).filter(x => x[1]).map(([n, q]) => t('{0}剩余 {1}%', n, left(q)));
+  d.setAttribute('aria-label', t('使用 GPT 重置卡')); said.setAttribute('role', 'alert'); cancel.type = 'button';
   list.forEach((c, i) => {
     const row = el('label'), text = el('span'), radio = el('input');
     radio.type = 'radio'; radio.name = 'card'; radio.value = c.id; radio.checked = !i; radio.hidden = list.length < 2;
@@ -73,26 +73,26 @@ function askReset(cards, quotas) {
   cancel.onclick = () => d.close(); d.oncancel = e => { if (busy) e.preventDefault() };
   form.onsubmit = async e => {
     e.preventDefault(); if (busy || over) return;
-    busy = true; go.disabled = cancel.disabled = true; pick.inert = true; go.textContent = t('正在用…'); said.textContent = '';
+    busy = true; go.disabled = cancel.disabled = true; pick.inert = true; go.textContent = t('正在使用…'); said.textContent = '';
     try {
       const r = await fetch('/api/quotas/reset', { method: 'POST', headers: { 'content-type': 'application/json', 'x-ai-hub': '1' }, body: JSON.stringify({ creditId: pick.querySelector('input:checked').value }) });
       const b = await r.json().catch(() => ({}));
-      if (!r.ok) throw Error(ts(b.message) || t('没办成，请再试一次。'));
-      if (!DONE[b.outcome]) throw Error(t('没收到结果，不确定用掉没有。可以再点一次，同一张卡不会扣两回。'));
-      over = true; form.replaceChildren(el('h2', '', b.outcome === 'reset' || b.outcome === 'alreadyRedeemed' ? t('好了') : t('没有用成')), el('p', '', DONE[b.outcome]), foot);
+      if (!r.ok) throw Error(ts(b.message) || t('操作失败，请重试。'));
+      if (!DONE[b.outcome]) throw Error(t('未收到响应，无法确认是否使用成功。你可以重试，同一张卡不会重复扣除。'));
+      over = true; form.replaceChildren(el('h2', '', b.outcome === 'reset' || b.outcome === 'alreadyRedeemed' ? t('完成') : t('使用失败')), el('p', '', DONE[b.outcome]), foot);
       go.remove(); cancel.textContent = t('知道了');
-    } catch (err) { said.textContent = err instanceof TypeError ? t('没连上总管，不确定用掉没有。可以再点一次，同一张卡不会扣两回。') : err.message; go.textContent = t('再试一次') }
+    } catch (err) { said.textContent = err instanceof TypeError ? t('连接 AI 总管失败，无法确认是否使用成功。你可以重试，同一张卡不会重复扣除。') : err.message; go.textContent = t('再试一次') }
     busy = false; pick.inert = false; go.disabled = cancel.disabled = false; if (over) cancel.focus();
   };
   foot.append(cancel, go);
-  form.append(el('h2', '', t('用一张 GPT 重置卡？')), el('p', '', t('{0}用掉就没了，不能撤回。{1}', lefts.length ? t('现在 {0}。', lefts.join(sep.comma)) : '', list.length < cards.count ? t('另有 {0} 张官方没给明细，这里看不到。', cards.count - list.length) : '')), pick, said, foot);
+  form.append(el('h2', '', t('使用一张 GPT 重置卡？')), el('p', '', t('{0}使用后即消耗，无法撤回。{1}', lefts.length ? t('当前 {0}。', lefts.join(sep.comma)) : '', list.length < cards.count ? t('另有 {0} 张官方未提供明细，此处不显示。', cards.count - list.length) : '')), pick, said, foot);
   d.append(form); d.onclose = () => d.remove(); document.body.append(d); d.showModal(); cancel.focus();
 }
 function cardRow(cards, quotas) {
   const row = el('div', 'q-cards'), first = cards.list?.find(c => c.expiresAt);
   row.append(el('span', '', t('重置卡 {0} 张{1}', cards.count, first && cards.list.length >= cards.count ? t('，最早 {0} 过期', day(first.expiresAt)) : '')));
-  if (cards.count && !cards.list?.length) { const a = el('a', '', t('去官方页面用')); a.href = 'https://chatgpt.com/codex/settings/usage'; a.target = '_blank'; a.rel = 'noopener noreferrer'; row.append(a) }
-  if (cards.list?.length) { const b = el('button', '', t('用一张')); b.type = 'button'; b.onclick = () => askReset(cards, quotas); row.append(b) }
+  if (cards.count && !cards.list?.length) { const a = el('a', '', t('前往官网使用')); a.href = 'https://chatgpt.com/codex/settings/usage'; a.target = '_blank'; a.rel = 'noopener noreferrer'; row.append(a) }
+  if (cards.list?.length) { const b = el('button', '', t('使用一张')); b.type = 'button'; b.onclick = () => askReset(cards, quotas); row.append(b) }
   return row;
 }
 export const meterOf = (meters, quotas, id) => quotas?.some(q => q.provider === id) ? null : meters?.[id];
@@ -106,12 +106,12 @@ export function meterCard(m, id) {
   bars.setAttribute('role', 'img'); bars.setAttribute('aria-label', t('近 7 天每天的用量'));
   const left = balance(m);
   if (left) box.append(el('span', '', t('余额')), el('b', 'q-left' + (broke(m) ? ' full' : ''), left));
-  if (m.balance?.error) box.append(el('small', 'q-bad', ts(m.balance.error) + (left ? t('上面是之前查到的。') : '')));
-  box.append(el('span', '', priced(m) ? t('今天约花') : t('今天用了')), el('b', '', spent(m, today)), bars,
+  if (m.balance?.error) box.append(el('small', 'q-bad', ts(m.balance.error) + (left ? t('以上为上次查询的余额。') : '')));
+  box.append(el('span', '', priced(m) ? t('今日预估花费') : t('今日已用')), el('b', '', spent(m, today)), bars,
     el('small', '', t('本月 {0} · {1} 次', spent(m, m.month), m.month.count)));
-  if (m.page) { const a = el('a', '', t('看账单和余额')); a.href = m.page; a.target = '_blank'; a.rel = 'noopener noreferrer'; box.append(a) }
-  if (m.balance?.own && id) { const b = el('button', 'q-key', m.balance.hasKey ? t('换密钥') : t('显示剩余余额')); b.type = 'button'; b.onclick = () => askKey(id, m); box.append(b) }
-  if (priced(m)) box.title = t('按公开价格和 token 数估的，只算在总管里聊的；以官网账单为准{0}', m.unpriced ? t('。有 {0} 次不知道价格，没算进来', m.unpriced) : '');
+  if (m.page) { const a = el('a', '', t('查看账单余额')); a.href = m.page; a.target = '_blank'; a.rel = 'noopener noreferrer'; box.append(a) }
+  if (m.balance?.own && id) { const b = el('button', 'q-key', m.balance.hasKey ? t('更换密钥') : t('显示剩余余额')); b.type = 'button'; b.onclick = () => askKey(id, m); box.append(b) }
+  if (priced(m)) box.title = t('按公开价格和 Token 用量估算，仅统计 AI 总管内的对话；以官网账单为准{0}', m.unpriced ? t('。另有 {0} 次请求价格未知，未计入统计', m.unpriced) : '');
   return box;
 }
 const left = q => Math.max(0, 100 - q.used);
@@ -138,11 +138,11 @@ export function drawQuota(root, quotas, lowQuota = 70, members = PROVIDERS, mete
     else if (meter) pill.append(el('span', 'q-num' + (balance(meter) && broke(meter) ? ' full' : meter.balance?.error ? ' warn' : ''), (balance(meter) || spent(meter, meter.days.at(-1)))));
     else pill.append(el('span', 'q-num', '…'));
     btn.append(pill); if (top && top === least) best = pill;
-    let hint = top ? t('剩 {0}%', left(top)) : t('还没查到');
+    let hint = top ? t('剩余 {0}%', left(top)) : t('尚未查询');
     if (meter) {
       const amount = balance(meter), today = spent(meter, meter.days.at(-1));
-      const prefix = amount ? (meter.balance.error ? t('上次查到余额 {0}', amount) : t('余额 {0}', amount)) + sep.comma : '';
-      hint = priced(meter) ? t('{0}今天约花 {1}', prefix, today) : prefix + t('今天用了 {0}', today);
+      const prefix = amount ? (meter.balance.error ? t('上次查询余额 {0}', amount) : t('余额 {0}', amount)) + sep.comma : '';
+      hint = priced(meter) ? t('{0}今日预估花费 {1}', prefix, today) : prefix + t('今日已用 {0}', today);
     }
     said.push(`${NAME[id]} ${hint}`);
     pill.title = said.at(-1);
@@ -150,7 +150,7 @@ export function drawQuota(root, quotas, lowQuota = 70, members = PROVIDERS, mete
     card.append(face(id, meter ? 'idle' : !h && !w ? 'sleepy' : worst >= 100 ? 'out' : worst >= lowQuota ? 'low' : 'idle', { size: 32 }), el('h3', '', NAME[id]));
     for (const [n, q] of [[t('5 小时'), h], [t('每周'), w]]) {
       if (!q && !BUILTINS.includes(id)) continue;
-      const r = el('div', 'q-row'); r.append(el('span', '', n)); if (q) r.append(bar(q), el('b', 'q-num' + level(q), t('剩 {0}%', left(q))), el('small', '', when(q.resetsAt))); else r.append(el('small', '', t('还没查到')));
+      const r = el('div', 'q-row'); r.append(el('span', '', n)); if (q) r.append(bar(q), el('b', 'q-num' + level(q), t('剩余 {0}%', left(q))), el('small', '', when(q.resetsAt))); else r.append(el('small', '', t('尚未查询')));
       card.append(r);
     }
     if (id === 'codex' && resetCards) card.append(cardRow(resetCards, quotas));
@@ -159,7 +159,7 @@ export function drawQuota(root, quotas, lowQuota = 70, members = PROVIDERS, mete
   }
   (best || btn.firstElementChild)?.classList.add('q-least'); // 地方小时只留最紧的那家，免得看错是谁的
   const foot = el('div', 'q-foot'), at = Math.max(0, ...quotas.map(q => q.takenAt));
-  foot.append(el('small', '', at ? t('{0} 查的', new Date(at).toLocaleTimeString(lang, { hour: '2-digit', minute: '2-digit' })) : ''));
+  foot.append(el('small', '', at ? t('{0} 查询', new Date(at).toLocaleTimeString(lang, { hour: '2-digit', minute: '2-digit' })) : ''));
   const set = on => { pop.hidden = !on; btn.setAttribute('aria-expanded', String(on)) };
   const usage = el('button', 'q-usage', t('用量统计'));
   usage.type = 'button'; usage.onclick = () => set(false); foot.append(usage); pop.append(foot);

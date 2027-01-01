@@ -16,7 +16,7 @@ test('同名标签不影响预览里的分支名',async t=>{
   assert.equal((await trees.probe(item.path)).branch,null)
 })
 
-test('单独开一份、清理保护和恢复',async t=>{
+test('使用独立副本、清理保护和恢复',async t=>{
   const env=makeEnv('hub-trees-'),root=path.join(env.root,'repo'),home=env.home
   t.after(()=>env.cleanup())
   fs.mkdirSync(root)

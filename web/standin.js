@@ -15,10 +15,10 @@ export function standRow({ el, box, name, time, state, full, standIn, provider, 
   box.hidden = state !== 'offer' && state !== 'until';
   box.replaceChildren();
   if (box.hidden) return;
-  const offer = state === 'offer', b = el('button', '', offer ? tr('让 {0} 先接着', name(best)) : tr('一直用 {0}', name(provider)));
+  const offer = state === 'offer', b = el('button', '', offer ? tr('让 {0} 暂时接替', name(best)) : tr('始终使用 {0}', name(provider)));
   b.type = 'button';
   b.onclick = offer ? take : keep;
-  box.append(el('span', '', offer ? tr('{0} 的额度用完了，大约 {1} 恢复。', name(provider), time(full.resetsAt))
-    : tr('{0} 先替 {1} 答着，大约 {2} 恢复后自动换回。', name(provider), name(standIn.from), time(standIn.until))));
+  box.append(el('span', '', offer ? tr('{0} 的额度已用完，预计 {1} 恢复。', name(provider), time(full.resetsAt))
+    : tr('当前暂由 {0} 接替 {1} 回复，预计 {2} 恢复后自动切回。', name(provider), name(standIn.from), time(standIn.until))));
   if (!offer || best) box.append(b);
 }

@@ -69,7 +69,7 @@ export function copyButton(text) {
   b.onclick = async e => {
     e.stopPropagation();
     try { await navigator.clipboard.writeText(typeof text === 'function' ? text() : text); b.dataset.copied = ''; label(tr('已复制')) }
-    catch { delete b.dataset.copied; label(tr('没复制成')) }
+    catch { delete b.dataset.copied; label(tr('复制失败')) }
     clearTimeout(timer);
     timer = setTimeout(() => { delete b.dataset.copied; label(tr('复制')) }, 1500);
   };

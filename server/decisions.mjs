@@ -13,20 +13,20 @@ const projectName=p=>p?path.win32.basename(p.replace(/[\\/]+$/,''))||p:'通用'
 // 拼成和交接卡一样的边界标记，导入和界面都能把它和用户原话分开
 export function decisionText(db,ids){
   if(ids==null)return ''
-  if(!Array.isArray(ids)||ids.some(x=>typeof x!=='string'||!x.trim()))throw bad('带上的决定格式不对。')
-  if(ids.length>20)throw bad('一次最多带上 20 条决定。')
+  if(!Array.isArray(ids)||ids.some(x=>typeof x!=='string'||!x.trim()))throw bad('附带的决定格式不正确。')
+  if(ids.length>20)throw bad('一次最多附带 20 条决定。')
   const unique=[...new Set(ids)]
   if(!unique.length)return ''
   const get=db.prepare('SELECT id,text,why FROM decisions WHERE id=? AND state=\'on\'')
   const rows=unique.map(id=>get.get(id))
-  if(rows.some(r=>!r))throw bad('选的决定里有的已经作废、被替代或删掉了，请重新选。')
+  if(rows.some(r=>!r))throw bad('所选决定中存在已作废、被替代或已删除的内容，请重新选择。')
   let total=0
   const lines=rows.map((r,i)=>{
     total+=len(r.text)+len(r.why)
     const t=safe(r.text),w=r.why?safe(r.why):''
     return `${i+1}. ${t}${w?' 理由：'+w:''}`
   })
-  if(total>6000)throw bad('带上的决定合计不能超过 6000 字。')
+  if(total>6000)throw bad('附带的决定总字数不能超过 6000 字。')
   return `【已定下的事 · ${rows.length} 条】\n这个项目已经定下的事（用户定的，照着来；觉得不合适先说，不要自己改）：\n${lines.join('\n')}\n【已定下的事到此】\n\n`
 }
 
@@ -50,7 +50,7 @@ export function decisionsApi(db,emit,agents,trees){
 
   function list(q){
     const allRaw=q.get('all')
-    if(allRaw!=null&&allRaw!==''&&!['0','1'].includes(allRaw))throw bad('参数不对。')
+    if(allRaw!=null&&allRaw!==''&&!['0','1'].includes(allRaw))throw bad('参数无效。')
     const all=allRaw==='1',proj=q.get('project'),term=(q.get('q')??'').trim()
     const where=[],params=[]
     if(!all)where.push("d.state='on'")
@@ -71,13 +71,13 @@ export function decisionsApi(db,emit,agents,trees){
   function create(body){
     if(!body||typeof body!=='object'||Array.isArray(body))throw bad('请填写决定内容。')
     const allowed=new Set(['threadId','itemId','project','text','why','replaces','provider'])
-    if(Object.keys(body).some(k=>!allowed.has(k)))throw bad('包含不认识的字段。')
+    if(Object.keys(body).some(k=>!allowed.has(k)))throw bad('包含未知字段。')
     if(typeof body.text!=='string')throw bad('决定内容不能为空。')
     const text=body.text.trim()
-    if(!text||len(text)>500)throw bad('决定内容要写 1 到 500 字。')
+    if(!text||len(text)>500)throw bad('决定内容须为 1 至 500 字。')
     let why=''
     if(body.why!=null){
-      if(typeof body.why!=='string')throw bad('理由格式不对。')
+      if(typeof body.why!=='string')throw bad('理由格式不正确。')
       why=body.why.trim()
       if(len(why)>1000)throw bad('理由不能超过 1000 字。')
     }
@@ -88,7 +88,7 @@ export function decisionsApi(db,emit,agents,trees){
     const replaces=body.replaces==null||body.replaces===''?null:body.replaces
     if(replaces!==null&&typeof replaces!=='string')throw bad('要替代的决定编号不对。')
     const givenProvider=body.provider==null||body.provider===''?null:body.provider
-    if(givenProvider!==null&&!known(givenProvider))throw bad('不认识这个 AI。')
+    if(givenProvider!==null&&!known(givenProvider))throw bad('未知的 AI。')
     if(body.project!==undefined&&body.project!==null&&(typeof body.project!=='string'||body.project.length>500))throw bad('项目路径不对。')
 
     let created
@@ -126,16 +126,16 @@ export function decisionsApi(db,emit,agents,trees){
   function patch(id,body){
     if(!body||typeof body!=='object'||Array.isArray(body)||!Object.keys(body).length)throw bad('没有要修改的内容。')
     const allowed=new Set(['text','why','state','project'])
-    if(Object.keys(body).some(k=>!allowed.has(k)))throw bad('包含不认识的字段。')
+    if(Object.keys(body).some(k=>!allowed.has(k)))throw bad('包含未知字段。')
     const sets=[],vals=[]
     if('text' in body){
       if(typeof body.text!=='string')throw bad('决定内容不能为空。')
       const t=body.text.trim()
-      if(!t||len(t)>500)throw bad('决定内容要写 1 到 500 字。')
+      if(!t||len(t)>500)throw bad('决定内容须为 1 至 500 字。')
       sets.push('text=?');vals.push(t)
     }
     if('why' in body){
-      if(typeof body.why!=='string')throw bad('理由格式不对。')
+      if(typeof body.why!=='string')throw bad('理由格式不正确。')
       const w=body.why.trim()
       if(len(w)>1000)throw bad('理由不能超过 1000 字。')
       sets.push('why=?');vals.push(w)

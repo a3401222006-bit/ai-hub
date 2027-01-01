@@ -12,7 +12,7 @@ const kindOf=({agent})=>'acp:'+agent.id
 const envOf=({agent,readOnly})=>readOnly&&agent.readOnlyEnv||undefined // 有的 AI 靠启动时的环境变量定只读，要另起进程
 const keyOf=o=>JSON.stringify([o.cmd,[],o.cwd,...envOf(o)?[envOf(o)]:[],...o.permission==='ask'?['ask']:[]])
 function login(agent){
-  return new Error(agent.name+' 还没登录'+(agent.login?'，请先运行 '+agent.login:'，请先登录再试'))
+  return new Error(agent.name+' 尚未登录'+(agent.login?'，请先运行 '+agent.login:'，请先登录再试'))
 }
 async function call(e,method,params){
   const timer=setTimeout(()=>{e.timeout=true;e.kill()},60000)
@@ -79,7 +79,7 @@ async function set(e,s,k,value){
     const r=await call(e,'session/set_config_option',{sessionId,configId:c.id,value})
     if(r.configOptions){
       s.configOptions=r.configOptions
-      if(current(s,k)!==value)throw new Error('切换'+(k==='mode'?'模式':k==='model'?'模型':'强度')+'失败，请检查说明文件')
+      if(current(s,k)!==value)throw new Error('切换'+(k==='mode'?'模式':k==='model'?'模型':'思考强度')+'失败，请检查说明文件')
     }else c.currentValue=value
   }else await call(e,'session/set_'+k,{sessionId,[k+'Id']:value})
 }
@@ -87,7 +87,7 @@ async function configure(e,s,o){
   const {readOnly,model,effort,agent}=o
   if(model||s.changedModel){
     const wanted=model?choices(s,'model').find(x=>x.id===model||x.raw===model)?.raw??model:s.initialModel
-    if(!wanted)throw new Error('无法恢复默认模型，请新开会话')
+    if(!wanted)throw new Error('无法恢复默认模型，请新建会话')
     if(model||choices(s,'model').some(x=>x.raw===wanted)){ // 原来的默认模型可能已经不在名单里了，那就留着现在这个
       await set(e,s,'model',wanted)
       s.changedModel=!!model
@@ -97,10 +97,10 @@ async function configure(e,s,o){
   if(level&&level!==current(s,'thought_level')&&choices(s,'thought_level').some(x=>x.raw===level))await set(e,s,'thought_level',level)
   const modes=choices(s,'mode')
   const safe=agent.readOnlyMode??['plan','read-only','readonly','read_only','ask'].map(id=>modes.find(x=>x.id.toLowerCase()===id)?.id).find(Boolean)
-  if(readOnly&&!safe&&!agent.readOnlyEnv)throw new Error('这家没有只读模式')
+  if(readOnly&&!safe&&!agent.readOnlyEnv)throw new Error('该 AI 不支持只读模式')
   if(readOnly&&!safe)return
   const normal=modes.find(x=>['default','normal'].includes(x.id.toLowerCase()))?.id
-  if(o.approve&&!normal&&modes.length&&/yolo|bypass|auto|full/i.test(current(s,'mode')))throw new Error('无法确认这家的批准模式。')
+  if(o.approve&&!normal&&modes.length&&/yolo|bypass|auto|full/i.test(current(s,'mode')))throw new Error('无法确认该 AI 的批准模式。')
   const mode=readOnly?safe:o.approve?normal:agent.writeMode??s.initialMode
   if(mode&&(readOnly||agent.writeMode||s.wasReadOnly||current(s,'mode')!==mode))await set(e,s,'mode',mode)
   else if(!mode&&s.wasReadOnly)throw new Error('无法恢复可写模式，请填写 writeMode')
@@ -206,7 +206,7 @@ function prompt(e,t,s,o,w,parts){
       const r=await e.c.call('session/prompt',{sessionId,prompt:parts})
       if(r.authRequired)throw login(o.agent)
       result=t.stopped||t.killed||r.stopReason==='cancelled'?{status:'interrupted'}:r.stopReason==='end_turn'?{status:'done'}:
-        {status:'error',error:o.agent.name+' 提前停了：'+r.stopReason}
+        {status:'error',error:o.agent.name+' 提前停止：'+r.stopReason}
       t.usage=r.usage??t.usage
     }catch(err){
       result=t.stopped||t.killed?{status:'interrupted'}:{status:'error',error:e.auth?login(o.agent).message:err.message}

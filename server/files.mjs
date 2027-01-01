@@ -14,10 +14,10 @@ import {products} from './products.mjs'
 
 const limit=2*1024*1024
 const quiet=/^(node_modules|\.git|\.venv|__pycache__|dist|build|\.next|\.cache|target|coverage|vendor|venv)$/i
-const secret=()=>new HubError(403,'private','这类文件里可能有密钥，只能在电脑上看。')
+const secret=()=>new HubError(403,'private','此类文件可能包含密钥，仅支持在电脑端查看。')
 const forbidden=()=>new HubError(403,'outside','这个路径不能打开。')
 const missing=()=>new HubError(404,'not_found','没找到这个文件或文件夹。')
-const conflict=()=>new HubError(409,'changed','文件刚被改过，请重新打开再存。')
+const conflict=()=>new HubError(409,'changed','文件已被修改，请重新打开后再保存。')
 export const same=(a,b)=>a.dev===b.dev&&a.ino===b.ino
 const stat=f=>fs.lstat(f,{bigint:true})
 const win=process.platform==='win32'
@@ -181,7 +181,7 @@ export async function encodeGBK(text){
     if(c.charCodeAt(0)<128)buf[i++]=c.charCodeAt(0)
     else if(c==='€')buf[i++]=128
     else if(table.has(c)){buf.writeUInt16BE(table.get(c),i);i+=2}
-    else throw new HubError(400,'encoding','原来的 GBK 编码存不了这些字。')
+    else throw new HubError(400,'encoding','原 GBK 编码无法保存这些字符。')
   }
   return buf.subarray(0,i)
 }
@@ -268,14 +268,14 @@ async function rewrite(fd,before,after){
 async function save(chat,box,file,body){
   let unlock
   try{unlock=chat.lock(box.root)}catch(e){
-    if(e.code==='folder_busy')throw new HubError(409,e.code,'它正在改文件，等它停下再存')
+    if(e.code==='folder_busy')throw new HubError(409,e.code,'AI 正在修改文件，请等它停止后再保存')
     throw e
   }
   try{
     if(typeof body.text!=='string'||!body.text.isWellFormed())throw new HubError(400,'bad_request','请填要保存的文字。')
     const {view,info,data}=await read(box,file)
     if(view.hash!==body.hash)throw conflict()
-    if(view.truncated||view.mixed||view.text==null||mask(view.text)!==view.text)throw new HubError(403,'read_only','这个文件太大、含有遮住的内容、换行混着两种，或不是文字，只能看。')
+    if(view.truncated||view.mixed||view.text==null||mask(view.text)!==view.text)throw new HubError(403,'read_only','该文件过大、含有已遮盖内容、换行符不统一或非纯文本，仅支持查看。')
     const text=body.text.replace(/\r\n?|\n/g,view.eol)
     const bytes=view.encoding==='gbk'?await encodeGBK(text):Buffer.from(text,view.encoding==='utf-8'?'utf8':'utf16le')
     if(view.encoding==='utf-16be')bytes.swap16()

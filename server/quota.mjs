@@ -9,7 +9,7 @@ async function claude(cmd){
   try{
     const r=await new Promise((ok,no)=>{
       setTimeout(()=>no(new Error('超时')),30000).unref()
-      p.exited.then(()=>no(new Error('没有返回')))
+      p.exited.then(()=>no(new Error('无响应')))
       p.onMessage(m=>{if(m.type==='control_response')ok(m.response.response?.rate_limits)})
       p.send({type:'control_request',request_id:'usage',request:{subtype:'get_usage'}})
     })

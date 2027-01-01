@@ -28,6 +28,6 @@ test('只清理勾过且通过检查的，确认列出完整路径和缓存',()=
   const item={ok:true,branch:'topic',path:'/project/demo',caches:['node_modules']}
   const blocked={ok:false,branch:'other',reasons:[{message:'锁定',files:['draft']}]}
   assert.deepEqual(selected([item,blocked],new Set(['topic','other'])),[item])
-  assert.equal(confirmation([item]),'分支 topic：改动已经全部合进主线。\n会删掉这个文件夹：/project/demo\n可以重装的也一起删：node_modules')
+  assert.equal(confirmation([item]),'分支 topic：改动已全部合并到主线。\n将删除此文件夹：/project/demo\n同时删除可重新安装的文件：node_modules')
   assert.equal(confirmation([blocked]),'other\n锁定\ndraft')
 })

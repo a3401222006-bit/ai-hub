@@ -31,12 +31,12 @@ export async function attachment(req,res,send,dir,id){
       size+=chunk.length
       if(size>limit){
         res.setHeader('Connection','close')
-        return send(413,{message:'每张图最多 10 MB。'})
+        return send(413,{message:'单张图片不超过 10 MB。'})
       }
       chunks.push(chunk)
     }
     const data=Buffer.concat(chunks),ext=format(data)
-    if(!ext)return send(415,{message:'请贴 PNG、JPEG、WebP 或 GIF 图片。'})
+    if(!ext)return send(415,{message:'请粘贴 PNG、JPEG、WebP 或 GIF 格式的图片。'})
     await fs.promises.mkdir(dir,{recursive:true})
     if(!fs.lstatSync(dir).isDirectory())throw new Error('图片目录无效')
     const key=uid(),tmp=path.join(dir,key+'.tmp')
@@ -45,7 +45,7 @@ export async function attachment(req,res,send,dir,id){
       await fs.promises.rename(tmp,path.join(dir,key+'.'+ext))
     }finally{await fs.promises.rm(tmp,{force:true})}
     send(201,{id:key,type:types[ext],size})
-  }catch{if(!res.headersSent)send(500,{message:'图片没存好，请再贴一次。'})}
+  }catch{if(!res.headersSent)send(500,{message:'图片保存失败，请重新粘贴。'})}
 }
 function lookup(dir,id){
   if(typeof id!=='string'||!valid.test(id)||!fs.lstatSync(dir,{throwIfNoEntry:false})?.isDirectory())return
@@ -55,15 +55,15 @@ function lookup(dir,id){
   }
 }
 export function pictures(dir,ids=[]){
-  if(!Array.isArray(ids)||ids.length>6)throw new HubError(400,'bad_images','一次最多贴 6 张图。')
+  if(!Array.isArray(ids)||ids.length>6)throw new HubError(400,'bad_images','一次最多添加 6 张图片。')
   return ids.map(id=>{
     const pic=lookup(dir,id)
-    if(!pic)throw new HubError(400,'bad_image','找不到这张图了，请重新贴。')
+    if(!pic)throw new HubError(400,'bad_image','未找到该图片，请重新粘贴。')
     return pic
   })
 }
 export function recover(q){
-  return q.images?.length?[q.text,'有 '+q.images.length+' 张图要重新贴'].filter(Boolean).join('\n'):q.text
+  return q.images?.length?[q.text,'有 '+q.images.length+' 张图片需要重新粘贴'].filter(Boolean).join('\n'):q.text
 }
 export async function cleanPictures(dir,days,active,sending=new Map()){
   if(!days||!fs.lstatSync(dir,{throwIfNoEntry:false})?.isDirectory())return
@@ -80,6 +80,6 @@ export async function cleanPictures(dir,days,active,sending=new Map()){
     try{
       if(fs.lstatSync(file).mtimeMs>=cutoff)continue
       if(!keep.has(file))fs.unlinkSync(file)
-    }catch(e){if(e.code!=='ENOENT')console.error('图片没删成',e.message)}
+    }catch(e){if(e.code!=='ENOENT')console.error('图片删除失败',e.message)}
   }
 }

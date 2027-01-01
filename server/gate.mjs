@@ -64,7 +64,7 @@ h1{font-size:26px}input,button{box-sizing:border-box;width:100%;font:inherit;pad
 button{background:#95dccc;color:#10221e}strong{font:36px monospace;letter-spacing:.2em}</style>
 <h1>${t('连接 AI 总管')}</h1><p id="msg">${t(open?'请输入这台设备的名字。':'先在电脑上点「添加设备」，再刷新本页。')}</p>
 <form ${open?'':'hidden'}><input required maxlength="40" aria-label="${t('设备名')}" placeholder="${t('例如：我的手机')}"><button>${t('申请连接')}</button></form>
-<strong></strong><p>${t('想像 app 一样用：先在浏览器里选「分享 → 添加到主屏幕」，再从桌面图标打开，在那里申请连接。')}</p><p>${t('手机浏览器暂不支持文件预览。')}</p>
+<strong></strong><p>${t('如需像应用一样使用：先在浏览器中选择「分享 → 添加到主屏幕」，再从桌面图标打开并申请连接。')}</p><p>${t('手机浏览器暂不支持文件预览。')}</p>
 <script nonce="${nonce}">
 const form=document.querySelector('form'),msg=document.querySelector('#msg')
 async function post(url,data){
@@ -111,7 +111,7 @@ export class Gate{
       this.on=on
       this.devices=on?devices.map(d=>({...d,level:levelOf(d)})):[]
     }catch(e){
-      if(e.code!=='ENOENT')this.error=this.broken='设备名单读不出来，请检查 devices.json。'
+      if(e.code!=='ENOENT')this.error=this.broken='读取设备列表失败，请检查 devices.json。'
     }
     this.sync()
     this.timer=setInterval(()=>this.sync(),pollMs).unref()
@@ -147,7 +147,7 @@ export class Gate{
     let ips=[]
     if(this.on){
       try{ips=this.ips().filter(ip=>tail(ip)||ip==='127.0.0.1')}catch{}
-      this.error=ips.length?'':'这台电脑的 Tailscale 没连上'
+      this.error=ips.length?'':'这台电脑的 Tailscale 未连接'
     }
     for(const [ip,server] of this.servers)if(!ips.includes(ip)){
       this.servers.delete(ip)
@@ -186,7 +186,7 @@ export class Gate{
     this.expire()
     if(this.broken)return [500,{message:this.broken}]
     if(!id&&!action&&typeof data?.on==='boolean'){
-      if(!this.save(data.on,data.on?this.devices:[]))return [500,{message:'设备名单保存失败。'}]
+      if(!this.save(data.on,data.on?this.devices:[]))return [500,{message:'设备列表保存失败。'}]
       if(!this.on){
         this.pairingUntil=0
         this.saved.clear()
@@ -197,13 +197,13 @@ export class Gate{
       this.pairingUntil=data.pairing?this.now()+10*minute:0
     }else if(action==='remove'){
       if(!this.devices.some(d=>d.id===id))return [404,{}]
-      if(!this.save(this.on,this.devices.filter(d=>d.id!==id)))return [500,{message:'设备名单保存失败。'}]
+      if(!this.save(this.on,this.devices.filter(d=>d.id!==id)))return [500,{message:'设备列表保存失败。'}]
       this.saved.delete(id)
       this.drop(id)
     }else if(action==='level'){
       if(!levels.includes(data?.level))return [400,{}]
       if(!this.devices.some(d=>d.id===id))return [404,{}]
-      if(!this.save(this.on,this.devices.map(d=>d.id===id?{...d,level:data.level}:d)))return [500,{message:'设备名单保存失败。'}]
+      if(!this.save(this.on,this.devices.map(d=>d.id===id?{...d,level:data.level}:d)))return [500,{message:'设备列表保存失败。'}]
       this.drop(id) // 已经连着的按旧权限开的，断开让它重连
     }else if(action==='approve'||action==='deny'){
       const p=this.pending.get(id)
@@ -299,7 +299,7 @@ export class Gate{
     }
     if(get&&pathname==='/gate/hello')return json(res,200,{hub:true,version:this.version,ok:true})
     if(/^\/api\/(?:(?:quit|shells|hello|terminal|open|update|backup)(?:\/|$)|devices|hosts)/i.test(pathname)||!get&&/^\/api\/agents(?:\/|$)/i.test(pathname))
-      return json(res,403,{message:'这个只能在那台电脑上改'})
+      return json(res,403,{message:'此项只能在那台电脑上修改'})
     this.forward(req,res,pathname,query,bearer,levelOf(d))
   }
   forward(req,res,pathname,query,bearer,level){

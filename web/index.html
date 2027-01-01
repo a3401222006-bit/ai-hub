@@ -36,33 +36,33 @@
 </head>
 <body>
 <aside id="side" aria-label="会话">
-  <div id="side-grip" role="separator" aria-orientation="vertical" aria-label="左栏宽度，按左右键调" tabindex="0" title="拖动调宽窄，双击还原"></div>
+  <div id="side-grip" role="separator" aria-orientation="vertical" aria-label="侧栏宽度，按左右方向键调整" tabindex="0" title="拖动调整宽度，双击还原"></div>
   <header>
-    <button id="side-toggle" class="ico" data-icon="sidebar" aria-label="收起左栏" type="button"></button>
-    <strong>AI 总管</strong><div id="lens" role="group" aria-label="只看哪家"></div>
+    <button id="side-toggle" class="ico" data-icon="sidebar" aria-label="收起侧栏" type="button"></button>
+    <strong>AI 总管</strong><div id="lens" role="group" aria-label="按 AI 筛选"></div>
   </header>
   <button id="newchat" data-icon="plus" type="button">新会话</button>
   <div id="side-scroll">
   <button id="pal-btn" data-icon="search" type="button">搜索</button>
   <nav id="nav" aria-label="页面">
-    <button id="board-btn" data-icon="board" title="状态台" type="button">状态台</button>
-    <button id="flows-btn" data-icon="flow" title="AI 之间" type="button">AI 之间</button>
+    <button id="board-btn" data-icon="board" title="任务状态" type="button">任务状态</button>
+    <button id="flows-btn" data-icon="flow" title="AI 协作" type="button">AI 协作</button>
     <button id="decisions-btn" data-icon="decision" title="决定" type="button">决定</button>
     <button id="schedules-btn" data-icon="clock" title="定时" type="button">定时</button>
   </nav>
-  <div id="busy-line" hidden><button id="busy-go" type="button" title="去状态台看"></button><button type="button" id="stop-all" hidden>全停</button></div>
-  <div class="list-head"><button id="group-by" type="button" title="换成按时间或按项目分">按项目</button>
+  <div id="busy-line" hidden><button id="busy-go" type="button" title="去状态台查看"></button><button type="button" id="stop-all" hidden>全部停止</button></div>
+  <div class="list-head"><button id="group-by" type="button" title="按时间或项目分组">按项目</button>
     <button id="filter-btn" class="ico" data-icon="filter" aria-label="更多筛选" aria-haspopup="menu" type="button"></button>
   </div>
   <div id="filter-now" hidden><span></span><button type="button">清除</button></div>
   <nav id="list" aria-label="会话列表"></nav>
   </div>
-  <nav id="rail-live" aria-label="要看的会话"></nav>
+  <nav id="rail-live" aria-label="待查看的会话"></nav>
   <div id="status" role="status"></div>
   <div id="selection" hidden><span></span><button data-icon="archive" aria-label="归档"></button><button data-icon="folder" aria-label="移到分区"></button><button data-icon="trash" aria-label="删除"></button><button aria-label="取消">取消</button></div>
   <footer id="side-foot">
     <button id="settings-btn" data-icon="gear" title="设置" type="button">设置</button>
-    <button id="update-btn" data-icon="download" type="button" hidden>换上新版</button>
+    <button id="update-btn" data-icon="download" type="button" hidden>立即更新</button>
     <button id="health-link" type="button" hidden></button>
     <div id="quota"></div>
   </footer>
@@ -74,31 +74,31 @@
   </div>
   <div class="top">
   <header id="head" hidden>
-    <button id="back" class="ico" data-icon="back" title="回到会话列表" type="button">会话</button>
+    <button id="back" class="ico" data-icon="back" title="返回会话列表" type="button">会话</button>
     <span id="head-face"></span>
     <h1 id="title"></h1>
-    <input id="rename-input" class="name-edit" aria-label="会话名" hidden>
+    <input id="rename-input" class="name-edit" aria-label="会话名称" hidden>
     <span id="meta"></span>
     <button id="members" type="button" hidden aria-haspopup="dialog"></button>
     <span class="gap"></span>
     <button type="button" id="context" aria-expanded="false" hidden></button>
-    <button id="back-compare" class="ico" data-icon="compare" title="回看对比" type="button" hidden>回看对比</button>
-    <button id="back-flow" type="button" hidden>回到流程图</button>
-    <button id="pins" data-icon="pinned" title="钉住的消息" popovertarget="pin-list" hidden></button>
+    <button id="back-compare" class="ico" data-icon="compare" title="返回对比" type="button" hidden>返回对比</button>
+    <button id="back-flow" type="button" hidden>返回流程图</button>
+    <button id="pins" data-icon="pinned" title="固定的消息" popovertarget="pin-list" hidden></button>
     <div id="pin-list" popover></div>
     <button id="terminal" class="ico" data-icon="terminal" title="打开终端" aria-label="打开终端" type="button" hidden></button>
     <button id="more" class="ico" data-icon="dots" title="更多" aria-label="会话操作" aria-haspopup="menu" aria-expanded="false" popovertarget="actions" hidden></button>
     <div id="actions" popover role="menu">
     <button role="menuitem" data-icon="back" id="parent" type="button" hidden></button>
-    <button role="menuitem" data-icon="flow" id="open-flow" type="button" hidden>看它派了哪些活</button>
-    <button role="menuitem" data-icon="fork" id="another" title="带上摘要，原来的不变" type="button" hidden>另开会话</button>
-    <button role="menuitem" data-icon="decision" id="carry-decisions" type="button">带上决定…</button>
+    <button role="menuitem" data-icon="flow" id="open-flow" type="button" hidden>查看委派任务</button>
+    <button role="menuitem" data-icon="fork" id="another" title="附带摘要，原会话不变" type="button" hidden>新建分支会话</button>
+    <button role="menuitem" data-icon="decision" id="carry-decisions" type="button">附带决定…</button>
     <button role="menuitem" data-icon="tag" id="tags" aria-haspopup="dialog">标签</button>
     <button role="menuitem" data-icon="export" id="export" aria-haspopup="dialog">导出</button>
     <button role="menuitem" data-icon="pin" id="pin" type="button">置顶</button>
     <button role="menuitem" data-icon="terminal" id="in-terminal" type="button" hidden>在终端里打开</button>
-    <button role="menuitem" data-icon="terminal" id="terminal-admin" type="button" hidden>用管理员身份打开</button>
-    <button role="menuitem" data-icon="edit" id="rename" type="button">改名</button>
+    <button role="menuitem" data-icon="terminal" id="terminal-admin" type="button" hidden>以管理员身份打开</button>
+    <button role="menuitem" data-icon="edit" id="rename" type="button">重命名</button>
     <button role="menuitem" data-icon="archive" id="archive" type="button">归档</button>
     </div>
     <button id="panel-toggle" hidden class="ico" data-icon="panel" title="面板（Ctrl+\）" aria-label="面板" aria-controls="panel" aria-expanded="false" type="button"></button>
@@ -110,13 +110,13 @@
     <pre id="card-text"></pre>
     <button id="card-close">关闭</button>
   </dialog>
-  <dialog id="branch" aria-label="另开会话">
+  <dialog id="branch" aria-label="新建分支会话">
     <form id="branch-form" class="field">
-      <strong id="branch-title">另开会话</strong><small id="edit-note" hidden>会另开一个会话，原来的不变</small>
-      <label>谁来答 <select id="branch-who"></select></label>
-      <label class="field">第一句<textarea id="first" rows="4"></textarea></label>
+      <strong id="branch-title">新建分支会话</strong><small id="edit-note" hidden>将新建会话，原会话不变</small>
+      <label>由谁回答 <select id="branch-who"></select></label>
+      <label class="field">首条消息<textarea id="first" rows="4"></textarea></label>
       <div id="branch-pics" class="pics" aria-live="polite"></div>
-      <small id="branch-info" role="status"></small><details id="preview"><summary>看摘要</summary><pre id="preview-text"></pre></details>
+      <small id="branch-info" role="status"></small><details id="preview"><summary>查看摘要</summary><pre id="preview-text"></pre></details>
       <div id="branch-error" role="alert" class="bad"></div>
       <div class="bar"><button id="create" type="submit">创建并打开</button><button id="cancel-branch" type="button">取消</button></div>
     </form>
@@ -124,7 +124,7 @@
   <dialog id="editor" aria-labelledby="edit-title">
     <strong id="edit-title">标签</strong>
     <div id="chips"></div>
-    <input id="tag-input" aria-label="新标签" placeholder="回车加标签" autocomplete="off">
+    <input id="tag-input" aria-label="新标签" placeholder="按 Enter 添加标签" autocomplete="off">
     <button id="add-tag">添加</button>
     <button id="save-tags">保存</button>
     <button id="cancel-tags">取消</button>
@@ -144,8 +144,8 @@
   <section id="newbox" hidden aria-label="新会话">
     <div class="new-inner">
       <h2 id="hello"></h2>
-      <div id="places" class="seg" role="group" aria-label="开在哪台电脑上" hidden></div>
-      <div id="modes" class="seg" role="group" aria-label="怎么聊"></div>
+      <div id="places" class="seg" role="group" aria-label="选择运行的电脑" hidden></div>
+      <div id="modes" class="seg" role="group" aria-label="对话模式"></div>
       <div id="providers" class="seats" role="group" aria-label="选择 AI"></div>
       <p id="mode-note"></p>
       <div id="p-notes" class="p-notes"></div>
@@ -157,17 +157,17 @@
       <form method="dialog"><button>关闭</button></form>
     </dialog>
     <dialog id="reset-settings" aria-label="全部恢复默认">
-      <p>只恢复设置，会话不会变。你自己建的角色也会删掉。确定全部恢复默认吗？</p>
+      <p>仅恢复默认设置，不会影响已有会话，但自定义角色会被删除。确定要全部恢复默认吗？</p>
       <form method="dialog"><button autofocus>取消</button> <button id="reset-ok">确定</button></form>
     </dialog>
   </section>
   <section id="compare" hidden aria-label="同题对比"></section>
   <section id="usage" hidden aria-label="用量统计"></section>
-  <section id="board" hidden aria-label="状态台"></section>
-  <section id="decisions" hidden aria-label="决定墙"></section>
+  <section id="board" hidden aria-label="任务状态"></section>
+  <section id="decisions" hidden aria-label="决定记录"></section>
   <section id="schedules" hidden aria-label="定时任务"></section>
   <section id="memory" hidden aria-label="记忆和规则"></section>
-  <section id="flows" hidden tabindex="0" aria-label="AI 之间"></section>
+  <section id="flows" hidden tabindex="0" aria-label="AI 协作"></section>
   <div id="stage">
     <div id="msgs" tabindex="0" aria-label="会话内容"><div id="welcome" hidden></div></div>
     <button id="latest" type="button" hidden>回到底部</button>
@@ -179,64 +179,64 @@
     <p id="nosend" class="nosend" hidden></p>
     <div id="approvals" aria-live="polite" hidden></div>
     <div id="plan-bar" hidden>
-      <span>计划好了。想改就直接打字说。</span>
-      <button type="button" id="plan-go" class="next-btn next-primary" title="改文件或跑命令前还会问你">照这个做</button>
-      <button type="button" id="plan-full" class="next-btn" title="中间不再问你">照这个做，不用再问</button>
+      <span>计划已生成。如需修改，请直接输入说明。</span>
+      <button type="button" id="plan-go" class="next-btn next-primary" title="修改文件或运行命令前仍会向你确认">执行计划</button>
+      <button type="button" id="plan-full" class="next-btn" title="执行期间不再确认">执行且免确认</button>
     </div>
     <div id="goal-bar" role="status" hidden>
       <b id="goal-state"></b>
       <span id="goal-text"></span>
       <small id="goal-used"></small>
       <button type="button" id="goal-go" class="next-btn next-primary">继续</button>
-      <button type="button" id="goal-stop" class="next-btn">停下</button>
+      <button type="button" id="goal-stop" class="next-btn">停止</button>
       <button type="button" id="goal-end" class="next-btn">收起</button>
     </div>
     <form id="compose">
       <div id="standin" class="bar" role="status" hidden></div>
       <div id="switch" class="bar" hidden>
         <span id="switch-note"></span>
-        <button type="button" id="see-card">看摘要</button>
-        <button type="button" id="switch-branch">改成另开会话</button>
+        <button type="button" id="see-card">查看摘要</button>
+        <button type="button" id="switch-branch">改为新建会话</button>
         <button type="button" id="cancel-switch">取消</button>
       </div>
       <div id="decision-hint" class="d-hint" role="status" hidden></div>
       <div id="decision-carry" class="d-carry" hidden></div>
       <label class="vh" for="input">输入消息</label>
       <div id="pics" class="pics" aria-live="polite"></div>
-      <div id="mentions" class="bar" aria-label="点名" hidden></div>
+      <div id="mentions" class="bar" aria-label="提及" hidden></div>
       <div class="input-row">
         <textarea id="input" rows="1" placeholder="发消息…（Enter 发送，Shift+Enter 换行）"></textarea>
         <span id="suggest-help" class="vh"></span>
         <button id="suggest-fill" type="button" hidden><kbd aria-hidden="true">Tab</kbd><span>填入</span></button>
       </div>
       <div class="bar">
-        <button id="mention" type="button" aria-label="点名" title="点名（打 @ 也行）" hidden>@</button>
+        <button id="mention" type="button" aria-label="提及" title="提及（也可输入 @）" hidden>@</button>
         <button id="who-btn" class="pill" type="button" popovertarget="who-pop" aria-haspopup="menu"></button>
         <button type="button" id="permission" class="pill" aria-haspopup="menu"></button>
         <button id="model-btn" class="pill" type="button" popovertarget="model-pop" aria-haspopup="menu"></button>
-        <button type="button" id="goal-on" class="pill" aria-pressed="false" title="写下目标，AI 一轮接一轮做到达成为止，随时能停" hidden>目标</button>
+        <button type="button" id="goal-on" class="pill" aria-pressed="false" title="设定目标后，AI 将持续多轮执行直至达成，随时可停止" hidden>目标</button>
         <span id="group-state" role="status" hidden></span>
-        <button id="review-on" type="button" title="所有会话改完文件后都会请别家复核，点这里去设置" hidden>复核已开</button>
+        <button id="review-on" type="button" title="所有会话修改文件后，均会自动请其他 AI 复核，点击前往设置" hidden>复核已开启</button>
         <div hidden>
-          <select id="who" aria-label="谁来答"></select>
+          <select id="who" aria-label="由谁回答"></select>
           <select id="model" aria-label="选择模型"><option value="">默认模型</option></select>
-          <select id="effort" aria-label="选择强度" hidden><option value="">默认强度</option></select>
+          <select id="effort" aria-label="选择思考强度" hidden><option value="">默认思考强度</option></select>
           <select id="mode" aria-label="运行中发送方式" hidden></select>
           <label id="cooperate"><input type="checkbox" id="auto-review"></label>
           <input id="pic-file" type="file" accept="image/png,image/jpeg,image/webp,image/gif" multiple>
         </div>
         <div class="acts">
           <button id="mode-btn" class="pill" type="button" popovertarget="mode-pop" aria-haspopup="menu" hidden></button>
-          <button id="dictate" class="ico" data-icon="mic" title="说话输入（Win+H）" type="button" hidden>说话输入</button>
-          <button id="add-pic" class="ico" data-icon="image" title="加图片（也可以粘贴或拖进来）" type="button">加图片</button>
-          <button id="stop" class="ico" data-icon="stop" title="停止（输入框空着时按 Esc）" type="button" hidden>停止</button>
+          <button id="dictate" class="ico" data-icon="mic" title="语音输入（Win+H）" type="button" hidden>语音输入</button>
+          <button id="add-pic" class="ico" data-icon="image" title="添加图片（支持粘贴或拖入）" type="button">添加图片</button>
+          <button id="stop" class="ico" data-icon="stop" title="停止（输入框为空时按 Esc）" type="button" hidden>停止</button>
           <button id="send" class="ico" data-icon="send" title="发送" type="submit">发送</button>
         </div>
       </div>
     </form>
-    <div id="who-pop" class="pick" popover role="menu" aria-label="谁来答"></div>
+    <div id="who-pop" class="pick" popover role="menu" aria-label="由谁回答"></div>
     <div id="model-pop" class="pick" popover role="menu" aria-label="选择模型"></div>
-    <div id="mode-pop" class="pick" popover role="menu" aria-label="忙时怎么发"></div>
+    <div id="mode-pop" class="pick" popover role="menu" aria-label="运行中发送方式"></div>
     <div id="tree-note" hidden></div>
     <div id="tray" hidden>
       <button id="folder-btn" class="pill" data-icon="folder" type="button" popovertarget="folder-pop"></button>
@@ -245,15 +245,15 @@
       <span id="starters"></span>
     </div>
     <div id="tree-dirty" role="status" hidden></div>
-    <div id="folder-pop" class="pick" popover aria-label="选文件夹">
-      <label class="pick-head" for="cwd">在哪个文件夹里干活</label>
+    <div id="folder-pop" class="pick" popover aria-label="选择文件夹">
+      <label class="pick-head" for="cwd">选择工作文件夹</label>
       <input id="cwd" type="text" list="folders" placeholder="粘贴完整路径" autocomplete="off">
       <datalist id="folders"></datalist>
       <datalist id="all-folders"></datalist>
       <button id="browse" data-icon="folder" type="button" hidden>浏览…</button>
       <div id="recent"></div>
     </div>
-    <div id="role-pop" class="pick" popover role="menu" aria-label="按角色选"></div>
+    <div id="role-pop" class="pick" popover role="menu" aria-label="按角色选择"></div>
   </div>
 </main>
 <div id="panel-shade" hidden></div>

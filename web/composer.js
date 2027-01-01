@@ -4,9 +4,9 @@ import { t } from './i18n.js';
 import { face } from './faces.js';
 
 import { EFFORT } from './steps.js';
-const MODES = { steer: t('加进它正在做的这一轮'), queue: t('等这一轮做完再发'), interrupt: t('停下这一轮，马上做新的') };
-const MODEL_NOTE = { auto: t('看问题难不难，自己挑'), '': t('用它平时用的那个') };
-export const GOOD_AT = { claude: t('想清楚，拿主意'), codex: t('照着做，查得严'), antigravity: t('出点子，看得广') };
+const MODES = { steer: t('追加到当前这一轮'), queue: t('等这一轮完成后发送'), interrupt: t('停止这一轮，立即开始新的') };
+const MODEL_NOTE = { auto: t('根据问题难度自动选择'), '': t('使用其默认设置') };
+export const GOOD_AT = { claude: t('深度思考，协助决策'), codex: t('严格执行，细致检查'), antigravity: t('拓展思路，提供创意') };
 
 export function initComposer({ $, el, NAME, leftOf, openSettings }) {
   const who = $('who'), model = $('model'), effort = $('effort'), mode = $('mode');
@@ -32,7 +32,7 @@ export function initComposer({ $, el, NAME, leftOf, openSettings }) {
         for (const o of group.children) {
           const id = o.value.slice(2);
           list.push(item(o.text, isAI && GOOD_AT[id], o.value === who.value, () => { set(who, o.value); done(pop) }, {
-            off: o.disabled, side: isAI ? o.disabled ? t('还不能用') : leftOf(id) : '',
+            off: o.disabled, side: isAI ? o.disabled ? t('暂不可用') : leftOf(id) : '',
             lead: isAI ? face(id, o.disabled ? 'off' : o.value === who.value ? 'done' : 'idle', { size: 28, key: id }) : null
           }));
         }
@@ -48,14 +48,14 @@ export function initComposer({ $, el, NAME, leftOf, openSettings }) {
       }));
       if (!effort.hidden) {
         const seg = el('div', 'pick-seg');
-        seg.setAttribute('role', 'group'); seg.setAttribute('aria-label', t('想多深'));
+        seg.setAttribute('role', 'group'); seg.setAttribute('aria-label', t('思考强度'));
         for (const o of effort.options) {
           const b = el('button', '', o.value ? EFFORT[o.value] || o.value : t('默认'));
           b.type = 'button'; b.setAttribute('aria-pressed', String(o.value === effort.value));
           b.onclick = () => { set(effort, o.value); done(pop) };
           seg.append(b);
         }
-        nodes.push(el('div', 'pick-head', t('想多深')), seg);
+        nodes.push(el('div', 'pick-head', t('思考强度')), seg);
       }
       pop.replaceChildren(...nodes);
     },
@@ -86,15 +86,15 @@ export function initComposer({ $, el, NAME, leftOf, openSettings }) {
     if (provider !== undefined) $('compose').className = provider ? 'p-' + provider : '';
     const id = who.value.slice(2), isRole = who.value.startsWith('r:');
     const wb = $('who-btn'), mb = $('model-btn'), sb = $('mode-btn');
-    wb.hidden = who.hidden; wb.disabled = who.disabled; wb.title = who.title || t('谁来答');
-    wb.replaceChildren(el('span', 'dot drop'), el('span', 'pill-tx', isRole ? who.selectedOptions[0]?.text || '' : NAME[id] || t('选 AI')));
+    wb.hidden = who.hidden; wb.disabled = who.disabled; wb.title = who.title || t('由谁回答');
+    wb.replaceChildren(el('span', 'dot drop'), el('span', 'pill-tx', isRole ? who.selectedOptions[0]?.text || '' : NAME[id] || t('选择 AI')));
     mb.hidden = model.hidden;
     const name = model.value ? model.selectedOptions[0]?.text || t('自动') : model.selectedOptions.length ? t('默认') : t('自动');
     mb.replaceChildren(el('span', 'pill-tx', name + (!effort.hidden && effort.value ? ' · ' + (EFFORT[effort.value] || effort.value) : '')));
-    mb.title = t('用哪个模型、想多深');
+    mb.title = t('模型与思考强度');
     sb.hidden = mode.hidden;
     sb.replaceChildren(el('span', 'pill-tx', mode.selectedOptions[0]?.text || ''));
-    sb.title = t('它正忙时，这句怎么发');
+    sb.title = t('AI 忙碌时的发送方式');
     $('review-on').hidden = !$('auto-review').checked || $('cooperate').hidden;
   }
   return { sync };

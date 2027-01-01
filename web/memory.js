@@ -81,10 +81,10 @@ function buildImportTree(files) {
 function whoSentence(file, byId, NAME) {
   const who = (file.providers || []).map(p => NAME[p] || p).join(sep.list) || 'AI';
   const parent = file.importedBy ? byId.get(file.importedBy) : null;
-  if (parent) return tr('被「{0}」引用，每次 {1} 开工前会一起读到。', parent.name, who);
-  if (file.group === 'global') return tr('全局规则：每次用 {0} 开工前都会先读它。', who);
-  if (file.group === 'project') return tr('项目规则：在「{0}」里找 {1} 干活前会先读它。', file.project || tr('这个项目'), who);
-  return tr('记忆：{0} 在「{1}」里记下的笔记，开工前会按需读到。', who, file.project || tr('这个项目'));
+  if (parent) return tr('被「{0}」引用，{1} 每次开始任务前会一并读取。', parent.name, who);
+  if (file.group === 'global') return tr('全局规则：每次使用 {0} 开始任务前都会先读取。', who);
+  if (file.group === 'project') return tr('项目规则：在「{0}」中使用 {1} 处理任务前会先读取。', file.project || tr('这个项目'), who);
+  return tr('记忆：{0} 在「{1}」中保存的笔记，开始任务前会按需读取。', who, file.project || tr('这个项目'));
 }
 
 export function memoryPage({ $, el, api, NAME, markdown, enter, notify, storeLocal, openSettings }) {
@@ -114,23 +114,23 @@ export function memoryPage({ $, el, api, NAME, markdown, enter, notify, storeLoc
   newRuleBtn.type = 'button';
   newRuleBtn.dataset.icon = 'plus';
   newRuleBtn.onclick = () => openNewRuleDialog();
-  const refreshBtn = el('button', 'ico', tr('刷新名单'));
+  const refreshBtn = el('button', 'ico', tr('刷新列表'));
   refreshBtn.type = 'button';
   refreshBtn.dataset.icon = 'refresh';
-  refreshBtn.title = tr('刷新名单');
-  refreshBtn.setAttribute('aria-label', tr('刷新名单'));
+  refreshBtn.title = tr('刷新列表');
+  refreshBtn.setAttribute('aria-label', tr('刷新列表'));
   refreshBtn.onclick = () => loadList();
   top.append(mobBack, backSettings, heading, newRuleBtn, refreshBtn);
 
   /* ---- 主体双栏 ---- */
   const body = el('div', 'm-body');
   const side = el('aside', 'm-side');
-  side.setAttribute('aria-label', tr('记忆和规则名单'));
+  side.setAttribute('aria-label', tr('记忆和规则列表'));
   const searchWrap = el('div', 'm-search-wrap');
   const searchInput = el('input', 'm-search');
   searchInput.type = 'search';
-  searchInput.placeholder = tr('搜规则或记忆内容');
-  searchInput.setAttribute('aria-label', tr('搜规则或记忆内容'));
+  searchInput.placeholder = tr('搜索规则或记忆内容');
+  searchInput.setAttribute('aria-label', tr('搜索规则或记忆内容'));
   searchInput.oninput = () => {
     clearTimeout(searchTimer);
     const q = searchInput.value.trim();
@@ -173,7 +173,7 @@ export function memoryPage({ $, el, api, NAME, markdown, enter, notify, storeLoc
     dlgErr.textContent = '';
     dlgOk.disabled = true;
     try { await dlgSubmit() }
-    catch (err) { dlgErr.textContent = err.message || tr('没创建成，再试一次。') }
+    catch (err) { dlgErr.textContent = err.message || tr('创建失败，请重试。') }
     finally { dlgOk.disabled = false }
   };
 
@@ -197,13 +197,13 @@ export function memoryPage({ $, el, api, NAME, markdown, enter, notify, storeLoc
   function dotsNode(providers) {
     const wrap = el('span', 'm-dots');
     const names = (providers || []).map(p => NAME[p] || p).join(sep.list);
-    wrap.title = names ? tr('会读它的 AI：{0}', names) : '';
+    wrap.title = names ? tr('读取此文件的 AI：{0}', names) : '';
     for (const p of providers || []) {
       const d = el('span', 'dot p-' + p);
       d.setAttribute('aria-hidden', 'true');
       wrap.append(d);
     }
-    if (names) wrap.append(el('span', 'vh', tr('会读它的 AI：{0}', names)));
+    if (names) wrap.append(el('span', 'vh', tr('读取此文件的 AI：{0}', names)));
     return wrap;
   }
 
@@ -229,7 +229,7 @@ export function memoryPage({ $, el, api, NAME, markdown, enter, notify, storeLoc
     newRuleBtn.hidden = !projects.length;
     if (searchResults !== null) {
       if (!searchResults.length) {
-        listBox.append(el('p', 'note', tr('没找到包含“{0}”的内容。', searchInput.value.trim())));
+        listBox.append(el('p', 'note', tr('未找到包含“{0}”的内容。', searchInput.value.trim())));
         return;
       }
       for (const hit of searchResults) {
@@ -319,7 +319,7 @@ export function memoryPage({ $, el, api, NAME, markdown, enter, notify, storeLoc
         sum.append(el('span', 'm-fold-name', proj), el('span', 'm-fold-cnt', tr('{0} 份', list.length)));
         const add = el('button', 'm-mini-btn', tr('新建'));
         add.type = 'button';
-        add.title = tr('在这个项目的记忆里新建一份');
+        add.title = tr('为此项目新建记忆文件');
         add.onclick = e => { e.preventDefault(); e.stopPropagation(); openNewMemoryDialog(list[0], proj) };
         sum.append(add);
         det.append(sum);
@@ -352,7 +352,7 @@ export function memoryPage({ $, el, api, NAME, markdown, enter, notify, storeLoc
       drawList();
     } catch (e) {
       if (token !== searchReq) return;
-      notify(e.message || tr('搜索没成功。'));
+      notify(e.message || tr('搜索失败。'));
     }
   }
 
@@ -363,23 +363,23 @@ export function memoryPage({ $, el, api, NAME, markdown, enter, notify, storeLoc
     if (!files.length) {
       box.append(
         el('h2', '', tr('还没有找到规则或记忆文件')),
-        el('p', '', tr('这里放的是各家 AI 每次开工前会自动读的说明（全局规则、项目里的 CLAUDE.md / AGENTS.md / GEMINI.md），以及它们记下的项目记忆。现在还没有任何一份。'))
+        el('p', '', tr('这里存放各家 AI 每次开始任务前自动读取的说明（全局规则、项目中的 CLAUDE.md / AGENTS.md / GEMINI.md），以及它们保存的项目记忆。目前暂无此类文件。'))
       );
       if (projects.length) {
         const row = el('div', 'm-empty-create');
         const sel = el('select');
         sel.setAttribute('aria-label', tr('选择项目'));
         for (const p of projects) sel.add(new Option(p.name, p.cwd));
-        const btn = el('button', 'm-primary', tr('给这个项目建一份 CLAUDE.md'));
+        const btn = el('button', 'm-primary', tr('为此项目创建 CLAUDE.md'));
         btn.type = 'button';
         btn.onclick = async () => {
           btn.disabled = true;
           try {
             const created = await api('/api/memory', { group: 'project', cwd: sel.value, name: 'CLAUDE.md', text: '# 项目规则\n\n' }, 'POST'); // 不翻
-            notify(tr('已建好 CLAUDE.md'));
+            notify(tr('已创建 CLAUDE.md'));
             await loadList(created.id);
           } catch (e) {
-            notify(e.message || tr('没建成功。'));
+            notify(e.message || tr('创建失败。'));
             btn.disabled = false;
           }
         };
@@ -387,10 +387,10 @@ export function memoryPage({ $, el, api, NAME, markdown, enter, notify, storeLoc
         row.append(btn);
         box.append(row);
       } else {
-        box.append(el('p', '', tr('先在任意项目文件夹里开启一次会话，回来就能直接在这里给它建一份 CLAUDE.md。')));
+        box.append(el('p', '', tr('先在任意项目文件夹中开启一次会话，即可返回此处为其创建 CLAUDE.md。')));
       }
     } else {
-      box.append(el('p', '', tr('从左边挑一份规则或记忆，就能看清内容、直接修改或翻历史版本。')));
+      box.append(el('p', '', tr('从左侧选择一份规则或记忆文件，即可查看内容、编辑或浏览历史版本。')));
     }
     main.append(box);
   }
@@ -408,10 +408,10 @@ export function memoryPage({ $, el, api, NAME, markdown, enter, notify, storeLoc
     statsEl.replaceChildren(
       el('span', '', tr('共 {0} 字', chars.toLocaleString(lang))),
       '·',
-      el('span', '', tr('每次开工大约占 {0} 个词元上下文', formatTokens(tokens)))
+      el('span', '', tr('每次启动约占 {0} 个 Token 上下文', formatTokens(tokens)))
     );
     if (chars > 10000) {
-      statsEl.append(el('span', 'm-too-long', tr('太长会让每次开工都变慢')));
+      statsEl.append(el('span', 'm-too-long', tr('文件过长会让每次启动变慢')));
     }
   }
 
@@ -475,7 +475,7 @@ export function memoryPage({ $, el, api, NAME, markdown, enter, notify, storeLoc
     // 头部
     const head = el('div', 'm-head');
     const row1 = el('div', 'm-head-row');
-    const backList = el('button', 'm-back-list', tr('名单'));
+    const backList = el('button', 'm-back-list', tr('列表'));
     backList.type = 'button';
     backList.dataset.icon = 'back';
     backList.onclick = () => root.classList.remove('m-reading');
@@ -491,7 +491,7 @@ export function memoryPage({ $, el, api, NAME, markdown, enter, notify, storeLoc
     pathBtn.title = tr('点击复制文件路径：{0}', doc.path);
     pathBtn.onclick = async () => {
       try { await navigator.clipboard.writeText(doc.path); notify(tr('已复制路径')) }
-      catch { notify(tr('没复制成，请手动复制')) }
+      catch { notify(tr('复制失败，请手动复制')) }
     };
     head.append(pathBtn);
     head.append(el('p', 'm-who', whoSentence(doc, byId, NAME)));
@@ -557,7 +557,7 @@ export function memoryPage({ $, el, api, NAME, markdown, enter, notify, storeLoc
     if (doc.readOnly) {
       const ro = el('div', 'm-banner m-ro');
       ro.setAttribute('role', 'status');
-      ro.textContent = ts(doc.why) || tr('这份文件只能看，不能改。');
+      ro.textContent = ts(doc.why) || tr('此文件仅可查看，无法修改。');
       main.append(ro);
     }
 
@@ -566,10 +566,10 @@ export function memoryPage({ $, el, api, NAME, markdown, enter, notify, storeLoc
       const latest = conflict;
       const cf = el('div', 'm-banner m-conflict');
       cf.setAttribute('role', 'alert');
-      const seeBtn = el('button', '', showDisk ? tr('收起磁盘新版') : tr('看看磁盘上的'));
+      const seeBtn = el('button', '', showDisk ? tr('收起磁盘版本') : tr('查看磁盘版本'));
       seeBtn.type = 'button';
       seeBtn.onclick = () => { showDisk = !showDisk; drawEditor() };
-      const useDiskBtn = el('button', '', tr('用磁盘上的'));
+      const useDiskBtn = el('button', '', tr('使用磁盘版本'));
       useDiskBtn.type = 'button';
       useDiskBtn.onclick = () => {
         Object.assign(doc, {
@@ -581,13 +581,13 @@ export function memoryPage({ $, el, api, NAME, markdown, enter, notify, storeLoc
         conflict = null;
         showDisk = false;
         drawEditor();
-        notify(tr('已换成磁盘上的内容'));
+        notify(tr('已加载磁盘版本'));
       };
-      const overwriteBtn = el('button', '', tr('用我的盖掉'));
+      const overwriteBtn = el('button', '', tr('覆盖磁盘版本'));
       overwriteBtn.type = 'button';
       overwriteBtn.disabled = !!latest.readOnly;
       overwriteBtn.onclick = () => saveCurrent(latest.hash);
-      cf.append(el('span', '', tr('这份文件刚在别处被改过了。')), seeBtn, useDiskBtn, overwriteBtn);
+      cf.append(el('span', '', tr('该文件已在外部被修改。')), seeBtn, useDiskBtn, overwriteBtn);
       main.append(cf);
     }
 
@@ -633,13 +633,13 @@ export function memoryPage({ $, el, api, NAME, markdown, enter, notify, storeLoc
     if (conflict && showDisk) {
       const diskBox = el('div', 'm-disk');
       const dh = el('div', 'm-disk-head');
-      dh.append(el('strong', '', tr('磁盘上的最新版')), el('span', '', conflict.mtime ? new Date(conflict.mtime).toLocaleString(lang) : ''));
+      dh.append(el('strong', '', tr('磁盘最新版本')), el('span', '', conflict.mtime ? new Date(conflict.mtime).toLocaleString(lang) : ''));
       const closeDisk = el('button', 'ico', tr('关闭'));
       closeDisk.type = 'button';
       closeDisk.dataset.icon = 'close';
       closeDisk.onclick = () => { showDisk = false; drawEditor() };
       dh.append(closeDisk);
-      diskBox.append(dh, el('pre', '', conflict.text ?? tr('（不是纯文字，无法显示）')));
+      diskBox.append(dh, el('pre', '', conflict.text ?? tr('（非纯文本，无法显示）')));
       pane.append(diskBox);
     }
 
@@ -650,7 +650,7 @@ export function memoryPage({ $, el, api, NAME, markdown, enter, notify, storeLoc
       const hist = el('aside', 'm-history');
       hist.setAttribute('aria-label', tr('历史备份'));
       const hh = el('div', 'm-hist-head');
-      hh.append(el('span', '', tr('修改历史（最多留 20 份）')));
+      hh.append(el('span', '', tr('修改历史（最多保留 20 份）')));
       const hClose = el('button', 'ico', tr('关闭历史'));
       hClose.type = 'button';
       hClose.dataset.icon = 'close';
@@ -660,7 +660,7 @@ export function memoryPage({ $, el, api, NAME, markdown, enter, notify, storeLoc
 
       const hList = el('div', 'm-hist-list');
       if (!histItems.length) {
-        hList.append(el('p', 'note', tr('还没有修改备份。保存过一次后这里就会记下来。')));
+        hList.append(el('p', 'note', tr('暂无历史备份。保存后会自动记录在此。')));
       } else {
         for (const item of histItems) {
           const b = el('button', 'm-hist-item');
@@ -679,18 +679,18 @@ export function memoryPage({ $, el, api, NAME, markdown, enter, notify, storeLoc
       const hDiff = el('div', 'm-hist-diff');
       if (histSelected) {
         const hb = el('div', 'm-hist-bar');
-        hb.append(el('span', '', tr('对比：当时 → 现在')));
-        restoreBtn = el('button', 'm-primary', tr('恢复到这一版'));
+        hb.append(el('span', '', tr('对比：该版本 → 当前')));
+        restoreBtn = el('button', 'm-primary', tr('恢复此版本'));
         restoreBtn.type = 'button';
         restoreBtn.onclick = () => restoreHistory(histSelected.at);
         hb.append(restoreBtn);
         hDiff.append(hb);
         const diffBody = el('div', 'm-diff-body');
-        if (histSelected.text == null) diffBody.append(el('div', 'm-diff-sep', tr('正在读取这一版…')));
+        if (histSelected.text == null) diffBody.append(el('div', 'm-diff-sep', tr('正在加载此版本…')));
         else drawDiff(diffBody, histSelected.text, currentText());
         hDiff.append(diffBody);
       } else if (histItems.length) {
-        hDiff.append(el('div', 'm-diff-sep', tr('点上面一个时间，看它和现在哪里不同。')));
+        hDiff.append(el('div', 'm-diff-sep', tr('点击上方任一时间点，查看与当前版本的差异。')));
       }
       hist.append(hDiff);
       work.append(hist);
@@ -702,7 +702,7 @@ export function memoryPage({ $, el, api, NAME, markdown, enter, notify, storeLoc
     const foot = el('div', 'm-foot');
     foot.append(el('span', '', tr('大小：{0} 字节 · 上次修改：{1}', doc.size.toLocaleString(lang), new Date(doc.mtime).toLocaleString(lang))));
     if (doc.git && (justSavedGit || doc.git.dirty)) {
-      foot.append(el('span', 'm-git-tip', tr('这份在 git 仓库里，要提交才会同步到别的电脑')));
+      foot.append(el('span', 'm-git-tip', tr('此文件位于 Git 仓库中，需提交后才会同步到其他电脑')));
     }
     main.append(foot);
 
@@ -746,7 +746,7 @@ export function memoryPage({ $, el, api, NAME, markdown, enter, notify, storeLoc
       }
     } catch (e) {
       if (token !== listReq || !opened) return;
-      listBox.replaceChildren(el('p', 'bad', e.message || tr('没读到记忆和规则列表。')));
+      listBox.replaceChildren(el('p', 'bad', e.message || tr('加载记忆和规则列表失败。')));
     }
   }
 
@@ -756,7 +756,7 @@ export function memoryPage({ $, el, api, NAME, markdown, enter, notify, storeLoc
       if (jumpLine) drawEditor(jumpLine);
       return;
     }
-    if (id !== activeId && dirty && !confirm(tr('还有没保存的改动，确定切到另一份文件吗？'))) return;
+    if (id !== activeId && dirty && !confirm(tr('当前有未保存的改动，确定切换到另一份文件吗？'))) return;
     const token = ++fileReq;
     ++histReq;
     activeId = id;
@@ -768,7 +768,7 @@ export function memoryPage({ $, el, api, NAME, markdown, enter, notify, storeLoc
     histSelected = null;
     root.classList.add('m-reading');
     drawList();
-    main.replaceChildren(el('div', 'm-empty', tr('正在读取…')));
+    main.replaceChildren(el('div', 'm-empty', tr('正在加载…')));
     try {
       const data = await api('/api/memory/' + id);
       if (token !== fileReq || !opened || activeId !== id) return;
@@ -781,7 +781,7 @@ export function memoryPage({ $, el, api, NAME, markdown, enter, notify, storeLoc
       doc = null;
       dirty = false;
       const box = el('div', 'm-empty');
-      box.append(el('p', 'bad', e.message || tr('没打开这份文件。')));
+      box.append(el('p', 'bad', e.message || tr('打开此文件失败。')));
       main.replaceChildren(box);
     }
   }
@@ -808,13 +808,13 @@ export function memoryPage({ $, el, api, NAME, markdown, enter, notify, storeLoc
       if (histOpen) loadHistory();
       loadList();
     } catch (e) {
-      if (token !== fileReq) { notify(e.message || tr('没保存成功，再试一次。')); return }
+      if (token !== fileReq) { notify(e.message || tr('保存失败，请重试。')); return }
       if (e.status === 409 && e.data?.hash) {
         conflict = e.data;
         showDisk = false;
         drawEditor();
       } else {
-        notify(e.message || tr('没保存成，再试一次。'));
+        notify(e.message || tr('保存失败，请重试。'));
       }
     } finally {
       saving = false;
@@ -834,7 +834,7 @@ export function memoryPage({ $, el, api, NAME, markdown, enter, notify, storeLoc
       drawEditor();
     } catch (e) {
       if (token !== histReq) return;
-      notify(e.message || tr('没读到修改历史。'));
+      notify(e.message || tr('加载修改历史失败。'));
     }
   }
 
@@ -848,7 +848,7 @@ export function memoryPage({ $, el, api, NAME, markdown, enter, notify, storeLoc
         if (token !== histReq || !opened || histSelected !== item) return;
         item.text = full.text;
         drawEditor();
-      } catch (e) { if (token === histReq && opened && histSelected === item) notify(e.message || tr('没读到这一版。')) }
+      } catch (e) { if (token === histReq && opened && histSelected === item) notify(e.message || tr('加载此版本失败。')) }
     }
   }
 
@@ -877,7 +877,7 @@ export function memoryPage({ $, el, api, NAME, markdown, enter, notify, storeLoc
         conflict = e.data;
         drawEditor();
       } else {
-        notify(e.message || tr('没恢复成。'));
+        notify(e.message || tr('恢复失败。'));
       }
     } finally {
       saving = false;
@@ -887,7 +887,7 @@ export function memoryPage({ $, el, api, NAME, markdown, enter, notify, storeLoc
 
   async function deleteCurrent() {
     if (!doc || doc.group !== 'memory' || saving) return;
-    if (!confirm(tr('确定删掉记忆「{0}」？删前会自动留一份备份，8 秒内可以撤销。', doc.title || doc.name))) return;
+    if (!confirm(tr('确定删除记忆「{0}」？删除前会自动备份，8 秒内可撤销。', doc.title || doc.name))) return;
     const deletedId = doc.id, deletedHash = doc.hash, token = fileReq;
     deletingReq = token;
     editorEl.readOnly = true;
@@ -913,7 +913,7 @@ export function memoryPage({ $, el, api, NAME, markdown, enter, notify, storeLoc
             notify(tr('已撤销删除'));
             if (opened) await loadList(deletedId);
           } catch (err) {
-            notify(err.message || tr('没能撤销删除。'));
+            notify(err.message || tr('撤销删除失败。'));
           }
         }
       });
@@ -922,7 +922,7 @@ export function memoryPage({ $, el, api, NAME, markdown, enter, notify, storeLoc
         conflict = e.data;
         drawEditor();
       } else {
-        notify(e.message || tr('没删成。'));
+        notify(e.message || tr('删除失败。'));
       }
     } finally {
       deletingReq = null;
@@ -934,7 +934,7 @@ export function memoryPage({ $, el, api, NAME, markdown, enter, notify, storeLoc
 
   /* ---- 新建弹窗 ---- */
   function openNewRuleDialog(presetCwd = '') {
-    if (!projects.length) return notify(tr('还没有见过的项目文件夹，先新建一次会话吧。'));
+    if (!projects.length) return notify(tr('暂无项目文件夹，请先新建会话。'));
     dlgTitle.textContent = tr('新建项目规则');
     dlgErr.textContent = '';
     const pLab = el('label', '', tr('项目文件夹'));
@@ -975,7 +975,7 @@ export function memoryPage({ $, el, api, NAME, markdown, enter, notify, storeLoc
     dlgTitle.textContent = tr('新建记忆 · {0}', projName);
     dlgErr.textContent = '';
     dlgOk.disabled = false;
-    const nLab = el('label', '', tr('文件名（只许小写字母、数字和 -，会自动加 .md）'));
+    const nLab = el('label', '', tr('文件名（仅支持小写字母、数字和 -，自动添加 .md）'));
     const nInput = el('input');
     nInput.placeholder = tr('例如 deploy-notes');
     nInput.maxLength = 80;

@@ -13,7 +13,7 @@ test('那台的列表只取认识的几样，坏数据丢掉；推送有变化�
     {id:'../b',provider:'claude'},{id:'c',provider:'<img>'},null]
   const server=http.createServer((req,res)=>{
     if(req.url==='/api/events'){res.writeHead(200);res.flushHeaders();streams.push(res);return}
-    if(req.url==='/api/settings')return res.end(JSON.stringify({settings:{sidebar:{projects:{q:{top:true},r:{name:'改名'}},order:['p','q',7]}}}))
+    if(req.url==='/api/settings')return res.end(JSON.stringify({settings:{sidebar:{projects:{q:{top:true},r:{name:'重命名'}},order:['p','q',7]}}}))
     res.end(JSON.stringify(req.url==='/api/inbox'?{running:['a','?'],items:[{threadId:'a',kind:'needs_you'},{threadId:'a',kind:'nope'}]}:{threads}))
   })
   server.listen(0,'127.0.0.1');await once(server,'listening')

@@ -143,7 +143,7 @@ test('Claude 样本：消息、工具、queued_command、标题、项目名与 s
   }
 })
 
-test('Codex 样本：去重 response_item、子 agent 双 session_meta 与历史序号过滤、quotas 入库', () => {
+test('Codex 样本：去重 response_item、子 Agent 双 session_meta 与历史序号过滤、quotas 入库', () => {
   const env = makeEnv('ai-hub-codex-')
   let db
   try {

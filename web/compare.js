@@ -66,7 +66,7 @@ export function comparePage({ $, el, api, NAME, markdown, copyButton, enter, ope
     renderList();
     storeLocal('thread', 'compare.' + id);
     box.hidden = false;
-    box.textContent = tr('正在读对比…');
+    box.textContent = tr('正在加载对比…');
     refresh();
   }
   // 边答边长的字直接接上，不为几个字把三家的全文重取一遍；对不上才重取。
@@ -115,7 +115,7 @@ export function comparePage({ $, el, api, NAME, markdown, copyButton, enter, ope
       seen();
     } catch (e) {
       if (current !== page) return;
-      if (!data) box.replaceChildren(button(tr('没读到，点这里重试'), refresh));
+      if (!data) box.replaceChildren(button(tr('加载失败，点击重试'), refresh));
       else {
         $('compare-error').textContent = e.message;
         setTimeout(schedule, 3000); // 最后一次更新也可能没读到，别停在旧样子
@@ -151,7 +151,7 @@ export function comparePage({ $, el, api, NAME, markdown, copyButton, enter, ope
   }
   function build() {
     const top = el('div', 'page-top'), stop = button(tr('全部停止'), () => act('stop', null, stop), 'stop');
-    stop.id = 'compare-stop'; stop.title = tr('停掉这次对比里还在答的');
+    stop.id = 'compare-stop'; stop.title = tr('停止对比中仍在回复的 AI');
     const back = button(tr('会话'), () => document.body.classList.remove('reading'), 'back');
     back.className = 'ico';
     top.append(back, el('h1', '', data.title), stop); pageHead(top);
@@ -214,34 +214,34 @@ export function comparePage({ $, el, api, NAME, markdown, copyButton, enter, ope
     if (busy(m)) action(tr('停止'), 'stop', 'stop');
     else if (m.picked) foot.append(button(tr('打开会话'), () => open(m.threadId)));
     else if (['done', 'interrupted'].includes(m.status) && m.answer.trim()) {
-      action(tr('用这个接着聊'), 'pick');
+      action(tr('用此回答继续'), 'pick');
       const label = el('label', 'check'), check = el('input');
       check.type = 'checkbox'; check.checked = readLocal('compare-carry') === '1';
       check.onchange = () => {
         storeLocal('compare-carry', check.checked ? '1' : '0');
         box.querySelectorAll('footer input').forEach(n => { n.checked = check.checked });
       };
-      label.append(check, data.members.length === 3 ? tr('接着聊时带上另外两家的') : tr('接着聊时带上另一家的'));
+      label.append(check, data.members.length === 3 ? tr('继续对话时附带另外两家的回答') : tr('继续对话时附带另一家的回答'));
       foot.append(label);
     }
     if (!m.picked && ['error', 'interrupted'].includes(m.status)) action(tr('重试'), 'retry');
     if (answerOf(m)) foot.append(copyButton(() => answerOf(data.members.find(x => x.provider === m.provider))));
-    if (!m.picked && m.status !== 'starting' && (m.live?.status !== 'starting') && (m.status !== 'error' || m.endedAt > m.startedAt)) foot.append(button(tr('看完整过程'), () => open(m.threadId)));
+    if (!m.picked && m.status !== 'starting' && (m.live?.status !== 'starting') && (m.status !== 'error' || m.endedAt > m.startedAt)) foot.append(button(tr('查看完整过程'), () => open(m.threadId)));
   }
   function draw() {
     $('compare-stop').hidden = !data.running;
     for (const m of data.members) {
       const c = columns.get(m.provider), name = NAME[m.provider];
-      const state = { starting: tr('正在启动'), running: tr('正在回答'), done: tr('答完了'), error: tr('出了错'), interrupted: tr('已停止') }[m.status];
+      const state = { starting: tr('正在启动'), running: tr('正在回答'), done: tr('已完成'), error: tr('出错'), interrupted: tr('已停止') }[m.status];
       c.tab.dataset.state = m.status;
       const writing = m.live?.live?.at(-1)?.kind === 'text';
       c.f.classList.toggle('live', busy(m));
       setMood(c.f, m.provider, busy(m) ? writing ? 'write' : 'think' : m.status === 'done' ? 'done' : m.status === 'error' ? 'error' : 'idle', page.id);
       c.tab.setAttribute('aria-label', name + sep.comma + state);
       c.minutes = m.live?.quietAt && quietMinutes(m.live.quietAt);
-      c.meta.replaceChildren(el('b', '', name), [m.model ? modelName(m.model) : tr('默认模型'), EFFORT[m.effort] || m.effort, m.picked ? tr('已选') : m.live?.quietAt ? tr('{0} 分钟没动静了', c.minutes) : state, m.status === 'done' && m.answer ? tr('{0} 字', Array.from(m.answer).length) : ''].filter(Boolean).join(' · '));
+      c.meta.replaceChildren(el('b', '', name), [m.model ? modelName(m.model) : tr('默认模型'), EFFORT[m.effort] || m.effort, m.picked ? tr('已选') : m.live?.quietAt ? tr('{0} 分钟无响应', c.minutes) : state, m.status === 'done' && m.answer ? tr('{0} 字', Array.from(m.answer).length) : ''].filter(Boolean).join(' · '));
       const blocks = m.live?.live || [], answer = answerOf(m);
-      c.tools.textContent = blocks.at(-1)?.kind === 'tool' ? tr('正在看文件…') : '';
+      c.tools.textContent = blocks.at(-1)?.kind === 'tool' ? tr('正在读取文件…') : '';
       const text = [answer, plainError(m.error) || (!busy(m) && !answer ? tr('没有收到回答。') : '')];
       // 不跟着往下滚：对比要从头看起，停在哪就留在哪
       if (c.answer !== answer || c.message !== text[1]) {

@@ -49,7 +49,7 @@ test('终端只收本机会话编号，按顺序在当前副本启动',async t=>
   assert.equal(readFileSync(path.join(cwd,'cwd.txt'),'utf8'),cwd)
   assert.deepEqual(calls,['x-terminal-emulator','gnome-terminal','konsole','xfce4-terminal','kitty','alacritty','xterm'])
   found=false
-  assert.match((await post()).json().message,/没找到终端/)
+  assert.match((await post()).json().message,/未找到终端/)
   const remote=await serve({socket:path.join(env.root,'remote')})
   assert.equal((await remote()).status,403)
   const win=await serve({platform:'win32'})

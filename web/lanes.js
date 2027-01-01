@@ -27,16 +27,16 @@ export function lanesView({data,faces,onOpen,onFiles,open,onToggle,trees}){
       link.onclick=()=>onOpen(s.threadId)
       panel.append(link)
     }
-    const list=el('div','',tr('正在读…'))
+    const list=el('div','',tr('正在加载…'))
     list.setAttribute('aria-live','polite')
     panel.append(el('strong','',tr('改动的文件')),list)
     async function load(){
       try{
         const {files,more}=await onFiles(repo.id,b.branch)
         list.textContent=files.length?'':tr('没有改动的文件')
-        for(const f of files)list.append(el('div','',f.committed?f.path:tr('{0}（没存档）',f.path)))
+        for(const f of files)list.append(el('div','',f.committed?f.path:tr('{0}（未存档）',f.path)))
         if(more)list.append(el('div','',tr('还有 {0} 个文件',more)))
-      }catch{list.textContent=tr('没读到，收起再点开试试。')}
+      }catch{list.textContent=tr('加载失败，请收起后重新展开试试。')}
     }
     load()
     if(b!==repo.main)trees?.single(panel,repo,b)
@@ -54,8 +54,8 @@ export function lanesView({data,faces,onOpen,onFiles,open,onToggle,trees}){
       button.setAttribute('aria-expanded','false')
       const name=el('strong','',b.branch)
       name.title=b.branch
-      button.append(name,el('span','',i?[b.ahead&&tr('多 {0} 次改动',b.ahead),b.behind&&tr('落后 {0} 次',b.behind)].filter(Boolean).join(' · ')||tr('和主线一样'):[tr('主线'),b.tag].filter(Boolean).join(' · ')))
-      if(b.dirty)button.append(el('span','',tr('{0} 个文件没存档',b.dirty)))
+      button.append(name,el('span','',i?[b.ahead&&tr('领先 {0} 次改动',b.ahead),b.behind&&tr('落后 {0} 次',b.behind)].filter(Boolean).join(' · ')||tr('与主线一致'):[tr('主线'),b.tag].filter(Boolean).join(' · ')))
+      if(b.dirty)button.append(el('span','',tr('{0} 个文件未存档',b.dirty)))
       for(const id of new Set(b.sessions.filter(s=>s.running).map(s=>s.provider)))track.append(faces(id))
       row.append(track,button)
       card.append(row)
@@ -96,7 +96,7 @@ export function lanesView({data,faces,onOpen,onFiles,open,onToggle,trees}){
     if(trees)trees.history(card,repo)
     else if(repo.merged.length){
       const old=el('details')
-      old.append(el('summary','',tr('{0} 条旧分支已经全部合进主线',repo.merged.length)))
+      old.append(el('summary','',tr('{0} 条旧分支已全部合并到主线',repo.merged.length)))
       for(const b of repo.merged)old.append(el('div','',b.branch))
       card.append(old)
     }

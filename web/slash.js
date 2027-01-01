@@ -2,13 +2,13 @@ import { t as tr } from './i18n.js';
 
 // 常用的给一句大白话，其余用它自己的说明。先后就是列表里的先后
 const KNOWN = {
-  compact: () => tr('把前面的对话压成摘要，腾出地方'), plan: () => tr('先想好步骤，再动手'), goal: () => tr('定个目标，一直干到完成'),
-  context: () => tr('看上下文用了多少'), usage: () => tr('看用量'), 'code-review': () => tr('检查这次改动有没有错'),
-  'security-review': () => tr('检查这次改动安不安全'), simplify: () => tr('把刚改的代码写得更简单'), verify: () => tr('实际跑一遍，看改动管不管用'),
-  init: () => tr('给项目写一份说明给 AI 看'), browser: () => tr('让它自己用浏览器办事'), 'deep-research': () => tr('多方查资料，写成报告'),
-  'grill-me': () => tr('先反过来问你，把想法问清楚'), recap: () => tr('一句话说说做到哪了'), batch: () => tr('把大改动拆开，同时做'),
-  teamwork: () => tr('一组 AI 分工做大项目，很费额度'), boost: () => tr('复杂任务请几个 AI 一起做，费额度'), swarm: () => tr('几个 AI 同时做一件事，很费额度'),
-  learn: () => tr('把刚学到的经验记下来，下次用'), insights: () => tr('看看你平时怎么用 Claude Code'), doctor: () => tr('检查 Claude Code 装得对不对')
+  compact: () => tr('将前面的对话压缩为摘要，释放上下文空间'), plan: () => tr('先规划步骤，再开始执行'), goal: () => tr('设定目标，持续执行直至完成'),
+  context: () => tr('查看当前上下文用量'), usage: () => tr('查看用量'), 'code-review': () => tr('检查本次改动是否存在问题'),
+  'security-review': () => tr('检查本次改动的安全性'), simplify: () => tr('简化刚修改的代码'), verify: () => tr('实际运行以验证改动是否生效'),
+  init: () => tr('为 AI 生成项目说明文档'), browser: () => tr('让 AI 自动操作浏览器完成任务'), 'deep-research': () => tr('多方检索资料并撰写报告'),
+  'grill-me': () => tr('先向你提问，梳理清楚需求与想法'), recap: () => tr('用一句话汇报当前进度'), batch: () => tr('拆分大型改动并并行处理'),
+  teamwork: () => tr('多个 AI 分工协作完成大型项目（消耗较多额度）'), boost: () => tr('由多个 AI 协作处理复杂任务（消耗额外额度）'), swarm: () => tr('多个 AI 同时处理同一任务（消耗较多额度）'),
+  learn: () => tr('保存刚学到的经验，供下次使用'), insights: () => tr('查看你的 Claude Code 使用习惯'), doctor: () => tr('检查 Claude Code 的安装与配置')
 };
 const order = Object.keys(KNOWN);
 const rank = name => { const i = order.indexOf(name); return i < 0 ? order.length : i };

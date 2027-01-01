@@ -60,9 +60,9 @@ export function relay(chat,run,answer){
   if(!m||!m[2].trim())return
   const to=identify(names,m[1])
   if(to===provider||!grp.members.includes(to))return
-  if(relay.n>=3)return '已接力 3 次，等你说话'
-  try{chat.cmd(to)}catch{return names[to]+' 没装，无法接力，等你说话。'}
-  if(used(chat,to)>=chat.settings.values.lowQuota)return names[to]+' 额度已到提醒线，无法接力，等你说话。'
+  if(relay.n>=3)return '已接力 3 次，轮到你发言'
+  try{chat.cmd(to)}catch{return names[to]+' 未安装，无法接力，轮到你发言。'}
+  if(used(chat,to)>=chat.settings.values.lowQuota)return names[to]+' 额度已到提醒线，无法接力，轮到你发言。'
   const n=relay.n+1
   const task=safe(m[2].trim()).slice(0,2000).replace(/[\uD800-\uDBFF]$/,'')
   const text='【群里 · '+names[provider]+' 叫你】\n'+task+(n===3?'\n这是最后一次接力，请直接收尾':'')+'\n【交代到此】'

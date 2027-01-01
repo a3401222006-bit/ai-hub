@@ -39,7 +39,7 @@ test('只看：能看，什么都发不出去；自己改请求头也没用',asy
     ['attachments',{}],['threads/batch',{ids:[id],action:'delete'}],['threads/'+id,{pinned:true},'PATCH'],['stop-all',{}],['settings',{density:'compact'},'PATCH']]){
     const r=await phone(url,body,method,{'x-ai-hub-level':'full','x-ai-hub-gate':'x'})
     assert.equal(r.status,403,url)
-    assert.match(r.text,/只能看/)
+    assert.match(r.text,/仅支持查看/)
   }
 })
 
@@ -68,7 +68,7 @@ test('只读聊：电脑上那轮能改文件时不能插话，做完才行',asy
   const {threadId:id}=(await pc('chats',{provider:'claude',cwd,text:'SLOW',permission:'ask'})).json()
   await waitUntil(async()=>(await pc('threads/'+id+'/run')).json().active)
   for(const mode of ['steer','queue','interrupt']){
-    const r=await phone('threads/'+id+'/send',{text:'插话',mode})
+    const r=await phone('threads/'+id+'/send',{text:'中途补充',mode})
     assert.equal(r.status,409,r.text)
   }
   assert.equal((await phone('threads/'+id+'/stop',{})).status,200)
@@ -146,7 +146,7 @@ test('手机那句不引出帮忙和自动复核；电脑上照旧',async t=>{
 
 test('会话只读时，帮忙结果发回来那轮也只读',async t=>{
   const r=await rig(t,{delegate:true}),[id,first]=await begin(r,'read')
-  first.finish('好\n【请帮忙：军师】怎么改');(await r.call(2)).finish('删掉')
+  first.finish('好\n【请帮忙：军师】怎么改');(await r.call(2)).finish('移除')
   const back=await r.call(3)
   assert.equal(back.o.threadId,id)
   assert.equal(back.o.readOnly,true)
@@ -176,7 +176,7 @@ test('只看和只读聊打不开密钥类文件，完全控制可以',async t=>
   fs.writeFileSync(path.join(r.cwd,'.env'),'DB_PASSWORD=x');fs.writeFileSync(path.join(r.cwd,'a.txt'),'x')
   for(const who of [r.view,r.phone]){
     assert.equal((await who('threads/'+id+'/file?path=.env')).status,403)
-    assert.match((await who('threads/'+id+'/diff?run=x&path=.env')).text,/只能在电脑上看/)
+    assert.match((await who('threads/'+id+'/diff?run=x&path=.env')).text,/仅支持在电脑端查看/)
     assert.equal((await who('threads/'+id+'/file?path=a.txt')).status,200)
   }
   assert.equal((await r.full('threads/'+id+'/file?path=.env')).status,200)
@@ -192,7 +192,7 @@ test('复核等你决定时会话改成只读，点「改」会说明白，不�
   r.chat.db.prepare("UPDATE threads SET permission='read' WHERE id=?").run(id)
   const res=await r.pc('reviews/'+row.id+'/resolve',{action:'fix'})
   assert.equal(res.status,409)
-  assert.match(res.text,/这个会话是只读的/)
+  assert.match(res.text,/此会话为只读模式/)
   assert.equal(r.calls.length,2)
 })
 
@@ -203,7 +203,7 @@ test('改前先问的会话：帮忙和复核的意见发回来那轮也先问�
     const helper=await r.call(2)
     assert.equal(helper.o.readOnly,true)
     assert.equal(helper.o.approve,undefined)
-    helper.finish('删掉')
+    helper.finish('移除')
     const back=await r.call(3)
     assert.equal(back.o.threadId,id)
     assert.equal(back.o.readOnly,false)

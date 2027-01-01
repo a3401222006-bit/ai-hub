@@ -36,7 +36,7 @@ class State {
     public Dictionary<string,string> art; // 外接 AI 的画稿，只在变了的时候才有
     public Dictionary<string,Meter> meters=new Dictionary<string,Meter>();
     public bool offline;
-    public static readonly string[] Scenes = {"空闲","在干活","两家","三家","四家","一家问两家","等你定","做完","额度很低","额度用完"};
+    public static readonly string[] Scenes = {"空闲","在干活","两家","三家","四家","一家问两家","等你定","做完","额度很低","额度已用完"};
     public static State Demo(int scene, int turn) {
         var s = new State();
         if (scene==4) s.providers = s.providers.Concat(new[]{"deepseek"}).ToArray();
@@ -1395,7 +1395,7 @@ class Feed {
                             Tuple<object,Action<Reply>> job=null;
                             lock(queue) if(queue.Count!=0) job=queue.Dequeue();
                             if(job!=null || !paused) {
-                                Reply reply=new Reply{message=L.T("未收到确认，请查看总管")};
+                                Reply reply=new Reply{message=L.T("未收到确认，请查看 AI 总管")};
                                 try {
                                     string key=want;
                                     writer.WriteLine(job!=null?js.Serialize(job.Item1):key==null?"":js.Serialize(new {want=key}));
@@ -1703,18 +1703,18 @@ class Overlay : Board {
         Item(menu,"打开 AI 总管",null,delegate { Open(); });
         menu.Items.Add(new ToolStripSeparator());
         var roll=Item(menu,"自由滚动",null,delegate { if(water.tucked) Expand(); water.Mode(!water.free); water.Fit(); Save(); Render(); }) as ToolStripMenuItem;
-        var push=Item(menu,"鼠标扫过推球",null,delegate { prefs.push=!prefs.push; Save(); Render(); }) as ToolStripMenuItem;
+        var push=Item(menu,"鼠标滑过推开水滴",null,delegate { prefs.push=!prefs.push; Save(); Render(); }) as ToolStripMenuItem;
         var tuck=Item(menu,"空闲时收起",null,delegate {
             prefs.tuck=!prefs.tuck;
             if(!prefs.tuck && water.tucked) Expand();
             Save();
         }) as ToolStripMenuItem;
-        var names=Item(menu,"名字",null,delegate { water.names=prefs.names=!prefs.names; Save(); Render(); }) as ToolStripMenuItem;
+        var names=Item(menu,"名称",null,delegate { water.names=prefs.names=!prefs.names; Save(); Render(); }) as ToolStripMenuItem;
         var toggle=Item(menu,"动画",null,delegate { prefs.animate=!prefs.animate; Save(); RefreshMotion(); }) as ToolStripMenuItem;
         menu.Items.Add(new ToolStripSeparator());
-        var fish=new ToolStripMenuItem(L.T("水滴里")){Tag="水滴里"};
+        var fish=new ToolStripMenuItem(L.T("水滴内容")){Tag="水滴内容"};
         foreach(string mode in new[]{"fish","face","none"}) {
-            string label=mode=="fish"?"小鱼":mode=="face"?"表情":"什么都不放";
+            string label=mode=="fish"?"小鱼":mode=="face"?"表情":"不显示";
             var item=new ToolStripMenuItem(L.T(label)){Tag=label};
             item.Checked=prefs.inside==mode;
             item.Click+=(s,e)=>{
@@ -1744,13 +1744,13 @@ class Overlay : Board {
             menu.Opening+=delegate { sub.Visible=water.drops.Any(d=>d.id==id); };
         }
         menu.Items.Add(fish);
-        var rowItem=Item(menu,"排成一排",null,delegate { Line(false); });
-        var columnItem=Item(menu,"排成一列",null,delegate { Line(true); });
+        var rowItem=Item(menu,"横向排列",null,delegate { Line(false); });
+        var columnItem=Item(menu,"纵向排列",null,delegate { Line(true); });
         menu.Items.Add(new ToolStripSeparator());
         var show=menu.Items.Add("",null,delegate { Demo(!demo); });
-        Item(menu,"关掉水滴",null,delegate { exit=5; Close(); });
+        Item(menu,"关闭水滴",null,delegate { exit=5; Close(); });
         menu.Opening+=delegate { rowItem.Visible=columnItem.Visible=push.Visible=water.drops.Length>1; };
-        menu.Opening+=delegate { if(!demo) Dismiss(); tuck.Checked=prefs.tuck; names.Checked=prefs.names; roll.Checked=water.free; push.Checked=prefs.push; push.Enabled=water.free; toggle.Checked=prefs.animate; show.Text=demo?L.T("停止演示"):L.T("看演示"); };
+        menu.Opening+=delegate { if(!demo) Dismiss(); tuck.Checked=prefs.tuck; names.Checked=prefs.names; roll.Checked=water.free; push.Checked=prefs.push; push.Enabled=water.free; toggle.Checked=prefs.animate; show.Text=demo?L.T("停止演示"):L.T("播放演示"); };
         menu.Opening+=delegate { L.Fresh(); Translate(menu); };
         // 水滴不抢焦点，菜单就收不到「点了别处」，要自己把它放到前台，再盯着鼠标。
         var away=new Timer{Interval=30};
@@ -2698,7 +2698,7 @@ class Overlay : Board {
                 using(var bmp=new Bitmap(m.Width,m.Height)) { m.DrawToBitmap(bmp,new Rectangle(Point.Empty,m.Size)); bmp.Save(Path.Combine(folder,name),ImageFormat.Png); }
             };
             menu.Items[0].Select(); ((ToolStripMenuItem)menu.Items[2]).Checked=true; ((ToolStripMenuItem)menu.Items[5]).Checked=true;
-            foreach(ToolStripItem i in menu.Items) if(i is ToolStripMenuItem && i.Text=="") i.Text="看演示";
+            foreach(ToolStripItem i in menu.Items) if(i is ToolStripMenuItem && i.Text=="") i.Text="播放演示";
             shot(menu,"菜单.png");
             shot(menu.Items.OfType<ToolStripMenuItem>().First(i=>i.HasDropDownItems).DropDown,"菜单-水滴里.png");
         }

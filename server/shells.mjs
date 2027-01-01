@@ -132,7 +132,7 @@ export function shells(threadFolder){
         if(typeof thread!=='string'||Object.keys(body).some(k=>!['thread','cols','rows'].includes(k)))return send(400)
         if(running().length>=6)return send(409)
         const cwd=threadFolder(thread)?.cwd
-        if(!cwd||!path.isAbsolute(cwd)||!statSync(cwd,{throwIfNoEntry:false})?.isDirectory())return send(404,{message:'找不到会话文件夹。'})
+        if(!cwd||!path.isAbsolute(cwd)||!statSync(cwd,{throwIfNoEntry:false})?.isDirectory())return send(404,{message:'未找到会话文件夹。'})
         if(process.getuid?.()===0)return send(403)
         const out=new Output(),key=randomBytes(32).toString('hex')
         id=randomUUID()
@@ -159,7 +159,7 @@ export function shells(threadFolder){
       }
       if(t.proc.stdin.writableNeedDrain)return send(429)
       if(action==='resize'){
-        if(!framed)return send(501,{message:'Linux 的 script 不支持动态改尺寸。'})
+        if(!framed)return send(501,{message:'Linux 的 script 命令不支持动态调整窗口大小。'})
         const data=Buffer.alloc(4)
         data.writeUInt32LE(cols+rows*65536)
         t.proc.stdin.write(frame(2,data))

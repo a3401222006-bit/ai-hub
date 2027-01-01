@@ -12,16 +12,16 @@ export function splitUi({ $, el, cleanTitle, thread, current, open, flush, rerea
   let id = '', right = false, frame;
   const body = document.body, can = !framed;
   box.id = 'right'; box.hidden = true;
-  box.setAttribute('aria-label', tr('右边的会话'));
-  grip.tabIndex = 0; grip.setAttribute('role', 'separator'); grip.setAttribute('aria-orientation', 'vertical'); grip.setAttribute('aria-label', tr('调整左右宽窄'));
+  box.setAttribute('aria-label', tr('右侧会话'));
+  grip.tabIndex = 0; grip.setAttribute('role', 'separator'); grip.setAttribute('aria-orientation', 'vertical'); grip.setAttribute('aria-label', tr('调整分栏宽度'));
   const button = (label, icon, run) => { const b = el('button', 'ico', label); b.type = 'button'; b.title = label; b.dataset.icon = icon; b.onclick = run; return b };
-  const shut = button(tr('关掉左边'), 'close', () => { const keep = id; if (close()) open(keep) });
+  const shut = button(tr('关闭左侧'), 'close', () => { const keep = id; if (close()) open(keep) });
   shut.id = 'split-close';
-  head.append(who, name, el('span', 'gap'), button(tr('左右对调'), 'compare', swap), button(tr('在新窗口打开'), 'outside', () => { const was = id; if (close()) popOut(was) }), button(tr('关掉右边'), 'close', () => close()));
+  head.append(who, name, el('span', 'gap'), button(tr('左右对调'), 'compare', swap), button(tr('在新窗口打开'), 'outside', () => { const was = id; if (close()) popOut(was) }), button(tr('关闭右侧'), 'close', () => close()));
   box.append(grip, head);
   $('main').after(box); $('head').append(shut); body.append(zones);
   zones.hidden = true;
-  const halves = ['left', 'right'].map(side => { const z = el('div', '', side === 'left' ? tr('放到左边') : tr('放到右边')); z.dataset.side = side; zones.append(z); return z });
+  const halves = ['left', 'right'].map(side => { const z = el('div', '', side === 'left' ? tr('在左侧打开') : tr('在右侧打开')); z.dataset.side = side; zones.append(z); return z });
 
   const on = () => !!id && wide.matches;
   function paint() {
@@ -55,10 +55,10 @@ export function splitUi({ $, el, cleanTitle, thread, current, open, flush, rerea
   }
   function put(next) {
     if (!next || next === id) return focus();
-    if (next === current()) return id ? swap() : notify(tr('这个会话已经在左边了，先在左边打开另一个。'));
+    if (next === current()) return id ? swap() : notify(tr('此会话已在左侧打开，请先在左侧切换其他会话。'));
     if (!confirmUploadLoss(flush(next)) || !drop()) return;
     id = next; storeLocal('right', id); delete head.dataset.sig; name.textContent = '';
-    frame = el('iframe'); frame.title = tr('右边的会话'); frame.src = '/?only=' + encodeURIComponent(id);
+    frame = el('iframe'); frame.title = tr('右侧会话'); frame.src = '/?only=' + encodeURIComponent(id);
     frame.onload = () => { try { frame.contentWindow.addEventListener('pointerdown', () => use(true), true); frame.contentWindow.addEventListener('focus', () => use(true)) } catch { } };
     box.append(frame);
     right = true; title(); paint(); changed();
@@ -80,7 +80,7 @@ export function splitUi({ $, el, cleanTitle, thread, current, open, flush, rerea
   function popOut(next) {
     flush();
     if (inApp && sides) ask('side-open', { id: next, wide: true });
-    else if (inApp) notify(tr('全部退出总管再打开，就能在新窗口打开了。'));
+    else if (inApp) notify(tr('全部退出 AI 总管并重新打开后，即可在新窗口中打开。'));
     else window.open('/?only=' + encodeURIComponent(next), 'side-' + next, 'popup,width=820,height=800');
   }
   // 点了列表里的会话。返回 true 就是这里接管了

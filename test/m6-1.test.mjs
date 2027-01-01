@@ -38,8 +38,8 @@ test('换 AI 启动失败，什么都不变，也不留空会话',async t=>{
 })
 test('角色说明只在变了时发，只读角色真的只读，取消时说一声',async t=>{
   const {say,prompts,starts,row,id,api,db}=await setup(t)
-  await say(id,{role:'review',provider:'claude',text:'看看'})
-  assert.match(prompts().at(-1).text,/^【角色 · 复核】\n[\s\S]*【角色说明到此】\n\n看看$/)
+  await say(id,{role:'review',provider:'claude',text:'查看'})
+  assert.match(prompts().at(-1).text,/^【角色 · 复核】\n[\s\S]*【角色说明到此】\n\n查看$/)
   assert.ok(starts().at(-1).args.includes('Read,Grep,Glob'))
   assert.equal(row(id).role,'review')
   let r=await say(id,{text:'再看'})

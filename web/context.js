@@ -10,8 +10,8 @@ export function bindContext({api, el, tr, tool, squeeze}) {
   let thread, language, version = 0;
   // 名字说人话，颜色固定：换个会话看，同一样东西还是同一个颜色
   const kinds = {
-    tools:[tr('工具用掉的'),'#8d86ea'], chat:[tr('你和 AI 说的话'),'#5a91e8'], attach:[tr('附件和自动带上的'),'#c07fb8'],
-    memory:[tr('记忆文件'),'#d9763f'], systools:[tr('自带工具的说明'),'#4fa585'], mcp:[tr('外接工具的说明'),'#c9a13c'],
+    tools:[tr('工具占用'),'#8d86ea'], chat:[tr('对话内容'),'#5a91e8'], attach:[tr('附件与附加内容'),'#c07fb8'],
+    memory:[tr('记忆文件'),'#d9763f'], systools:[tr('内置工具说明'),'#4fa585'], mcp:[tr('外部工具说明'),'#c9a13c'],
     system:[tr('系统提示词'),'#8f98a3'], skills:[tr('技能'),'#57a9b8'], agents:[tr('子智能体'),'#a5805c'], other:[tr('其他'),'#85827b'] };
   function closed() {
     version++;
@@ -40,7 +40,7 @@ export function bindContext({api, el, tr, tool, squeeze}) {
     card.replaceChildren(el('h3', '', tr('上下文')), head);
     const bar = el('div', 'ctx-bar');
     if (state === 'error') {
-      card.append(el('small', '', tr('明细暂时读不到')));
+      card.append(el('small', '', tr('明细暂时加载失败')));
       return;
     }
     card.append(bar);
@@ -79,16 +79,16 @@ export function bindContext({api, el, tr, tool, squeeze}) {
     }
     if (limit) {
       const kept = data.compactAt && data.compactAt < limit ? limit - data.compactAt : 0;
-      if (kept) row(tr('留给自动压缩的'), kept, 'var(--mu)');
-      row(tr('还能用的'), Math.max(0, limit - used - kept), 'var(--on)');
+      if (kept) row(tr('自动压缩预留'), kept, 'var(--mu)');
+      row(tr('剩余可用'), Math.max(0, limit - used - kept), 'var(--on)');
     }
-    if (data.compactAt > used) card.append(el('small', 'ctx-note', tr('再用 {0} 就会自动压缩', fmt(data.compactAt - used))));
-    const tip = el('div', 'ctx-line ctx-tip', percent > 75 ? tr('快满了，建议换会话') :
-      percent >= 50 || used >= 500000 ? tr('可以考虑换个会话') : tr('还宽裕，不用换会话'));
+    if (data.compactAt > used) card.append(el('small', 'ctx-note', tr('再使用 {0} 后将自动压缩', fmt(data.compactAt - used))));
+    const tip = el('div', 'ctx-line ctx-tip', percent > 75 ? tr('接近上限，建议新建会话') :
+      percent >= 50 || used >= 500000 ? tr('可考虑新建会话') : tr('余量充足，无需新建会话'));
     card.append(tip);
     const another = document.getElementById('another');
     if (percent > 75 && another && !another.hidden) {
-      const next = el('button', '', tr('另开会话'));
+      const next = el('button', '', tr('新建分支会话'));
       next.onclick = () => { card.hidePopover(); another.click() };
       tip.append(next);
     }
@@ -96,7 +96,7 @@ export function bindContext({api, el, tr, tool, squeeze}) {
     if (ready !== undefined) {
       const b = el('button', '', tr('压缩对话'));
       b.type = 'button';
-      b.title = tr('把前面的对话压成摘要，腾出地方');
+      b.title = tr('将前面的对话压缩为摘要，释放上下文空间');
       b.disabled = !ready;
       b.onclick = () => { card.hidePopover(); squeeze.run() };
       tip.append(b);
@@ -137,7 +137,7 @@ export function bindContext({api, el, tr, tool, squeeze}) {
       return;
     }
     const { used, limit } = ctx;
-    const exact = tr('{0} 个词元', used.toLocaleString(lang === 'zh-CN' ? undefined : lang) + (limit ? ' / ' + limit.toLocaleString(lang === 'zh-CN' ? undefined : lang) : ''));
+    const exact = tr('{0} 个 Token', used.toLocaleString(lang === 'zh-CN' ? undefined : lang) + (limit ? ' / ' + limit.toLocaleString(lang === 'zh-CN' ? undefined : lang) : ''));
     box.title = exact;
     box.setAttribute('aria-label', tr('上下文 {0}', exact));
     const short = lang !== 'zh-CN' ? new Intl.NumberFormat(lang, { notation: 'compact', maximumFractionDigits: 1 }).format(used) :

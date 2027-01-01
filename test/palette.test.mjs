@@ -8,11 +8,11 @@ const { fastest } = await import('../web/compare.js');
 const threads = [{ id: 'a', title: '登录报错' }, { id: 'b', title: '周报' }], commands = [{ title: '设置' }, { title: '换成「神奈川」', also: '风格' }];
 const names = q => arrange(q, { threads, commands, hits: [{ threadId: 'a' }, { threadId: 'c' }] }).map(g => g.name + g.items.length);
 test('短词先找东西，最后总能派活；搜到的同一个会话不重复列', () => {
-  assert.deepEqual(names('登录'), ['会话1', '聊到过1', '直接派活1']);
-  assert.deepEqual(names('风格'), ['命令1', '聊到过2', '直接派活1']);
+  assert.deepEqual(names('登录'), ['会话1', '会话提及1', '直接委派1']);
+  assert.deepEqual(names('风格'), ['命令1', '会话提及2', '直接委派1']);
 });
 test('长句又没命中就当成交代活，排第一', () => {
-  assert.equal(names('帮我把这个页面的颜色改淡一点')[0], '直接派活1');
+  assert.equal(names('帮我把这个页面的颜色改淡一点')[0], '直接委派1');
 });
 test('> 只看命令，@ 只派活', () => {
   assert.deepEqual(names('>'), ['命令2']);

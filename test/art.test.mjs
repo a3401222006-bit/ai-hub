@@ -44,7 +44,7 @@ test('画稿：出圈、怪命令、脚本、缺张、重复都拦下',()=>{
 test('画稿：小鱼眼睛的半径取整后为零，不能当作画好了',()=>{
   assert.ok(art.parse(good.replace('94 32 4 4','94 32 0.004 4')).errors['小鱼'])
 })
-test('画稿：自己的先用，坏的不用，能换回上一套',t=>{
+test('画稿：自己的先用，坏的不用，能恢复上一套',t=>{
   const dir=tmp(t),text=art.print(art.parse(good))
   assert.equal(art.load(dir,'qwen').text,null)
   art.save(dir,'qwen',text)

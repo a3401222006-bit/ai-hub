@@ -75,9 +75,9 @@ export function decisionsFeature({
   const back = el('button', 'mob-back', t('会话'));
   back.type = 'button';
   back.onclick = () => document.body.classList.remove('reading');
-  const heading = el('h1', '', t('决定墙'));
+  const heading = el('h1', '', t('决定记录'));
   heading.tabIndex = -1;
-  const addBtn = el('button', 'd-add', t('写一条'));
+  const addBtn = el('button', 'd-add', t('新建决定'));
   addBtn.type = 'button';
   addBtn.dataset.icon = 'plus';
   addBtn.onclick = () => openModal({
@@ -88,8 +88,8 @@ export function decisionsFeature({
   const bar = el('div', 'd-bar');
   const search = el('input');
   search.type = 'search';
-  search.placeholder = t('搜决定或理由');
-  search.setAttribute('aria-label', t('搜决定或理由'));
+  search.placeholder = t('搜索决定或理由');
+  search.setAttribute('aria-label', t('搜索决定或理由'));
   search.oninput = () => { clearTimeout(searchTimer); searchTimer = setTimeout(loadWall, 200) };
 
   const projSel = el('select');
@@ -100,14 +100,14 @@ export function decisionsFeature({
   const oldCheck = el('input');
   oldCheck.type = 'checkbox';
   oldCheck.onchange = () => { filterAll = oldCheck.checked; loadWall() };
-  oldLabel.append(oldCheck, t('连改掉的一起看'));
+  oldLabel.append(oldCheck, t('包含已变更的决定'));
   bar.append(search, projSel, oldLabel);
 
   const wallStatus = el('div', 'd-empty');
   wallStatus.setAttribute('role', 'status');
   wallStatus.hidden = true;
   const grid = el('div', 'd-grid');
-  root.append(top, el('p', 'd-sub', t('定下来的事记在这里。开新会话时可以带给 AI，省得每次重说。')), bar, wallStatus, grid);
+  root.append(top, el('p', 'd-sub', t('将已确定的事项保存在这里。新建会话时可附带给 AI，避免每次重复说明。')), bar, wallStatus, grid);
 
   function iconBtn(label, iconName, click, extraCls = '') {
     const b = el('button', 'ico' + (extraCls ? ' ' + extraCls : ''), label);
@@ -142,7 +142,7 @@ export function decisionsFeature({
     if (item.why) card.append(el('p', 'd-why', item.why));
     if (item.replacesText) {
       const prev = el('details', 'd-prev');
-      prev.append(el('summary', '', t('以前是：{0}', clip(item.replacesText, 40))), el('p', '', item.replacesText));
+      prev.append(el('summary', '', t('原内容：{0}', clip(item.replacesText, 40))), el('p', '', item.replacesText));
       card.append(prev);
     }
     const meta = el('div', 'd-meta');
@@ -170,7 +170,7 @@ export function decisionsFeature({
     acts.append(iconBtn(t('修改'), 'edit', () => openModal({ edit: item })));
     if (item.state === 'on') {
       acts.append(
-        iconBtn(t('换成新的'), 'refresh', () => openModal({ replaces: item, project: item.project })),
+        iconBtn(t('替换'), 'refresh', () => openModal({ replaces: item, project: item.project })),
         iconBtn(t('作废'), 'minus', () => setState(item.id, 'dropped'))
       );
     } else if (item.state === 'dropped') {
@@ -196,8 +196,8 @@ export function decisionsFeature({
 
   async function deleteDecision(item) {
     const msg = item.replaces
-      ? t('确定删掉这条决定？删掉后，被它替代的旧决定会恢复成有效。')
-      : t('确定删掉这条决定？删了找不回来。');
+      ? t('确定删除这条决定？删除后，被其替代的旧决定将恢复有效。')
+      : t('确定删除这条决定？删除后无法恢复。');
     if (!confirm(msg)) return;
     try {
       await api('/api/decisions/' + item.id + '/delete', {}, 'POST');
@@ -213,15 +213,15 @@ export function decisionsFeature({
       wallStatus.replaceChildren();
       const q = search.value.trim();
       if (q) {
-        wallStatus.append(el('p', '', t('没找到包含“{0}”的决定。', q)));
+        wallStatus.append(el('p', '', t('未找到包含“{0}”的决定。', q)));
       } else if (filterProject) {
-        wallStatus.append(el('p', '', t('这个项目还没有记过决定。在会话里点消息下面的「记成决定」、选中一段话，或者点右上角「写一条」就能记下来。')));
-        const allBtn = el('button', '', t('看全部项目'));
+        wallStatus.append(el('p', '', t('该项目暂无决定记录。在会话中点击消息下方的「保存为决定」、选中一段文本，或点击右上角「新建决定」即可保存。')));
+        const allBtn = el('button', '', t('查看全部项目'));
         allBtn.type = 'button';
         allBtn.onclick = () => { filterProject = ''; projSel.value = ''; loadWall() };
         wallStatus.append(allBtn);
       } else {
-        wallStatus.append(el('p', '', t('还没有记过决定。聊天时点消息下面的「记成决定」、选中一段话，或者点右上角「写一条」，定过的事放这里就不用再翻聊天了。')));
+        wallStatus.append(el('p', '', t('暂无决定记录。聊天时点击消息下方的「保存为决定」、选中一段文本，或点击右上角「新建决定」，保存于此便无需再翻找聊天记录。')));
       }
       return;
     }
@@ -248,7 +248,7 @@ export function decisionsFeature({
       if (token !== wallReq || !wallOpen) return;
       grid.replaceChildren();
       wallStatus.hidden = false;
-      wallStatus.replaceChildren(el('p', '', e.message || t('没读到决定列表，稍后再试。')));
+      wallStatus.replaceChildren(el('p', '', e.message || t('加载决定列表失败，请稍后重试。')));
     }
   }
 
@@ -260,7 +260,7 @@ export function decisionsFeature({
     filterProject = startProject;
     root.hidden = false;
     btn.setAttribute('aria-current', 'true');
-    document.title = t('决定墙 · AI 总管');
+    document.title = t('决定记录 · AI 总管');
     heading.focus({ preventScroll: true });
     loadWall();
   }
@@ -276,7 +276,7 @@ export function decisionsFeature({
   const modal = el('dialog', 'd-dialog');
   modal.setAttribute('aria-labelledby', 'd-modal-title');
   const mForm = el('form');
-  const mTitle = el('h2', '', t('记成决定'));
+  const mTitle = el('h2', '', t('保存为决定'));
   mTitle.id = 'd-modal-title';
   const mReplacing = el('div', 'd-replacing');
   mReplacing.hidden = true;
@@ -285,21 +285,21 @@ export function decisionsFeature({
   const mText = el('textarea');
   mText.rows = 3;
   mText.maxLength = 500;
-  mText.placeholder = t('写下定好的事（1–500 字）');
+  mText.placeholder = t('输入已确定的内容（1–500 字）');
   mTextWrap.append(mText);
 
   const mWhyWrap = el('label', '', t('理由（选填）'));
   const mWhy = el('textarea');
   mWhy.rows = 2;
   mWhy.maxLength = 1000;
-  mWhy.placeholder = t('为什么这样定，以后翻回来好懂');
+  mWhy.placeholder = t('说明做出此决定的原因，方便日后查阅');
   mWhyWrap.append(mWhy);
 
-  const mProjWrap = el('label', '', t('属于哪个项目'));
+  const mProjWrap = el('label', '', t('所属项目'));
   const mProj = el('select');
   mProjWrap.append(mProj);
 
-  const mRepWrap = el('label', '', t('替代哪一条（选填）'));
+  const mRepWrap = el('label', '', t('替代的决定（选填）'));
   const mRep = el('select');
   mRepWrap.append(mRep);
 
@@ -321,7 +321,7 @@ export function decisionsFeature({
 
   async function fillReplaceOptions(project) {
     const token = ++repReq;
-    mRep.replaceChildren(new Option(t('不替代（新记一条）'), ''));
+    mRep.replaceChildren(new Option(t('不替代（新建决定）'), ''));
     const q = new URLSearchParams({ project: project || '__none__' });
     try {
       const { items } = await api('/api/decisions?' + q);
@@ -371,13 +371,13 @@ export function decisionsFeature({
       mProjWrap.hidden = false;
       fillModalProjects(edit.project);
     } else if (replaces) {
-      mTitle.textContent = t('换成新决定');
+      mTitle.textContent = t('替换决定');
       mReplacing.hidden = false;
       mReplacing.textContent = t('替代：{0}', clip(replaces.text, 120));
       mRepWrap.hidden = true;
       mProjWrap.hidden = true;
     } else {
-      mTitle.textContent = threadId ? t('记成决定') : t('写一条决定');
+      mTitle.textContent = threadId ? t('保存为决定') : t('新建决定');
       mReplacing.hidden = true;
       mRepWrap.hidden = false;
       mProjWrap.hidden = !!threadId;
@@ -418,13 +418,13 @@ export function decisionsFeature({
         const repId = modalCtx.replaces?.id || (!mRepWrap.hidden && mRep.value) || '';
         if (repId) body.replaces = repId;
         await api('/api/decisions', body, 'POST');
-        notify(repId ? t('已换成新决定') : t('已记成决定'));
+        notify(repId ? t('已替换为新决定') : t('已保存为决定'));
       }
       if (modalCtx === ctx) modal.close();
       onUpdate();
     } catch (err) {
       if (modalCtx !== ctx) return;
-      mErr.textContent = err.message || t('没保存成功，再试一次。');
+      mErr.textContent = err.message || t('保存失败，请重试。');
     } finally {
       if (modalCtx === ctx) {
         ctx.saving = false;
@@ -434,7 +434,7 @@ export function decisionsFeature({
   };
 
   /* ---- 3. 划词浮出「记成决定」按钮 ---- */
-  const floatBtn = el('button', 'd-float', t('记成决定'));
+  const floatBtn = el('button', 'd-float', t('保存为决定'));
   floatBtn.type = 'button';
   floatBtn.dataset.icon = 'decision';
   floatBtn.hidden = true;
@@ -530,9 +530,9 @@ export function decisionsFeature({
     if (!key || hinted.has(key) || !text?.trim()) return;
     hinted.add(key);
     if (hinted.size > 500) hinted.delete(hinted.values().next().value);
-    const label = el('span', 'd-hint-tx', t('定了：{0}', clip(summary || text, 60)));
+    const label = el('span', 'd-hint-tx', t('已决定：{0}', clip(summary || text, 60)));
     label.title = summary || text;
-    const ok = el('button', 'd-hint-ok', t('记成决定'));
+    const ok = el('button', 'd-hint-ok', t('保存为决定'));
     ok.type = 'button';
     ok.onclick = () => {
       clearHint();
@@ -544,7 +544,7 @@ export function decisionsFeature({
         provider: PROVIDERS.includes(provider) ? provider : null
       });
     };
-    const skip = el('button', '', t('不用'));
+    const skip = el('button', '', t('跳过'));
     skip.type = 'button';
     skip.onclick = clearHint;
     hintBox.replaceChildren(label, ok, skip);
@@ -586,7 +586,7 @@ export function decisionsFeature({
   picker.setAttribute('aria-labelledby', 'd-pick-title');
   const pForm = el('form');
   const pHead = el('div', 'd-pick-head');
-  const pTitle = el('h2', '', t('挑要带上的决定'));
+  const pTitle = el('h2', '', t('选择要附带的决定'));
   pTitle.id = 'd-pick-title';
   const pScopeLabel = el('label', 'd-old-check');
   const pScope = el('input');
@@ -628,7 +628,7 @@ export function decisionsFeature({
       }
       pStat.textContent = t('已选 {0} / 20 条 · {1} / 6000 字', n, chars);
       const over = n > 20 || chars > 6000;
-      pErr.textContent = n > 20 ? t('一次最多带 20 条决定。') : chars > 6000 ? t('合计不能超过 6000 字。') : '';
+      pErr.textContent = n > 20 ? t('一次最多附带 20 条决定。') : chars > 6000 ? t('合计不能超过 6000 字。') : '';
       pOk.disabled = over;
     };
     for (const item of items) {
@@ -656,7 +656,7 @@ export function decisionsFeature({
     pOk.disabled = true;
     pStat.textContent = '';
     pErr.textContent = '';
-    pList.replaceChildren(el('p', 'd-why', t('正在读取…')));
+    pList.replaceChildren(el('p', 'd-why', t('正在加载…')));
     const q = new URLSearchParams();
     if (!pScope.checked && pickerCtx.project) q.set('project', pickerCtx.project);
     try {
@@ -670,7 +670,7 @@ export function decisionsFeature({
       drawPickerList(pickerCtx.items, pickerCtx.selected);
     } catch (e) {
       if (token !== pickerReq) return;
-      pList.replaceChildren(el('p', 'd-err', e.message || t('没读到决定列表。')));
+      pList.replaceChildren(el('p', 'd-err', e.message || t('加载决定列表失败。')));
     }
   }
   pScope.onchange = loadPickerItems;
@@ -724,7 +724,7 @@ export function decisionsFeature({
         e.preventDefault();
         openPicker({ mode: 'new', project: newChatCwd, initial: selected });
       };
-      lab.append(cb, t('带上这个项目的决定'));
+      lab.append(cb, t('附带此项目的决定'));
       carryBox.append(lab, pickLink);
       carryBox.hidden = false;
       return;
@@ -737,7 +737,7 @@ export function decisionsFeature({
     const clear = el('button', '', t('取消'));
     clear.type = 'button';
     clear.onclick = () => { threadCarried.delete(key); renderCarry(key) };
-    carryBox.append(el('span', '', t('下一句带上 {0} 条决定', entry.ids.length)), change, clear);
+    carryBox.append(el('span', '', t('下一条消息附带 {0} 条决定', entry.ids.length)), change, clear);
     carryBox.hidden = false;
   }
 

@@ -40,15 +40,15 @@ const bad=m=>new HubError(400,'bad_request',m)
 const encode=dir=>dir.replace(/[^a-zA-Z0-9]/g,'-') // Claude 给项目文件夹起名的办法
 
 function check(b,dir){
-  if(b.permission!==undefined&&!modes.includes(b.permission))throw bad('权限不对')
+  if(b.permission!==undefined&&!modes.includes(b.permission))throw bad('权限无效')
   b.images=pictures(dir,b.images)
   if(b.images.length&&b.text==null)b.text=''
   if(typeof b.text!=='string'||!b.text.trim()&&!b.images.length)throw bad('没有内容')
-  if(b.goal===true&&!b.text.trim())throw bad('写一下目标是什么。')
-  if(b.provider!==undefined&&!builtin(b.provider)&&!external(b.provider))throw bad('没有这个 AI')
+  if(b.goal===true&&!b.text.trim())throw bad('请先输入目标。')
+  if(b.provider!==undefined&&!builtin(b.provider)&&!external(b.provider))throw bad('未找到该 AI')
   if(b.auto===true&&!external(b.provider))return
-  if(b.model!=null&&!/^\w[\w.:[\]/@-]{0,79}$/.test(b.model))throw bad('模型名不对')
-  if(b.effort!=null&&!/^[a-z]{1,10}$/.test(b.effort))throw bad('强度不对')
+  if(b.model!=null&&!/^\w[\w.:[\]/@-]{0,79}$/.test(b.model))throw bad('模型名称无效')
+  if(b.effort!=null&&!/^[a-z]{1,10}$/.test(b.effort))throw bad('思考强度无效')
 }
 const QUIET_MS=600000 // 这么久一点输出都没有，提醒用户看一眼
 const START_MS=120000 // 命令行这么久还没准备好就算启动失败
@@ -61,8 +61,8 @@ const waitingWords=queue=>queue.filter(q=>!q.relay?.hidden).map(recover)
 function missed(run,reason,queue=waitingWords(run.queue)){
   const dropped=run.dropped??[],waiting=[...(run.cleared??[]),...queue]
   const words=[...dropped,...waiting].map(mask)
-  const note=[reason,dropped.length&&'有 '+dropped.length+' 句被后来的打断取代，没有发出',
-    waiting.length&&'有 '+waiting.length+' 句排队的话没有发出'].filter(Boolean).join('\n')
+  const note=[reason,dropped.length&&'有 '+dropped.length+' 条消息被后续打断取代，未发送',
+    waiting.length&&'有 '+waiting.length+' 条排队中的消息未发送'].filter(Boolean).join('\n')
   return {words,error:mask(note||null),json:words.length?JSON.stringify(words):null}
 }
 // 没有自带计划模式、或自带的会另写文件等批准的，用一段话说清楚
@@ -99,7 +99,7 @@ export class Chat{
     })
     this.health=health(db,cli)
     this.snaps=new Snapshots(path.join(home,'snapshots'),sourceHome)
-    db.prepare("UPDATE runs SET status='error',error='总管中途退出了，这一轮没跑完',ended_at=? WHERE status='running'").run(Date.now())
+    db.prepare("UPDATE runs SET status='error',error='AI 总管中途退出，本轮未完成',ended_at=? WHERE status='running'").run(Date.now())
   }
   listen(f,watched){
     this.emit=f
@@ -134,7 +134,7 @@ export class Chat{
   clean(){
     if(this.closing||this.cleaning)return this.cleaning
     const days=this.settings.values.snapshotDays
-    const images=cleanPictures(this.attachDir,days,this.active,this.sending).catch(e=>console.error('图片清理没完成',e.message))
+    const images=cleanPictures(this.attachDir,days,this.active,this.sending).catch(e=>console.error('图片清理未完成',e.message))
     const snapshots=this.snaps.clean(this.db,days,(key,name)=>{
       if(this.closing||[...this.folders].some(k=>repoName(k)===name))return
       try{
@@ -142,18 +142,18 @@ export class Chat{
         const unlock=key?this.lockKey(key):null
         return ()=>{unlock?.();this.cleaningRepo=null}
       }catch{this.cleaningRepo=null}
-    }).catch(e=>console.error('快照清理没完成',e.message))
+    }).catch(e=>console.error('快照清理未完成',e.message))
     this.cleaning=Promise.all([images,snapshots]).finally(()=>{this.cleaning=null})
     return this.cleaning
   }
   // 用一张 GPT 重置卡。必须指明哪一张：一张只能用一次，重试、两个窗口、两台电脑一起点都不会扣到别的卡
   async useReset(creditId,use=redeem){
-    if(this.closing)throw new HubError(409,'conflict','总管正在关闭。')
-    if(this.resetting)throw new HubError(409,'conflict','正在用卡，请等它有结果。')
+    if(this.closing)throw new HubError(409,'conflict','AI 总管正在关闭。')
+    if(this.resetting)throw new HubError(409,'conflict','正在使用重置卡，请等待结果。')
     const last=this.resetTry // 上次没得到准信的那张；之后又查到过新的卡列表，就以列表为准
-    if(last&&last.id!==creditId&&!(this.cardsAt>last.at))throw new HubError(409,'conflict','上一张还没确定用掉没有，请先再试那一张，或等额度刷新后再来。')
+    if(last&&last.id!==creditId&&!(this.cardsAt>last.at))throw new HubError(409,'conflict','上一张重置卡的使用状态尚未确认，请先重试该卡，或待额度刷新后再试。')
     if(!last||last.id!==creditId){
-      if(!this.resetCards?.list?.some(c=>c.id===creditId))throw new HubError(409,'no_card','这张卡现在用不了，请关掉窗口重新看一下。')
+      if(!this.resetCards?.list?.some(c=>c.id===creditId))throw new HubError(409,'no_card','此重置卡当前不可用，请关闭窗口后重新查看。')
       this.resetTry={id:creditId,key:uid()}
     }
     this.resetting=true
@@ -162,10 +162,10 @@ export class Chat{
       try{outcome=await use(this.cmd('codex'),this.resetTry.key,creditId)}
       catch(e){
         this.resetTry.at=Date.now()
-        if(/method not found|unknown variant/i.test(e.message)){this.resetTry=null;throw new HubError(409,'too_old','这台电脑上的 Codex 版本太旧，不支持用重置卡，请先更新 Codex。')}
-        throw new HubError(502,'unsure','没收到结果，不确定用掉没有。可以再点一次，同一张卡不会扣两回。')
+        if(/method not found|unknown variant/i.test(e.message)){this.resetTry=null;throw new HubError(409,'too_old','当前电脑上的 Codex 版本过旧，不支持使用重置卡，请先更新 Codex。')}
+        throw new HubError(502,'unsure','未收到响应，无法确认是否使用成功。你可以重试，同一张卡不会重复扣除。')
       }
-      if(!['reset','alreadyRedeemed','nothingToReset','noCredit'].includes(outcome)){this.resetTry.at=Date.now();throw new HubError(502,'unsure','Codex 的回答看不懂，请到官方页面看看卡还在不在。')}
+      if(!['reset','alreadyRedeemed','nothingToReset','noCredit'].includes(outcome)){this.resetTry.at=Date.now();throw new HubError(502,'unsure','无法识别 Codex 的返回结果，请前往官方页面确认重置卡是否仍可用。')}
       this.resetTry=null;this.resetDone=Date.now()
       const c=this.resetCards // 先从手里的列表划掉，刷新失败也不会还显示着
       if(outcome!=='nothingToReset'&&c?.list?.some(x=>x.id===creditId))this.resetCards={count:Math.max(0,c.count-1),list:c.list.filter(x=>x.id!==creditId)}
@@ -178,7 +178,7 @@ export class Chat{
     const all=ids.length>1
     if(all)this.quotaAt=Date.now()
     this.members()
-    await Promise.all([this.agents.refreshBalances(all?null:ids).catch(e=>console.error('余额没查到',e.message)),...ids.filter(id=>this.installed.includes(id)).map(async id=>{
+    await Promise.all([this.agents.refreshBalances(all?null:ids).catch(e=>console.error('余额查询失败',e.message)),...ids.filter(id=>this.installed.includes(id)).map(async id=>{
       try{
         const started=Date.now(),rows=await readers[id](this.cmd(id)),now=Date.now()
         if(this.closing)return
@@ -186,7 +186,7 @@ export class Chat{
           this.resetCards=rows.cards;this.cardsAt=started}
         for(const [pool,used,resets] of rows)this.db.prepare('INSERT INTO quotas VALUES(?,?,?,?,?,?,?)').run(uid(),id,pool,used,resets,now,'live:'+pool+':'+now)
         this.emit('quota',{provider:id})
-      }catch(e){console.error('额度没查到',id,e.message)}
+      }catch(e){console.error('额度查询失败',id,e.message)}
     })])
   }
   members(fresh=false){
@@ -203,7 +203,7 @@ export class Chat{
   role(key){
     const role=roleOf(this.settings.values,key)
     const members=this.members().filter(id=>builtin(id)||!needsRead(key,role)||this.agents.get(id).canReadOnly)
-    if(role&&!members.length)throw bad('没有通过只读自检的 AI。')
+    if(role&&!members.length)throw bad('没有通过只读检测的 AI。')
     return effectiveRole(role,members)
   }
   forRole(b,now){
@@ -212,7 +212,7 @@ export class Chat{
     const def=roleOf(this.settings.values,key)
     if(!def){
       if(key===now?.role)return {...b,role:null}
-      throw bad('没有这个角色')
+      throw bad('未找到该角色')
     }
     if(!def.provider){
       const provider=b.provider??now?.provider??this.members()[0]
@@ -240,19 +240,19 @@ export class Chat{
   }
   lockKey(key){
     for(const k of this.folders)if(inside(k,key)||inside(key,k))
-      throw new HubError(409,'folder_busy','这个文件夹里还有别的会话在跑，等它结束或先停掉它。')
+      throw new HubError(409,'folder_busy','该文件夹中还有其他会话正在运行，请等待其结束或先停止。')
     this.folders.add(key)
     return ()=>this.folders.delete(key)
   }
   available(cwd){
-    if(this.trees?.treeOf(cwd)?.gone)throw new HubError(409,'tree_gone','这个会话单独开的那份已经清掉了，可以在原项目里另开会话接着聊。')
+    if(this.trees?.treeOf(cwd)?.gone)throw new HubError(409,'tree_gone','该会话的独立副本已清理，可在原项目中新建会话继续聊天。')
     if(!cwd||!this.trees?.cleaning.size)return
     let k
     try{k=folderKey(cwd)}catch{return} // 文件夹不在，由后面的检查去说
     for(const p of this.trees.cleaning)if(inside(p,k)||inside(k,p))throw new HubError(409,'folder_busy','正在清理这个文件夹。')
   }
   dir(cwd){
-    if(typeof cwd!=='string'||!path.isAbsolute(cwd))throw bad('文件夹要写完整路径')
+    if(typeof cwd!=='string'||!path.isAbsolute(cwd))throw bad('文件夹须填写完整路径')
     let ok
     try{ok=fs.statSync(cwd).isDirectory()}catch{}
     if(!ok)throw bad('这个文件夹不存在：'+cwd)
@@ -265,7 +265,7 @@ export class Chat{
       const want=path.basename(path.dirname(n.path))
       let d=cwd
       while(encode(d)!==want&&path.dirname(d)!==d)d=path.dirname(d)
-      if(encode(d)!==want)throw new HubError(409,'no_folder','找不到这个会话原来的文件夹，接不上。')
+      if(encode(d)!==want)throw new HubError(409,'no_folder','未找到该会话的原文件夹，无法继续。')
       cwd=d
     }
     if(!cwd&&n.provider==='antigravity'){
@@ -274,10 +274,10 @@ export class Chat{
         p.exited.then(()=>this.asking.delete(p))
         if(this.closing)p.kill()
       })
-      if(this.closing)throw new HubError(503,'closing','总管正在关闭')
+      if(this.closing)throw new HubError(503,'closing','AI 总管正在关闭')
       if(cwd)this.db.prepare('UPDATE natives SET cwd=? WHERE id=?').run(cwd,n.id)
     }
-    if(!cwd)throw new HubError(409,'no_folder','不知道这个会话属于哪个文件夹，接不上。')
+    if(!cwd)throw new HubError(409,'no_folder','无法确定该会话所属的文件夹，无法继续。')
     this.available(cwd)
     return this.dir(cwd)
   }
@@ -297,14 +297,14 @@ export class Chat{
   }
 
   writable(id){
-    if(this.compares?.hidden(id))throw new HubError(409,'read_only','先在对比里选它，再接着聊。')
+    if(this.compares?.hidden(id))throw new HubError(409,'read_only','请先在对比中选择此项，再继续对话。')
   }
   group(id,b){
     this.writable(id)
     const old=this.current(id)?.grp
     if(!old)throw bad('只能修改已有的群聊。')
     if(this.active.has(id)||this.sending?.has(id)||this.reviews.jobs.has(id)||this.reviews.waiting.has(id))
-      throw new HubError(409,'group_busy','有人正在答，等答完再改成员。')
+      throw new HubError(409,'group_busy','当前有 AI 正在回复，请等回复完成后再修改成员。')
     const grp=validate(this,b.grp??b,JSON.parse(old))
     if(JSON.stringify(grp)===old)return [200,{grp}]
     tx(this.db,()=>{
@@ -322,18 +322,18 @@ export class Chat{
   async create(b,cwd=this.dir(b.cwd),parent=null){
     check(b,this.attachDir)
     b={...this.forRole(b),decisions:decisionText(this.db,b.decisions)}
-    if(b.side!==undefined&&!(b.side===true&&parent&&b.grp==null))throw bad('侧边会话要从一个会话里开。')
-    if(b.limit&&b.grp!=null)throw bad('这台设备只能看和只读聊。')
-    if(b.goal===true&&(b.side||b.limit||b.grp!=null||(b.permission??this.settings.values.defaultPermission)==='plan'))throw bad('这里不能用目标模式。')
+    if(b.side!==undefined&&!(b.side===true&&parent&&b.grp==null))throw bad('请先打开一个会话，再开启侧边会话。')
+    if(b.limit&&b.grp!=null)throw bad('此设备仅支持查看和只读对话。')
+    if(b.goal===true&&(b.side||b.limit||b.grp!=null||(b.permission??this.settings.values.defaultPermission)==='plan'))throw bad('此处不支持目标模式。')
     if(b.grp!=null)b=route(this,validate(this,b.grp),b)
-    if(!b.provider)throw bad('没有选 AI')
-    if(!this.agents.known(b.provider))throw bad('没有这个 AI')
+    if(!b.provider)throw bad('未选择 AI')
+    if(!this.agents.known(b.provider))throw bad('未找到该 AI')
     const cmd=this.cmd(b.provider),threadId=uid(),now=Date.now()
     const plan=parent&&this.branchPlan(parent,b.provider,b.upto)
-    if(parent&&b.version!=null&&b.version!==plan.version)throw new HubError(409,'moved','这条消息的位置变了，请刷新后重新选。')
+    if(parent&&b.version!=null&&b.version!==plan.version)throw new HubError(409,'moved','该消息位置已变更，请刷新后重新选择。')
     const before=parent&&!plan.forkFrom&&card(this.db,parent,{names:this.agents.names(),to:b.provider,upto:this.spot(parent,b.upto),branch:true})
     const options={threadId,side:b.side,permission:b.permission??this.settings.values.defaultPermission,provider:b.provider,cmd,role:b.role,card:before||null,forkFrom:plan?.forkFrom,...this.turn(b),...this.pick(b)}
-    if(b.tree!=null&&typeof b.tree!=='boolean')throw bad('请选择是否单独开一份。')
+    if(b.tree!=null&&typeof b.tree!=='boolean')throw bad('请选择是否使用独立副本。')
     const tree=b.tree===true&&!parent?await this.trees.create(cwd):null
     if(tree)cwd=tree.cwd
     const ordinary=!b.side&&b.grp==null // 只有普通的新会话放进桌面应用
@@ -350,9 +350,9 @@ export class Chat{
   }
   // 另开会话：原会话不动，只能看的也行
   async branch(id,b){
-    if(!b.provider&&!b.role&&!b.side)throw bad('没有选 AI')
+    if(!b.provider&&!b.role&&!b.side)throw bad('未选择 AI')
     const n=this.current(id)
-    if(!n)throw new HubError(404,'not_found','没有这个会话')
+    if(!n)throw new HubError(404,'not_found','未找到该会话')
     this.spot(id,b.upto)
     const tree=this.trees.treeOf(n.cwd)
     return this.create({...b,permission:b.side?'read':b.permission??this.permission(id),provider:b.provider??n.provider},tree?.gone?tree.home:await this.cwdOf(n),id)
@@ -361,7 +361,7 @@ export class Chat{
   spot(id,item){
     if(item==null)return null
     const ord=this.db.prepare('SELECT ord FROM items WHERE id=? AND thread_id=?').get(item,id)?.ord
-    if(ord==null)throw new HubError(409,'moved','这条消息的位置变了，请刷新后重新选。')
+    if(ord==null)throw new HubError(409,'moved','该消息位置已变更，请刷新后重新选择。')
     return ord
   }
   // 能不能整段带走：只有 Claude 接 Claude、停在一轮回答的末尾、原文件逐行核对得上才行，否则带摘要
@@ -445,18 +445,18 @@ export class Chat{
   async send(id,b){
     this.available(this.current(id)?.cwd)
     check(b,this.attachDir)
-    if(b.provider!==undefined&&!this.agents.known(b.provider)&&b.provider!==this.current(id)?.provider)throw bad('没有这个 AI')
+    if(b.provider!==undefined&&!this.agents.known(b.provider)&&b.provider!==this.current(id)?.provider)throw bad('未找到该 AI')
     b={...b,decisions:decisionText(this.db,b.decisions)}
     this.writable(id)
     const activeRun=this.active.get(id)
-    if(activeRun?.o.readOnly)throw new HubError(409,'read_only',activeRun.o.scheduleId?'定时任务正在只读运行，等它结束或先停止再接着聊。':'复核会话只能看。')
+    if(activeRun?.o.readOnly)throw new HubError(409,'read_only',activeRun.o.scheduleId?'定时任务正在以只读模式运行，请等待其结束或先停止后再继续对话。':'复核会话仅支持查看。')
     const grp=this.current(id)?.grp
-    if(grp&&b.limit)throw new HubError(403,'device_level','群聊要在电脑上聊。')
+    if(grp&&b.limit)throw new HubError(403,'device_level','群聊仅支持在电脑端使用。')
     if(grp)b=route(this,JSON.parse(grp),b)
     else if(b.grp!=null)throw bad('普通会话不能改成群聊。')
-    if(b.goal===true&&(b.limit||grp||this.sideOf(id)||this.permission(id)==='plan'))throw bad('这里不能用目标模式。')
+    if(b.goal===true&&(b.limit||grp||this.sideOf(id)||this.permission(id)==='plan'))throw bad('此处不支持目标模式。')
     const mode=b.goal===true&&b.mode!=='interrupt'?'queue':b.mode??'steer'
-    if(!['steer','queue','interrupt'].includes(mode))throw bad('不认识的发送方式')
+    if(!['steer','queue','interrupt'].includes(mode))throw bad('未知的发送方式')
     this.sending??=new Map()
     const pending=this.sending.get(id)??new Set()
     refuse(b.provider??this.current(id)?.provider,b.text)
@@ -465,11 +465,11 @@ export class Chat{
     this.sending.set(id,pending)
     pending.add(token)
     const checkStop=()=>{
-      if(token.cancel)throw new HubError(409,'stopped','已停止，这句没有发出。')
+      if(token.cancel)throw new HubError(409,'stopped','已停止，该消息未发送。')
     }
     try{
       // 要赶在 user() 前面：它会把正在改文件的复核停掉
-      if(b.limit&&this.reviews?.jobs.has(id))throw new HubError(409,'device_level','电脑上这一轮能改文件，等它做完再从这里聊。')
+      if(b.limit&&this.reviews?.jobs.has(id))throw new HubError(409,'device_level','电脑端当前轮次允许修改文件，请等待其完成后再在此对话。')
       const w=this.reviews?.user(id)
       const send=()=>this.deliver(id,b,b.mode==='queue'?'queue':mode,checkStop)
       const from=this.current(id)?.provider
@@ -486,7 +486,7 @@ export class Chat{
     checkStop()
     const run=this.active.get(id)
     if(run&&external(run.o.provider))this.cmd(run.o.provider)
-    if(run&&b.limit&&run.o.permission!=='read')throw new HubError(409,'device_level','电脑上这一轮能改文件，等它做完再从这里聊。')
+    if(run&&b.limit&&run.o.permission!=='read')throw new HubError(409,'device_level','电脑端当前轮次允许修改文件，请等待其完成后再在此对话。')
     if(run){
       if(b.grp){
         // 多人点名的第一家可能也还排着，留下原话，把后面的转发撤销。
@@ -495,10 +495,10 @@ export class Chat{
         run.skipReview=true
         this.remember(run)
         if(mode==='steer'&&(b.to!==run.o.provider||b.relay.multi))mode='queue'
-      }else if(b.role!=null&&b.role!==run.o.role&&!roleOf(this.settings.values,b.role))throw bad('没有这个角色')
+      }else if(b.role!=null&&b.role!==run.o.role&&!roleOf(this.settings.values,b.role))throw bad('未找到该角色')
       else if(b.provider&&b.provider!==run.o.provider||b.role!==undefined&&b.role!==run.o.role)
-        throw new HubError(409,'switch_busy','等这一轮做完（或先停止）再换。')
-      if(run.cancel&&!run.handle)throw new HubError(409,'stopping','上一句正在停，稍等一下再发。')
+        throw new HubError(409,'switch_busy','请等本轮完成后（或先停止）再切换。')
+      if(run.cancel&&!run.handle)throw new HubError(409,'stopping','上一条消息正在停止，请稍后再发送。')
       run.skipReview=true
       if(run.status==='finishing')return this.enqueue(run,b,mode==='interrupt') // 答完了、改动后快照还在存，话先排着，存完接着跑
       if(run.status==='starting'&&mode==='interrupt')return this.enqueue(run,b,true)
@@ -528,7 +528,7 @@ export class Chat{
       if(this.active.get(id)===run)return this.enqueue(run,b)
     }
     const now=this.native(id)
-    if(!now)throw new HubError(404,'not_found','没有这个会话，或原文件已经不在了。')
+    if(!now)throw new HubError(404,'not_found','未找到该会话，或其原文件已不存在。')
     const why=this.reason(now)
     if(why)throw new HubError(409,'read_only',why)
     b=this.forRole(b,now)
@@ -538,9 +538,9 @@ export class Chat{
       const last=this.db.prepare('SELECT max(ended_at) e FROM runs WHERE thread_id=?').get(id).e??0
       if(n&&provider!=='codex'&&now.updated_at>Date.now()-(provider==='claude'?3600000:120000)&&now.updated_at>last+5000&&
         (provider!=='claude'||await busy(n.path)))
-        throw new HubError(409,'recently_active',provider==='claude'?'这个会话在别处还有一轮没答完。两边同时聊会把记录弄乱，确定别处已经停了再继续。':'这个会话两分钟内在别处还有动静。两边同时聊会把记录弄乱，确定别处已经停了再继续。')
+        throw new HubError(409,'recently_active',provider==='claude'?'该会话在别处还有一轮未完成。同时在两处对话可能导致记录错乱，请确认别处已停止后再继续。':'该会话在 2 分钟内曾在其他位置活跃。同时对话可能导致记录错乱，请确认另一处已停止后再继续。')
       // 查不出来按开着算
-      if(n&&this.desktop(n)&&this.wroteElsewhere(id,n)&&await this.apps.open('antigravity')!==false)throw new HubError(409,'desktop_session','这是 Antigravity 桌面版的会话。先关掉桌面版再继续，免得两边同时写。')
+      if(n&&this.desktop(n)&&this.wroteElsewhere(id,n)&&await this.apps.open('antigravity')!==false)throw new HubError(409,'desktop_session','这是 Antigravity 桌面版的会话。请先关闭桌面版再继续，避免同时写入导致冲突。')
     }
     let cwd
     try{cwd=await this.cwdOf(n??now)}finally{checkStop()}
@@ -569,7 +569,7 @@ export class Chat{
   queue(id,body){
     const run=[...this.active.values()].find(r=>r.id===id)
     const index=run?.queue.findIndex(q=>q.id&&q.id===body?.id&&!q.relay?.hidden&&!q.reviewId&&!run.o.reviewId)
-    if(!(index>=0))throw new HubError(409,'already_sent','这句已经开始发了')
+    if(!(index>=0))throw new HubError(409,'already_sent','该消息正在发送中')
     // 写库和换队列之间不能让出执行权，写失败时原队列还在。
     const item=run.queue[index],queue=run.queue.toSpliced(index,1)
     this.remember(run,queue)
@@ -614,7 +614,7 @@ export class Chat{
     if(until)this.db.prepare('INSERT OR REPLACE INTO meta VALUES(?,?)').run('standin:'+id,JSON.stringify({from,until}))
     else if(b.standIn===false||b.provider&&b.provider!==from)this.db.prepare('DELETE FROM meta WHERE key=?').run('standin:'+id)
   }
-  reason(n){return ['app','scheduled'].includes(n.origin)?null:'这是派活或子 agent 的会话，只能看。'}
+  reason(n){return ['app','scheduled'].includes(n.origin)?null:'这是委派任务或子 Agent的会话，仅支持查看。'}
 
   // 返回时：快照已存好、命令行已启动、会话编号已知
   start(o,queue=[]){
@@ -636,7 +636,7 @@ export class Chat{
     return runner
   }
   connection(id,readOnly){
-    if(this.closing)throw new HubError(503,'closing','总管正在关闭')
+    if(this.closing)throw new HubError(503,'closing','AI 总管正在关闭')
     return this.agents.ready(id,readOnly)
   }
   sideOf(id){return this.db.prepare('SELECT side FROM threads WHERE id=?').get(id)?.side===1}
@@ -650,9 +650,9 @@ export class Chat{
     // 侧边会话只问不改：一直只读，也就不用等文件夹空出来
     const side=o.side||this.sideOf(o.threadId)
     if(side)o.limit=o.permission='read'
-    if(this.closing)throw new HubError(503,'closing','总管正在关闭')
+    if(this.closing)throw new HubError(503,'closing','AI 总管正在关闭')
     refuse(o.provider,o.text)
-    if(this.active.has(o.threadId))throw new HubError(409,'thread_busy','这个会话刚刚已经开始跑了，稍等再发。')
+    if(this.active.has(o.threadId))throw new HubError(409,'thread_busy','该会话刚刚开始运行，请稍后再发送。')
     if(!roleOf(this.settings.values,o.role))o.role=null
     if(external(o.provider)){
       o.auto=false
@@ -799,7 +799,7 @@ export class Chat{
       })
     }catch(err){
       this.approvals.end(run)
-      const e=run.cancel?new HubError(409,'stopped','已停止'):slow?new Error('等了两分钟还没准备好'):err
+      const e=run.cancel?new HubError(409,'stopped','已停止'):slow?new Error('等待超过 2 分钟仍未就绪'):err
       if(run.proc){run.proc.kill();await Promise.race([run.proc.exited,new Promise(r=>setTimeout(r,5000).unref())])} // 退干净了再放开文件夹
       const given=!!run.handle,rest=waitingWords(run.queue) // 有 handle 就是已经送到了，只是登记没成，不能叫人重发
       const own=saved&&o.chained&&!given?waitingWords([o]):[]
@@ -808,10 +808,10 @@ export class Chat{
       else if(run.goal)this.goals.pause(o.threadId,run.cancel?'stopped':'error')
       this.active.delete(o.threadId);unlock() // 先放开，后面写库就算出错也不会一直锁着
       let kept=false // 记下了才算数，没记下就交给等着的人（网页或上一轮）
-      if(saved)try{P("UPDATE runs SET status=?,error=?,unsent=?,ended_at=?,sent=? WHERE id=?").run(run.cancel?'interrupted':'error',lost.error,lost.json,Date.now(),+given,run.id);kept=true}catch(x){console.error('启动失败没记下 '+(x.code??''))}
+      if(saved)try{P("UPDATE runs SET status=?,error=?,unsent=?,ended_at=?,sent=? WHERE id=?").run(run.cancel?'interrupted':'error',lost.error,lost.json,Date.now(),+given,run.id);kept=true}catch(x){console.error('未能保存启动失败记录 '+(x.code??''))}
       if(o.joined&&!given)try{P('DELETE FROM natives WHERE id=? AND NOT EXISTS(SELECT 1 FROM items WHERE native_ref=natives.id) AND NOT EXISTS(SELECT 1 FROM turns WHERE native_ref=natives.id)').run(o.joined)}catch{}
       this.emit('live',{threadId:o.threadId,active:null});this.emit('run',{threadId:o.threadId,ended:!o.compare&&kept&&!run.cancel&&run.id})
-      const failure=e.status?e:new HubError(502,'start_failed',given?'这句已经发给 '+(this.agents.names()[o.provider]??o.provider)+' 了，但总管没记下来。先别重发，稍后刷新看看：'+e.message:(this.agents.names()[o.provider]??o.provider)+' 没启动成功：'+e.message)
+      const failure=e.status?e:new HubError(502,'start_failed',given?'该消息已发送给 '+(this.agents.names()[o.provider]??o.provider)+'，但 AI 总管保存失败。请暂勿重发，稍后刷新查看：'+e.message:(this.agents.names()[o.provider]??o.provider)+' 启动失败：'+e.message)
       failure.saved=kept;failure.given=given
       if(!kept)failure.unsent=missed(run,null,rest).words
       throw failure
@@ -821,10 +821,10 @@ export class Chat{
     this.push(run)
     run.finished=this.finish(run,unlock).catch(e=>{ // 收尾时写库失败（比如磁盘满）：放开会话和文件夹，不能让整个后台退出
       if(this.active.get(run.threadId)===run){this.active.delete(run.threadId);unlock()}
-      const lost=missed(run,'这一轮的结果没存成：'+(e?.code??e?.message??e))
+      const lost=missed(run,'本轮结果保存失败：'+(e?.code??e?.message??e))
       try{this.db.prepare("UPDATE runs SET status=CASE status WHEN 'running' THEN 'error' ELSE status END,error=?,unsent=?,ended_at=?,sent=? WHERE id=?").run(lost.error,lost.json,Date.now(),+!!run.said,run.id)}catch{}
       if(!run.said&&run.o.back)try{this.back({...run.o,joined:run.o.joined??run.o.prior?.joined})}catch{}
-      console.error('这一轮的结果没存成 '+(e?.code??'')) // 日志里不放对话内容
+      console.error('本轮结果保存失败 '+(e?.code??'')) // 日志里不放对话内容
       this.emit('live',{threadId:run.threadId,active:null});this.emit('run',{threadId:run.threadId,ended:!run.o.compare&&!run.stopped&&run.id})
       if(run.o.compare)this.compares.ended(run.o.compare)
     })
@@ -847,7 +847,7 @@ export class Chat{
     this.emitLive(run)
     let after=null,files=[],note=r.error
     if(run.before)try{after=await this.snaps.take(o.cwd);files=await this.snaps.diff(o.cwd,run.before,after)}
-      catch(e){after=null;note=[note,'改动后的快照没存成，这一轮不能撤回：'+e.message].filter(Boolean).join('\n')}
+      catch(e){after=null;note=[note,'修改后的快照保存失败，本轮操作无法撤回：'+e.message].filter(Boolean).join('\n')}
     const answer=o.compare?mask(run.live.filter(b=>b.kind==='text').map(b=>b.text).join('\n\n')):lastAnswer(run.live)
     if(o.grp&&!this.closing&&!run.stopped&&!run.skipReview&&!run.queue.length&&r.status==='done'){
       const why=relay(this,run,answer)
@@ -899,7 +899,7 @@ export class Chat{
     // 出错就不接着跑排队的话，免得一连串失败；打断后要接着跑
     if(this.closing||o.grp&&r.status!=='done'&&!run.stopped)return lost()
     const n=this.native(run.threadId)
-    if(!n)return lost('会话文件不在了')
+    if(!n)return lost('会话文件不存在')
     run.queue=[]
     const resume=()=>{
       if(!o.grp)return this.start({threadId:o.threadId,provider:o.provider,cwd:o.cwd,cmd:o.cmd,chained:true,previous:{id:run.id,words:initial.json},role:o.role,card:said?null:o.card,prior,nativeId:n.native_id,desktop:this.desktop(n),...next},rest)
@@ -915,7 +915,7 @@ export class Chat{
     const going=started.catch(e=>{
       if(!e.saved)return lost(e.message,e.unsent,e.given)
       if(prior&&!e.given){this.back(prior);this.emit('run',{threadId:run.threadId})} // 那一轮自己记下了错误，这里只管退回原来的 AI
-    }).catch(e=>console.error('没发出的话没记下 '+(e?.code??''))).then(()=>this.starts.delete(going))
+    }).catch(e=>console.error('未发送消息保存失败 '+(e?.code??''))).then(()=>this.starts.delete(going))
     this.starts.add(going) // 关后台时也等这几笔写完
   }
   // 没答上来就不算换成，退回原来那家；原厂要是其实记下了，导入时会把它找回来
@@ -1021,7 +1021,7 @@ export class Chat{
     const n=this.native(id),run=this.active.get(id)
     if(!n&&!run&&!this.compares.idOf(id)&&!this.db.prepare('SELECT 1 FROM threads WHERE id=?').get(id))return null
     const compareId=this.compares.idOf(id)
-    const reason=this.compares.hidden(id)?'先在对比里选它，再接着聊。':n?this.reason(n):run?null:'原会话文件已经不在了，只能看。'
+    const reason=this.compares.hidden(id)?'请先在对比中选择此项，再继续对话。':n?this.reason(n):run?null:'原会话文件已不存在，仅支持查看。'
     // 老轮次也要能找回，直到用户把话放回草稿。
     const runs=this.db.prepare('SELECT * FROM runs WHERE thread_id=? AND (unsent IS NOT NULL OR rowid IN (SELECT rowid FROM runs WHERE thread_id=? ORDER BY started_at DESC,rowid DESC LIMIT 20)) ORDER BY started_at DESC,rowid DESC').all(id,id).map(r=>{
       const changedFiles=JSON.parse(r.changed_files)
@@ -1084,8 +1084,8 @@ export class Chat{
     })
   }
   async commandList(provider,thread,cwd){
-    if(!builtin(provider)&&!this.agents.known(provider))throw bad('没有这个 AI')
-    if(thread){const n=this.current(thread);if(!n)throw new HubError(404,'not_found','没有这个会话');cwd=await this.cwdOf(n)}
+    if(!builtin(provider)&&!this.agents.known(provider))throw bad('未找到该 AI')
+    if(thread){const n=this.current(thread);if(!n)throw new HubError(404,'not_found','未找到该会话');cwd=await this.cwdOf(n)}
     cwd||=os.homedir() // 新会话还没选文件夹
     if(typeof cwd!=='string'||!path.isAbsolute(cwd)||!fs.existsSync(cwd))return []
     return this.commands.list(provider,cwd)
@@ -1134,15 +1134,15 @@ export class Chat{
   }
   async revert(id,b){
     if(!b||typeof b.path!=='string'||!b.path||b.path.includes('\0')||Object.keys(b).some(k=>!['path','part','back','force'].includes(k))||
-      'back' in b&&typeof b.back!=='boolean'||'force' in b&&typeof b.force!=='boolean')throw bad('退回参数不对')
+      'back' in b&&typeof b.back!=='boolean'||'force' in b&&typeof b.force!=='boolean')throw bad('撤回参数无效')
     const {path,back=false}=b
     let part
     if('part' in b){
       const p=b.part
-      if(!p||Object.keys(p).length!==4)throw bad('行号不对')
+      if(!p||Object.keys(p).length!==4)throw bad('行号无效')
       const {oldStart,oldCount,newStart,newCount}=p
       part={oldStart,oldCount,newStart,newCount}
-      if(!Object.values(part).every(n=>Number.isSafeInteger(n)&&n>=0))throw bad('行号不对')
+      if(!Object.values(part).every(n=>Number.isSafeInteger(n)&&n>=0))throw bad('行号无效')
     }
     const key=part?JSON.stringify(part):''
     return this.withUndo(id,async (r,cwd)=>{
@@ -1150,9 +1150,9 @@ export class Chat{
       const file=(await this.snaps.diff(cwd,a,z)).find(f=>f.path===path)
       if(!file)throw new HubError(404,'not_found','这一轮没有改这个文件')
       const active=k=>!!this.db.prepare('SELECT 1 FROM reverts WHERE run_id=? AND path=? AND part=? AND back_at IS NULL').get(id,path,k)
-      if(part&&file.status!=='M')throw new HubError(409,'cannot_undo','这个文件是新建的/删掉的，只能整个退回')
-      if(part&&active(''))throw new HubError(409,'cannot_undo','整个文件已经退回了')
-      if(back!==active(key))throw new HubError(409,'cannot_undo',back?'这里还没退回':'这里已经退回了')
+      if(part&&file.status!=='M')throw new HubError(409,'cannot_undo','新建或删除的文件只能整个撤回')
+      if(part&&active(''))throw new HubError(409,'cannot_undo','整个文件已撤回')
+      if(back!==active(key))throw new HubError(409,'cannot_undo',back?'此处尚未撤回':'此处已撤回')
       if(part)await this.snaps.revertPart(cwd,a,z,path,part,back)
       else{
         const result=await this.snaps.undo(cwd,back?z:a,back?a:z,!back&&b.force===true,path)
@@ -1169,7 +1169,7 @@ export class Chat{
   }
   async withUndo(id,apply){
     const r=this.db.prepare('SELECT * FROM runs WHERE id=?').get(id)
-    if(!r)throw new HubError(404,'not_found','没有这一轮')
+    if(!r)throw new HubError(404,'not_found','未找到该轮对话')
     this.available(r.cwd)
     if(!r.before_ref||!r.after_ref||r.undone_at)throw new HubError(409,'cannot_undo','这一轮不能撤回')
     const job=this.reviews?.jobs.get(r.thread_id)
@@ -1205,7 +1205,7 @@ export class Chat{
       this.modelsAt=Date.now()
       this.models=Promise.all([...Object.keys(BUILTIN),...members.filter(external)].map(async id=>{
         try{return {id,ok:true,message:'',models:await this.list(id)}}
-        catch(e){return {id,ok:e.code!=='no_cli',message:e.code==='no_cli'?e.message:'没读到模型列表，只能用默认模型',models:[]}}
+        catch(e){return {id,ok:e.code!=='no_cli',message:e.code==='no_cli'?e.message:'模型列表加载失败，仅可使用默认模型',models:[]}}
       }))
       this.models.then(l=>{if(l.some(p=>p.message))this.models=null}) // 没读全就下次再试
     }

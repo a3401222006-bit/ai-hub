@@ -424,7 +424,7 @@ test('工具截图按顺序取，全文不塞图，通知不算提问', async t 
   writeLines(codexPath(env.sourceHome,'2026','01','01','rollout-2026-01-01T00-00-00-00000000-0000-4000-8000-000000000001.jsonl'),[
     {type:'session_meta',payload:{id:'00000000-0000-4000-8000-000000000001'}},
     {type:'event_msg',payload:{type:'item_completed',item:{type:'UserMessage',text:'看图',id:'m'}}},
-    {type:'event_msg',payload:{type:'item_completed',item:{type:'McpToolCall',id:'r',tool:'截屏',result:'没成',status:'failed'}}},
+    {type:'event_msg',payload:{type:'item_completed',item:{type:'McpToolCall',id:'r',tool:'截屏',result:'失败',status:'failed'}}},
     {type:'response_item',payload:{type:'custom_tool_call_output',call_id:'r',output:[{type:'input_image',image_url:'data:image/png;base64,YWJj'}]}}
   ])
   const app = await startApp(env)
@@ -437,7 +437,7 @@ test('工具截图按顺序取，全文不塞图，通知不算提问', async t 
     assert.equal((await app.req({path:path+'/image?n=0'})).status,200)
     assert.ok(!(await app.req({path:path+'/full'})).text.includes('YWJj'))
     const mcp = items.find(i=>i.toolName==='McpToolCall')
-    if (mcp) assert.deepEqual([mcp.toolStatus,mcp.toolOutput],['failed','没成'])
+    if (mcp) assert.deepEqual([mcp.toolStatus,mcp.toolOutput],['failed','失败'])
     if (tool.toolName==='Read') {
       assert.equal(items.length,3)
       assert.equal(items.at(-1).kind,'notice')

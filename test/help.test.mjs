@@ -20,7 +20,7 @@ function rig(t,delegate=true){
     const {promise,resolve}=Promise.withResolvers()
     const finish=(text='',status='done')=>{
       if(text)o.live.text(text)
-      resolve({status,error:status==='error'?'出错了':null})
+      resolve({status,error:status==='error'?'出错':null})
     }
     const stop=()=>finish('','interrupted')
     calls.push({...o,finish})
@@ -99,7 +99,7 @@ test('问、只读回答、发回、做完，不能再请，能手动复核，�
   assert.equal(chat.reviews.inbox().items[0].text,ask)
   assert.throws(()=>chat.reviews.resolve(chat.view(id).review.id,{action:'fix'}),{code:'review_conflict'})
   const [step]=flows(db).one(id).steps
-  assert.deepEqual([step.label,step.from,step.to,step.ask],['请帮忙','claude','antigravity','哪条路？'])
+  assert.deepEqual([step.label,step.from,step.to,step.ask],['请求协助','claude','antigravity','哪条路？'])
   assert.doesNotMatch(card(db,id,{to:'codex'}),/用户：【帮忙结果/)
   const app=api(db,chat),server=createServer(app.handle)
   clearTimeout(chat.firstClean)
@@ -168,7 +168,7 @@ test('自己换家，没装和额度到线都不改问其他家',async t=>{
   assert.equal(chat.reviews.latest(id).status,'error')
   assert.equal(chat.reviews.inbox().items[0].kind,'error')
   delete chat.cli.antigravity
-  for(const reason of [/没装/,/额度/]){
+  for(const reason of [/未安装/,/额度/]){
     await chat.send(id,{text:'再问'})
     await end(ask)
     await chat.reviews.idle()
@@ -192,7 +192,7 @@ test('停止、停止全部、插话和关闭都能停掉正在问或正在发�
     if(mode==='send'){
       await chat.send(id,{text:'我来'})
       assert.equal((await next(4)).text,'我来')
-      await end('好了')
+      await end('完成')
     }
     await chat.reviews.idle()
     if(mode==='close'){ // 不是用户停的，下次打开要说明白
@@ -236,7 +236,7 @@ test('发回改文件才复核新一轮，没请成就复核原来那轮',async 
     assert.doesNotMatch(review.text,/只有真需要第二意见/)
     assert.equal(chat.reviews.latest(id).kind,'review')
     assert.equal(chat.reviews.latest(id).run_id===first,fail)
-    if(fail)assert.match(chat.reviews.latest(id).note,/没装/)
+    if(fail)assert.match(chat.reviews.latest(id).note,/未安装/)
     await end('【结论：通过】')
     await chat.reviews.idle()
     assert.equal(db.prepare("SELECT count(*) n FROM reviews WHERE kind='help'").get().n,1)

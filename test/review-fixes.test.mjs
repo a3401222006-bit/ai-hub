@@ -107,7 +107,7 @@ test('排队时换成额度快用完的那家，轮到时跳过',async t=>{
   db.prepare('INSERT INTO quotas VALUES(?,?,?,?,?,?,?)').run(uid(),'codex','codex/300m',99,null,now(),'x')
   started[0].end();await settle()
   assert.equal(started.length,1)
-  assert.match(s.one(b).runs[0].note,/额度到 99%/)
+  assert.match(s.one(b).runs[0].note,/额度已达 99%/)
   assert.equal(s.one(b).running,false)
 })
 

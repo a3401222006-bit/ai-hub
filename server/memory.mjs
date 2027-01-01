@@ -163,7 +163,7 @@ async function readSafe(baseReal,relPath){
     let text=null,readOnly=false,why='',encoding=null,bom=0,eol='\n',mixed=false,hasSecret=false
     if(truncated){
       readOnly=true
-      why='文件超过 1 MB，只能看，不能改。'
+      why='文件超过 1 MB，仅支持查看，无法编辑。'
       if(decoded){
         const masked=mask(decoded.text)
         text=masked
@@ -172,7 +172,7 @@ async function readSafe(baseReal,relPath){
       }
     }else if(!decoded){
       readOnly=true
-      why='这不是纯文字文件，或编码认不出来，只能看。'
+      why='这不是纯文本文件，或无法识别编码，仅支持查看。'
     }else{
       encoding=decoded.encoding;bom=decoded.bom;eol=decoded.eol
       const crlf=(decoded.text.match(/\r\n/g)||[]).length,lf=(decoded.text.match(/(?<!\r)\n/g)||[]).length
@@ -184,7 +184,7 @@ async function readSafe(baseReal,relPath){
       text=masked
       if(hasSecret){
         readOnly=true
-        why='文件里有疑似密钥的内容，已经遮住显示，为免误盖只能看不能改。'
+        why='文件中包含疑似密钥的内容，已遮盖显示，为防误覆盖仅支持查看。'
       }
     }
     return {
@@ -635,13 +635,13 @@ export function memoryApi(db,{home,sourceHome=os.homedir(),emit=()=>{}}={}){
     if(typeof body.hash!=='string'||!body.hash)throw bad('缺少版本哈希。')
     const {entry}=await locate(id,{withGit:false})
     const cur=await readSafe(entry.baseReal,entry.relFromBase)
-    if(cur.readOnly)throw new HubError(403,'read_only',cur.why||'这份文件只能看，不能改。')
+    if(cur.readOnly)throw new HubError(403,'read_only',cur.why||'此文件仅可查看，无法修改。')
     if(cur.hash!==body.hash)throw conflictError(cur)
     const normalized=body.text.replace(/\r\n?|\n/g,cur.eol)
     const encoded=cur.encoding==='gbk'?await encodeGBK(normalized):Buffer.from(normalized,cur.encoding==='utf-8'?'utf8':'utf16le')
     if(cur.encoding==='utf-16be')encoded.swap16()
     const result=Buffer.concat([cur.data.subarray(0,cur.bom),encoded])
-    if(result.length>MAX_BYTES)throw new HubError(413,'too_large','保存后超过了 1 MB，请精简后再存。')
+    if(result.length>MAX_BYTES)throw new HubError(413,'too_large','保存后超过了 1 MB，请精简后再保存。')
     await writeBackup(entry,cur.data,false)
     await replace(entry,cur,result)
     emit('memory',{})
@@ -751,7 +751,7 @@ export function memoryApi(db,{home,sourceHome=os.homedir(),emit=()=>{}}={}){
       await handle.close()
       try{
         await stat(target)
-        throw new HubError(409,'exists','同名记忆文件已经存在，没法直接撤销删除。')
+        throw new HubError(409,'exists','同名记忆文件已存在，无法直接撤销删除。')
       }catch(e){
         if(e.code!=='ENOENT')throw e
       }
@@ -773,11 +773,11 @@ export function memoryApi(db,{home,sourceHome=os.homedir(),emit=()=>{}}={}){
 
     if(body.group==='project'){
       if(typeof body.cwd!=='string'||!body.cwd.trim())throw bad('请选择项目文件夹。')
-      if(typeof body.name!=='string'||!PROJECT_FILE_MAP.has(body.name))throw bad('只能新建名单里的规则文件（CLAUDE.md、CLAUDE.local.md、AGENTS.md、GEMINI.md、.claude/CLAUDE.md）。')
+      if(typeof body.name!=='string'||!PROJECT_FILE_MAP.has(body.name))throw bad('只能新建支持的规则文件（CLAUDE.md、CLAUDE.local.md、AGENTS.md、GEMINI.md、.claude/CLAUDE.md）。')
       const state=await scan({withGit:false})
       const targetKey=normKey(body.cwd)
       const proj=state.recent.find(p=>normKey(p.cwd)===targetKey||normKey(p.real)===targetKey)
-      if(!proj)throw denied('只能在总管里见过的项目文件夹里新建规则文件。')
+      if(!proj)throw denied('只能在 AI 总管已记录的项目文件夹中新建规则文件。')
       const safeRel=relative(body.name)
       const fullTarget=path.join(proj.real,safeRel)
       if(safeRel.includes('/')){
@@ -844,7 +844,7 @@ export function memoryApi(db,{home,sourceHome=os.homedir(),emit=()=>{}}={}){
     if(entry.group!=='memory')throw new HubError(403,'forbidden','只能删除记忆文件，规则文件不能在这里删。')
     const cur=await readSafe(entry.baseReal,entry.relFromBase)
     if(cur.hash!==body.hash)throw conflictError(cur)
-    if(cur.truncated)throw new HubError(403,'read_only','文件超过 1 MB，备份不全，不能在这里删。')
+    if(cur.truncated)throw new HubError(403,'read_only','文件超过 1 MB，无法完整备份，不能在此删除。')
     const backupAt=await writeBackup(entry,cur.data,true)
     const again=await readSafe(entry.baseReal,entry.relFromBase)
     if(!same(again.info,cur.info)||again.hash!==cur.hash)throw conflictError(again)

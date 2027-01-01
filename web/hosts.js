@@ -2,8 +2,8 @@ import { t, ts, sep } from './i18n.js';
 import { inApp, ask } from './desktop.js';
 
 const said = {
-  pairing: t('等那边同意'), off: t('没连'), checking: t('正在看这台机器的情况…'), confirm: t('要先装点东西'), installing: t('正在装，头一次要几分钟…'),
-  starting: t('正在把那边的后台叫起来…'), connected: t('连上了'), retrying: t('断了，正在重连…'), error: t('没连上')
+  pairing: t('等待对方同意'), off: t('未连接'), checking: t('正在检测该机器状态…'), confirm: t('需要安装组件'), installing: t('正在安装，首次需要几分钟…'),
+  starting: t('正在启动远程后台服务…'), connected: t('已连接'), retrying: t('已断开，正在重连…'), error: t('连接失败')
 };
 const busy = ['pairing', 'checking', 'installing', 'starting', 'retrying'];
 
@@ -12,13 +12,13 @@ export function hostsUi({ api, el, $, changed, picked }) {
   let hosts = [], current = null, only = '';
   const panels = new Set(), frames = new Map();
   const view = el('dialog'), bar = el('div', 'host-bar'), stage = el('div', 'host-stage'), wait = el('div', 'host-wait');
-  view.id = 'machine'; view.setAttribute('aria-label', t('别的机器'));
+  view.id = 'machine'; view.setAttribute('aria-label', t('其他机器'));
   bar.setAttribute('role', 'group'); bar.setAttribute('aria-label', t('切换机器'));
   stage.append(wait); view.append(bar, stage); document.body.append(view);
   view.oncancel = e => e.preventDefault(); // Esc 留给里面的界面用
   view.onclose = () => { if (current) { current = null; draw() } };
   const pick = el('div', 'host-pick'); pick.hidden = true;
-  pick.setAttribute('role', 'group'); pick.setAttribute('aria-label', t('看哪台电脑的会话'));
+  pick.setAttribute('role', 'group'); pick.setAttribute('aria-label', t('按电脑筛选会话'));
   $('newchat').before(pick);
   const usable = h => h.state === 'connected' || h.state === 'retrying';
   function choose(id) {
@@ -32,7 +32,7 @@ export function hostsUi({ api, el, $, changed, picked }) {
     const part = (id, label, h) => {
       const b = el('button'); b.type = 'button'; b.append(el('span', '', label));
       b.setAttribute('aria-pressed', String(only === id));
-      b.title = !id ? t('所有电脑的会话') : id === 'local' ? t('只看这台电脑的会话') : usable(h) ? t('只看「{0}」的会话', label) : label + sep.comma + said[h.state];
+      b.title = !id ? t('所有电脑的会话') : id === 'local' ? t('仅显示这台电脑的会话') : usable(h) ? t('仅显示「{0}」的会话', label) : label + sep.comma + said[h.state];
       if (h) b.dataset.state = h.state;
       b.onclick = () => h && !usable(h) ? show(id) : choose(id); // 没连着的，点了去看怎么回事
       return b;
@@ -40,7 +40,7 @@ export function hostsUi({ api, el, $, changed, picked }) {
     const parts = [part('', t('全部')), part('local', t('本机')), ...hosts.map(h => part(h.id, h.name, h))], h = hosts.find(h => h.id === only);
     if (h) {
       const whole = el('button', 'ico'); whole.type = 'button'; whole.dataset.icon = 'outside';
-      whole.title = t('整页打开「{0}」的总管', h.name); whole.setAttribute('aria-label', whole.title);
+      whole.title = t('整页打开「{0}」的 AI 总管', h.name); whole.setAttribute('aria-label', whole.title);
       whole.onclick = () => show(h.id);
       parts.push(whole);
     }
@@ -53,7 +53,7 @@ export function hostsUi({ api, el, $, changed, picked }) {
     b.type = 'button'; b.setAttribute('aria-label', label + sep.comma + name);
     b.onclick = async () => {
       b.disabled = true; note.textContent = '';
-      try { await run() } catch (e) { note.textContent = e.data?.message || t('没办成，请再试一次。') } finally { b.disabled = false }
+      try { await run() } catch (e) { note.textContent = e.data?.message || t('操作失败，请重试。') } finally { b.disabled = false }
     };
     return b;
   }
@@ -72,21 +72,21 @@ export function hostsUi({ api, el, $, changed, picked }) {
     if (h.message) box.append(el('p', '', ts(h.message)));
     if (h.fix) {
       const code = el('code', '', h.fix), copy = button(t('复制命令'), async () => { await navigator.clipboard.writeText(h.fix); copy.textContent = t('已复制') }, h.name, note);
-      box.append(el('p', 'host-tip', t('在这台电脑的终端里运行下面这行，照提示做完，再点「再试一次」。')), code);
+      box.append(el('p', 'host-tip', t('在这台电脑的终端中运行下方命令，按提示完成后，点击「再试一次」。')), code);
       row.append(copy);
       if (inApp) row.append(button(t('打开终端'), async () => ask('terminal', {}), h.name, note));
     }
     if (h.state === 'pairing') {
-      box.append(el('strong', 'pair-code', h.code), el('p', '', t('到那台电脑上核对，点同意')));
-      row.append(act(t('算了'), 'disconnect'));
+      box.append(el('strong', 'pair-code', h.code), el('p', '', t('在那台电脑上核对并点击同意')));
+      row.append(act(t('取消'), 'disconnect'));
     } else if (h.state === 'confirm') {
-      box.append(el('p', '', t('要在「{0}」的 ~/.ai-hub-remote 文件夹里放一份总管的后台（约 2 MB）{1}。别的地方不动，不用管理员权限；不想要了删掉这个文件夹就行。', h.name, h.need?.node ? t('，再从 nodejs.org 下载官方的 Node 24（约 50 MB，会核对校验值）') : '')));
-      row.append(act(t('装上并连接'), 'connect', { install: true }), act(t('先不装'), 'disconnect'));
+      box.append(el('p', '', t('将在「{0}」的 ~/.ai-hub-remote 文件夹中安装 AI 总管后台服务（约 2 MB）{1}。不会改动其他位置，无需管理员权限；如需卸载，删除该文件夹即可。', h.name, h.need?.node ? t('，再从 nodejs.org 下载官方的 Node 24（约 50 MB，会核对校验值）') : '')));
+      row.append(act(t('安装并连接'), 'connect', { install: true }), act(t('暂不安装'), 'disconnect'));
     } else if (h.state === 'connected') {
-      if (h.outdated) box.append(el('p', 'host-tip', t('那边还有活在干，先用着旧版；等它闲下来，断开再连一次就会更新。')));
+      if (h.outdated) box.append(el('p', 'host-tip', t('该设备仍有任务运行中，暂用旧版；待空闲后断开重连即可更新。')));
       if (current !== h.id) row.append(button(t('打开'), async () => show(h.id), h.name, note));
       row.append(act(t('断开'), 'disconnect'));
-    } else if (busy.includes(h.state)) row.append(act(t('算了'), 'disconnect'));
+    } else if (busy.includes(h.state)) row.append(act(t('取消'), 'disconnect'));
     else row.append(act(h.state === 'error' ? t('再试一次') : t('连接'), 'connect'));
     box.append(row, note);
     return { box, row, note };
@@ -96,11 +96,11 @@ export function hostsUi({ api, el, $, changed, picked }) {
     node.dataset.state = h.state; head.append(state);
     const d = detail(h);
     if (!busy.includes(h.state) && h.state !== 'confirm') {
-      if (h.kind !== 'hub' && h.state === 'connected') d.row.append(button(t('停掉那边的后台'), async () => {
-        if (confirm(t('停掉「{0}」上的总管后台？那边正在干的活会一起停下。', h.name))) await post(h.id, 'stop');
+      if (h.kind !== 'hub' && h.state === 'connected') d.row.append(button(t('停止远程后台'), async () => {
+        if (confirm(t('停止「{0}」上的 AI 总管后台？运行中的任务也将一并停止。', h.name))) await post(h.id, 'stop');
       }, h.name, d.note));
       d.row.append(button(t('移除'), async () => {
-        if (confirm(h.kind === 'hub' ? t('从名单里移除「{0}」？下次要重新添加。', h.name) : t('从名单里移除「{0}」？那边的后台和文件都不动。', h.name))) await post(h.id, 'remove');
+        if (confirm(h.kind === 'hub' ? t('从列表中移除「{0}」？下次需要重新添加。', h.name) : t('从列表中移除「{0}」？不会影响该设备的后台和文件。', h.name))) await post(h.id, 'remove');
       }, h.name, d.note));
     }
     node.append(head, el('small', '', h.target + (h.port ? t('，端口 {0}', h.port) : '')), d.box);
@@ -121,7 +121,7 @@ export function hostsUi({ api, el, $, changed, picked }) {
     const input = (label, hint, required) => {
       const wrap = el('label', '', label), i = el('input'); i.placeholder = hint; i.required = !!required; i.autocomplete = 'off'; i.spellcheck = false; wrap.append(i); form.append(wrap); return i;
     };
-    const target = input(t('地址'), t('用户名@地址'), true), name = input(t('名字'), t('比如 Mac')), port = input(t('端口'), '22'), add = el('button', '', t('加上并连接'));
+    const target = input(t('地址'), t('用户名@地址'), true), name = input(t('名称'), t('比如 Mac')), port = input(t('端口'), '22'), add = el('button', '', t('添加并连接'));
     port.inputMode = 'numeric'; name.maxLength = 20; form.append(add);
     kind.onchange = () => {
       const hub = kind.value === 'hub';
@@ -145,7 +145,7 @@ export function hostsUi({ api, el, $, changed, picked }) {
         kind.onchange();
         const h = added.at(-1); // 后台按顺序添加，本次新增的排在响应末尾
         if (h) await post(h.id, 'connect');
-      } catch (e) { note.textContent = e.data?.message || t('没加上，请再试一次。') } finally { add.disabled = false }
+      } catch (e) { note.textContent = e.data?.message || t('添加失败，请重试。') } finally { add.disabled = false }
     };
     box.append(cards, kind, tip, form, note);
     section.append(box); panels.add(cards); draw();

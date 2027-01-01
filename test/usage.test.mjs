@@ -47,7 +47,7 @@ test('三家各算各的，重复行只留较大值，旧读数遇到新格式�
   assert.equal(summarize(db,7,'all',now).days.length,7)
 })
 
-test('子 agent 跳过父历史，沿父会话找项目，分叉先去重再分来源',t=>{
+test('子 Agent 跳过父历史，沿父会话找项目，分叉先去重再分来源',t=>{
   const {db,sourceHome,run,rows}=setup(t)
   writeLines(codexPath(sourceHome,'parent.jsonl'),[event('session_meta',{cwd:'C:\\work\\demo'}),modern('forked')])
   writeLines(codexPath(sourceHome,'branch.jsonl'),[event('session_meta',{cwd:'D:\\work\\demo'}),modern('forked'),modern('unique')])

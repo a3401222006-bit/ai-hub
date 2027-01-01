@@ -46,7 +46,7 @@ export async function models(o){
   }
   return [...new Set(ids?.length?ids:[agent.model])].map(id=>({id,name:id,efforts:[]}))
 }
-const errors={401:'密钥不对或过期了',403:'密钥不对或过期了',402:'余额不够',429:'太频繁或额度用完'}
+const errors={401:'密钥无效或已过期',403:'密钥无效或已过期',402:'余额不足',429:'请求过于频繁或额度已用完'}
 async function stream(request,body,agent,signal,pulse,turn,images){
   let r=await request('/chat/completions',signal,{...body,stream_options:{include_usage:true}})
   if(r.status===400){
@@ -55,13 +55,13 @@ async function stream(request,body,agent,signal,pulse,turn,images){
   }
   if(!r.ok){
     await r.body?.cancel()
-    return {status:'error',error:errors[r.status]??('请求失败（HTTP '+r.status+'）'+(images?'，这个模型可能看不了图':''))}
+    return {status:'error',error:errors[r.status]??('请求失败（HTTP '+r.status+'）'+(images?'，该模型可能不支持图片':''))}
   }
   let pending='',finished=false
   function result(){
     const reason=finished==='length'?'Response truncated (length)':
       finished==='content_filter'?'Response blocked (content_filter)':null
-    return reason?{status:'error',error:(agent.name||agent.id)+' 提前停了：'+reason}:{status:'done'}
+    return reason?{status:'error',error:(agent.name||agent.id)+' 提前停止：'+reason}:{status:'done'}
   }
   function event(line){
     if(!line.startsWith('data:'))return
@@ -116,7 +116,7 @@ export async function run(o){
       return turn.finish(stopped?{status:'interrupted'}:result)
     }catch(err){
       error=timeout?'2 分钟没有收到数据，请检查网络':err instanceof ClientError?err.message:
-        images.length?'请求失败，这个模型可能看不了图':'连接中断或回复格式有误，请检查地址和网络'
+        images.length?'请求失败，该模型可能不支持图片':'连接中断或回复格式有误，请检查地址和网络'
       const result=stopped?{status:'interrupted'}:{status:'error',error}
       return turn?turn.finish(result):result
     }finally{clearTimeout(timer);control.abort();active.delete(proc)}

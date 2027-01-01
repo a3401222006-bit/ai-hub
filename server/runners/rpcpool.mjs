@@ -29,7 +29,7 @@ export async function open(kind,{cmd,args,cwd,env,idleMs,init,permission,key}){
   e.ready=(async()=>{
     try{
       await init(e)
-      if(gens[kind]!==g)throw new Error('总管正在关闭')
+      if(gens[kind]!==g)throw new Error('AI 总管正在关闭')
     }catch(err){e.kill();throw err}
   })()
   e.ready.catch(()=>{})

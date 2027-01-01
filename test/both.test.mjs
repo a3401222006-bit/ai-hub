@@ -44,7 +44,7 @@ test('GPT 两分钟内也能发送，桌面版分两次写进一个汉字，界�
   await codex.close()
   await chat.send(id,{text:'问题'})
   const r=chat.active.get(id),add=logs().find(x=>x.event==='add')
-  assert.equal(await r.handle.steer('插话'),false)
+  assert.equal(await r.handle.steer('中途补充'),false)
   const data=Buffer.from(picked('other')+event({type:'task_complete',turn_id:'other'})+
     picked(add.params.clientUserMessageId)+response({type:'function_call',name:'shell',arguments:'ls'})+
     response({type:'message',role:'assistant',content:[{type:'output_text',text:'桌面回答'}]})+
@@ -77,7 +77,7 @@ test('没人接就撤回，删除时被接走就继续等',async t=>{
   const {run,log,logs}=rig(t)
   const r=await (await run({queueMs:0})).done
   assert.equal(r.status,'error')
-  assert.match(r.error,/没有发出去/)
+  assert.match(r.error,/未发送/)
   assert.equal(logs().find(x=>x.event==='delete').params.queuedSubmissionId,'q')
   writeFile(log+'.race','')
   let answer
@@ -97,13 +97,13 @@ test('排队时停止会删除，取走后只能到桌面版停止，只读和�
   fs.appendFileSync(file,picked(logs().at(-1).params.clientUserMessageId))
   await sleep(450)
   b.stop()
-  assert.match((await b.done).error,/那边点停止/)
+  assert.match((await b.done).error,/前往该应用停止/)
   for(const opts of [{readOnly:true},{reviewId:'r'}])await assert.rejects(run(opts),{code:'open_elsewhere',status:409})
   assert.equal(logs().filter(x=>x.event==='add').length,2)
 })
 
 const msg=(uuid,parentUuid,at,text)=>({uuid,parentUuid,timestamp:new Date(at).toISOString(),
-  type:text?'user':'assistant',message:{content:text??[{type:'text',text:'好了'}]}})
+  type:text?'user':'assistant',message:{content:text??[{type:'text',text:'完成'}]}})
 test('Claude 沿当前分支认原话，短句对时间，压缩前和坏文件跳过',async t=>{
   const {file}=rig(t),now=Date.now(),old=now-600000
   const runs=[{started_at:now,text:'继续',answer:'好'}]
@@ -175,7 +175,7 @@ test('桌面版发话前补上总管里新聊的，补过不重复，别人的�
   assert.match(card,/^【交接卡 · 补回对话】[^]*用户：记住 22\n你：/)
   assert.equal(ask('sdk-cli'),'')
   assert.equal(ask('claude-desktop',path.join(home,'没有')),'')
-  register(end-5000,'别的会话')
+  register(end-5000,'其他会话')
   assert.equal(ask(),'')
   register(end-5000)
   const hook={uuid:'h',parentUuid:'a',type:'attachment',timestamp:new Date(end+5).toISOString(),attachment:{type:'hook_additional_context',content:[card]}}
@@ -194,7 +194,7 @@ test('分叉后不管 Claude 接哪条线都补齐，桌面版说过的也算，
   const texts=async(rows,since)=>{writeLines(file,rows);return (await missing(file,runs,since)).map(r=>r.text)}
   assert.deepEqual(await texts(base.concat(hub('u3','a2',now+20,'三三'),{type:'last-prompt',leafUuid:'u3'},hub('a3','u3',now+21))),[])
   assert.deepEqual(await texts(forked),['四四','三三']) // 接 u3 会缺四四，接 a4 会缺三三
-  assert.equal((await missing(file,runs))[0].answer,'好了')
+  assert.equal((await missing(file,runs))[0].answer,'完成')
   assert.deepEqual(await texts(forked,now+5),['三三'])   // 桌面版进程一直开着：只缺总管那句
   assert.deepEqual(await texts(forked,now+40),['四四','三三']) // 桌面版刚重开，还没说话
   assert.deepEqual(await texts([...forked,desk('u5','u3',now+50,'五五')],now+40),['四四'])

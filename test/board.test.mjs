@@ -298,26 +298,26 @@ test('活动判断：总管发的（含 starting/running/finishing）、别处�
 
   const b1 = await waitUntil(async () => {
     const data = (await app.req({ path: '/api/board' })).json()
-    return data.running.some(r => r.threadId === mineId && r.activity === '在写回答') ? data : null
+    return data.running.some(r => r.threadId === mineId && r.activity === '正在生成回复') ? data : null
   }, { label: 'hub run visible on board' })
 
   const mineRow = b1.running.find(r => r.threadId === mineId)
   assert.equal(mineRow.mine, true)
   assert.equal(mineRow.provider, 'claude')
-  assert.equal(mineRow.activity, '在写回答')
+  assert.equal(mineRow.activity, '正在生成回复')
   assert.deepEqual(mineRow.chain, [])
 
   const extEdit = b1.running.find(r => r.threadId === 'ext-edit')
   assert.ok(extEdit)
   assert.equal(extEdit.mine, false)
-  assert.equal(extEdit.activity, '改文件')
+  assert.equal(extEdit.activity, '编辑文件')
   assert.equal(extEdit.note, 'app.js')
 
   const extAsk = b1.running.find(r => r.threadId === 'ext-ask')
   assert.ok(extAsk)
   assert.equal(extAsk.mine, false)
   assert.equal(extAsk.provider, 'codex')
-  assert.equal(extAsk.activity, '派活')
+  assert.equal(extAsk.activity, '已委派')
   assert.deepEqual(extAsk.chain.map(x => x.provider), ['claude', 'codex'])
 
   // 超时的全都不在 running 里
@@ -340,19 +340,19 @@ test('活动判断：总管发的（含 starting/running/finishing）、别处�
         id: 'r2', threadId: 's2', startedAt: now - 2000, status: 'running',
         live: [{ kind: 'tool', text: `Bash：curl -H "Authorization: Bearer ${secret}" https://example.com/very/long/path` }],
         queue: [{ id: 'q1', text: '下一句' }, { id: 'q2', text: '内部', relay: { hidden: true } }],
-        o: { provider: 'claude', cwd: projDir, text: '跑命令' },
+        o: { provider: 'claude', cwd: projDir, text: '运行命令中' },
       }],
-      ['s3', { id: 'r3', threadId: 's3', startedAt: now - 3000, status: 'finishing', live: [{ kind: 'text', text: '好了' }], queue: [], o: { provider: 'codex', cwd: projDir, text: '收尾中' } }],
+      ['s3', { id: 'r3', threadId: 's3', startedAt: now - 3000, status: 'finishing', live: [{ kind: 'text', text: '完成' }], queue: [], o: { provider: 'codex', cwd: projDir, text: '收尾中' } }],
     ]),
   }
   const act = activity(db, fakeChat, now)
   assert.equal(act.running.find(r => r.threadId === 's1').activity, '正在启动')
   const r2 = act.running.find(r => r.threadId === 's2')
-  assert.equal(r2.activity, '跑命令')
+  assert.equal(r2.activity, '运行命令中')
   assert.equal(r2.queued, 1)
   assert.ok(!r2.note.includes(secret))
   assert.ok([...r2.note].length <= 40)
-  assert.equal(act.running.find(r => r.threadId === 's3').activity, '收尾')
+  assert.equal(act.running.find(r => r.threadId === 's3').activity, '收尾中')
 })
 
 test('接力链三家（外部派活与群聊接力都不重复占行）', t => {
@@ -394,7 +394,7 @@ test('接力链三家（外部派活与群聊接力都不重复占行）', t => 
   assert.equal(ext.running.length, 1)
   assert.equal(ext.running[0].threadId, 'chain-a')
   assert.equal(ext.running[0].provider, 'antigravity')
-  assert.equal(ext.running[0].activity, '看文件')
+  assert.equal(ext.running[0].activity, '读取文件中')
   assert.equal(ext.running[0].note, 'activity.mjs')
   assert.deepEqual(ext.running[0].chain.map(c => c.provider), ['claude', 'codex', 'antigravity'])
 

@@ -38,21 +38,21 @@ function reasons(item){
   return item.reasons.map(r=>[ts(r.message),...r.files||[]].join('\n')).join('\n')
 }
 export function confirmation(items){
-  return items.map(i=>i.ok?[tr('分支 {0}：改动已经全部合进主线。',i.branch),
-    i.path?tr('会删掉这个文件夹：{0}',i.path):tr('只有分支名，没有文件夹'),
-    ...i.caches?.length?[tr('可以重装的也一起删：{0}',i.caches.join(sep.list))]:[]].join('\n'):i.branch+'\n'+reasons(i)).join('\n\n')
+  return items.map(i=>i.ok?[tr('分支 {0}：改动已全部合并到主线。',i.branch),
+    i.path?tr('将删除此文件夹：{0}',i.path):tr('只有分支名，没有文件夹'),
+    ...i.caches?.length?[tr('同时删除可重新安装的文件：{0}',i.caches.join(sep.list))]:[]].join('\n'):i.branch+'\n'+reasons(i)).join('\n\n')
 }
 function confirm(items){
   return new Promise(resolve=>{
     const d=el('dialog',null,'ask'),foot=el('div'),ok=items.every(x=>x.ok)
-    const title=el('h2',ok?tr('清掉 {0} 条分支？',items.length):tr('现在还不能清'))
+    const title=el('h2',ok?tr('清理 {0} 条分支？',items.length):tr('暂无法清理'))
     d.setAttribute('aria-label',title.textContent)
     d.append(title,el('p',confirmation(items),'tree-detail'))
     const cancel=button(ok?tr('取消'):tr('知道了'),()=>d.close())
     foot.append(cancel)
     if(ok){
-      d.append(el('p',tr('聊天记录会留着，但这几轮不能再撤回。')))
-      const del=button(tr('删掉'),()=>d.close('delete'))
+      d.append(el('p',tr('聊天记录会保留，但这几轮将无法再撤回。')))
+      const del=button(tr('移除'),()=>d.close('delete'))
       del.className='danger'
       foot.append(del)
     }
@@ -107,7 +107,7 @@ export function actions({api,notify,refresh,desktop}){
     else if(last?.now===now)card.append(last.old)
     else{
       const old=el('details'),body=el('div')
-      old.append(el('summary',tr('{0} 条旧分支已经全部合进主线',repo.merged.length)),body)
+      old.append(el('summary',tr('{0} 条旧分支已全部合并到主线',repo.merged.length)),body)
       card.append(old)
       lists.set(repo.id,{now,old})
       let version=0
@@ -139,7 +139,7 @@ export function actions({api,notify,refresh,desktop}){
               label.append(box)
             }
             label.append(item.branch)
-            row.append(label,el('small',item.path?tr('会连文件夹 {0} 一起删',item.path):tr('只有分支名，没有文件夹')))
+            row.append(label,el('small',item.path?tr('将一并删除文件夹 {0}',item.path):tr('只有分支名，没有文件夹')))
             if(!item.ok)row.append(el('small',reasons(item),'tree-detail'))
             reveal(row,item.path)
             body.append(row)

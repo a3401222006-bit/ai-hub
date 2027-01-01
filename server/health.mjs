@@ -11,21 +11,21 @@ const providers={
 }
 const item=(id,state,message,fix='',version=null)=>({id,name:providers[id]?.[0]??'Jev',state,version,message,fix})
 async function jev(real){
-  const key=process.env.TYPESAFE_API_KEY,off='自动选档会改按本机的规则估难度。'
-  if(!key)return item('jev','warn','没设置密钥。'+off,'请先设置环境变量 TYPESAFE_API_KEY。')
+  const key=process.env.TYPESAFE_API_KEY,off='自动选择思考强度将改用本地规则判断难度。'
+  if(!key)return item('jev','warn','未设置密钥。'+off,'请先设置环境变量 TYPESAFE_API_KEY。')
   if(!real)return item('jev','ok','已设置密钥')
   try{ // 光有密钥不算数：Jev 按地区限制，要真问一次（约 0.00002 美元）
     const {status}=await fetch('https://api.typesafe.ai/v1/systemone',{method:'POST',signal:AbortSignal.timeout(8000),
       headers:{Authorization:'Bearer '+key,'Content-Type':'application/json'},
       body:JSON.stringify({state:{t:'hi'},model:'jev-latest',questions:{a:{type:'noul',instructions:'Is `t` a greeting?'}}})})
-    if(status===200)return item('jev','ok','能连上')
-    return item('jev','warn',(status===451?'Jev 在你现在的地区用不了。':[401,403].includes(status)?'密钥不对或过期了。':'Jev 返回了错误 '+status+'。')+off)
-  }catch{return item('jev','warn','连不上 Jev。'+off)}
+    if(status===200)return item('jev','ok','已连接')
+    return item('jev','warn',(status===451?'当前地区无法使用 Jev。':[401,403].includes(status)?'密钥无效或已过期。':'Jev 返回了错误 '+status+'。')+off)
+  }catch{return item('jev','warn','无法连接 Jev。'+off)}
 }
 async function check(db,cli,id){
   const [,bin,args,login,install]=providers[id]
   const cmd=Object.hasOwn(cli,id)?cli[id]:id==='git'?['git']:find(id)
-  const missing=()=>item(id,'bad',id==='git'?'找不到 Git，没法存快照和撤回':'没找到 '+bin+(install?'':'，请按它官网的说明安装'),install)
+  const missing=()=>item(id,'bad',id==='git'?'未找到 Git，无法保存快照和撤回改动':'没找到 '+bin+(install?'':'，请按它官网的说明安装'),install)
   if(!cmd?.length)return missing()
   let version=null
   const run=async (args,timeout=20000)=>{
@@ -37,7 +37,7 @@ async function check(db,cli,id){
     const {stdout,stderr}=await run(['--version'])
     version=(stdout||stderr).match(/\b\d+(?:\.\d+){1,4}\b/)?.[0]
     if(!version)throw Error()
-    if(!args)return item(id,'ok','能存快照和撤回','',version)
+    if(!args)return item(id,'ok','可保存快照和撤回','',version)
     let logged
     try{
       const {stdout}=await run(args,id==='antigravity'?60000:20000) // agy usage 实测要 10–25 秒
@@ -60,10 +60,10 @@ async function check(db,cli,id){
       db.prepare('INSERT OR REPLACE INTO meta VALUES(?,?)').run(key,JSON.stringify(record))
     }
     if(record.previous&&Date.now()-record.at<86400000)
-      return item(id,'warn','从 '+record.previous+' 变成 '+version+'，聊天不正常时先怀疑它','',version)
+      return item(id,'warn','已从 '+record.previous+' 变为 '+version+'，聊天异常时请优先排查此项','',version)
     return item(id,'ok','已登录','',version)
   }catch(e){
-    return e.code==='ENOENT'?missing():item(id,'warn','没查成，请稍后再试。一直这样的话，在终端里运行一次看看。',login??'',version??null)
+    return e.code==='ENOENT'?missing():item(id,'warn','检测失败，请稍后再试。若问题持续，请在终端中运行一次查看详情。',login??'',version??null)
   }
 }
 export function health(db,cli){

@@ -17,7 +17,7 @@ function rig(t,delegate=true){
     const {promise,resolve}=Promise.withResolvers()
     const finish=(text='',status='done')=>{
       if(text)o.live.text(text)
-      resolve({status,error:status==='error'?'出错了':null})
+      resolve({status,error:status==='error'?'出错':null})
     }
     const stop=()=>finish('','interrupted')
     calls.push({...o,finish})
@@ -62,7 +62,7 @@ test('主持、单点、多点、交接卡只放一次原话，群规随成员�
   assert.equal(chat.reviews.latest(id),undefined)
   await chat.send(id,{text:'@GPT 你好'})
   assert.equal(calls[1].provider,'codex')
-  await end('好了')
+  await end('完成')
   const text='@Claude @GPT @Gemini 各说一句'
   await chat.send(id,{text})
   assert.doesNotMatch(calls[2].text,/角色说明到此/)
@@ -219,10 +219,10 @@ test('没装时拒绝整句，群聊不自动复核，手动复核可用',async 
   const {chat,start,end,calls,next}=rig(t)
   const id=await start()
   const cmd=chat.cmd.bind(chat)
-  chat.cmd=id=>{if(id==='codex')throw new Error('没装 GPT');return cmd(id)}
-  await assert.rejects(chat.send(id,{text:'@Claude @GPT 你好'}),/没装/)
+  chat.cmd=id=>{if(id==='codex')throw new Error('GPT 未安装');return cmd(id)}
+  await assert.rejects(chat.send(id,{text:'@Claude @GPT 你好'}),/未安装/)
   await end('【@GPT】来')
-  assert.match(chat.view(id).runs[0].error,/没装/)
+  assert.match(chat.view(id).runs[0].error,/未安装/)
   chat.cmd=cmd
   chat.settings.patch({autoReview:true})
   chat.snaps.diff=async()=>[...chat.active.values()][0]?.o.readOnly?[]:[{status:'M',path:'a'}]

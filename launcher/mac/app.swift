@@ -55,7 +55,7 @@ enum Backend {
     for _ in 0..<80 { if await up() { return nil }; if !p.isRunning { break }; try? await Task.sleep(nanoseconds: 250_000_000) }
     if await up() { return nil }
     let tail = (try? String(contentsOfFile: log, encoding: .utf8))?.split(separator: "\n").suffix(4).joined(separator: "\n") ?? ""
-    return L("后台没有启动成功。", "The background service did not start.") + "\n" + tail
+    return L("后台服务启动失败。", "The background service did not start.") + "\n" + tail
   }
 }
 
@@ -251,7 +251,7 @@ constructor(title,o={}){const id=String(++n);notes.set(id,this);send({cmd:'note'
       p.standardOutput = FileHandle(forWritingAtPath: log); p.standardError = p.standardOutput
       p.terminationHandler = { p in Task { @MainActor in
         if p.terminationStatus == 0 { return self.again() }
-        let a = NSAlert(); a.messageText = p.terminationStatus == 3 ? L("已经是最新。", "Already up to date.") : L("没更新成，原来的照常能用。", "The update failed. The current version still works.")
+        let a = NSAlert(); a.messageText = p.terminationStatus == 3 ? L("已是最新版本。", "Already up to date.") : L("没更新成，原来的照常能用。", "The update failed. The current version still works.")
         if p.terminationStatus != 3 { a.informativeText = (try? String(contentsOfFile: log, encoding: .utf8)).map { String($0.suffix(400)) } ?? "" }
         a.runModal()
       } }

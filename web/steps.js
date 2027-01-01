@@ -21,7 +21,8 @@ const KINDS = [
 const rawNames = {
   浏览器:'browser', 网页:'web_search', 搜网页:'web_search', 读网页:'read_url',
   运行命令:'exec', 改文件:'edit', 写文件:'write', 读文件:'read',
-  看图片:'image', 看文件:'read', 看代码:'read', 目录:'list', 看目录:'list', 搜索:'search', 找文件:'find'
+  看图片:'image', 看文件:'read', 看代码:'read', 目录:'list', 看目录:'list', 搜索:'search', 找文件:'find',
+  搜索网页:'web_search', 读取网页:'read_url', 编辑文件:'edit', 写入文件:'write', 读取文件:'read', 查看图片:'image', 查看代码:'read', 查看目录:'list', 查找文件:'find'
 };
 export function kindOf(name) {
   const id = Object.hasOwn(rawNames, name) ? rawNames[name] : name;
@@ -53,14 +54,14 @@ export function noteOf(i) {
   const v = ['description', 'command', 'CommandLine', 'cmd', 'pattern', 'query', 'url', 'intention', 'action', 'task', 'prompt', 'path', 'DirectoryPath'].map(k => o[k]).find(v => typeof v === 'string' && v.trim());
   return v ? clip(kind === 'run' ? cmd(v) : v, 160) : '';
 }
-const VERB = { read: t('读#step'), edit: t('改#step'), run: t('跑#step'), look: t('搜#step'), web: t('查网页'), browser: t('浏览器'), plan: t('理计划') };
-export const stepLabel = i => i.kind === 'thinking' ? t('想#step') : VERB[kindOf(i.toolName)] || tool(i.toolName);
+const VERB = { read: t('读取#step'), edit: t('编辑#step'), run: t('运行#step'), look: t('搜索#step'), web: t('查网页'), browser: t('浏览器'), plan: t('制定计划') };
+export const stepLabel = i => i.kind === 'thinking' ? t('思考#step') : VERB[kindOf(i.toolName)] || tool(i.toolName);
 // 上下文明细里按用途归类，单说「跑」「改」看不懂
-const USE = { read: t('读文件'), edit: t('改文件'), run: t('跑命令'), look: t('搜索文件'), web: t('查网页'), browser: t('操作浏览器'), plan: t('理计划') };
+const USE = { read: t('读取文件'), edit: t('编辑文件'), run: t('运行命令中'), look: t('搜索文件'), web: t('查网页'), browser: t('操作浏览器'), plan: t('制定计划') };
 export function toolUse(name) {
   const kind = kindOf(name), server = /^mcp__(.+?)__/.exec(name)?.[1];
   if (USE[kind]) return USE[kind];
-  return kind === 'ask' || !server ? tool(name) : /^ccd_/.test(server) ? t('Claude 桌面版的功能') : t('外接工具 {0}', server.replaceAll('_', ' '));
+  return kind === 'ask' || !server ? tool(name) : /^ccd_/.test(server) ? t('Claude 桌面版功能') : t('外部工具：{0}', server.replaceAll('_', ' '));
 }
 
 export function summary(items) {
@@ -87,11 +88,11 @@ export function summary(items) {
     return only ? one(base(only)) : many(files[k].size);
   };
   const parts = [
-    file('edit', f => t('改了 {0}', f), n => t('改了 {0} 个文件', n)), file('read', f => t('读了 {0}', f), n => t('读了 {0} 个文件', n)),
-    n.run && t('跑了 {0} 条命令', n.run), n.look && t('搜了 {0} 次', n.look), n.web && t('查了 {0} 次网页', n.web), n.browser && t('用了浏览器'),
+    file('edit', f => t('修改了 {0}', f), n => t('修改了 {0} 个文件', n)), file('read', f => t('读取了 {0}', f), n => t('读取了 {0} 个文件', n)),
+    n.run && t('运行了 {0} 条命令', n.run), n.look && t('搜索了 {0} 次', n.look), n.web && t('搜索了 {0} 次网页', n.web), n.browser && t('使用了浏览器'),
     ...[...new Set(others)].map(tool)
   ].filter(Boolean);
-  if (!parts.length) parts.push(n.plan ? t('理了理计划') : think ? t('想了一会儿') : t('做了点事'));
+  if (!parts.length) parts.push(n.plan ? t('制定了计划') : think ? t('思考了片刻') : t('执行了操作'));
   const bad = items.filter(failed).length;
   return { text: parts.slice(0, 4).join(sep.comma) + (parts.length > 4 ? t('等#etc') : ''), bad };
 }
@@ -106,23 +107,23 @@ export function lastError(items) {
 // 系统报的英文错换成人话；认不出的原样给
 export function plainError(text) {
   const s = String(text || '');
-  if (/spawn .*ENOENT/i.test(s)) return t('找不到它的命令行程序，可能没装，或者换了位置。');
-  if (/ENOTFOUND|EAI_AGAIN|ECONNREFUSED|ECONNRESET|ETIMEDOUT|fetch failed/i.test(s)) return t('网络没连上，检查一下网络或代理再试。');
-  if (/ENOSPC/.test(s)) return t('硬盘满了，写不进去。');
-  if (/\b(EACCES|EPERM)\b/.test(s)) return t('没有权限读写，可能被别的程序占着。');
+  if (/spawn .*ENOENT/i.test(s)) return t('未找到对应的命令行程序，可能未安装或路径已更改。');
+  if (/ENOTFOUND|EAI_AGAIN|ECONNREFUSED|ECONNRESET|ETIMEDOUT|fetch failed/i.test(s)) return t('网络连接失败，请检查网络或代理设置后重试。');
+  if (/ENOSPC/.test(s)) return t('磁盘空间不足，无法写入文件。');
+  if (/\b(EACCES|EPERM)\b/.test(s)) return t('没有读写权限，文件可能正被其他程序占用。');
   return ts(s);
 }
 
 // 直播里的一步：「工具名：说明」→ 正在做什么
 export function doing(text) {
   const m = /^([^：]+)(?:：([\s\S]*))?$/.exec(text || '') || [], name = m[1] || '', note = (m[2] || '').trim(), kind = kindOf(name);
-  if (kind === 'run') return /\b(vitest|jest|pytest|node --test|(npm|pnpm|yarn)( run)? test|cargo test|go test)\b/.test(note) ? t('在跑测试') : /\bgit (commit|push)\b/.test(note) ? t('在提交代码') : note ? t('在跑 {0}', clip(cmd(note), 44)) : t('在跑命令');
+  if (kind === 'run') return /\b(vitest|jest|pytest|node --test|(npm|pnpm|yarn)( run)? test|cargo test|go test)\b/.test(note) ? t('正在运行测试') : /\bgit (commit|push)\b/.test(note) ? t('正在提交代码') : note ? t('正在运行 {0}', clip(cmd(note), 44)) : t('正在运行命令');
   if (kind === 'edit' || kind === 'read') {
     const what = note ? note.split('、').map(base).join(sep.list) : t('文件');
-    return kind === 'edit' ? t('在改 {0}', what) : t('在读 {0}', what);
+    return kind === 'edit' ? t('正在编辑 {0}', what) : t('正在读取 {0}', what);
   }
-  if (kind === 'look') return t('在找{0}', note ? ' ' + clip(note, 36) : t('东西'));
-  return { web: t('在查网页'), browser: t('在用浏览器'), plan: t('在理计划'), ask: t('在等 {0} 回话', /gpt/i.test(name) ? 'GPT' : /gemini/i.test(name) ? 'Gemini' : t('帮手')) }[kind] || t('在做：{0}', tool(name));
+  if (kind === 'look') return t('正在查找{0}', note ? ' ' + clip(note, 36) : t('相关内容'));
+  return { web: t('正在搜索网页'), browser: t('正在使用浏览器'), plan: t('正在制定计划'), ask: t('正在等待 {0} 回复', /gpt/i.test(name) ? 'GPT' : /gemini/i.test(name) ? 'Gemini' : t('助手')) }[kind] || t('正在执行：{0}', tool(name));
 }
 // 直播的步骤也换成记录的样子，写完以后两边说法一致
 export function fromLive(b) {

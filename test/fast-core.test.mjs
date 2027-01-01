@@ -41,7 +41,7 @@ test('本地规则：高风险词、代码和报错、简单活',()=>{
   assert.equal(c('x'.repeat(100)).model,'opus')
 })
 
-test('Jev 回 451：用本地规则，不碰 GPT，也不拖时间；十分钟内不再问 Jev',async t=>{
+test('Jev 回 451：用本地规则，不碰 GPT，也不拖时间；十分钟内不再向 Jev 提问',async t=>{
   const env=routerEnv(t,stubRouter),db=open(env.home)
   t.after(()=>{db.close();env.cleanup()})
   let gpt=0
@@ -50,12 +50,12 @@ test('Jev 回 451：用本地规则，不碰 GPT，也不拖时间；十分钟�
   const r=await auto(chat,{threadId:'x',provider:'claude',text:'把我的密码改掉并部署到线上，改完告诉我'})
   assert.ok(Date.now()-t0<1500,'耗时 '+(Date.now()-t0))
   assert.equal(r.model,'opus');assert.equal(r.effort,'high')
-  assert.match(r.pick.reason,/本地规则估的/)
+  assert.match(r.pick.reason,/由本地规则估算/)
   assert.ok(r.pick.stakes>=1.6)
   assert.equal(gpt,0)
   assert.ok(chat.jevOff>Date.now()+500000)
   const r2=await auto(chat,{threadId:'x',provider:'claude',text:long})
-  assert.match(r2.pick.reason,/本地规则估的/)
+  assert.match(r2.pick.reason,/由本地规则估算/)
 })
 
 test('Jev 一直不回：限时后用本地规则',async t=>{
@@ -66,7 +66,7 @@ test('Jev 一直不回：限时后用本地规则',async t=>{
   const r=await auto(chat,{threadId:'x',provider:'claude',text:long})
   const ms=Date.now()-t0
   assert.ok(ms>=1000&&ms<2500,String(ms))
-  assert.match(r.pick.reason,/本地规则估的/)
+  assert.match(r.pick.reason,/由本地规则估算/)
   assert.ok(chat.jevOff>Date.now()&&chat.jevOff<Date.now()+120000) // 超时只歇一分钟
 })
 
@@ -158,7 +158,7 @@ test('自动选档：选完才 warm（带上选中的模型），选档不再等
   const w=ctx.calls.find(c=>c.what==='warm')
   assert.deepEqual([w.o.model,w.o.effort],['opus','high'])
   const done=await settle(ctx,r.body.threadId)
-  assert.match(done.runs[0].pick.reason,/本地规则估的/)
+  assert.match(done.runs[0].pick.reason,/由本地规则估算/)
   assert.equal(done.runs[0].model,'opus')
 })
 
@@ -263,7 +263,7 @@ test('收尾写库失败：会话和文件夹都放开，后台不倒，下一�
   ctx.chat.db.prepare=q=>/^UPDATE runs SET status=\?,error=\?,after_ref/.test(q)&&!broke++?{run(){ctx.chat.active.values().next().value.queue.push({text:'排着的话'});throw Object.assign(Error('满了'),{code:'SQLITE_FULL'})}}:real(q)
   const r=await ctx.req('chats',{provider:'claude',cwd:ctx.cwd,text:'一',model:'sonnet',effort:'medium'})
   const v=await settle(ctx,r.body.threadId)
-  assert.equal(v.runs[0].status,'error');assert.match(v.runs[0].error,/没存成[\s\S]*有 1 句排队的话没有发出/)
+  assert.equal(v.runs[0].status,'error');assert.match(v.runs[0].error,/保存失败[\s\S]*有 1 条排队中的消息未发送/)
   assert.deepEqual(v.runs[0].unsent,['排着的话'])
   assert.equal(ctx.chat.folders.size,0)
   assert.equal((await ctx.req('threads/'+r.body.threadId+'/send',{text:'二',model:'sonnet',effort:'medium'})).status,202)
@@ -295,7 +295,7 @@ test('warm 接口：要同源和 x-ai-hub 头；总是 202；用会话的文件�
   const c=calls.find(x=>x.what==='warm').o
   assert.equal(c.cwd,cwd);assert.equal(c.model,'opus');assert.equal(c.effort,'high');assert.equal(c.readOnly,false)
   assert.ok(c.nativeId)
-  // 没有 body、没有这个会话、不认识的 provider、warm 抛错：都是 202
+  // 没有 body、未找到该会话、不认识的 provider、warm 抛错：都是 202
   assert.equal((await req('threads/nope/warm',{})).status,202)
   assert.equal((await req('threads/'+id+'/warm',{provider:'nobody'})).status,202)
   fake.warm=()=>{throw Error('坏了')}

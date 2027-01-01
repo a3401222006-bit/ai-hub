@@ -63,14 +63,14 @@ export async function start({base,app,parent,socket=path.join(base,'run','hub.so
   }
   const area='gui/'+(os.userInfo().uid),ctl=(...a)=>run('/bin/launchctl',a,{timeout:5000}).then(()=>true,()=>false)
   const now=await ask(socket,'/api/hello?n=x')
-  if(now===undefined)return {ok:false,message:'远程后台正忙，没有回应，过一会儿再试。'}
+  if(now===undefined)return {ok:false,message:'远程后台繁忙，无响应，请稍后再试。'}
   if(now){
     const better=now.plain&&platform==='darwin'&&!now.busy&&await ctl('print',area) // 桌面登录了，换成能读钥匙串的方式重起
     if(now.version===version&&!better||now.busy){
       clean(path.dirname(app),[version,now.version])
       return {ok:true,version:now.version,outdated:now.version!==version,plain:!!now.plain}
     }
-    if(!await quit(socket))return {ok:false,message:'旧的远程后台停不下来，请稍后再试。'}
+    if(!await quit(socket))return {ok:false,message:'停止旧的远程后台失败，请稍后再试。'}
   }
   const log=path.join(data,'server.log'),args=[process.execPath,'--no-warnings',path.join(app,'server','main.mjs')]
   const env={...process.env,PATH:addDirs(await loginPath()||(process.env.PATH??''),[...(process.env.PATH??'').split(path.delimiter),path.dirname(process.execPath)]),AI_HUB_HOME:data,AI_HUB_SOCKET:socket,AI_HUB_VERSION:version}
@@ -101,7 +101,7 @@ export async function start({base,app,parent,socket=path.join(base,'run','hub.so
   if(!ok){
     let tail=''
     try{tail=fs.readFileSync(log,'utf8').trim().split('\n').at(-1).slice(0,150)}catch{}
-    return {ok:false,message:'远程后台没有启动成功。'+tail}
+    return {ok:false,message:'远程后台启动失败。'+tail}
   }
   clean(path.dirname(app),[version])
   return {ok:true,version,outdated:false,plain}
@@ -115,9 +115,9 @@ if(import.meta.main){
   const app=path.dirname(import.meta.dirname),base=path.dirname(path.dirname(app)),[action,port]=process.argv.slice(2)
   let result
   try{
-    result=action==='stop'?await quit(path.join(base,'run','hub.sock'))?{ok:true}:{ok:false,message:'远程后台停不下来。'}:
+    result=action==='stop'?await quit(path.join(base,'run','hub.sock'))?{ok:true}:{ok:false,message:'停止远程后台失败。'}:
       await start({base,app,parent:/^\d{1,5}$/.test(port??'')?Number(port):0})
-  }catch(e){result={ok:false,message:'远程后台没有启动成功：'+(e.code??e.message)}}
+  }catch(e){result={ok:false,message:'远程后台启动失败：'+(e.code??e.message)}}
   console.log(JSON.stringify(result))
   process.exit()
 }

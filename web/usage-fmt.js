@@ -6,7 +6,7 @@ export function compact(n) {
   return Number((n / (large ? 1e8 : 1e4)).toFixed(1)) + (large ? t(' 亿') : t(' 万'));
 }
 export function modelName(name) {
-  if (!name) return t('没记模型');
+  if (!name) return t('未记录模型');
   if (name === 'codex-auto-review') return t('自动审批');
   return name.replace(/^gpt-/i, 'GPT-').replace(/^(claude|gemini|codex)\b/i, s => s[0].toUpperCase() + s.slice(1))
     .replace(/-(\d)-(\d)(?!\d)/, '-$1.$2').replace(/-([a-z0-9])/gi, (part, c, i, text) => i === 3 && text.startsWith('GPT-') ? part : ' ' + c.toUpperCase());

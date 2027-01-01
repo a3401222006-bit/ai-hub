@@ -49,7 +49,7 @@ for(const provider of ['claude','codex','antigravity'])test(provider+' 一轮接
   assert.equal(p.length,3)
   assert.ok(p.every(x=>/【目标模式】\n目标：把测试修到全过/.test(x)))
   assert.match(p[0],/【目标模式到此】\n\n把测试修到全过$/)
-  assert.match(p[2],/【目标模式到此】\n\n继续朝目标做。$/)
+  assert.match(p[2],/【目标模式到此】\n\n继续朝目标推进。$/)
   assert.deepEqual([r.goal.rounds,r.goal.max,r.goal.text],[3,10,'把测试修到全过'])
   const db=open(g.env.home),ref=db.prepare('SELECT current_ref r FROM threads WHERE id=?').get(g.id).r,add=db.prepare('INSERT INTO usage(key,native_ref,at,tok_new,tok_cache,tok_out) VALUES(?,?,?,?,?,?)')
   add.run('before',ref,1,500,0,500);add.run('now',ref,Date.now(),30,9000,12);db.close()

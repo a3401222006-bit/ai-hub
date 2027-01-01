@@ -15,7 +15,7 @@ async function project(t,extra=[],answer='**已完成**\n\n下一段'){
   put('中文.txt','旧文')
   const use=(name,input)=>({type:'tool_use',id:name,name,input})
   writeLines(claudePath(env.sourceHome,'work','test.jsonl'),[
-    {type:'user',uuid:'u',promptId:'p',cwd,timestamp:'2026-01-01T00:00:00Z',message:{content:'改文件'}},
+    {type:'user',uuid:'u',promptId:'p',cwd,timestamp:'2026-01-01T00:00:00Z',message:{content:'编辑文件'}},
     {type:'assistant',uuid:'a',cwd,timestamp:'2026-01-01T00:00:01Z',message:{content:[
       use('Edit',{file_path:path.join(cwd,'中文.txt'),old_string:'原文',new_string:'旧文'}),
       use('TodoWrite',{todos:[{content:'改字',status:'completed'}]}),
@@ -110,9 +110,9 @@ test('同一项目有会话正在动文件，保存返回 409',async t=>{
   const files=panel(db,chat,env.home)
   const unlock=chat.lock(cwd)
   try{
-    const result=await files.handle(id,'file',null,{path:view.path,hash:view.hash,text:'改'},(status,data)=>({status,data}))
+    const result=await files.handle(id,'file',null,{path:view.path,hash:view.hash,text:'编辑'},(status,data)=>({status,data}))
     assert.equal(result.status,409)
-    assert.equal(result.data.message,'它正在改文件，等它停下再存')
+    assert.equal(result.data.message,'AI 正在修改文件，请等它停止后再保存')
   }finally{unlock();await files.stop();db.close()}
 })
 

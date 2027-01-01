@@ -16,7 +16,7 @@ function rig(t,missing=['antigravity']){
     const {promise,resolve}=Promise.withResolvers()
     const finish=(text='',status='done')=>{
       if(text)o.live.text(text)
-      resolve({status,error:status==='error'?'出错了':null})
+      resolve({status,error:status==='error'?'出错':null})
     }
     const stop=()=>finish('','interrupted')
     calls.push({...o,finish})
@@ -136,7 +136,7 @@ test('missing custom helper keeps the material private',async t=>{
   const id=await start()
   await end('【请帮忙：拍板】选哪条？')
   await chat.reviews.idle()
-  assert.match(chat.reviews.latest(id).note,/没装/)
+  assert.match(chat.reviews.latest(id).note,/未安装/)
   assert.equal(calls.length,1)
 })
 

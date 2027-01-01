@@ -71,16 +71,16 @@ async function judge(chat,r,task){
     const f=await Promise.race([(r??await router()).classifyWithJev(task,{key:key(),timeout:JEV_S}),new Promise((_,no)=>setTimeout(()=>no(Error('Jev TimeoutError')),JEV_S*1000+300).unref())]) // 自己也掐一道，免得它不认超时
     return [{...f,stakes:Math.max(f.stakes,mine.stakes)}] // 高风险词本地也认，取高的
   }catch(e){chat.jevOff=Date.now()+(/Timeout|Abort/.test(e?.message)?60000:600000)} // 超时只歇一分钟；451 之类歇十分钟
-  return [mine,'，本地规则估的']
+  return [mine,'，由本地规则估算']
 }
 
 // 用户 2026-12-29 定：Claude 固定这一档，不按难度换
 const fixed={model:'opus',effort:'medium'}
 const offers=async(chat,id,model)=>(await (chat.cached?chat.cached(id):chat.list(id))).some(m=>m.id===model)
-const missing=()=>({model:null,effort:null,pick:{reason:'找不到选中的模型，用默认模型'}})
+const missing=()=>({model:null,effort:null,pick:{reason:'未找到所选模型，已改用默认模型'}})
 async function choose(chat,{provider:id,text,threadId},last){
   if(id==='claude'&&chat.settings.values.claudePick==='fixed')
-    return await offers(chat,id,fixed.model)?{...fixed,pick:{reason:'Claude 固定用 Opus 中档，设置里可以改成按难度选'}}:missing()
+    return await offers(chat,id,fixed.model)?{...fixed,pick:{reason:'Claude 当前固定使用 Opus 中档，可在设置中改为按难度自动选择'}}:missing()
   const {model:native,effort}=!last&&chat.db.prepare('SELECT u.model,u.effort FROM usage u JOIN natives n ON n.id=u.native_ref WHERE n.thread_id=? AND n.provider=? ORDER BY u.at DESC LIMIT 1').get(threadId,id)||{}
   const r=id==='claude'?null:await router()
   const table=(id==='claude'?claude:id==='codex'?r.ROUTES:r.GEMINI_ROUTES)??[]
@@ -91,7 +91,7 @@ async function choose(chat,{provider:id,text,threadId},last){
   let choice,reason,stakes,cut=false
   if(prev>=0&&Array.from(text.trim()).length<12){
     choice=last
-    reason='这句话很短，沿用上一轮的模型和强度'
+    reason='消息较短，沿用上一轮的模型和思考强度'
     stakes=last.pick?.stakes
     cut=!!last.pick?.cut // 上一轮已经降过，别每说一次「继续」就再降一档
   }else{
@@ -100,17 +100,17 @@ async function choose(chat,{provider:id,text,threadId},last){
     if(!Number.isFinite(f?.difficulty)||!Number.isFinite(f.stakes))throw Error()
     choice=tier(id,f,r)
     stakes=f.stakes
-    reason='难度 '+f.difficulty.toFixed(1)+(f.stakes>=1.6?'，这件事要格外小心':'，按任务难度选档')+by
+    reason='难度 '+f.difficulty.toFixed(1)+(f.stakes>=1.6?'，此任务需谨慎处理':'，按任务难度选择思考强度')+by
     if(prev>rank(choice)){
       choice=last
-      reason='沿用上一轮的档位，省得重新读上文'
+      reason='沿用上一轮档位，避免重新读取前文'
     }
   }
   const pct=used(chat,id)
   if(!cut&&pct>=chat.settings.values.lowQuota&&stakes<1.6&&rank(choice)>0){
     choice=table[rank(choice)-1]
     cut=true
-    reason='额度已用 '+Math.round(pct)+'%，降一档'
+    reason='额度已使用 '+Math.round(pct)+'%，降低一档'
   }
   if(!await offers(chat,id,choice.model))return missing()
   return {model:choice.model,effort:choice.effort??null,pick:{reason,stakes,...cut&&{cut}}}
@@ -122,7 +122,7 @@ export async function auto(chat,o){
   if(last)last.pick=JSON.parse(last.pick??null)
   try{return await choose(chat,o,last)}
   catch(e){
-    const why=/额度/.test(e?.message)?e.message:'没判断出来'
-    return {model:last?.model??null,effort:last?.effort??null,pick:{reason:why+(last?'，沿用上一轮':'，用默认模型')}}
+    const why=/额度/.test(e?.message)?e.message:'未能判断'
+    return {model:last?.model??null,effort:last?.effort??null,pick:{reason:why+(last?'，沿用上一轮':'，使用默认模型')}}
   }
 }

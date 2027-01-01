@@ -6,7 +6,7 @@ import {mask} from './mask.mjs'
 
 const bad=message=>new HubError(400,'bad_compare',message)
 const busy=message=>new HubError(409,'compare_busy',message)
-const exited='总管中途退出了'
+const exited='AI 总管中途退出'
 const failed=status=>['error','interrupted'].includes(status)
 
 export class Compares{
@@ -28,7 +28,7 @@ export class Compares{
   create({providers,text,images=[],cwd}){
     const c=this.chat
     if(!Array.isArray(providers)||providers.length<2||providers.length>3||new Set(providers).size!==providers.length||
-      providers.some(p=>typeof p!=='string'||!c.agents.known(p)))throw bad('请选两到三家，每家只能选一次。')
+      providers.some(p=>typeof p!=='string'||!c.agents.known(p)))throw bad('请选择 2 至 3 个 AI，且不可重复选择。')
     for(const p of providers)if(external(p))c.agents.ready(p,true)
     const b={text,images}
     this.check(b,c.attachDir)
@@ -79,7 +79,7 @@ export class Compares{
       const base={provider,threadId,status,picked:!!pickedAt,endedAt:m.endedAt??(failure?createdAt:null)}
       if(!detail)return base
       return {...base,model:active?.o.model??m.model,effort:active?.o.effort??m.effort,pick:active?.o.pick??JSON.parse(m.pick),
-        startedAt:active?.startedAt??m.startedAt??createdAt,answer:m.answer??'',error:failure||m.error||(m.status==='running'&&!active?'这一轮的结果没存成，可以重试。':null),live:active?(this.chat.mark(active),this.chat.shape(active)):null}
+        startedAt:active?.startedAt??m.startedAt??createdAt,answer:m.answer??'',error:failure||m.error||(m.status==='running'&&!active?'本轮结果保存失败，可以重试。':null),live:active?(this.chat.mark(active),this.chat.shape(active)):null}
     })
     const running=members.some(m=>['starting','running'].includes(m.status))
     const updatedAt=Math.max(createdAt,...members.map(m=>m.endedAt||0))
@@ -90,7 +90,7 @@ export class Compares{
     return this.sql('SELECT * FROM compares'+(all?'':' WHERE NOT EXISTS(SELECT 1 FROM compare_members WHERE compare_id=compares.id AND picked_at IS NOT NULL)')+' ORDER BY created_at DESC').all().map(row=>this.one(row,false))
   }
   inbox(){
-    return this.list().filter(x=>!x.running&&x.unseen&&x.members.some(m=>m.status!=='interrupted')).map(x=>({threadId:x.id,compareId:x.id,title:'同题对比：'+x.title,kind:x.members.some(m=>m.status==='done')?'done':'error',at:x.updatedAt,text:'点开看看各家的回答'}))
+    return this.list().filter(x=>!x.running&&x.unseen&&x.members.some(m=>m.status!=='interrupted')).map(x=>({threadId:x.id,compareId:x.id,title:'同题对比：'+x.title,kind:x.members.some(m=>m.status==='done')?'done':'error',at:x.updatedAt,text:'打开对比各 AI 的回答'}))
   }
   stop(id,provider){
     for(const run of this.chat.active.values())if(run.o.compare===id&&(!provider||run.o.provider===provider)&&!run.stopped)
@@ -99,24 +99,24 @@ export class Compares{
   request(id,action,b={}){
     if(!id)return this.create(b)
     const row=this.sql('SELECT * FROM compares WHERE id=?').get(id)
-    if(!row)throw new HubError(404,'not_found','找不到这次对比。')
+    if(!row)throw new HubError(404,'not_found','未找到该次对比。')
     const data=this.one(row,!action||action==='pick')
     if(!action)return [200,data]
     if(action==='seen'){
-      if(!Number.isSafeInteger(b.at)||b.at<0)throw bad('已读时间不对。')
+      if(!Number.isSafeInteger(b.at)||b.at<0)throw bad('已读时间无效。')
       // 只确认看到的那份结果的时间，免得把稍后才答完的也算作看过。
       this.sql('UPDATE compares SET seen_at=max(coalesce(seen_at,0),?) WHERE id=?').run(Math.min(b.at,data.updatedAt),id)
       return [200,{}]
     }
     const m=data.members.find(x=>x.provider===b.provider)
     if(action==='stop'&&b.provider===undefined){this.stop(id);return [200,{}]}
-    if(!m)throw bad('这家没参加对比。')
+    if(!m)throw bad('该 AI 未参与此次对比。')
     const {provider,threadId}=m
-    if(b.threadId!==undefined&&b.threadId!==threadId)throw busy('这一家刚重新答过，先看看新的回答。')
+    if(b.threadId!==undefined&&b.threadId!==threadId)throw busy('该 AI 刚重新生成了回答，请先查看最新内容。')
     if(action==='stop'){this.stop(id,provider);return [200,{}]}
     if(action==='retry'){
       if(external(provider))this.chat.agents.ready(provider,true)
-      if(!failed(m.status)||m.picked)throw busy('只能重试出错或停下来的那一家。')
+      if(!failed(m.status)||m.picked)throw busy('仅可重试出错或已停止的 AI。')
       const next=uid(),body={text:row.question,images:JSON.parse(row.images)}
       this.check(body,this.chat.attachDir)
       this.chat.dir(row.cwd)
@@ -124,9 +124,9 @@ export class Compares{
       this.launch(id,{threadId:next,provider},body,row.cwd)
       return [202,{threadId:next}]
     }
-    if(action!=='pick')throw bad('这个操作不支持。')
+    if(action!=='pick')throw bad('不支持此操作。')
     if(m.picked)return [200,{threadId}]
-    if(!['done','interrupted'].includes(m.status)||!m.answer.trim())throw busy('等它答完并存好再选。')
+    if(!['done','interrupted'].includes(m.status)||!m.answer.trim())throw busy('请等回复完成并保存后再选择。')
     const now=Date.now()
     tx(this.chat.db,()=>{
       this.sql('UPDATE compare_members SET picked_at=? WHERE thread_id=?').run(now,threadId)

@@ -53,7 +53,7 @@ export function openRestored(home,install=fs.renameSync){
       throw e
     }
     const {file,size,at}=JSON.parse(fs.readFileSync(used,'utf8'))
-    reason='选中的备份已被移走或替换。'
+    reason='所选备份已被移动或替换。'
     if(!summary(home).files.some(f=>f.file===file&&f.size===size&&f.at===at))throw new Error()
     stage=fs.mkdtempSync(path.join(home,'restore-'))
     const copy=path.join(stage,'hub.db')
@@ -100,7 +100,7 @@ export function openRestored(home,install=fs.renameSync){
     for(const name of moved.reverse())fs.renameSync(path.join(saved,name),path.join(home,name))
     if(created)fs.rmdirSync(saved)
     if(rotated)fs.renameSync(previous,saved)
-    if(e.code==='newer_db')reason='备份版本太新，请先更新软件。'
+    if(e.code==='newer_db')reason='备份版本过高，请先更新软件。'
     return {db:open(home),restoreError:reason}
   }finally{
     fs.rmSync(used,{force:true})

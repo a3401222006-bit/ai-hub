@@ -15,7 +15,7 @@ const NOT_UI = /^server\/(art|card|db|export|main|lang|panelai|suggest)\.mjs$/
 const NOT_UI_TEXT = new RegExp(['^请从 1 到 5000','^第一句话让你','^请按接入指南','^只读复核','^这是改过之后','^(用户原话|执行者回答|改动清单|改动 diff|提问方回答|问题)\\n','^请以\\{0\\}的身份',
   '^用户看过了，要你','^(\\n)?这次只是问答','^\\n(这里不能|本次为|这是最后)','^之前互相请教','^你负责','^你是军师','^set -e','^<!doctype','^(CREATE|ALTER|INSERT|UPDATE|SELECT)\\b','^\\s+(CREATE|ALTER)','已遮住','已截断）$','^用 `','^群规$','^读会话出错$','^后台线程出错$','^单独开的那份没能改回原名'].join('|'))
 // 藏在 SQL 里、存进库后界面会显示的
-const IN_SQL = ['总管中途退出了，这一轮没跑完','总管中途退出了，没帮完忙','总管中途退出了，复核没做完','没开着，错过了','上一次还没跑完','从《{0}》分出']
+const IN_SQL = ['AI 总管中途退出，本轮未完成','AI 总管中途退出，协助未完成','AI 总管中途退出，复核未完成','软件未运行，已错过','上一次尚未完成','从《{0}》分出']
 const report = {web:[],html:[],server:[],shell:[],bare:[],suspects:[]}
 function add(group, text, at) {
   const field = ['bare','suspects'].includes(group) ? 'text' : 'key'

@@ -45,9 +45,9 @@ function notice(items,summary,{t}){
   const wait=items.some(x=>x.kind==='needs_you')
   const first=items[0]
   const who={claude:'Claude',codex:'GPT',antigravity:'Gemini'}[first.provider]||'AI'
-  const action={done:'做完了',error:'没做成',needs_you:first.quiet?'好像卡住了':'等你处理'}[first.kind]
+  const action={done:'已完成',error:'失败',needs_you:first.quiet?'可能卡住了':'待你处理'}[first.kind]
   // 自动起的标题是从你的原话里截的，不带到手机上：只写哪个项目。自己起的名字才写。
-  const title=summary?t('有 {0} 件事等你看',items.length):first.compareId?t('同题对比出结果了'):who+' '+t(action)
+  const title=summary?t('有 {0} 项待你查看',items.length):first.compareId?t('同题对比结果已生成'):who+' '+t(action)
   return {title,body:summary||first.compareId?'':mask((first.named===false?first.project:first.title)||''),...wait&&{level:'timeSensitive'}}
 }
 
@@ -114,10 +114,10 @@ export class Bark{
     let ok=false
     try{ok=!!await this.send(target.server+'/push',payload,signal)}catch{}
     if(target!==this.target||this.controller.signal.aborted)return
-    this.last={at:this.now(),ok,message:ok?'已发出':retry?'没发出去，30 秒后再试一次。':'还是没发出去，请检查地址和网络。'}
+    this.last={at:this.now(),ok,message:ok?'已发送':retry?'发送失败，30 秒后将自动重试。':'仍发送失败，请检查地址和网络连接。'}
     if(!ok&&retry)this.retries.push({at:this.now()+30000,message,test,ids})
   }
-  test(){return this.deliver({title:this.words.t('AI 总管'),body:this.words.t('收到这条通知就可以了。')},true,true)}
+  test(){return this.deliver({title:this.words.t('AI 总管'),body:this.words.t('收到此通知说明通知功能正常。')},true,true)}
   tick(){
     const now=this.now(),s=this.settings.values
     const silent=quiet(now,s)

@@ -73,11 +73,11 @@ export class Away{
   async list(id){
     const h=this.r.hosts.get(id)
     if(!h)throw new HubError(404,'no_host','找不到这台机器。')
-    if(h.state!=='connected')throw new HubError(409,'not_connected','还没连上这台机器。')
+    if(h.state!=='connected')throw new HubError(409,'not_connected','尚未连接到这台电脑。')
     const base='http://127.0.0.1:'+h.base,signal=AbortSignal.timeout(15000)
     let all,box,look
     try{[all,box,look]=await Promise.all([read(base+'/api/threads?mine=1&all=1',signal),read(base+'/api/inbox',signal),read(base+'/api/settings',signal).catch(()=>null)])}
-    catch{throw new HubError(502,'away_failed','那台电脑没响应，稍后再试。')}
+    catch{throw new HubError(502,'away_failed','该电脑无响应，请稍后重试。')}
     const threads=(Array.isArray(all?.threads)?all.threads:[]).slice(0,5000).map(pick).filter(Boolean)
     const running=(Array.isArray(box?.running)?box.running:[]).filter(x=>typeof x==='string'&&ID.test(x)).slice(0,200)
     const items=(Array.isArray(box?.items)?box.items:[]).filter(x=>ID.test(x?.threadId??'')&&['needs_you','error','done','quiet'].includes(x.kind)).slice(0,500).map(x=>({threadId:x.threadId,kind:x.kind}))

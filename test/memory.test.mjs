@@ -264,7 +264,7 @@ test('哈希冲突 409、BOM 和换行保留、混合换行存时统一、二进
   const dBin = (await app.req({ path: `/api/memory/${fBin.id}` })).json()
   assert.equal(dBin.readOnly, true)
   assert.equal(dBin.text, null)
-  assert.equal((await app.req({ method: 'PATCH', path: `/api/memory/${fBin.id}`, headers: H, body: { text: '改', hash: dBin.hash } })).status, 403)
+  assert.equal((await app.req({ method: 'PATCH', path: `/api/memory/${fBin.id}`, headers: H, body: { text: '编辑', hash: dBin.hash } })).status, 403)
 
   // 4. 超过 1MB 只读
   writeFile(bomFile, 'a'.repeat(1024 * 1024 + 100))

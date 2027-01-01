@@ -62,7 +62,7 @@ async function git(cwd,...args){
   job.child.stdin.on('error',()=>{})
   job.child.stdin.end(input)
   const {stdout,stderr}=await job
-  if(stderr.length&&!writes||!isUtf8(stdout))throw failure('没法确认仓库状态。')
+  if(stderr.length&&!writes||!isUtf8(stdout))throw failure('无法确认仓库状态。')
   return stdout.toString()
 }
 const status=p=>git(p,'status','--porcelain','-z','--untracked-files=all','--ignore-submodules=none')
@@ -80,11 +80,11 @@ function changedFiles(status){
   return files
 }
 const reason={
-  dirty:'还有没存档的改动或新文件。',hidden:'有文件被设置成跳过检查。',busy_git:'仓库里还有操作没做完。',
-  unmerged:'还有改动没合进主线。',running:'有会话正在运行或复核。',schedule:'有定时任务使用这个文件夹。',
-  main:'主文件夹和主线分支不能删。',locked:'这个文件夹已锁定。',submodule:'里面有子模块。',
-  link:'里面有链接或目录联接。',missing:'找不到文件夹或分支。',ignored:'里面有 git 不会存档的文件，请先挪走。',
-  in_use:'有程序占着文件夹，请关掉后再试。',changed:'分支或文件夹变了，请重新确认。',git:'没法确认仓库状态，请稍后再试。'
+  dirty:'还有未存档的改动或新文件。',hidden:'有文件被设置成跳过检查。',busy_git:'仓库中还有未完成的操作。',
+  unmerged:'还有改动未合并到主线。',running:'有会话正在运行或复核。',schedule:'有定时任务使用这个文件夹。',
+  main:'主文件夹和主线分支不能删除。',locked:'这个文件夹已锁定。',submodule:'里面有子模块。',
+  link:'里面有链接或目录联接。',missing:'找不到文件夹或分支。',ignored:'包含 git 不会存档的文件，请先移走。',
+  in_use:'有程序正在占用该文件夹，请关闭后再试。',changed:'分支或文件夹已变动，请重新确认。',git:'无法确认仓库状态，请稍后再试。'
 }
 const caches=new Set('node_modules .venv __pycache__ .pytest_cache .mypy_cache .ruff_cache .next .nuxt .turbo .parcel-cache .gradle'.split(' '))
 const markers=['MERGE_HEAD','rebase-apply','rebase-merge','CHERRY_PICK_HEAD','REVERT_HEAD','BISECT_START','sequencer','index.lock']
@@ -158,8 +158,8 @@ export class Worktrees{
   }
   recover({from,to}){
     if(exists(to)){
-      if(exists(from))throw failure('没能改回原来的名字，文件都在：'+to)
-      try{fs.renameSync(to,from)}catch{throw failure('没能改回原来的名字，文件都在：'+to)}
+      if(exists(from))throw failure('恢复原名称失败，所有文件都在：'+to)
+      try{fs.renameSync(to,from)}catch{throw failure('恢复原名称失败，所有文件都在：'+to)}
     }
     this.save({checking:this.data.checking.filter(c=>c.to!==to)})
   }
@@ -322,7 +322,7 @@ export class Worktrees{
         }
         // 不让 git 删：里面有目录联接时它会留下半个文件夹还报成功；node 只断开联接，不碰外面
         try{await this.finish({...moved,root})}
-        catch{throw failure('没删干净，分支还在，下次启动会接着删，剩下的文件在：'+moved.to)}
+        catch{throw failure('未能完全删除，分支仍保留，下次启动时会继续删除，剩余文件位于：'+moved.to)}
       }
       if((await list(root)).some(t=>t.branch===branch))throw failure(reason.in_use)
       if(!fresh)this.save({removed:[entry,...this.data.removed]})
@@ -376,10 +376,10 @@ export class Worktrees{
               if(!refs.includes(ref(branch))&&(await git(root,'rev-parse','--verify',ref(branch))).trim()===head)await this.clean({root,branch,head,path:null,fresh:true})
             }
           }catch{}
-          throw failure('没能单独开一份，请检查文件夹和分支。')
+          throw failure('创建独立副本失败，请检查文件夹和分支。')
         }
       }
-      throw failure('没找到可用的名字。')
+      throw failure('未找到可用的名称。')
     })
   }
 }

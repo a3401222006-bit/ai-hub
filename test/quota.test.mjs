@@ -25,6 +25,6 @@ test('额度：没有价格时顶部提示说用了多少 token',t=>{
   const root=node(),today={day:'2026-12-01',tokens:42,count:1,cost:0}
   drawQuota(root,[],70,['dsh'],{dsh:{unit:null,days:[today],month:today,unpriced:1}})
   const btn=root.children[0]
-  assert.match(btn.children[0].title,/今天用了 42 token/)
-  assert.match(btn['aria-label'],/今天用了 42 token/)
+  assert.match(btn.children[0].title,/今日已用 42 token/)
+  assert.match(btn['aria-label'],/今日已用 42 token/)
 })

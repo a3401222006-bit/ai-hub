@@ -63,10 +63,10 @@ test('倒计时刷新保留键盘操作中的按钮并更新剩余时间', async
   await Promise.resolve();
   const grid = find('s-grid');
   const button = grid.querySelector('.s-acts').children[0];
-  assert.equal(find('s-next').textContent, '2 分钟后跑');
+  assert.equal(find('s-next').textContent, '2 分钟后运行');
   t.mock.timers.tick(30000);
   assert.ok(grid.querySelector('.s-acts').children[0] === button);
-  assert.equal(grid.querySelector('.s-next').textContent, '马上跑');
+  assert.equal(grid.querySelector('.s-next').textContent, '即将运行');
 });
 
 test('刷新失败后计时器不会恢复旧卡片', async t => {

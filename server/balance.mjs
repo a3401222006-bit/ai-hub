@@ -13,14 +13,14 @@ function request(url,init){
 export async function read(id,key,send=request){
   let r,data
   try{r=await send(urls[id],{headers:{Authorization:'Bearer '+key,Accept:'application/json'},redirect:'error',signal:AbortSignal.timeout(15000)})}
-  catch{throw fail('连不上 DeepSeek，请稍后再试。')}
+  catch{throw fail('连接 DeepSeek 失败，请稍后重试。')}
   if(!r.ok){
     await r.body?.cancel().catch(()=>{})
-    throw r.status===401||r.status===403?fail('密钥不对或过期了。',true):fail('DeepSeek 没查成（HTTP '+r.status+'），请稍后再试。')
+    throw r.status===401||r.status===403?fail('密钥无效或已过期。',true):fail('DeepSeek 查询失败（HTTP '+r.status+'），请稍后重试。')
   }
   try{data=await r.json()}catch{}
   const rows=Array.isArray(data?.balance_infos)?data.balance_infos.map(b=>({unit:signs[b?.currency],left:typeof b?.total_balance==='string'&&b.total_balance.trim()?Number(b.total_balance):NaN})):[]
-  if(!rows.length||rows.some(b=>!b.unit||!Number.isFinite(b.left)))throw fail('DeepSeek 返回的内容看不懂，可能改了格式。')
+  if(!rows.length||rows.some(b=>!b.unit||!Number.isFinite(b.left)))throw fail('无法识别 DeepSeek 返回的内容，返回格式可能已变更。')
   const some=rows.filter(b=>b.left!==0)
   return some.length?some:rows.slice(0,1)
 }

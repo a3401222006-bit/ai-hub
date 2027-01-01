@@ -163,7 +163,7 @@ test('只发图、插话转排队、接力、找回和清理',async t=>{
   const last=chat.active.get(id)
   turns[2].resolve({status:'error',error:'失败'})
   await last.finished
-  assert.match(chat.view(id).runs.find(r=>r.id===last.id).unsent[0],/有 2 张图要重新贴/)
+  assert.match(chat.view(id).runs.find(r=>r.id===last.id).unsent[0],/有 2 张图片需要重新粘贴/)
   const fork=await req('threads/'+id+'/branch',{images:[b],provider:'claude',model:'sonnet'})
   assert.equal(fork.status,202,JSON.stringify(fork.body))
   assert.equal(turns[3].o.images[0].path,path.join(dir,b+'.png'))

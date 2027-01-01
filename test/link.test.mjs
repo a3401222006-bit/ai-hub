@@ -215,7 +215,7 @@ test('两台总管核对配对码，代理会话、消息、事件和独立预�
 test('未开放、拒绝配对、撤销设备后停止并清凭证',async t=>{
   const {act,state,pair,device,env,id}=await machines(t)
   await act('connect')
-  assert.equal((await state('error')).message,'先在那台电脑的总管里点「添加设备」，再试一次')
+  assert.equal((await state('error')).message,'请先在那台电脑的 AI 总管中点击「添加设备」，然后重试')
   await pair('deny')
   assert.match((await state('error')).message,/拒绝|过期/)
   const remote=await pair()
@@ -268,12 +268,12 @@ test('旧名单、地址校验、没连 Tailscale、拒绝连接和超时',async
     await c.act('connect')
     return (await c.state('error')).message
   }
-  assert.equal(await error(),'这台电脑的 Tailscale 没连上')
+  assert.equal(await error(),'这台电脑的 Tailscale 未连接')
   online=true
-  assert.match(await error(),/没响应/)
+  assert.match(await error(),/无响应/)
   server.close()
   server.closeAllConnections()
-  assert.match(await error(),/没开/)
+  assert.match(await error(),/未运行/)
 })
 
 test('只连 Tailscale 地址：填别的 IP，或名字解析到别处，一个字节都不发',async t=>{

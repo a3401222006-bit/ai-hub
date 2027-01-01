@@ -135,7 +135,7 @@ test('工具名合并同义词，隐藏内部名', () => {
   assert.equal(tool('unknown_tool'), '其他工具');
   assert.equal(tool('Example'), '其他工具');
   assert.equal(tool('看天气'), '看天气');
-  assert.equal(tool('mcp__Claude_Browser__navigate'), '用浏览器');
+  assert.equal(tool('mcp__Claude_Browser__navigate'), '使用浏览器');
 });
 
 

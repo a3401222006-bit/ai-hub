@@ -31,22 +31,22 @@ function field(raw,key){
 }
 
 function activityOfTool(name){
-  if(!name)return '想着'
-  if(ASK[name]||/ask_gpt|ask_gemini/i.test(name))return '派活'
-  if(/web|fetch|browser|url|搜网页|读网页|操作浏览器|用浏览器/i.test(name))return '上网查'
-  if(/^(Agent|Task|spawn_agent|wait_agent|CollabAgentToolCall|invoke_subagent|delegate)$/i.test(name)||/subagent|delegate/i.test(name))return '派活'
-  if(/^(TodoWrite|update_plan|update_focus|update_steps|TaskCreate|TaskUpdate|TaskList|EnterPlanMode|ExitPlanMode)$/i.test(name))return '想着'
-  if(/bash|shell|command|exec|powershell|terminal|write_stdin|运行命令|跑命令/i.test(name))return '跑命令'
-  if(/edit|write|patch|replace|filechange|改文件|写文件|批量改文件/i.test(name))return '改文件'
-  if(/read|grep|glob|view|list|search|find_by_name|读文件|看文件|搜索|找文件|看目录|看图片/i.test(name))return '看文件'
-  return '想着'
+  if(!name)return '思考中'
+  if(ASK[name]||/ask_gpt|ask_gemini/i.test(name))return '已委派'
+  if(/web|fetch|browser|url|搜网页|读网页|搜索网页|读取网页|操作浏览器|用浏览器|使用浏览器/i.test(name))return '搜索网页中'
+  if(/^(Agent|Task|spawn_agent|wait_agent|CollabAgentToolCall|invoke_subagent|delegate)$/i.test(name)||/subagent|delegate/i.test(name))return '已委派'
+  if(/^(TodoWrite|update_plan|update_focus|update_steps|TaskCreate|TaskUpdate|TaskList|EnterPlanMode|ExitPlanMode)$/i.test(name))return '思考中'
+  if(/bash|shell|command|exec|powershell|terminal|write_stdin|运行命令|跑命令/i.test(name))return '运行命令中'
+  if(/edit|write|patch|replace|filechange|改文件|写文件|编辑文件|写入文件/i.test(name))return '编辑文件'
+  if(/read|grep|glob|view|list|search|find_by_name|读文件|看文件|搜索|找文件|看目录|看图片|读取文件|查看|查找文件/i.test(name))return '读取文件中'
+  return '思考中'
 }
 
 function shortNote(act,raw){
   if(!raw)return ''
   const line=mask(String(raw)).split(/\r?\n/).map(s=>s.trim()).find(Boolean)||''
   if(!line)return ''
-  if((act==='改文件'||act==='看文件')&&!/^https?:\/\//i.test(line)&&/[\\/]/.test(line)){
+  if((act==='编辑文件'||act==='读取文件中')&&!/^https?:\/\//i.test(line)&&/[\\/]/.test(line)){
     const base=path.win32.basename(line.replace(/[\\/]+$/,''))
     if(base)return clip(base,40)
   }
@@ -126,20 +126,20 @@ export function summary(text){
 
 function liveActivity(run){
   if(run.status==='starting')return {activity:'正在启动',note:'',ask:null,askTo:null}
-  if(run.status==='finishing'||run.status==='stopping')return {activity:'收尾',note:'',ask:null,askTo:null}
+  if(run.status==='finishing'||run.status==='stopping')return {activity:'收尾中',note:'',ask:null,askTo:null}
   const last=(run.live||[]).at(-1)
-  if(!last||last.kind==='user')return {activity:'想着',note:'',ask:null,askTo:null}
-  if(last.kind==='text')return {activity:last.text?.trim()?'在写回答':'想着',note:'',ask:null,askTo:null}
+  if(!last||last.kind==='user')return {activity:'思考中',note:'',ask:null,askTo:null}
+  if(last.kind==='text')return {activity:last.text?.trim()?'正在生成回复':'思考中',note:'',ask:null,askTo:null}
   if(last.kind==='tool'){
     const raw=last.text||''
     const sep=raw.indexOf('：')
     const name=(sep>=0?raw.slice(0,sep):raw).trim()
     const detail=sep>=0?raw.slice(sep+1).trim():''
-    if(ASK_USER.has(name))return {activity:'想着',note:'',ask:{name,detail},askTo:null}
+    if(ASK_USER.has(name))return {activity:'思考中',note:'',ask:{name,detail},askTo:null}
     const act=activityOfTool(name)
     return {activity:act,note:shortNote(act,detail),ask:null,askTo:ASK[name]||null}
   }
-  return {activity:'想着',note:'',ask:null,askTo:null}
+  return {activity:'思考中',note:'',ask:null,askTo:null}
 }
 
 function groupChain(db,run){
@@ -183,8 +183,8 @@ export function activity(db,chat,now=Date.now()){
     let act='正在启动',note=''
     if(activeRuns.some(r=>r.status!=='starting')){
       const infos=activeRuns.filter(r=>r.status!=='starting').map(liveActivity)
-      const hit=infos.find(x=>x.activity==='在写回答')||infos.find(x=>x.activity!=='想着'&&x.activity!=='正在启动')||infos[0]
-      act=hit?.activity||'想着'
+      const hit=infos.find(x=>x.activity==='正在生成回复')||infos.find(x=>x.activity!=='思考中'&&x.activity!=='正在启动')||infos[0]
+      act=hit?.activity||'思考中'
       note=hit?.note||''
     }
     comparesOut.push({
@@ -292,7 +292,7 @@ export function activity(db,chat,now=Date.now()){
       })
       continue
     }
-    const act=open?activityOfTool(r.toolName):'想着'
+    const act=open?activityOfTool(r.toolName):'思考中'
     candidates.set(r.id,{
       threadId:r.id,title:r.title||'未命名',project:r.project||null,provider:r.provider,
       origin:r.origin,nativeId:r.nativeId,parentNativeId:r.parentNativeId,
@@ -309,7 +309,7 @@ export function activity(db,chat,now=Date.now()){
     candidates.set(id,{
       threadId:id,title:r.title||'未命名',project:r.project||null,provider:r.provider,
       origin:r.origin,nativeId:r.nativeId,parentNativeId:r.parentNativeId,
-      activity:'派活',note:toolNote(r.input,'派活'),since:r.turnStart??r.at,
+      activity:'已委派',note:toolNote(r.input,'已委派'),since:r.turnStart??r.at,
       mine:false,queued:0,chain:[],askTo:ASK[r.name]||null,openAsk:r
     })
   }
@@ -374,8 +374,8 @@ export function activity(db,chat,now=Date.now()){
       if(!chain.length)chain.push({provider:leaf.provider,...(leaf.title?{title:leaf.title}:{})})
       chain.push({provider:tailTo})
       provider=tailTo
-      act='派活'
-      note=leaf.openAsk?toolNote(leaf.openAsk.input,'派活'):leaf.note
+      act='已委派'
+      note=leaf.openAsk?toolNote(leaf.openAsk.input,'已委派'):leaf.note
     }
     if(chain.length<=1)chain=[]
     runningRows.push({

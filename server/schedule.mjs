@@ -10,7 +10,7 @@ const GRACE_MS=10*60000
 const TICK_MS=20000
 const MAX_SCHEDULES=50
 const MAX_RUNS=100
-const exited='总管中途退出了'
+const exited='AI 总管中途退出'
 const bad=m=>new HubError(400,'bad_request',m)
 const busy=m=>new HubError(409,'schedule_busy',m)
 const notFound=m=>new HubError(404,'not_found',m)
@@ -122,7 +122,7 @@ export function validateRule(rule,now,{allowPastOnce=false}={}){
     if(!allowPastOnce&&rule.at<=now)throw bad('一次性任务的时间必须是将来的时间。')
     return {type:'once',at:rule.at}
   }
-  throw bad('不认识这种定时方式。')
+  throw bad('不支持这种定时方式。')
 }
 
 export function schedulePrefix(readOnly,provider){
@@ -228,14 +228,14 @@ export class Schedules{
     let m=model==null||model===''?null:model
     if(m!==null&&(typeof m!=='string'||!/^\w[\w.:[\]/@-]{0,79}$/.test(m)))throw bad('模型名不对。')
     let ef=effort==null||effort===''?null:effort
-    if(ef!==null&&(typeof ef!=='string'||!/^[a-z]{1,10}$/.test(ef)))throw bad('强度不对。')
+    if(ef!==null&&(typeof ef!=='string'||!/^[a-z]{1,10}$/.test(ef)))throw bad('思考强度不对。')
     if(!m||m==='auto')ef=null
     return [m,ef]
   }
   create(body){
     if(!body||typeof body!=='object'||Array.isArray(body))throw bad('请填写定时任务内容。')
     const allowed=new Set(['name','text','provider','model','effort','cwd','rule','canWrite','limitMin'])
-    if(Object.keys(body).some(k=>!allowed.has(k)))throw bad('包含不认识的字段。')
+    if(Object.keys(body).some(k=>!allowed.has(k)))throw bad('包含未知字段。')
     if(typeof body.name!=='string')throw bad('任务名不能为空。')
     const name=body.name.trim()
     if(!name||len(name)>60)throw bad('任务名要写 1 到 60 字。')
@@ -248,7 +248,7 @@ export class Schedules{
     const now=this.now()
     const rule=validateRule(body.rule,now)
     const canWrite=body.canWrite===undefined?false:body.canWrite
-    if(typeof canWrite!=='boolean')throw bad('是否允许改文件格式不对。')
+    if(typeof canWrite!=='boolean')throw bad('「允许修改文件」的设置格式不对。')
     const limitMin=body.limitMin===undefined?20:body.limitMin
     if(!Number.isInteger(limitMin)||limitMin<1||limitMin>120)throw bad('限时要填 1 到 120 分钟之间的整数。')
     const next=nextAt(rule,now)
@@ -268,7 +268,7 @@ export class Schedules{
   patch(id,body){
     if(!body||typeof body!=='object'||Array.isArray(body)||!Object.keys(body).length)throw bad('没有要修改的内容。')
     const allowed=new Set(['name','text','provider','model','effort','cwd','rule','canWrite','limitMin'])
-    if(Object.keys(body).some(k=>!allowed.has(k)))throw bad('包含不认识的字段。')
+    if(Object.keys(body).some(k=>!allowed.has(k)))throw bad('包含未知字段。')
     if('rule' in body)this.follow()
     let updated
     tx(this.chat.db,()=>{
@@ -312,7 +312,7 @@ export class Schedules{
         if(row.state==='on'&&row.rule!==JSON.stringify(rule)){sets.push('next_at=?');vals.push(nextAt(rule,now))}
       }
       if('canWrite' in body){
-        if(typeof body.canWrite!=='boolean')throw bad('是否允许改文件格式不对。')
+        if(typeof body.canWrite!=='boolean')throw bad('「允许修改文件」的设置格式不对。')
         sets.push('can_write=?');vals.push(+body.canWrite)
       }
       if('limitMin' in body){
@@ -332,7 +332,7 @@ export class Schedules{
       const row=this.sql('SELECT id FROM schedules WHERE id=?').get(id)
       if(!row)throw notFound('找不到这个定时任务。')
       this.sql("UPDATE schedules SET state='paused',paused_why=NULL,next_at=NULL,updated_at=? WHERE id=?").run(this.now(),id)
-      this.drop(q=>q.scheduleId===id&&!q.manual,'skipped','任务暂停了')
+      this.drop(q=>q.scheduleId===id&&!q.manual,'skipped','任务已暂停')
       updated=this.one(id)
     })
     this.chat.emit('schedules',{})
@@ -362,13 +362,13 @@ export class Schedules{
     return [200,{}]
   }
   runNow(id,body={}){
-    if(body&&typeof body!=='object'||Array.isArray(body))throw bad('请求格式不对。')
-    if(Object.keys(body||{}).some(k=>k!=='provider'))throw bad('包含不认识的字段。')
+    if(body&&typeof body!=='object'||Array.isArray(body))throw bad('请求格式无效。')
+    if(Object.keys(body||{}).some(k=>k!=='provider'))throw bad('包含未知字段。')
     if(body?.provider!=null&&body.provider!==''&&(typeof body.provider!=='string'||!this.chat.agents.known(body.provider)))
       throw bad('请选择正确的 AI。')
     const row=this.sql('SELECT * FROM schedules WHERE id=?').get(id)
     if(!row)throw notFound('找不到这个定时任务。')
-    if(this.isBusy(id))throw busy('这个任务正在跑，等它跑完再试。')
+    if(this.isBusy(id))throw busy('该任务正在运行中，请等待完成后再试。')
     this.chat.dir(row.cwd)
     const runId=uid(),now=this.now()
     tx(this.chat.db,()=>{
@@ -400,13 +400,13 @@ export class Schedules{
         changed=true
         const runId=uid()
         if(now-lastDue>GRACE_MS){
-          this.sql("INSERT INTO schedule_runs(id,schedule_id,due_at,at,status,thread_id,note) VALUES(?,?,?,?,'missed',NULL,'没开着，错过了')")
+          this.sql("INSERT INTO schedule_runs(id,schedule_id,due_at,at,status,thread_id,note) VALUES(?,?,?,?,'missed',NULL,'软件未运行，已错过')")
             .run(runId,row.id,lastDue,now)
           this.prune(row.id)
           return
         }
         if(this.isBusy(row.id)){
-          this.sql("INSERT INTO schedule_runs(id,schedule_id,due_at,at,status,thread_id,note) VALUES(?,?,?,?,'skipped',NULL,'上一次还没跑完')")
+          this.sql("INSERT INTO schedule_runs(id,schedule_id,due_at,at,status,thread_id,note) VALUES(?,?,?,?,'skipped',NULL,'上一次尚未完成')")
             .run(runId,row.id,lastDue,now)
           this.prune(row.id)
           return
@@ -431,7 +431,7 @@ export class Schedules{
   lowQuota(provider){
     if(!builtin(provider))return ""
     const pct=quotaUsed(this.chat.db,provider,this.now())
-    return pct>=this.chat.settings.values.lowQuota?`${this.chat.agents.names()[provider]} 额度到 ${Math.round(pct)}% 了`:''
+    return pct>=this.chat.settings.values.lowQuota?`${this.chat.agents.names()[provider]} 额度已达 ${Math.round(pct)}%`:''
   }
   // 电脑换了时区：「每天 8:30」按新地方的钟重算；隔几小时的和一次性的不动
   follow(){
@@ -468,11 +468,11 @@ export class Schedules{
         cwd:row.cwd,canWrite:!!row.can_write,limitMin:row.limit_min})
       this.current=job
       // 结果没存进库（比如磁盘满了）也不能带倒整个后台
-      job.promise=this.execute(job).catch(e=>console.error('定时任务的结果没存成',e?.message)).then(()=>{
+      job.promise=this.execute(job).catch(e=>console.error('定时任务结果保存失败',e?.message)).then(()=>{
         this.current=null
         this.chat.emit('schedules',{id:job.scheduleId,paused:!!job.autoPaused})
         this.drain()
-      }).catch(e=>console.error('定时任务没接上',e?.message))
+      }).catch(e=>console.error('定时任务继续执行失败',e?.message))
       return
     }
   }
@@ -523,7 +523,7 @@ export class Schedules{
         return
       }
       if(job.timedOut){
-        this.recordEnd(job,threadCreated?threadId:null,'stopped',`超过 ${job.limitMin} 分钟，停了`,true)
+        this.recordEnd(job,threadCreated?threadId:null,'stopped',`超过 ${job.limitMin} 分钟，已停止`,true)
         return
       }
       if(err?.code==='stopped'){
@@ -540,7 +540,7 @@ export class Schedules{
     }
     const row=chatRun&&this.sql('SELECT status,error FROM runs WHERE id=?').get(chatRun.id)
     if(job.timedOut){
-      const msg=`超过 ${job.limitMin} 分钟，停了`
+      const msg=`超过 ${job.limitMin} 分钟，已停止`
       if(chatRun)try{this.sql('UPDATE runs SET error=? WHERE id=?').run(msg,chatRun.id)}catch{}
       this.recordEnd(job,threadId,'stopped',msg,true)
     }else if(row?.status==='done'){

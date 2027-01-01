@@ -102,9 +102,9 @@ test('默认连总管，核对六位数，回到页面和恢复联网只敲总�
   assert.deepEqual(calls.at(-2), ['/api/hosts', { kind: 'hub', target: h.target, name: h.name }, 'POST']);
   assert.equal(calls.at(-1)[0], '/api/hosts/h1/connect');
   assert.ok(find(section, h.code));
-  assert.ok(find(section, '算了'));
+  assert.ok(find(section, '取消'));
   ui.update({ hosts: [{ ...h, state: 'connected' }, { ...h, id: 'h2', kind: 'ssh', state: 'off' }] });
-  assert.equal(find(section, '停掉那边的后台'), undefined);
+  assert.equal(find(section, '停止远程后台'), undefined);
   document.hidden = true; events.visibilitychange();
   document.hidden = false; events.visibilitychange(); events.online();
   assert.deepEqual(calls.filter(c => c[0].endsWith('/poke')), Array(2).fill(['/api/hosts/h1/poke', {}, 'POST']));

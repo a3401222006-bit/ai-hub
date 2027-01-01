@@ -101,7 +101,7 @@ test('详情按本地日去重，不计读缓存，排除派活、复核和对�
   put.run('old','n',now-7*86400000,'old',null,2,3,4)
   const info=detail(db,read(),'claude',now)
   assert.equal(info.model,'opus')
-  assert.deepEqual(info.tasks,[{threadId:'t',title:'桌面',project:'水滴',since:900000,tool:'改文件',from:null,to:null,mine:true}])
+  assert.deepEqual(info.tasks,[{threadId:'t',title:'桌面',project:'水滴',since:900000,tool:'编辑文件',from:null,to:null,mine:true}])
   assert.deepEqual(info.recent.map(r=>[r.threadId,r.kind,r.unread]),[['app','chat',true]])
   assert.equal(info.days.length,7)
   assert.deepEqual(info.days.at(-1),{day:'2026-06-06',tokens:12,count:1})

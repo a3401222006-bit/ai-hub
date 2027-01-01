@@ -1,7 +1,7 @@
 import { t } from './i18n.js';
 const builtins = { claude: 'Claude', codex: 'GPT', antigravity: 'Gemini' };
 export const NAME = Object.assign(Object.create(null), builtins, {
-  jev: 'Jev', user: t('你'), peer: t('别的会话'), system: t('系统')
+  jev: 'Jev', user: t('你'), peer: t('其他会话'), system: t('系统')
 });
 export const BUILTINS = Object.keys(builtins);
 export const PROVIDERS = [...BUILTINS];

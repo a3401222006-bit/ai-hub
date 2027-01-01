@@ -44,10 +44,10 @@ export function chooseReviewer(owner,wanted,available,lowQuota,names=defaults){
   const order=owner==='claude'?['codex','antigravity']:owner==='codex'?['claude','antigravity']:['codex','claude']
   if(external(owner))order.push('antigravity')
   order.push(...Object.keys(available).filter(external))
-  const why=id=>id===owner?'就是执行者':!Object.hasOwn(available,id)||available[id].canReadOnly===false?'没装':available[id].used>=lowQuota?'额度不够':''
+  const why=id=>id===owner?'已是执行者':!Object.hasOwn(available,id)||available[id].canReadOnly===false?'未安装':available[id].used>=lowQuota?'额度不足':''
   const note=wanted!=='auto'&&why(wanted)?(names[wanted]??wanted)+why(wanted)+'。':''
   const reviewer=[wanted,...order].find(id=>id!=='auto'&&!why(id))??null
-  return {reviewer,note:note+(reviewer?'':'其他 AI 都没装或额度不够。')}
+  return {reviewer,note:note+(reviewer?'':'其他 AI 均未安装或额度不足。')}
 }
 
 const clip=(s,n)=>s.length>n?s.slice(0,n).replace(/[\uD800-\uDBFF]$/,'')+'\n（已截断）':s
@@ -77,8 +77,8 @@ export class Reviews{
     this.chat=chat
     this.jobs=new Map()
     this.waiting=new Map()
-    this.sql(`UPDATE reviews SET status='error',note=CASE kind WHEN 'help' THEN '总管中途退出了，没帮完忙'
-      ELSE '总管中途退出了，复核没做完' END,updated_at=? WHERE status IN ('reviewing','fixing')`).run(Date.now())
+    this.sql(`UPDATE reviews SET status='error',note=CASE kind WHEN 'help' THEN 'AI 总管中途退出，协助未完成'
+      ELSE 'AI 总管中途退出，复核未完成' END,updated_at=? WHERE status IN ('reviewing','fixing')`).run(Date.now())
   }
   sql(s){return this.chat.db.prepare(s)}
   latest(id){return this.sql('SELECT * FROM reviews WHERE thread_id=? ORDER BY rowid DESC LIMIT 1').get(id)}
@@ -90,7 +90,7 @@ export class Reviews{
   }
   // 通过了但还留着几个小问题没处理；之后又聊过别的就不提了，意见已经对不上
   minor(r){
-    if(r.kind!=='review'||r.status!=='passed'||!r.opinion||/(?:已按你的选择修改|你选了就这样)。$/.test(r.note??'')||verdict(r.opinion)!=='小问题')return 0
+    if(r.kind!=='review'||r.status!=='passed'||!r.opinion||/(?:已按你的选择修改|你选了就这样|你已选择保持原样)。$/.test(r.note??'')||verdict(r.opinion)!=='小问题')return 0
     const last=this.last(r.thread_id)
     return last&&!last.undone_at&&(last.id===r.run_id||last.review_id===r.id)?Math.max(1,count(r.opinion,'次要')):0
   }
@@ -128,8 +128,8 @@ export class Reviews{
     const run=this.sql('SELECT * FROM runs WHERE id=?').get(id)
     const t=run?.thread_id,n=t&&this.chat.native(t)
     if(!n||this.chat.reason(n)||run.status!=='done'||this.last(t).id!==id||this.chat.active.has(t)||this.chat.sending?.has(t)||this.jobs.has(t)||this.waiting.has(t)||this.chat.closing)
-      throw conflict('只能复核空闲会话里最后做完的一轮。')
-    if(this.chat.compares?.hidden(t))throw conflict('先在对比里选它，再复核。') // 复核完会让它改文件
+      throw conflict('只能复核空闲会话中最后已完成的一轮。')
+    if(this.chat.compares?.hidden(t))throw conflict('请先在对比中选择它，再复核。') // 复核完会让它改文件
     if(run.undone_at)throw conflict('这一轮已经撤回了，不用复核。')
     const reviewId=uid()
     // 自动复核会立刻换掉底部的状态卡，保留没请到的原因。
@@ -156,7 +156,7 @@ export class Reviews{
       // 发回那轮中途出错，做到一半的不自动复核，但要告诉用户没人看过
       if(check&&row.status==='error'&&this.last(t)?.review_id===row.id)this.update({row},'error','前面改的文件还没有复核。')
       if(check&&this.last(t)?.id===base.id)
-        try{this.begin(base.id)}catch(e){console.error('帮完忙没能接着复核 '+(e.code??''))}
+        try{this.begin(base.id)}catch(e){console.error('协助完成后未能继续复核 '+(e.code??''))}
       else if(['passed','error'].includes(row.status))c.emit('run',{threadId:t,ended:this.last(t)?.id})
     })
   }
@@ -201,7 +201,7 @@ export class Reviews{
       text??=current.find(x=>x.author==='user')?.text??rows.find(x=>x.author==='user')?.text??''
       answer??=current.findLast(byOwner)?.text??rows.findLast(byOwner)?.text??''
     }
-    const diff=a&&b?await this.chat.snaps.patch(cwd,a,b):'快照已过期或没有存成。'
+    const diff=a&&b?await this.chat.snaps.patch(cwd,a,b):'快照已过期或保存失败。'
     return materials({text,answer,files,diff,round})
   }
   async work(j,run){
@@ -222,13 +222,13 @@ export class Reviews{
       }
       const {lowQuota,reviewer:setting}=c.settings.values,key=help?r.role:'review'
       const role=roleOf(c.settings.values,key)
-      if(!role)return this.update(j,'error','没有这个角色')
+      if(!role)return this.update(j,'error','未找到该角色')
       const wanted=help?role.provider||'auto':setting
       const missing=role.provider&&!c.members().includes(role.provider)
       // 只有问到自己才换家，用户指定的那家不可用时不能把材料发给第三家。
       if(help&&wanted!=='auto'&&wanted!==owner.provider&&(!available[wanted]||available[wanted].used>=lowQuota)){
         r.reviewer=wanted
-        return this.update(j,'error',names[wanted]+(!available[wanted]?' 没装，没请成。':' 的额度到了提醒线，没请成。'))
+        return this.update(j,'error',names[wanted]+(!available[wanted]?' 未安装，请求失败。':' 的额度已达提醒线，请求失败。'))
       }
       const {reviewer,note}=chooseReviewer(owner.provider,wanted,available,lowQuota,names)
       r.reviewer=reviewer
@@ -250,7 +250,7 @@ export class Reviews{
         if(j.cancel)return
         const provider=r.reviewer,threadId=r.review_thread??uid(),n=r.review_thread&&c.native(threadId)
         const fresh=nativeId=>{
-          c.register(threadId,{provider,text:(help?'请帮忙':'复核')+' · '+names[owner.provider]},run.cwd,Date.now(),'review')(nativeId)
+          c.register(threadId,{provider,text:(help?'请求协助':'复核')+' · '+names[owner.provider]},run.cwd,Date.now(),'review')(nativeId)
           r.review_thread=threadId
           this.update(j,'reviewing')
         }
@@ -267,7 +267,7 @@ export class Reviews{
         const v=verdict(r.opinion)
         if(v==='通过'||v==='小问题')return this.update(j,'passed')
         if(v!=='要改'||r.round===2)return this.update(j,'needs_you',
-          !v?'没读出唯一的结论。':v==='要改'?'复核了 2 次还有分歧，要你定。':'复核者请你决定。')
+          !v?'未得到明确的复核结论。':v==='要改'?'复核 2 次后仍有分歧，待你决定。':'复核者请你决定。')
         this.update(j,'fixing')
       }
       const text=mask('【复核意见 · '+names[r.reviewer]+' · 第 '+r.round+' 次】\n'+(verdict(r.opinion)==='小问题'?'用户看过了，要你把下面的小问题改掉。':'请按下面的意见修改，先改【主要】的；【次要】的顺手能改就改，别为它们扩大改动。')+'不同意就讲理由，别照单全收。\n'+r.opinion)
@@ -287,25 +287,25 @@ export class Reviews{
     const j=run.o.job
     if(after&&!files.length)return
     if(after)j.row.touched=1
-    run.changed=after?'复核期间这些文件变了，没动它们：'+files.map(f=>f.path).slice(0,10).join('、')+(files.length>10?' 等':'')+'。不是你改的话，可以到复核会话里撤回那一轮。'
-      :'复核后的快照没存成，没法确认文件有没有变。'
-    if(j.row.kind==='help')run.changed=run.changed.replace('复核','帮忙').replace('复核会话','帮忙会话')
+    run.changed=after?'复核期间这些文件有变动，未做修改：'+files.map(f=>f.path).slice(0,10).join('、')+(files.length>10?' 等':'')+'。如果不是你改的，可到复核会话中撤回那一轮。'
+      :'复核后的快照保存失败，无法确认文件是否有变动。'
+    if(j.row.kind==='help')run.changed=run.changed.replace('复核','协助').replace('复核会话','协助会话')
     this.update(j,j.row.status,run.changed)
   }
   resolve(id,{action}){
     const r=this.sql('SELECT * FROM reviews WHERE id=?').get(id)
-    if(!['accept','fix'].includes(action))throw new HubError(400,'bad_request','请选择怎么处理。')
+    if(!['accept','fix'].includes(action))throw new HubError(400,'bad_request','请选择处理方式。')
     if(r?.kind!=='review'||r.status!=='needs_you'&&!(action==='fix'&&this.minor(r))||this.latest(r.thread_id).id!==id||this.jobs.has(r.thread_id)||this.chat.active.has(r.thread_id)||this.chat.sending?.has(r.thread_id))
-      throw conflict('这次复核已经处理过或还在跑。')
+      throw conflict('这次复核已处理或仍在运行中。')
     if(action==='accept'){
-      this.update({row:r},'passed','你选了就这样。')
+      this.update({row:r},'passed','你已选择保持原样。')
       this.seen(r.thread_id)
     }else{
       if(!r.opinion)throw conflict('没有可以发回的意见。')
-      if(this.chat.permission(r.thread_id)==='read')throw conflict('这个会话是只读的。想让它改，先在打字框下面换权限。')
+      if(this.chat.permission(r.thread_id)==='read')throw conflict('此会话为只读模式。如需允许修改，请先在输入框下方切换权限。')
       // 之后换 AI 没启动成的那轮不能当依据，要取真正做过的那轮
       const did=this.sql("SELECT * FROM runs WHERE thread_id=? AND status='done' ORDER BY started_at DESC,rowid DESC LIMIT 1").get(r.thread_id)
-      if(did.undone_at||this.last(r.thread_id).undone_at)throw conflict('这一轮已经撤回了。想接着改，就直接打字告诉它。')
+      if(did.undone_at||this.last(r.thread_id).undone_at)throw conflict('这一轮已撤回。如需继续修改，请直接发送消息。')
       this.schedule(r,did,true)
     }
     return [200,{}]
@@ -334,7 +334,7 @@ export class Reviews{
   }
   after(id,w,send){
     const p=w.tail.catch(()=>{}).then(()=>{
-      if(w.stopped)throw new HubError(409,'stopped','已停止，这句没有发出。')
+      if(w.stopped)throw new HubError(409,'stopped','已停止，该消息未发送。')
       return send()
     })
     w.tail=p
@@ -369,7 +369,7 @@ export class Reviews{
   }
   idle(){return Promise.allSettled([...this.jobs.values()].map(j=>j.done))}
   seen(id,at=Date.now()){
-    if(!Number.isSafeInteger(at)||at<0)throw new HubError(400,'bad_request','已读时间不对。')
+    if(!Number.isSafeInteger(at)||at<0)throw new HubError(400,'bad_request','已读时间无效。')
     this.sql(`INSERT INTO seen SELECT id,? FROM threads WHERE id=?
       ON CONFLICT(thread_id) DO UPDATE SET at=max(seen.at,excluded.at)`).run(Math.min(at,Date.now()),id)
     return [200,{}]

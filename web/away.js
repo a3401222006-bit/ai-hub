@@ -8,7 +8,7 @@ export const wire = (host, threads) => threads.map(t => ({ ...t, id: awayId(host
 export function awayUi({ api, el, $, readLocal, storeLocal, cleanTitle, enter, leave, highlight, changed }) {
   const kept = new Map(); // 那台的编号 → {threads,running,items}
   let hosts = [], current = null, frame = null, start = {};
-  const box = el('section'); box.id = 'away'; box.hidden = true; box.setAttribute('aria-label', tr('别的机器上的会话'));
+  const box = el('section'); box.id = 'away'; box.hidden = true; box.setAttribute('aria-label', tr('其他电脑上的会话'));
   $('main').append(box);
   const shown = h => h.state !== 'off' && h.state !== 'pairing' && h.state !== 'confirm';
   const host = id => hosts.find(h => h.id === id);
@@ -56,7 +56,7 @@ export function awayUi({ api, el, $, readLocal, storeLocal, cleanTitle, enter, l
     }
     return out;
   }
-  const badge = t => { const b = el('span', 'host-badge', t.hostName); b.title = tr('在「{0}」上', t.hostName) + (t.off ? ' · ' + tr('现在连不上') : ''); return b };
+  const badge = t => { const b = el('span', 'host-badge', t.hostName); b.title = tr('在「{0}」上', t.hostName) + (t.off ? ' · ' + tr('暂时无法连接') : ''); return b };
 
   const top = el('div', 'page-top away-top'), title = el('h1');
   function head() {
@@ -80,7 +80,7 @@ export function awayUi({ api, el, $, readLocal, storeLocal, cleanTitle, enter, l
       const mine = frame; frame.onload = () => { if (frame === mine && !box.hidden) mine.focus() };
       box.append(frame);
     }
-    note.textContent = h.state === 'connected' ? '' : frame ? tr('和「{0}」断开了，正在重连…', h.name) : tr('「{0}」现在连不上：可能睡了、关机，或总管没开。连上后这里会自己打开。', h.name);
+    note.textContent = h.state === 'connected' ? '' : frame ? tr('与「{0}」的连接已断开，正在重连…', h.name) : tr('暂时无法连接「{0}」：对方可能已休眠、关机，或未打开 AI 总管。恢复连接后此处将自动打开。', h.name);
     note.hidden = !note.textContent;
     if (!note.isConnected) box.prepend(note);
   }

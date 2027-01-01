@@ -16,7 +16,7 @@ function rig(t){
     const {promise,resolve}=Promise.withResolvers()
     const finish=(text='',status='done')=>{
       if(text)o.live.text(text)
-      resolve({status,error:status==='error'?'出错了':null})
+      resolve({status,error:status==='error'?'出错':null})
     }
     const stop=()=>finish('','interrupted')
     calls.push({...o,finish})
@@ -121,7 +121,7 @@ test('不指定 AI 时按请求选，续聊、预热、插话、排队和分支�
   assert.equal(calls[0].provider,'codex')
   assert.ok(calls[0].readOnly)
   assert.match(calls[0].text,/看稿/)
-  assert.ok((await chat.send(id,{text:'插话'}))[1].steered)
+  assert.ok((await chat.send(id,{text:'中途补充'}))[1].steered)
   await chat.send(id,{mode:'queue',text:'排队'})
   await end('好')
   assert.ok((await next(2)).readOnly)
@@ -156,8 +156,8 @@ test('排队后删掉角色，出队撤销说明；旧会话带着旧编号仍�
   await chat.send(other,{text:'继续',role})
   assert.equal(calls[4].role,null)
   await end('好')
-  await assert.rejects(chat.create({text:'新开',cwd,role,provider:'codex'}),/没有这个角色/)
-  await assert.rejects(chat.send(id,{text:'指定',role}),/没有这个角色/)
+  await assert.rejects(chat.create({text:'新开',cwd,role,provider:'codex'}),/未找到该角色/)
+  await assert.rejects(chat.send(id,{text:'指定',role}),/未找到该角色/)
 })
 
 test('请自定义角色自动找另一家，只读回答，删掉后仍按原名发回',async t=>{

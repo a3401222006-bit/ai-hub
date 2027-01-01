@@ -20,7 +20,7 @@ function setup(t){
   })
   return {chat,db,env}
 }
-const stopped={status:409,code:'stopped',message:'已停止，这句没有发出。'}
+const stopped={status:409,code:'stopped',message:'已停止，该消息未发送。'}
 test('停止后插话失败也不能再排队，主动打断仍能接着发',async t=>{
   const {chat}=setup(t)
   const gate=Promise.withResolvers()

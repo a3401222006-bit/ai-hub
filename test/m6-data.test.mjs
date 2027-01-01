@@ -140,7 +140,7 @@ test('整卡、增量、分支、补录和标记',t=>{
     INSERT INTO natives(id,thread_id,provider,origin,native_id,machine,adapter_version) VALUES('b','t','codex','app','b','m',0);
     UPDATE runs SET provider='codex',text='旧目标',changed_files='[{"path":"old.js"}]'`)
   const add=P("INSERT INTO items(id,thread_id,native_ref,kind,author,text,created_at,ord) VALUES(?,'t',?,'message',?,?,?,?)")
-  const ask=rolePrefix('军师','只看')+roleOff()+'旧目标'
+  const ask=rolePrefix('军师','仅查看')+roleOff()+'旧目标'
   assert.equal(strip('<USER_REQUEST>\n'+ask+'\n</USER_REQUEST>'),'旧目标')
   assert.notEqual(roleKey({name:'甲',prompt:'同'}),roleKey({name:'乙',prompt:'同'}))
   add.run('1','b','user',ask,12,1)
@@ -156,7 +156,7 @@ test('整卡、增量、分支、补录和标记',t=>{
   assert.equal(sinceFor(db,'t','a'),5045)
   const full=card(db,'t',{to:'codex'})
   assert.match(full,/旧目标[\s\S]*最后一句[\s\S]*补充答案/)
-  assert.ok(!full.includes(secret)&&!full.includes('中途发言')&&!full.includes('只看'))
+  assert.ok(!full.includes(secret)&&!full.includes('中途发言')&&!full.includes('仅查看'))
   assert.equal(strip(full+'用户输入'),'用户输入')
   // 紧挨着的两轮：一轮导进来了（只有中间发言），一轮还没有，都不能丢
   db.exec(`INSERT INTO items(id,thread_id,native_ref,kind,author,text,created_at,ord) VALUES('n1','t','a','message','user','甲',9000,901),('n2','t','a','message','claude','甲的中途',9001,902);
