@@ -26,18 +26,36 @@ export function backGesture({ layers, shut, reopen, history = window.history, li
   sync();
   return sync;
 }
-// 在列表上从右边缘往左滑，回到刚才的会话。系统自己认出这个动作时会取消触摸，这里就不会再动一次
-export function edgeSwipe({ ready, go, width = () => innerWidth, target = document }) {
+// 屏幕中间横着滑也算：往右滑是返回，往左滑是往前。从最左边滑归系统管，系统认出动作时会取消触摸，两边不会各退一次
+export function swipes({ back, forward, width = () => innerWidth, target = document, now = () => performance.now(), selecting = () => !!String(getSelection()) }) {
   let from = null;
-  target.addEventListener('touchstart', e => {
+  const drop = () => { from = null };
+  const on = (type, run) => target.addEventListener(type, run, { passive: true });
+  on('touchstart', e => {
     const t = e.touches[0];
-    from = e.touches.length === 1 && t.clientX > width() - 30 && ready() ? [t.clientX, t.clientY] : null;
-  }, { passive: true });
-  target.addEventListener('touchcancel', () => { from = null }, { passive: true });
-  target.addEventListener('touchend', e => {
-    if (!from) return;
-    const t = e.changedTouches[0], x = from[0] - t.clientX, y = Math.abs(t.clientY - from[1]);
-    from = null;
-    if (x > 50 && x > y * 1.5 && ready()) go();
-  }, { passive: true });
+    from = e.touches.length === 1 && t.clientX > 24 && !selecting() ? { x: t.clientX, y: t.clientY, at: now(), el: e.target } : null;
+  });
+  on('touchmove', e => {
+    if (!from || from.sure) return;
+    const t = e.touches[0], x = t.clientX - from.x, y = Math.abs(t.clientY - from.y);
+    if (Math.max(Math.abs(x), y) < 10) return;
+    // 先竖着动的是在翻页；表格、代码块自己还能往那边滚，就让它滚
+    if (Math.abs(x) < y * 1.5 || busy(from.el, x)) drop(); else from.sure = true;
+  });
+  on('touchcancel', drop);
+  on('touchend', e => {
+    const f = from; drop();
+    if (!f?.sure) return;
+    const t = e.changedTouches[0], x = t.clientX - f.x, y = Math.abs(t.clientY - f.y);
+    if (Math.abs(x) < Math.min(70, width() * .2) || Math.abs(x) < y * 1.5 || now() - f.at > 800 || selecting()) return;
+    (x > 0 ? back : forward)();
+  });
+}
+function busy(node, x) {
+  if (node.closest?.('input[type=range],canvas,.xterm')) return true;
+  for (; node && node !== document.body; node = node.parentElement) {
+    if (node.scrollWidth <= node.clientWidth + 1 || !/auto|scroll/.test(getComputedStyle(node).overflowX)) continue;
+    if (x > 0 ? node.scrollLeft > 1 : node.scrollLeft + node.clientWidth < node.scrollWidth - 1) return true;
+  }
+  return false;
 }

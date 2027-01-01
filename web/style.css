@@ -255,3 +255,5 @@ button.fold{width:100%;border:0;padding:4px 0;text-align:left;color:var(--mu);fo
 /* 手机：让开底部横条；字小于 16px 时 iPhone 一点输入框就把整页放大 */
 body{padding:env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left)}
 @media(pointer:coarse){:is(input,textarea,select){font-size:max(16px,1em)!important}}
+/* 横滑返回由 back.js 认，浏览器自带的那份关掉，不然会退两次 */
+html,body{overscroll-behavior-x:none}

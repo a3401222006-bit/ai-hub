@@ -33,7 +33,7 @@ import * as desktop from '/desktop.js';
 import { devicesUi } from '/devices.js';
 import { hostsUi } from '/hosts.js';
 import { updateUi } from '/update.js';
-import { backGesture, edgeSwipe } from '/back.js';
+import { backGesture, swipes } from '/back.js';
 const $ = id => document.getElementById(id);
 const JEV = { pass: tr('Jev 放行'), check: tr('Jev 要人看'), fail: tr('Jev 判没交出结果'), none: tr('Jev 没跑') };
 const FROM = { review: tr('复核'), app: '', ask_gpt: tr('派活'), ask_gemini: tr('派活'), scheduled: tr('定时'), subagent: tr('子 agent'), hub: tr('总管') };
@@ -4237,6 +4237,27 @@ if (!desktop.embedded) {
   const phone = matchMedia('(max-width:759px)'), cls = document.body.classList;
   const boxes = () => [...document.querySelectorAll('dialog[open]')];
   const memory = () => document.querySelector('#memory.m-reading')?.offsetParent && document.querySelector('.m-back-list');
+  // 藏起来的那一半会丢掉滚动位置，记着，露出来再放回去
+  const spots = new Map(), halves = { side: ['side-scroll'], page: ['msgs', 'flows'] };
+  const where = id => id === 'msgs' ? S.cur : id === 'flows' ? S.flowView + S.flowId : '';
+  for (const id of Object.values(halves).flat()) $(id).addEventListener('scroll', e => {
+    const n = e.target;
+    if (n === $(id) && n.clientHeight) spots.set(id, { y: n.scrollTop, end: id === 'msgs' && atEnd(), where: where(id) });
+  }, { passive: true });
+  function settle(half) {
+    for (const id of halves[half]) {
+      const spot = spots.get(id);
+      if (!spot || spot.where !== where(id) || !$(id).clientHeight) continue;
+      if (spot.end) stickEnd(watchEnd()); else $(id).scrollTop = spot.y;
+    }
+  }
+  let touched = false; // 网页自己认出的滑动没有系统的动画，补一小段
+  function turn(on) {
+    cls.toggle('reading', on); settle(on ? 'page' : 'side');
+    if (touched && !matchMedia('(prefers-reduced-motion:reduce)').matches)
+      $(on ? 'main' : 'side').animate([{ transform: `translateX(${on ? 30 : -30}%)`, opacity: .4 }, { transform: 'none', opacity: 1 }], { duration: 180, easing: 'ease-out' });
+    touched = false;
+  }
   const back = () => (S.cur || S.flowView || S.newChat) && !cls.contains('reading') && phone.matches && !boxes().length;
   const sync = backGesture({
     layers: () => !phone.matches ? [] : [
@@ -4248,18 +4269,26 @@ if (!desktop.embedded) {
       if (layer === 'dialog') { if (box.dispatchEvent(new Event('cancel', { cancelable: true })) && box.open) box.close() }
       else if (layer === 'panel') $('panel-toggle').click();
       else if (layer === 'memory') memory().click();
-      else cls.remove('reading');
+      else turn(false);
     },
     reopen(layer) {
-      if (layer === 'page' && back()) cls.add('reading');
+      if (layer === 'page' && back()) turn(true);
       else if (layer === 'panel' && cls.contains('reading')) $('panel-toggle').click();
     }
   });
-  const watch = new MutationObserver(() => { if (phone.matches) sync() });
+  let reading = cls.contains('reading');
+  const watch = new MutationObserver(() => {
+    if (!phone.matches) return;
+    if (reading !== cls.contains('reading')) { reading = !reading; if (!reading) settle('side') }
+    sync();
+  });
   watch.observe(document.documentElement, { subtree: true, attributeFilter: ['open'] });
   for (const node of [document.body, $('memory')]) if (node) watch.observe(node, { attributeFilter: ['class'] });
   phone.addEventListener('change', sync);
-  edgeSwipe({ ready: back, go: () => cls.add('reading') });
+  swipes({
+    back() { if (phone.matches && history.state?.hubDepth) { touched = true; setTimeout(() => { touched = false }, 400); history.back() } },
+    forward() { if (back()) { touched = true; turn(true) } }
+  });
 }
 function latest(changed = false) {
   const m = $('msgs'), button = $('latest');

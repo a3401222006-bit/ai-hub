@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { backGesture, edgeSwipe } from '../web/back.js';
+import { backGesture, swipes } from '../web/back.js';
 
 function phone({ state = null } = {}) {
   const p = { pages: [state], at: 0, open: [], narrow: true, stuck: false, log: [] };
@@ -60,16 +60,29 @@ test('一次退两层、刷新前留下的记录、变宽都不乱', () => {
   assert.deepEqual([p.at, p.open], [0, ['page']]);
 });
 
-test('右边缘往左滑才算；竖着滑、中间滑、系统接手了都不算', () => {
-  const on = {}, hits = [];
-  edgeSwipe({ ready: () => true, go: () => hits.push(1), width: () => 400, target: { addEventListener: (k, f) => { on[k] = f } } });
-  const drag = (x, y, x2, y2, cancel) => {
-    on.touchstart({ touches: [{ clientX: x, clientY: y }] });
+test('中间横着滑：往右返回、往左往前；竖着、太短、太慢、选着字、系统接手、表格自己能滚时都不算', t => {
+  const on = {}, hits = [], box = (left, more = {}) => ({ scrollWidth: 900, clientWidth: 300, scrollLeft: left, ...more });
+  const old = [globalThis.getComputedStyle, globalThis.document];
+  globalThis.getComputedStyle = () => ({ overflowX: 'auto' }); globalThis.document = { body: {} };
+  t.after(() => { [globalThis.getComputedStyle, globalThis.document] = old });
+  let time = 0, picked = false;
+  swipes({ back: () => hits.push('返回'), forward: () => hits.push('往前'), width: () => 400, now: () => time, selecting: () => picked,
+    target: { addEventListener: (k, f) => { on[k] = f } } });
+  const drag = (x, x2, { y = 0, ms = 200, cancel, el = { scrollWidth: 300, clientWidth: 300 }, fingers = 1 } = {}) => {
+    hits.length = 0;
+    on.touchstart({ target: el, touches: Array(fingers).fill({ clientX: x, clientY: 100 }) });
+    on.touchmove({ touches: [{ clientX: x + (x2 - x) / 2, clientY: 100 + y / 2 }] });
     if (cancel) on.touchcancel();
-    on.touchend({ changedTouches: [{ clientX: x2, clientY: y2 }] });
+    time += ms;
+    on.touchend({ changedTouches: [{ clientX: x2, clientY: 100 + y }] });
+    return hits.join();
   };
-  drag(200, 100, 50, 100); drag(390, 100, 330, 300); drag(390, 100, 370, 100); drag(390, 100, 200, 100, true);
-  assert.equal(hits.length, 0);
-  drag(390, 100, 200, 120);
-  assert.equal(hits.length, 1);
+  assert.equal(drag(150, 300), '返回');
+  assert.equal(drag(300, 150), '往前');
+  for (const o of [{ y: 200 }, { ms: 2000 }, { cancel: true }, { fingers: 2 }]) assert.equal(drag(150, 300, o), '', JSON.stringify(o));
+  assert.equal(drag(150, 190), ''); assert.equal(drag(10, 200), '');
+  picked = true; assert.equal(drag(150, 300), ''); picked = false;
+  assert.equal(drag(150, 300, { el: box(200) }), '', '表格还能往回滚');
+  assert.equal(drag(150, 300, { el: box(0) }), '返回', '表格已经在最左边');
+  assert.equal(drag(300, 150, { el: box(0) }), '');
 });
