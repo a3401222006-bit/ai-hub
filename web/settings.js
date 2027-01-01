@@ -316,7 +316,7 @@ export function initSettings(api, $, el, changed, show, providers, openMemory, s
   const look = section(t('外观'));
   field(look, 'language', t('语言'), t('只换界面文字，不影响对话内容'), { auto: t('跟随系统'), ...Object.fromEntries(LANGS.map(x => [x.code, x.name])) });
   field(look, 'style', t('风格'), '', styles);
-  field(look, 'fontSize', t('字号'), '', { small: t('小'), normal: t('标准'), large: t('大'), xlarge: t('特大') });
+  field(look, 'fontSize', t('字号'), t('只管这台设备，电脑和手机各调各的。'), { small: t('小'), normal: t('标准'), large: t('大'), xlarge: t('特大') });
   field(look, 'density', t('间距'), '', { comfy: t('宽松'), compact: t('紧凑') });
   const chat = section(t('聊天'));
   field(chat, 'defaultPermission', t('新会话默认权限'), '', { read: t('只读'), ask: t('改前先问'), full: t('全放行') });
@@ -679,6 +679,7 @@ export function initSettings(api, $, el, changed, show, providers, openMemory, s
   let saved = { ...settings }, pending = [], revision = 0;
   function apply() {
     Object.assign(settings, preview(saved, pending, original));
+    try { settings.fontSize = localStorage.fontSize || 'normal' } catch { }
     settings.roles = { ...original.roles, ...settings.roles };
     for (const draw of editors) draw();
     $('auto-review').checked = !!settings.autoReview;
@@ -713,6 +714,7 @@ export function initSettings(api, $, el, changed, show, providers, openMemory, s
       accept(data);
   }
   async function save(key, value) {
+    if (key === 'fontSize') { try { localStorage.fontSize = value || 'normal' } catch { } return apply() } // 每台设备各记各的，不进共用设置
     ++revision;
     pending.push(typeof key === 'string' ? { [key]: value } : key);
     apply();

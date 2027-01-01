@@ -39,6 +39,7 @@ if (!navigator.clipboard) Object.defineProperty(navigator, 'clipboard', { value:
     root.style = localStorage.getItem('style') || (localStorage.theme === 'light' ? 'claude-light' : 'claude-dark');
     root.fontSize = localStorage.fontSize || 'normal';
     root.density = localStorage.density || 'comfy';
+    addEventListener('storage', e => { if (e.key === 'fontSize') root.fontSize = e.newValue || 'normal' }); // 别的窗口改了
     localStorage.style = root.style;
     localStorage.removeItem('theme');
   } catch { }

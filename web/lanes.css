@@ -22,10 +22,10 @@
 .tree-choice input,#tree-on{accent-color:var(--tone);margin-right:6px}
 .tree-choice button,.lane-panel>button:last-child,#tree-note button,#err button{color:var(--tone);margin-inline-start:6px}
 .tree-detail{white-space:pre-wrap;overflow-wrap:anywhere;max-height:52vh;overflow:auto}
-.tree-badge{display:inline-block;border:1px solid var(--bd);border-radius:5px;padding:1px 4px;margin-inline:4px;color:var(--tone);font-size:11px;white-space:nowrap;font-weight:500}
+.tree-badge{display:inline-block;border:1px solid var(--bd);border-radius:5px;padding:1px 4px;margin-inline:4px;color:var(--tone);font-size:.7333rem;white-space:nowrap;font-weight:500}
 #tree-switch{cursor:pointer}
 #tree-switch[hidden],#tray[hidden]~#tree-dirty{display:none}
-#tree-dirty,#tree-note{font-size:13px;color:var(--mu);padding:6px 0}
+#tree-dirty,#tree-note{font-size:.8667rem;color:var(--mu);padding:6px 0}
 #tray{flex-wrap:wrap}
 @container(max-width:480px){
   .lane-track{display:none}

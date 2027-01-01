@@ -5,17 +5,17 @@
 .widget iframe{display:block;box-sizing:content-box;width:calc(100% - 2px);height:120px;border:1px solid var(--bd);border-radius:var(--radius)}
 .widget .act-why{color:var(--mu);padding:0}
 @container (min-width:840px){.widget.wide{width:min(920px,100cqi - 48px);max-width:none;margin-inline:calc((100% - min(920px,100cqi - 48px))/2)}}
-.head{display:flex;align-items:center;gap:9px;margin:26px 0 8px;font-size:14px;color:var(--who,var(--tx))}
+.head{display:flex;align-items:center;gap:9px;margin:26px 0 8px;font-size:.9333rem;color:var(--who,var(--tx))}
 .items>.head:first-child{margin-top:4px}
 .head b{font-weight:600}
-.head small{color:var(--mu);font-size:12px}
+.head small{color:var(--mu);font-size:.8rem}
 .msg.user{margin:26px 0 24px;display:flex;flex-direction:column;align-items:flex-end}
 .msg.user .body{max-width:min(82%,600px);background:var(--card);border-radius:calc(var(--radius)*2) calc(var(--radius)*2) calc(var(--radius)/2) calc(var(--radius)*2);padding:10px 15px}
 .msg.user>.intro{max-width:min(82%,600px);margin:0 0 6px}
 .empty{display:flex;flex-direction:column;align-items:center;gap:10px;color:var(--mu);margin-top:20vh}
 
 /* 过程胶囊 */
-.act{margin:0 0 14px;color:var(--mu);font-size:13px;min-width:0}
+.act{margin:0 0 14px;color:var(--mu);font-size:.8667rem;min-width:0}
 .act-box{margin:0 0 14px}.act-box>.act{margin:0}
 .act>summary{display:flex;align-items:center;gap:8px;width:fit-content;max-width:100%;padding:4px 11px 4px 9px;margin-left:-9px;border-radius:var(--pill);cursor:pointer;list-style:none;transition:background-color .12s}
 .act>summary::-webkit-details-marker,.step>summary::-webkit-details-marker{display:none}
@@ -23,10 +23,10 @@
 .act[open]>summary::before{transform:translateY(-2px) rotate(45deg)}
 .act>summary:hover,.act[open]>summary{background:var(--hover);color:var(--tx)}
 .act-text{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0}
-.act-n,.act-bad{flex:none;font-size:12px}
+.act-n,.act-bad{flex:none;font-size:.8rem}
 .act-n{color:var(--mu);font-variant-numeric:tabular-nums}
 .act-bad,.act-why{color:var(--err)}
-.act-why{margin:4px 0 0;padding-left:15px;font-size:12.5px;overflow-wrap:anywhere}
+.act-why{margin:4px 0 0;padding-left:15px;font-size:.8333rem;overflow-wrap:anywhere}
 .act.now>summary{background:var(--hover);color:var(--tx)}
 .act.now>summary::before{border:0;width:7px;height:7px;border-radius:50%;background:var(--who,var(--accent));transform:none}
 .steps{margin:8px 0 4px 3px;padding-left:16px;border-left:1.5px solid var(--line)}
@@ -38,14 +38,14 @@
 .step>summary:hover{background:var(--hover);color:var(--tx)}
 .step>summary b{flex:none;min-width:2em;font-weight:500;color:var(--tx)}
 .step>summary span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0}
-.step.k-run>summary span,.step.k-look>summary span{font-family:var(--f-mono);font-size:12px}
+.step.k-run>summary span,.step.k-look>summary span{font-family:var(--f-mono);font-size:.8rem}
 /* 派给别家的那步：整条都能点，进它们的对话 */
 .step.to-talk>summary::after{content:"";flex:none;align-self:center;width:6px;height:6px;margin:0 4px 0 auto;border:solid currentColor;border-width:1.5px 1.5px 0 0;transform:rotate(45deg);opacity:.55;transition:transform .15s,opacity .15s}
 .step.to-talk>summary:hover::after{opacity:1;transform:translateX(3px) rotate(45deg)}
 .step.to-talk[open]>summary::after{transform:rotate(135deg)}
 .step>summary i{flex:none;font-style:normal;color:var(--err)}
 .step>summary.bad{color:var(--mu)}
-.live-state{color:var(--mu);font-size:13.5px;margin:6px 0 0}
+.live-state{color:var(--mu);font-size:.9rem;margin:6px 0 0}
 @media(prefers-reduced-motion:no-preference){
 .act.now>summary::before{animation:act-beat 1.4s ease-in-out infinite}
 @keyframes act-beat{50%{opacity:.35;scale:.7}}
@@ -63,14 +63,14 @@
 }
 
 /* 一轮的小结：平时只是一行小字，出错和要你定时才是卡 */
-#run-foot .run-card:not(.wrong){background:none;border:0;padding:0;gap:4px;margin-top:8px;font-size:12.5px;color:var(--mu)}
+#run-foot .run-card:not(.wrong){background:none;border:0;padding:0;gap:4px;margin-top:8px;font-size:.8333rem;color:var(--mu)}
 #run-foot .run-card.wrong{background:var(--err-bg);border-color:var(--err-bd)}
-#run-foot .run-note{font-size:12.5px}
+#run-foot .run-note{font-size:.8333rem}
 #run-foot .run-files summary{color:var(--tx)}
 .run-history>summary{cursor:pointer;color:var(--mu);width:fit-content}
 .team-card{margin-top:14px;padding:10px 12px;background:var(--card);border:1px solid var(--line);border-radius:calc(var(--radius)*1.5)}
 .run-card.team{display:block;margin:0;padding:0;background:none;border:0}
-.team>summary{display:flex;align-items:center;gap:11px;cursor:pointer;list-style:none;font-size:13.5px;min-width:0}
+.team>summary{display:flex;align-items:center;gap:11px;cursor:pointer;list-style:none;font-size:.9rem;min-width:0}
 .team>summary::-webkit-details-marker{display:none}
 .team .pair{display:flex;flex:none}
 .team .pair .face+.face{margin-left:-7px}
@@ -85,12 +85,12 @@
 .tools .extra:not([aria-pressed=true]){display:none}
 .tools.all .extra{display:grid!important}
 .tools.all .more-tools{color:var(--tx)}
-.tools time{font-size:12px}
+.tools time{font-size:.8rem}
 @container (max-width:560px){.msg.user .body,.msg.user>.intro{max-width:90%}.act-n{display:none}}
 .body.fold{max-height:13.5em;overflow:hidden;-webkit-mask:linear-gradient(#000 70%,transparent);mask:linear-gradient(#000 70%,transparent)}
-.fold-btn{background:transparent;border-color:transparent;color:var(--mu);font-size:12.5px;padding:2px 10px;margin-top:2px}
+.fold-btn{background:transparent;border-color:transparent;color:var(--mu);font-size:.8333rem;padding:2px 10px;margin-top:2px}
 .fold-btn:hover{color:var(--tx);background:var(--hover)}
-.packed{margin:24px 0;font-size:13px}
+.packed{margin:24px 0;font-size:.8667rem}
 .packed>summary{display:flex;align-items:center;gap:12px;list-style:none;color:var(--mu)}
 .packed>summary::-webkit-details-marker{display:none}
 .packed>summary::before,.packed>summary::after{content:"";flex:1;height:1px;background:var(--line)}
@@ -101,7 +101,7 @@
 .run-files>summary::before,.run-history>summary::before{content:"";flex:none;width:6px;height:6px;border:solid var(--mu);border-width:0 1.5px 1.5px 0;transform:rotate(-45deg);transition:transform .15s}
 :is(.run-files,.run-history)[open]>summary::before{transform:translateY(-2px) rotate(45deg)}
 #head:has(#members:not([hidden])) #meta{display:none}
-@container (max-width:900px){#members{font-size:0;padding:4px 10px;flex:none}#members::after{content:attr(data-n);font-size:13px}}
+@container (max-width:900px){#members{font-size:0;padding:4px 10px;flex:none}#members::after{content:attr(data-n);font-size:.8667rem}}
 /* 公式 */
 .math{font-size:1.08em}
 div.math{margin:.7em 0;overflow-x:auto;overflow-y:hidden;padding:2px 0}

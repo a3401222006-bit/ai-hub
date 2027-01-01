@@ -5,14 +5,14 @@
 .todo-card{display:flex;flex-direction:column;gap:6px;padding:8px 10px 10px;background:var(--card);border:1px solid var(--bd);border-radius:var(--radius);min-width:0;max-width:100%}
 [data-style=chart] .todo-card{border-color:var(--mu)}
 
-.todo-toggle{display:flex;align-items:center;justify-content:space-between;gap:8px;width:100%;min-width:0;min-height:0;padding:4px 6px;background:transparent;border:0;border-radius:var(--radius);color:var(--mu);font-size:12.5px;line-height:1.4;text-align:left;font-variant-numeric:tabular-nums}
+.todo-toggle{display:flex;align-items:center;justify-content:space-between;gap:8px;width:100%;min-width:0;min-height:0;padding:4px 6px;background:transparent;border:0;border-radius:var(--radius);color:var(--mu);font-size:.8333rem;line-height:1.4;text-align:left;font-variant-numeric:tabular-nums}
 .todo-toggle:hover:not(:disabled){background:var(--hover);color:var(--tx)}
 .todo-count{min-width:0;overflow-wrap:anywhere}
 .todo-arrow{flex:none;width:6px;height:6px;margin-right:2px;border:solid currentColor;border-width:0 1.5px 1.5px 0;transform:translateY(-1px) rotate(45deg);transition:transform .15s}
 .todo-toggle[aria-expanded=false] .todo-arrow{transform:translateX(-1px) rotate(-45deg)}
 
 .todo-list{list-style:none;margin:0;padding:0 6px;display:flex;flex-direction:column;gap:6px;min-width:0}
-.todo-item{display:flex;align-items:flex-start;gap:9px;min-width:0;font-size:13.5px;line-height:1.5}
+.todo-item{display:flex;align-items:flex-start;gap:9px;min-width:0;font-size:.9rem;line-height:1.5}
 .todo-text{flex:1;min-width:0;overflow-wrap:anywhere;word-break:break-word}
 
 .todo-item.is-done .todo-text{color:var(--mu);text-decoration:none}

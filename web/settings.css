@@ -9,7 +9,7 @@ html[data-font-size=xlarge]{font-size:19px}
 [data-density=compact] details.act{margin-bottom:4px}
 #settings{flex:1;overflow:auto;container-type:inline-size;padding:0 max(16px,calc((100% - 860px)/2)) 48px}
 #settings nav{position:sticky;top:0;z-index:2;display:flex;flex-wrap:wrap;gap:2px;padding:10px 0;margin-bottom:4px;background:var(--bg);border-bottom:1px solid var(--line)}
-#settings nav button{border-color:transparent;background:transparent;color:var(--mu);font-size:13.5px;padding:3px 10px}
+#settings nav button{border-color:transparent;background:transparent;color:var(--mu);font-size:.9rem;padding:3px 10px}
 #settings nav button:hover{color:var(--tx);background:var(--hover)}
 #settings nav [aria-current]{background:var(--on);color:var(--tx);font-weight:600}
 #settings section{scroll-margin-top:58px}
@@ -18,7 +18,7 @@ html[data-font-size=xlarge]{font-size:19px}
 #settings section{padding-block:1.2rem;border-bottom:1px solid var(--bd)}
 #settings h2{font-size:1.12rem;margin:0 0 .4rem}
 #settings .alert{position:sticky;top:0;z-index:1}
-.page-top .mem-entry{font-size:13.5px;white-space:nowrap;background:var(--card)}
+.page-top .mem-entry{font-size:.9rem;white-space:nowrap;background:var(--card)}
 #settings input:is([type=number],[type=search]){background:var(--card);border:1px solid var(--bd);border-radius:var(--radius);padding:.3rem .6rem;width:6em}
 #settings input[type=search]{width:100%;min-width:0;padding:7px 12px}
 .preference,.setting{display:flex;align-items:center;justify-content:space-between;gap:1rem;padding-block:.8rem}

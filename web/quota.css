@@ -1,6 +1,6 @@
 
 #quota{display:flex;justify-content:flex-end;flex:1 0 64px;min-width:0;min-height:28px;margin-left:auto}
-.q-btn{display:flex;gap:9px;min-width:0;max-width:100%;border:0;background:transparent;padding:5px 0;font-size:12.5px;color:var(--mu)}
+.q-btn{display:flex;gap:9px;min-width:0;max-width:100%;border:0;background:transparent;padding:5px 0;font-size:.8333rem;color:var(--mu)}
 .q-pill{display:flex;align-items:center;gap:4px;min-width:0;flex:none;white-space:nowrap}
 .q-bar{display:block;height:4px;border-radius:99px;background:var(--on);overflow:hidden;min-width:0}
 .q-bar i{display:block;height:100%;border-radius:99px;background:var(--who)}
@@ -16,26 +16,26 @@
 .q-card+.q-card{margin-top:12px;padding-top:12px;border-top:1px solid var(--line)}
 .q-card .face{grid-row:1/9;margin-top:2px}
 .q-card>:not(.face){grid-column:2}
-.q-card h3{margin:0;font-size:13.5px;color:var(--who)}
+.q-card h3{margin:0;font-size:.9rem;color:var(--who)}
 /* 每行各自成格，名字列要定宽进度条才对得齐；词长的语言放宽 */
 :root:lang(es),:root:lang(fr),:root:lang(pt){--q-name:52px}
 :root:lang(de),:root:lang(ru){--q-name:74px}
-.q-row{display:grid;grid-template-columns:var(--q-name,44px) minmax(0,1fr) auto;gap:2px 10px;align-items:center;font-size:13px;margin:4px 0}
+.q-row{display:grid;grid-template-columns:var(--q-name,44px) minmax(0,1fr) auto;gap:2px 10px;align-items:center;font-size:.8667rem;margin:4px 0}
 .q-row .q-bar{height:6px}.q-row b{font-weight:500;text-align:right}
-.q-row small{grid-column:2/-1;color:var(--mu);font-size:12px}
-.q-cards{display:flex;align-items:center;justify-content:space-between;gap:8px;font-size:12.5px;color:var(--mu);margin-top:4px}
+.q-row small{grid-column:2/-1;color:var(--mu);font-size:.8rem}
+.q-cards{display:flex;align-items:center;justify-content:space-between;gap:8px;font-size:.8333rem;color:var(--mu);margin-top:4px}
 .q-cards a{color:var(--focus)}
-.q-cards button{font-size:12.5px;padding:3px 10px;flex:none}
+.q-cards button{font-size:.8333rem;padding:3px 10px;flex:none}
 .q-foot{display:flex;align-items:center;justify-content:space-between;gap:10px;margin-top:14px}
-.q-foot small{color:var(--mu);font-size:12px;white-space:nowrap}
-.q-usage{font-size:13px}
+.q-foot small{color:var(--mu);font-size:.8rem;white-space:nowrap}
+.q-usage{font-size:.8667rem}
 .q-meter{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:0 12px;align-items:end;margin:4px 0}
-.q-meter span,.q-meter small{color:var(--mu);font-size:12px;grid-column:1}
-.q-meter b{grid-column:1;font-size:19px;font-weight:600;line-height:1.35}
-.q-meter .q-key{grid-column:1;justify-self:start;font-size:12.5px;margin-top:6px;padding:3px 10px}
+.q-meter span,.q-meter small{color:var(--mu);font-size:.8rem;grid-column:1}
+.q-meter b{grid-column:1;font-size:1.2667rem;font-weight:600;line-height:1.35}
+.q-meter .q-key{grid-column:1;justify-self:start;font-size:.8333rem;margin-top:6px;padding:3px 10px}
 .q-meter .q-left{margin-bottom:4px}
 .q-meter .q-left.full,.q-meter .q-bad{color:var(--err)}
-.q-meter a{grid-column:1;font-size:12.5px;color:var(--focus)}
+.q-meter a{grid-column:1;font-size:.8333rem;color:var(--focus)}
 .q-days{grid-column:2;grid-row:1/5;align-self:center;display:flex;align-items:flex-end;gap:4px;height:56px}
 .q-days i{flex:1;background:var(--who);opacity:.4;border-radius:2px 2px 0 0}
 .q-days i:last-child,.q-days i:hover{opacity:1}

@@ -2484,5 +2484,6 @@
  "全部退出总管再打开，就能拆成小窗了。": "Fully quit and reopen AI Hub to pop this out.",
  "顺便问一句…": "Ask a quick question…",
  "它看得到这个会话说过的话，只回答，不改文件，也不打断这边。": "It can see this chat, but only answers: no file edits, no interruptions.",
- "侧边会话要从一个会话里开。": "Open a chat first to start a side chat."
+ "侧边会话要从一个会话里开。": "Open a chat first to start a side chat.",
+ "只管这台设备，电脑和手机各调各的。": "This device only. Desktop and phone are set separately."
 }

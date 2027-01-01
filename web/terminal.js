@@ -65,7 +65,7 @@ export async function mount(box,thread,attach) {
   const style = getComputedStyle(box)
   const color = name => style.getPropertyValue('--'+name).trim()
   const theme = () => ({background:color('bg'),foreground:color('tx'),cursor:color('tx'),selectionBackground:color('accent')+'66'})
-  const term = new Terminal({fontFamily:color('f-mono'),fontSize:13,theme:theme()})
+  const term = new Terminal({fontFamily:color('f-mono'),fontSize:Math.round(13*(parseFloat(getComputedStyle(document.documentElement).fontSize)||15)/15),theme:theme()})
   const fit = new FitAddon()
   term.loadAddon(fit)
   box.replaceChildren()
