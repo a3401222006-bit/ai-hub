@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { preview } from '../web/settings.js';
 import { validSidebar } from '../server/settings.mjs';
-import { mergedPrefs, projectOrder, reorder, rangeIds, groupSections, moveThread, deleteSection, restoreSection, shiftSection, projectRows, visibleThread, changeProject } from '../web/sidebar.js';
+import { mergedPrefs, projectOrder, reorder, rangeIds, groupSections, moveThread, deleteSection, restoreSection, shiftSection, projectRows, slipIn, visibleThread, changeProject } from '../web/sidebar.js';
 
 const base = { projects: {}, sections: [] };
 const section = { id: 's_1234abcd', name: '工作', threads: ['一'] };
@@ -128,3 +128,8 @@ test('十家限制、重要子项、折叠和最近天数', () => {
   const recent = [familyRows[0], { ...familyRows[1], updatedAt: 86400000 }, familyRows[2]];
   assert.deepEqual(projectRows(families(recent, recent, []), { within: 1 }, 86400000, true).visible.map(t => t.id), ['a','b']);
 });
+test('只有别的机器才有的项目按最近活动插进拖好的顺序，不沉到最底下，也不越过钉住的',()=>{
+  const at={top:1,a:9,b:3,mac:7,old:0},latest=k=>at[k]
+  assert.deepEqual(slipIn(['top','a','b','mac','old'],new Set(['mac','old']),latest,k=>k==='top'),['top','a','mac','b','old'])
+  assert.deepEqual(slipIn(['a','b'],new Set,latest),['a','b'])
+})

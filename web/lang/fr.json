@@ -747,7 +747,6 @@
  "没连上": "Échec de connexion",
  "别的机器": "Autres machines",
  "切换机器": "Changer de machine",
- "切换到别的机器": "Passer à une autre machine",
  "复制命令": "Copier la commande",
  "在这台电脑的终端里运行下面这行，照提示做完，再点「再试一次」。": "Exécutez cette commande dans le terminal de cet ordinateur, suivez les instructions, puis cliquez sur « Réessayer ».",
  "到那台电脑上核对，点同意": "Vérifiez ce code sur l'autre ordinateur et cliquez sur Approuver",
@@ -778,7 +777,6 @@
  "在那台电脑的设置里点「添加设备」，填入那里显示的 100 开头的地址。": "Dans les paramètres de cet ordinateur, cliquez sur « Ajouter un appareil » et saisissez l'adresse en 100.x qui s'affiche.",
  "那台机器要先能用 SSH 密钥登录。Mac 在「系统设置 → 通用 → 共享」里打开「远程登录」。": "Cette machine doit d'abord accepter la connexion par clé SSH. Sur Mac, activez « Session à distance » dans Réglages Système → Général → Partage.",
  "没加上，请再试一次。": "Ajout impossible. Veuillez réessayer.",
- "切到「{0}」，{1}": "Passer à « {0} », {1}",
  "本机": "Local",
  "{0} 上的 AI 总管": "AI Hub sur {0}",
  "松手，把图片加进来": "Relâchez pour ajouter l'image",
@@ -2570,5 +2568,10 @@
  "这里不能用目标模式。": "Le mode Objectif n'est pas disponible ici.",
  "先停下再结束目标。": "Arrêtez l'objectif avant de le terminer.",
  "没有这个目标": "Objectif introuvable",
- "计划模式只出计划，先换个权限再朝目标做。": "Le mode Plan ne fait que planifier. Changez les permissions avant de poursuivre l'objectif."
+ "计划模式只出计划，先换个权限再朝目标做。": "Le mode Plan ne fait que planifier. Changez les permissions avant de poursuivre l'objectif.",
+ "看哪台电脑的会话": "Ordinateur dont afficher les discussions",
+ "所有电脑的会话": "Discussions de tous les ordinateurs",
+ "只看这台电脑的会话": "Uniquement les discussions de cet ordinateur",
+ "只看「{0}」的会话": "Uniquement les discussions de « {0} »",
+ "整页打开「{0}」的总管": "Ouvrir AI Hub de « {0} » en pleine page"
 }

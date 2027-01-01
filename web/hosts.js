@@ -7,9 +7,9 @@ const said = {
 };
 const busy = ['pairing', 'checking', 'installing', 'starting', 'retrying'];
 
-// 别的机器：设置里管理，左上角切换。那台机器的界面整页嵌进来，它碰不到这边的窗口和文件。
-export function hostsUi({ api, el, $, changed }) {
-  let hosts = [], current = null;
+// 别的机器：设置里管理，左栏上方挑看哪台的会话。那台机器的界面整页嵌进来，它碰不到这边的窗口和文件。
+export function hostsUi({ api, el, $, changed, picked }) {
+  let hosts = [], current = null, only = '';
   const panels = new Set(), frames = new Map();
   const view = el('dialog'), bar = el('div', 'host-bar'), stage = el('div', 'host-stage'), wait = el('div', 'host-wait');
   view.id = 'machine'; view.setAttribute('aria-label', t('别的机器'));
@@ -17,10 +17,36 @@ export function hostsUi({ api, el, $, changed }) {
   stage.append(wait); view.append(bar, stage); document.body.append(view);
   view.oncancel = e => e.preventDefault(); // Esc 留给里面的界面用
   view.onclose = () => { if (current) { current = null; draw() } };
-  const here = el('button', 'host-here'); here.type = 'button'; here.hidden = true;
-  $('newchat').before(here);
-  here.title = t('切换到别的机器');
-  here.onclick = () => show(here.dataset.to);
+  const pick = el('div', 'host-pick'); pick.hidden = true;
+  pick.setAttribute('role', 'group'); pick.setAttribute('aria-label', t('看哪台电脑的会话'));
+  $('newchat').before(pick);
+  const usable = h => h.state === 'connected' || h.state === 'retrying';
+  function choose(id) {
+    if (only === id) return;
+    only = id; drawPick(); picked?.(id);
+  }
+  function drawPick() {
+    pick.hidden = !hosts.length;
+    if (only && only !== 'local' && !hosts.some(h => h.id === only && usable(h))) { only = ''; picked?.('') }
+    const at = [...pick.children].indexOf(document.activeElement);
+    const part = (id, label, h) => {
+      const b = el('button'); b.type = 'button'; b.append(el('span', '', label));
+      b.setAttribute('aria-pressed', String(only === id));
+      b.title = !id ? t('所有电脑的会话') : id === 'local' ? t('只看这台电脑的会话') : usable(h) ? t('只看「{0}」的会话', label) : label + sep.comma + said[h.state];
+      if (h) b.dataset.state = h.state;
+      b.onclick = () => h && !usable(h) ? show(id) : choose(id); // 没连着的，点了去看怎么回事
+      return b;
+    };
+    const parts = [part('', t('全部')), part('local', t('本机')), ...hosts.map(h => part(h.id, h.name, h))], h = hosts.find(h => h.id === only);
+    if (h) {
+      const whole = el('button', 'ico'); whole.type = 'button'; whole.dataset.icon = 'outside';
+      whole.title = t('整页打开「{0}」的总管', h.name); whole.setAttribute('aria-label', whole.title);
+      whole.onclick = () => show(h.id);
+      parts.push(whole);
+    }
+    pick.replaceChildren(...parts);
+    if (at >= 0) pick.children[at]?.focus();
+  }
 
   function button(label, run, name, note) {
     const b = el('button', '', label);
@@ -142,17 +168,12 @@ export function hostsUi({ api, el, $, changed }) {
   }
   function draw() {
     for (const cards of panels) cards.replaceChildren(...hosts.map(card));
-    here.hidden = !hosts.length;
-    if (hosts.length) {
-      const h = hosts.find(h => h.id === here.dataset.to) || hosts.find(h => h.state === 'connected') || hosts[0];
-      here.dataset.to = h.id; here.textContent = h.name; here.dataset.state = h.state; here.title = t('切到「{0}」，{1}', h.name, said[h.state]);
-    }
+    drawPick();
     // 断开了就连页面一起丢掉，免得旧页面还留着这个地址的权限
     for (const [id, frame] of frames) if (!hosts.some(h => h.id === id && (h.state === 'connected' || busy.includes(h.state)))) { frame.remove(); frames.delete(id) }
     if (!current) return;
     const h = hosts.find(h => h.id === current);
     if (!h) { current = null; view.close(); return }
-    here.dataset.to = h.id;
     const at = [...bar.children].indexOf(document.activeElement);
     bar.replaceChildren(tab(t('本机'), null), ...hosts.map(h => tab(h.name, h.id, h.state)));
     if (busy.includes(h.state) && frames.has(h.id)) bar.append(el('span', 'host-tip', said.retrying));
@@ -189,5 +210,5 @@ export function hostsUi({ api, el, $, changed }) {
   document.addEventListener('visibilitychange', () => { if (!document.hidden) poke() });
   window.addEventListener('online', poke);
   refresh();
-  return { panel, update, refresh, home: () => show(null), away: () => !!current };
+  return { panel, update, refresh, home: () => show(null), away: () => !!current, all: () => choose('') };
 }

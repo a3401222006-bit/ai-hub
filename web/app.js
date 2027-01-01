@@ -5,7 +5,7 @@ import { todoCard } from './todo.js';
 import { showWidget, splitWidgets, widgetText } from './widget-markers.js';
 import { folderProbe } from './trees.js';
 import { popup, closeMenu } from '/menu.js';
-import { families, mergedPrefs, projectOrder, reorder, rangeIds, groupSections, moveThread, deleteSection, restoreSection, shiftSection, projectRows, visibleThread, changeProject } from '/sidebar.js';
+import { families, mergedPrefs, projectOrder, reorder, rangeIds, groupSections, moveThread, deleteSection, restoreSection, shiftSection, projectRows, slipIn, visibleThread, changeProject } from '/sidebar.js';
 import { projectName as originalName, legacyProjectName, setProjectNames, flowProjects, flowSections, flowHighlights, foldedGroups, flowGroups, hiddenSteps, noticeDelay } from '/ui.js';
 import { backupDrafts, restoreDrafts, otherTool, states, canStop, clean, decodeDrafts, mergeDraft, mergeRunning, afterSend, recent, canResume, rowIndex } from '/ui.js';
 import { nextCanSend, pageDirection, steerPending, toolPics, toolText, relativeTime, speechText, quoteText, undoMatch } from '/ui.js';
@@ -49,7 +49,7 @@ const cachedMembers = readLocal('members').split(',');
 const S = {
   members: PROVIDERS.filter(p => cachedMembers.includes(p)),
   threads: [], cur: null, thread: null, items: [], older: false, newer: false,
-  filter: '', busy: false, token: 0,
+  filter: '', host: '', busy: false, token: 0,
   newChat: false, newProvider: '', newCwd: readLocal('cwd'),
   options: null, optErr: '', run: null, running: new Set(), drafts: new Map(), inflight: new Set(), pending: [], hold: null,
   flowView: '', flowId: null, flow: null, flows: null, flowExpanded: new Set(), fromFlow: null
@@ -338,6 +338,7 @@ function editProject(key, change) {
 }
 async function newInProject(key) {
   if (!S.options) await loadOptions();
+  if (away?.ready().some(h => h.id === S.host)) return away.create(S.host, S.filter, key);
   const folders = S.options?.folders?.filter(f => f.name === key) || [];
   const there = !folders.length && !S.threads.some(t => t.project === key) && away?.having(t => t.project === key); // 只有那台才有的项目
   if (there) return away.create(there, S.filter, key);
@@ -443,7 +444,7 @@ function resetList(reset) {
     removeLocal('groupBy:' + S.filter);
     editSections(({ view, ...rest }) => rest);
   } else {
-    S.filter = ''; onlyProject = null;
+    S.filter = ''; onlyProject = null; machines?.all();
     for (const bucket of [rawFolds, dates, folded, sectionFolds]) bucket.clear();
     setView({ within: 0 });
   }
@@ -486,7 +487,7 @@ $('filter-btn').onclick = () => {
   ]);
 };
 function placeProject(key, target, after) {
-  editSections(sidebar => reorder(sidebar, projectOrder(withAwayOrder(sidebar), [...new Set([...S.threads.map(t => t.project || ''), ...projectKeys])]), key, target, after));
+  editSections(sidebar => reorder(sidebar, arrange(sidebar, [...new Set([...S.threads.map(t => t.project || ''), ...projectKeys])]), key, target, after));
 }
 function groupMenu(trigger, key, section, record, e) {
   const { ids, rows } = record;
@@ -568,7 +569,7 @@ function renderList() {
     groups.get(k).push(t);
   }
   headers.clear();
-  projectKeys = projectOrder(withAwayOrder(settings.sidebar || { projects: {} }), [...groups.keys()].filter(k => !byTime && typeof k === 'string'));
+  projectKeys = arrange(settings.sidebar || { projects: {} }, [...groups.keys()].filter(k => !byTime && typeof k === 'string'));
   const rank = k => k === null ? 302 : Array.isArray(k) ? 301 : byTime ? 0 : projectKeys.length - projectKeys.indexOf(k);
   for (const k of [...groups.keys()].sort((a, b) => rank(b) - rank(a))) {
     const section = owners.get(k);
@@ -676,6 +677,13 @@ function setMembers(ids, agents) {
 const awayRows = () => away?.rows() || [];
 // 别的机器上项目的排法接在本机的后面：本机没拖过，就和那台一样
 const withAwayOrder = sidebar => ({ ...sidebar, order: [...sidebar.order || [], ...away?.order() || []] });
+function arrange(sidebar, keys) {
+  const all = projectOrder(withAwayOrder(sidebar), keys);
+  if (!sidebar.order?.length) return all;
+  const mine = new Set([...S.threads.map(t => t.project || ''), ...sidebar.order]), latest = new Map();
+  for (const t of S.threads.concat(awayRows())) latest.set(t.project || '', Math.max(latest.get(t.project || '') || 0, t.updatedAt));
+  return slipIn(all, new Set(all.filter(k => !mine.has(k))), k => latest.get(k) || 0, k => !!sidebar.projects?.[k]?.top);
+}
 function renderFilters() {
   const f = $('lens');
   const ids = PROVIDERS.filter(p => !BUILTINS.includes(p) || shown().includes(p) || S.filter === p || S.threads.concat(awayRows()).some(t => providersOf(t).includes(p)));
@@ -711,7 +719,11 @@ $('filter-now').querySelector('button').onclick = () => {
   onlyProject = null; S.tag = ''; setView({ within: 0 }); filterNow(); renderList();
 };
 function matches(t) {
-  return (onlyProject === null || (t.project || '') === onlyProject) && inLens(t) && (!S.tag || t.tags?.includes(S.tag));
+  return (onlyProject === null || (t.project || '') === onlyProject) && inLens(t) && onHost(t) && (!S.tag || t.tags?.includes(S.tag));
+}
+// 左栏上方选了哪台：空＝全部，local＝本机。「已归档」「最近删除」只有本机的，不受它管
+function onHost(t) {
+  return !S.host || !!special || (S.host === 'local' ? !t.host : t.host === S.host);
 }
 function inLens(t) {
   return !S.filter || providersOf(t).includes(S.filter);
@@ -740,6 +752,7 @@ function refreshQuota() {
   if (S.quotas) drawQuota($('quota'), S.quotas, settings.lowQuota, shown(), S.meters, S.resetCards);
 }
 function newFromSide(who = S.filter) {
+  if (away?.ready().some(h => h.id === S.host)) return away.create(S.host, who);
   if (who && (!S.options || availableMembers().includes(who))) return startWith(who, '', false, true);
   const there = who && away?.having(t => providersOf(t).includes(who)); // 本机没有这家，就开在有的那台上
   if (there) return away.create(there, who);
@@ -4563,7 +4576,7 @@ const devices = desktop.embedded ? null : devicesUi({ api, el });
 const updates = desktop.embedded ? null : updateUi({ api, el, $ });
 if (!desktop.embedded && !desktop.panelOnly) away = awayUi({ api, el, $, readLocal, storeLocal, cleanTitle, changed: () => { if (S.loaded) { updateMarks(); renderFilters() } if (S.newChat) renderPlaces() }, leave: () => openNewChat(),
   enter(id, top) { if (!enterFlows('away', id)) return false; pageHead(top); renderHead(); return true } });
-const machines = desktop.embedded ? null : hostsUi({ api, el, $, changed: list => away?.update(list) });
+const machines = desktop.embedded ? null : hostsUi({ api, el, $, changed: list => away?.update(list), picked: id => { S.host = id; $('list').classList.toggle('one-host', !!id); renderList() } });
 const { openRoles, openAgents, refreshAgents, reload: reloadSettings, optionsChanged, save: saveSetting, open: openSettingsPage, place: settingsPlace, restore: restoreSettings } = initSettings(api, $, el, () => {
   renderPermission();
   renderSuggestion(); askGuess();

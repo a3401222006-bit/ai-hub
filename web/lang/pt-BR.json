@@ -750,7 +750,6 @@
  "没连上": "Não conectou",
  "别的机器": "Outras máquinas",
  "切换机器": "Trocar máquina",
- "切换到别的机器": "Trocar para outra máquina",
  "复制命令": "Copiar comando",
  "在这台电脑的终端里运行下面这行，照提示做完，再点「再试一次」。": "Execute este comando no terminal deste computador, siga as instruções e clique em \"Tentar de novo\".",
  "到那台电脑上核对，点同意": "Confira o código naquele computador e clique em Aprovar",
@@ -781,7 +780,6 @@
  "在那台电脑的设置里点「添加设备」，填入那里显示的 100 开头的地址。": "Nas Configurações daquele computador, clique em \"Adicionar dispositivo\" e digite o endereço que começa com 100.",
  "那台机器要先能用 SSH 密钥登录。Mac 在「系统设置 → 通用 → 共享」里打开「远程登录」。": "Essa máquina precisa aceitar login por chave SSH primeiro. No Mac, ative \"Sessão Remota\" em Ajustes do Sistema → Geral → Compartilhamento.",
  "没加上，请再试一次。": "Não foi possível adicionar. Tente de novo.",
- "切到「{0}」，{1}": "Trocar para \"{0}\", {1}",
  "本机": "Local",
  "{0} 上的 AI 总管": "AI Hub em {0}",
  "松手，把图片加进来": "Solte para adicionar a imagem",
@@ -2582,5 +2580,10 @@
  "这里不能用目标模式。": "O modo Meta não está disponível aqui.",
  "先停下再结束目标。": "Pare a meta antes de encerrá-la.",
  "没有这个目标": "Meta não encontrada",
- "计划模式只出计划，先换个权限再朝目标做。": "O modo Plano apenas cria planos. Mude as permissões antes de trabalhar na meta."
+ "计划模式只出计划，先换个权限再朝目标做。": "O modo Plano apenas cria planos. Mude as permissões antes de trabalhar na meta.",
+ "看哪台电脑的会话": "De qual computador mostrar as conversas",
+ "所有电脑的会话": "Conversas de todos os computadores",
+ "只看这台电脑的会话": "Só as conversas deste computador",
+ "只看「{0}」的会话": "Só as conversas de \"{0}\"",
+ "整页打开「{0}」的总管": "Abrir o AI Hub de \"{0}\" em página inteira"
 }

@@ -100,6 +100,15 @@ export function projectOrder(sidebar, keys) {
   const order = new Set(sidebar.order || []);
   return [...new Set([...keys.filter(k => Object.hasOwn(sidebar.projects, k) && sidebar.projects[k].top), ...order, ...keys])].filter(k => keys.includes(k));
 }
+// 只有别的机器才有、又没拖过的项目：按最近活动插进拖好的顺序里，不然全沉到最底下看不见
+export function slipIn(keys, loose, latest, top = () => false) {
+  const out = keys.filter(k => !loose.has(k));
+  for (const k of keys) if (loose.has(k)) {
+    const at = out.findIndex(x => !top(x) && latest(x) < latest(k));
+    out.splice(at < 0 ? out.length : at, 0, k);
+  }
+  return out;
+}
 // keys 要给全部项目，不能只给筛选后看得见的，不然没显示的会被挤到最后
 export function reorder(sidebar, keys, key, target, after) {
   let next = sidebar;

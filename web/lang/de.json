@@ -726,7 +726,6 @@
  "没连上": "Verbindung fehlgeschlagen",
  "别的机器": "Andere Rechner",
  "切换机器": "Rechner wechseln",
- "切换到别的机器": "Zu anderem Rechner wechseln",
  "复制命令": "Befehl kopieren",
  "在这台电脑的终端里运行下面这行，照提示做完，再点「再试一次」。": "Führe diesen Befehl im Terminal dieses Rechners aus, folge den Anweisungen und klicke dann auf „Erneut versuchen“.",
  "到那台电脑上核对，点同意": "Prüfe diesen Code auf dem anderen Rechner und klicke auf Zulassen",
@@ -757,7 +756,6 @@
  "在那台电脑的设置里点「添加设备」，填入那里显示的 100 开头的地址。": "Klicke auf dem anderen Rechner unter Einstellungen auf „Gerät hinzufügen“ und gib die dort angezeigte 100.x-Adresse ein.",
  "那台机器要先能用 SSH 密钥登录。Mac 在「系统设置 → 通用 → 共享」里打开「远程登录」。": "Auf dem Rechner muss zuerst die Anmeldung per SSH-Schlüssel eingerichtet sein. Aktiviere auf dem Mac unter „Systemeinstellungen → Allgemein → Teilen“ die Option „Entfernte Anmeldung“.",
  "没加上，请再试一次。": "Hinzufügen fehlgeschlagen. Bitte versuche es erneut.",
- "切到「{0}」，{1}": "Zu „{0}“ wechseln, {1}",
  "本机": "Lokal",
  "{0} 上的 AI 总管": "AI Hub auf {0}",
  "松手，把图片加进来": "Loslassen, um das Bild hinzuzufügen",
@@ -2532,5 +2530,10 @@
  "这里不能用目标模式。": "Der Zielmodus ist hier nicht verfügbar.",
  "先停下再结束目标。": "Stoppe das Ziel, bevor du es beendest.",
  "没有这个目标": "Ziel nicht gefunden",
- "计划模式只出计划，先换个权限再朝目标做。": "Der Planmodus erstellt nur Pläne. Wechsle die Berechtigung, um am Ziel zu arbeiten."
+ "计划模式只出计划，先换个权限再朝目标做。": "Der Planmodus erstellt nur Pläne. Wechsle die Berechtigung, um am Ziel zu arbeiten.",
+ "看哪台电脑的会话": "Chats welches Computers anzeigen",
+ "所有电脑的会话": "Chats aller Computer",
+ "只看这台电脑的会话": "Nur Chats auf diesem Computer",
+ "只看「{0}」的会话": "Nur Chats auf „{0}“",
+ "整页打开「{0}」的总管": "AI Hub auf „{0}“ ganzseitig öffnen"
 }

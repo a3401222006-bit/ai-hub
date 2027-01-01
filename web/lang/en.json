@@ -732,7 +732,6 @@
  "没连上": "Couldn't connect",
  "别的机器": "Other machines",
  "切换机器": "Switch machine",
- "切换到别的机器": "Switch to another machine",
  "复制命令": "Copy command",
  "在这台电脑的终端里运行下面这行，照提示做完，再点「再试一次」。": "Run this command in the terminal on this computer, follow the prompts, then click \"Try again\".",
  "到那台电脑上核对，点同意": "Check this code on that computer and click Approve",
@@ -763,7 +762,6 @@
  "在那台电脑的设置里点「添加设备」，填入那里显示的 100 开头的地址。": "In Settings on that computer, click \"Add device\" and enter the 100.x address shown there.",
  "那台机器要先能用 SSH 密钥登录。Mac 在「系统设置 → 通用 → 共享」里打开「远程登录」。": "That machine needs SSH key login set up first. On Mac, turn on \"Remote Login\" in System Settings → General → Sharing.",
  "没加上，请再试一次。": "Couldn't add it. Please try again.",
- "切到「{0}」，{1}": "Switch to \"{0}\", {1}",
  "本机": "Local",
  "{0} 上的 AI 总管": "AI Hub on {0}",
  "松手，把图片加进来": "Drop to add image",
@@ -2562,5 +2560,10 @@
  "这里不能用目标模式。": "Goal mode isn't available here.",
  "先停下再结束目标。": "Stop the goal before ending it.",
  "没有这个目标": "Goal not found",
- "计划模式只出计划，先换个权限再朝目标做。": "Plan mode only creates plans. Switch permissions before starting a goal."
+ "计划模式只出计划，先换个权限再朝目标做。": "Plan mode only creates plans. Switch permissions before starting a goal.",
+ "看哪台电脑的会话": "Which computer's chats to show",
+ "所有电脑的会话": "Chats on all computers",
+ "只看这台电脑的会话": "Only chats on this computer",
+ "只看「{0}」的会话": "Only chats on \"{0}\"",
+ "整页打开「{0}」的总管": "Open AI Hub on \"{0}\" full page"
 }
