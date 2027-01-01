@@ -2424,8 +2424,8 @@
  "请选择时间。": "Please select a time.",
  "会带一份摘要过去。": "A summary will be carried over.",
  "会把到这里为止的内容完整带过去。": "Everything up to this point will be carried over in full.",
- "原会话太长、压缩过或还没读全，这次只能带摘要。": "The original chat is too long, was compacted, or hasn't been fully read yet, so only a summary can be carried over this time.",
- "原会话还没答完，这次只能带摘要。": "The original chat is still being answered, so only a summary can be carried over this time.",
+ "原会话太长、压缩过或还没读全，这次只能带摘要。": "The original chat is too long, was compacted, or hasn't finished loading yet, so only a summary can be carried over this time.",
+ "原会话还没答完，这次只能带摘要。": "The original chat is still generating a reply, so only a summary can be carried over this time.",
  "完整带过去，不用摘要。文件还是现在的样子，不会退回到当时。": "Carried over in full, no summary needed. Files stay as they are now and won't go back to how they were.",
  "这里只能带摘要。想完整带过去，请从一轮回答的末尾另开。": "Only a summary can be carried over from here. To carry over everything, branch from the end of a reply."
 }

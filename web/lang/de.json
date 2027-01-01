@@ -2394,8 +2394,8 @@
  "请选择时间。": "Bitte eine Zeit auswählen.",
  "会带一份摘要过去。": "Eine Zusammenfassung wird übernommen.",
  "会把到这里为止的内容完整带过去。": "Alles bis zu dieser Stelle wird vollständig übernommen.",
- "原会话太长、压缩过或还没读全，这次只能带摘要。": "Der ursprüngliche Chat ist zu lang, wurde komprimiert oder ist noch nicht ganz eingelesen. Diesmal geht nur eine Zusammenfassung.",
- "原会话还没答完，这次只能带摘要。": "Im ursprünglichen Chat läuft noch eine Antwort. Diesmal geht nur eine Zusammenfassung.",
+ "原会话太长、压缩过或还没读全，这次只能带摘要。": "Der ursprüngliche Chat ist zu lang, wurde komprimiert oder ist noch nicht vollständig geladen. Diesmal geht nur eine Zusammenfassung.",
+ "原会话还没答完，这次只能带摘要。": "Im ursprünglichen Chat wird noch eine Antwort generiert. Diesmal geht nur eine Zusammenfassung.",
  "完整带过去，不用摘要。文件还是现在的样子，不会退回到当时。": "Wird vollständig übernommen, ohne Zusammenfassung. Die Dateien bleiben auf dem jetzigen Stand und werden nicht zurückgesetzt.",
- "这里只能带摘要。想完整带过去，请从一轮回答的末尾另开。": "Von hier geht nur eine Zusammenfassung. Um alles zu übernehmen, zweige am Ende einer Antwort ab."
+ "这里只能带摘要。想完整带过去，请从一轮回答的末尾另开。": "Von hier geht nur eine Zusammenfassung. Um alles zu übernehmen, starte den neuen Chat am Ende einer Antwort."
 }

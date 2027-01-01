@@ -2438,8 +2438,8 @@
  "请选择时间。": "Selecciona una hora.",
  "会带一份摘要过去。": "Se llevará un resumen.",
  "会把到这里为止的内容完整带过去。": "Se llevará completo todo lo que hay hasta aquí.",
- "原会话太长、压缩过或还没读全，这次只能带摘要。": "El chat original es demasiado largo, se compactó o aún no se ha leído entero; esta vez solo se puede llevar un resumen.",
+ "原会话太长、压缩过或还没读全，这次只能带摘要。": "El chat original es demasiado largo, se compactó o aún no se ha cargado por completo; esta vez solo se puede llevar un resumen.",
  "原会话还没答完，这次只能带摘要。": "El chat original aún está respondiendo; esta vez solo se puede llevar un resumen.",
  "完整带过去，不用摘要。文件还是现在的样子，不会退回到当时。": "Se lleva completo, sin resumen. Los archivos se quedan como están ahora y no vuelven a su estado anterior.",
- "这里只能带摘要。想完整带过去，请从一轮回答的末尾另开。": "Desde aquí solo se puede llevar un resumen. Para llevarlo todo, abre el chat desde el final de una respuesta."
+ "这里只能带摘要。想完整带过去，请从一轮回答的末尾另开。": "Desde aquí solo se puede llevar un resumen. Para llevarlo todo, abre un chat nuevo desde el final de una respuesta."
 }
