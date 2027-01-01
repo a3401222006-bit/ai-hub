@@ -9,7 +9,7 @@ import {setTimeout as wait} from 'node:timers/promises'
 import {onPath} from './cli.mjs'
 import {mask} from './mask.mjs'
 import {HubError} from './snapshot.mjs'
-import {Link,validTarget} from './link.mjs'
+import {Link,deadline,validTarget} from './link.mjs'
 import {drop} from './keys.mjs'
 
 const bad=m=>new HubError(400,'bad_host',m)
@@ -455,8 +455,8 @@ export class Remotes{
         signal.throwIfAborted()
         const args=['-N','-o','ExitOnForwardFailure=yes']
         for(let i=0;i<=8;i++)args.push('-L','127.0.0.1:'+(h.base+i)+':'+dir+(i?'p'+i:'hub')+'.sock')
-        const polling=new AbortController()
-        const tunnel=this.command(h,AbortSignal.any([signal,polling.signal]),null,0,args,'')
+        using polling=deadline(signal)
+        const tunnel=this.command(h,polling.signal,null,0,args,'')
         try{
           await Promise.race([tunnel,hello(h.base,polling.signal)])
           signal.throwIfAborted()
@@ -465,7 +465,7 @@ export class Remotes{
           this.change(h,'connected',extra)
           await Promise.race([tunnel,this.watch(h.base,polling.signal)])
         }finally{
-          polling.abort()
+          polling.stop()
           await tunnel.catch(()=>{})
         }
       }catch(e){
@@ -485,9 +485,14 @@ export class Remotes{
   }
 }
 async function alive(base,signal,ms=5000){
+  using limit=deadline(signal,ms)
   try{
-    const res=await fetch(local(base)+'api/hello?n=x',{signal:AbortSignal.any([signal,AbortSignal.timeout(ms)]),redirect:'error'})
-    return res.status===200&&!!(await res.json()).proof
+    const res=await fetch(local(base)+'api/hello?n=x',{signal:limit.signal,redirect:'error'})
+    if(res.status!==200){
+      await res.body?.cancel()
+      return false
+    }
+    return !!(await res.json()).proof
   }catch{return false}
 }
 async function hello(base,signal){

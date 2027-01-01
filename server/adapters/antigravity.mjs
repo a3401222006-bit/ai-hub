@@ -1,6 +1,5 @@
 const str=x=>x==null?null:typeof x==='string'?x:JSON.stringify(x);
 const ms=t=>t==null?null:typeof t==='number'?t:Date.parse(t)||null;
-const txt=c=>typeof c==='string'?c:Array.isArray(c)?c.map(x=>x.text??'').join(''):'';
 
 export default function antigravity(o,off,{S,add,res,turn,ign,unk,ctx,end,turnGet,n,quota,nid,uid}){const t=ms(o.created_at),k='s'+o.step_index;
     if(o.type==='USER_INPUT'){turn(k,t);add(k,'message','user',(o.content??'').replace(/【图片】\r?\n[\s\S]*?\r?\n【图片到此】/g,'[图片]'),off,t)}

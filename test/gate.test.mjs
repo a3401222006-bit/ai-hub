@@ -8,7 +8,8 @@ import {createHash} from 'node:crypto'
 import {Gate} from '../server/gate.mjs'
 import {Preview} from '../server/preview.mjs'
 import {start} from '../server/main.mjs'
-import {makeEnv,writeFile,writeLines,claudePath,waitUntil,rawRequest,openSse} from './helper.mjs'
+import {makeEnv,writeFile,writeLines,claudePath,waitUntil as waitFor,rawRequest,openSse} from './helper.mjs'
+const waitUntil=(fn,opts)=>waitFor(fn,{timeoutMs:30000,...opts})
 
 const ip='127.0.0.1',minute=60000
 const options={port:0,addresses:()=>[ip],allow:addr=>addr===ip,pollMs:25}

@@ -3,13 +3,14 @@ import assert from 'node:assert/strict'
 import fs from 'node:fs'
 import http from 'node:http'
 import path from 'node:path'
-import {Link} from '../server/link.mjs'
-import {once} from 'node:events'
+import {Link,deadline} from '../server/link.mjs'
+import {once,getEventListeners} from 'node:events'
 import {randomBytes} from 'node:crypto'
 import {setTimeout as wait} from 'node:timers/promises'
 import {start} from '../server/main.mjs'
 import {load,has,save} from '../server/keys.mjs'
-import {makeEnv,writeFile,writeLines,claudePath,waitUntil,rawRequest,openSse} from './helper.mjs'
+import {makeEnv,writeFile,writeLines,claudePath,waitUntil as waitFor,rawRequest,openSse} from './helper.mjs'
+const waitUntil=(fn,opts)=>waitFor(fn,{timeoutMs:30000,...opts})
 
 const ip='127.0.0.1',addresses=()=>[ip]
 const gate={port:0,addresses,allow:addr=>addr===ip,pollMs:25}
@@ -17,6 +18,50 @@ const write={'x-ai-hub':'1'}
 const post=(port,path,body={},headers=write)=>rawRequest(port,{path,method:'POST',headers,body})
 const portOf=app=>Number(new URL(app.url).port)
 const get=async(port,path)=>(await rawRequest(port,{path})).json()
+
+test('收到响应头后正文超时或中断，关闭请求并释放取消监听',async t=>{
+  const server=http.createServer((req,res)=>{
+    res.write('{')
+    if(req.url==='/cut')setImmediate(()=>res.destroy())
+  })
+  server.listen(0,ip)
+  await once(server,'listening')
+  t.after(()=>{server.close();server.closeAllConnections()})
+  const l=new Link({timeout:500},{id:'h123abc',target:ip+':'+server.address().port})
+  l.ip=ip
+  for(const url of ['/cut','/slow']){
+    await assert.rejects(l.call(url))
+    assert.equal(getEventListeners(l.signal,'abort').length,0)
+  }
+})
+
+test('截止前完成会移除监听，外部取消和已取消的信号都能传下去',()=>{
+  const parent=new AbortController()
+  {
+    using done=deadline(parent.signal,30000)
+    assert.equal(done.signal.aborted,false)
+    assert.equal(getEventListeners(parent.signal,'abort').length,1)
+  }
+  assert.equal(getEventListeners(parent.signal,'abort').length,0)
+  using active=deadline(parent.signal,30000)
+  parent.abort()
+  assert.equal(active.signal.aborted,true)
+  assert.equal(getEventListeners(parent.signal,'abort').length,0)
+  using late=deadline(parent.signal,30000)
+  assert.equal(late.signal.aborted,true)
+})
+
+test('旧凭证失效后按当前地址配对',async t=>{
+  const env=makeEnv()
+  t.after(()=>env.cleanup())
+  const l=new Link({home:env.home,addresses,allow:()=>true,change(){}},{id:'h123abc',target:ip})
+  await save(env.home,l.id,'d'+'a'.repeat(24)+'.'+'b'.repeat(43)+'@127.0.0.2')
+  const seen=[]
+  l.hello=async()=>{seen.push(l.ip);return false}
+  l.pair=async()=>{seen.push(l.ip);throw Error()}
+  await l.connect(false)
+  assert.deepEqual(seen,['127.0.0.2',ip])
+})
 
 test('只连指定的门，过滤重定向、Cookie 和分块回显的凭证，立即探活并关闭旧流',async t=>{
   const c=await client(t,{beat:60000,delays:[500]})

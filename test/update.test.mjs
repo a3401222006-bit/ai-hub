@@ -6,6 +6,28 @@ import path from 'node:path'
 import zlib from 'node:zlib'
 import {createHash} from 'node:crypto'
 import {Update,newer,pickRelease,unzip,modeOf,assetName,tryOut} from '../server/update.mjs'
+test('退出时中断还没报端口的试开进程',{timeout:30000},async t=>{
+  const {root,home}=setup(t),stop=new AbortController()
+  const node=path.join(root,'runtime',process.platform==='win32'?'node.exe':'node')
+  if(process.platform==='darwin')fs.symlinkSync(process.execPath,node)
+  else fs.copyFileSync(process.execPath,node)
+  fs.mkdirSync(path.join(root,'server'))
+  fs.writeFileSync(path.join(root,'server','main.mjs'),"setInterval(()=>{},1000)")
+  const trial=tryOut(root,home,60000,stop.signal)
+  setTimeout(()=>stop.abort(),150)
+  await assert.rejects(trial)
+  assert.equal(fs.existsSync(home),false)
+})
+
+test('Linux 更新只启动一次，启动失败能重试',async t=>{
+  const {make}=setup(t),u=make({platform:'linux'})
+  u.state='ready'
+  u.home=path.join(u.home,'missing')
+  assert.equal(u.apply(),true)
+  assert.equal(u.apply(),false)
+  await new Promise(resolve=>setImmediate(resolve))
+  assert.equal(u.apply(),true)
+})
 
 const sha=b=>createHash('sha256').update(b).digest('hex')
 // 一个小 zip；名字里用反斜杠，和 .NET 打出来的一样
@@ -48,8 +70,8 @@ test('试开时请求退出也要有超时',async t=>{
   else fs.copyFileSync(process.execPath,node)
   fs.mkdirSync(path.join(root,'server'))
   fs.writeFileSync(path.join(root,'server','main.mjs'),"console.log('http://127.0.0.1:12345')")
-  const timeout=AbortSignal.timeout
-  t.mock.method(AbortSignal,'timeout',()=>timeout(30))
+  const timer=globalThis.setTimeout
+  t.mock.method(globalThis,'setTimeout',(fn,ms,...args)=>timer(fn,ms===10000?30:ms,...args))
   let aborted=false
   t.mock.method(globalThis,'fetch',async(url,init)=>{
     if(!url.endsWith('/api/quit'))return new Response('AI 总管')

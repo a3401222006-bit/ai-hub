@@ -2,8 +2,7 @@ import {safe} from './card.mjs'
 import {used} from './auto.mjs'
 import {HubError} from './snapshot.mjs'
 
-import {BUILTIN} from './agents.mjs'
-const defaults=Object.fromEntries(Object.entries(BUILTIN).map(([id,b])=>[id,b.name]))
+import {defaults} from './agents.mjs'
 const identify=(names,name)=>Object.keys(names).find(id=>names[id].toLowerCase()===name.toLowerCase())
 const bad=message=>new HubError(400,'bad_group',message)
 

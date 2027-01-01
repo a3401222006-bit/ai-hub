@@ -8,6 +8,7 @@ import {spawn,execFile} from 'node:child_process'
 import {promisify} from 'node:util'
 import zlib from 'node:zlib'
 import {childEnv} from './cli.mjs'
+import {deadline} from './link.mjs'
 
 const REPO='a3401222006-bit/ai-hub',DAY=86400000,MAX=400*1024*1024
 const win=process.platform==='win32',inflate=promisify(zlib.inflateRaw),run=promisify(execFile)
@@ -87,13 +88,16 @@ export async function unzip(file,dir){
 }
 
 // 换之前先拿空数据把新版开一次：后台起得来、网页出得来才算能用
-export async function tryOut(stage,dir,wait=60000){
+export async function tryOut(stage,dir,wait=60000,signal){
   await fs.promises.mkdir(dir,{recursive:true})
+  signal?.throwIfAborted()
   const env={}
   for(const [k,v] of Object.entries(process.env))if(!/^(AI_HUB_|NODE_)/.test(k))env[k]=v
   const p=spawn(path.join(stage,'runtime',win?'node.exe':'node'),['--no-warnings',path.join(stage,'server','main.mjs')],
     {cwd:dir,windowsHide:true,stdio:['ignore','pipe','ignore'],env:{...env,AI_HUB_HOME:dir,AI_HUB_SOURCE_HOME:dir,AI_HUB_PORT:'0'}})
   const gone=new Promise(r=>{p.once('exit',r);p.once('error',r)})
+  const cancel=()=>p.kill('SIGKILL')
+  signal?.addEventListener('abort',cancel)
   try{
     const url=await new Promise((resolve,reject)=>{
       let text=''
@@ -104,11 +108,22 @@ export async function tryOut(stage,dir,wait=60000){
         if(m){clearTimeout(timer);resolve(m[0])}
       })
     })
-    const page=await fetch(url+'/',{signal:AbortSignal.timeout(10000)}).then(r=>r.ok?r.text():'').catch(()=>'')
+    async function probe(path,opts){
+      using limit=deadline(signal,10000)
+      const r=await fetch(url+path,{...opts,signal:limit.signal})
+      if(!r.ok){
+        await r.body?.cancel()
+        return ''
+      }
+      return await r.text()
+    }
+    const page=await probe('/').catch(()=>'')
     if(!page.includes('AI 总管'))throw fail('新版本启动测试失败，未应用更新。')
-    await fetch(url+'/api/quit',{method:'POST',headers:{'x-ai-hub':'1'},signal:AbortSignal.timeout(10000)}).catch(()=>{})
+    await probe('/api/quit',{method:'POST',headers:{'x-ai-hub':'1'}}).catch(()=>{})
     await Promise.race([gone,new Promise(r=>setTimeout(r,10000).unref())])
+    signal?.throwIfAborted()
   }finally{
+    signal?.removeEventListener('abort',cancel)
     if(p.exitCode===null&&p.signalCode===null){p.kill('SIGKILL');await Promise.race([gone,new Promise(r=>setTimeout(r,5000))])}
     await fs.promises.rm(dir,{recursive:true,force:true,maxRetries:10,retryDelay:200}).catch(()=>{})
   }
@@ -214,7 +229,7 @@ export class Update{
       if(this.platform==='win32')await unzip(part,stage)
       else await run('tar',['-xzf',part,'-C',stage,'--strip-components=1','--no-same-owner'])
       if(versionOf(stage)!==latest||modeOf(stage,this.platform)!=='package')throw fail('安装包内容无效。')
-      await this.trial(stage,this.at('try'))
+      await this.trial(stage,this.at('try'),60000,stop.signal)
       if(stop.signal.aborted)throw Error()
       writeJson(this.at('ready.json'),{version:latest,at:this.now()})
       if(this.saved.failed===latest)this.save({failed:undefined}) // 用户自己又下了一次，允许再试
@@ -229,11 +244,17 @@ export class Update{
   }
   // Linux：另起一个脱离后台的脚本，它会停掉这个后台、换好再开。Windows 由窗口来做
   apply(){
-    if(this.state!=='ready'||this.platform!=='linux')return false
+    if(this.applying||this.state!=='ready'||this.platform!=='linux')return false
     const script=path.join(this.root,'ai-hub')
     const [cmd,args]=process.env.INVOCATION_ID?['systemd-run',['--user','--collect','--setenv=AI_HUB_HOME='+this.home,'--setenv=AI_HUB_PORT='+(process.env.AI_HUB_PORT??4777),script,'update']]:[script,['update']]
-    const bad=()=>{if(!this.closed)this.set({error:'更新失败，请在终端中运行 ai-hub update 查看原因。'})}
-    spawn(cmd,args,{detached:true,stdio:'ignore',cwd:this.home}).on('error',bad).on('exit',code=>{if(code)bad()}).unref()
+    this.applying=true
+    const bad=()=>{
+      this.applying=false
+      if(!this.closed)this.set({error:'更新失败，请在终端中运行 ai-hub update 查看原因。'})
+    }
+    try{
+      spawn(cmd,args,{detached:true,stdio:'ignore',cwd:this.home}).on('error',bad).on('exit',code=>{if(code!==0)bad()}).unref()
+    }catch{bad();return false}
     return true
   }
   request(action){

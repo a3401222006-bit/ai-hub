@@ -1,4 +1,3 @@
-const str=x=>x==null?null:typeof x==='string'?x:JSON.stringify(x);
 const ms=t=>t==null?null:typeof t==='number'?t:Date.parse(t)||null;
 const txt=c=>typeof c==='string'?c:Array.isArray(c)?c.map(x=>x.type==='image'?'[图片]':x.text??'').join(''):'';
 // 「/」命令在文件里包着一层标签：命令还原成用户打的那句，它的结果算 Claude 的回答

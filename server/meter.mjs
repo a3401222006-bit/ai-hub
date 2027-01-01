@@ -1,5 +1,4 @@
 // 按量计费的 AI 没有「剩多少额度」，改看花了多少。钱是用记下的 token 数乘公开价格估的。
-const DAY=86400000
 export function rate(price,model,at){
   const m=price?.models[String(model??'').split('/').at(-1)]
   if(!m)return null

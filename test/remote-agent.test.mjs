@@ -44,7 +44,13 @@ test('本机模式有机器管理，没有远程专用的目录查询',async t=>
 test('拉起、沿用、停掉远程后台',async t=>{
   const env=makeEnv(),socket=sock(env.root),base=path.join(env.root,'r'),root=path.dirname(import.meta.dirname),app=path.join(base,'app','0123456789ab')
   fs.mkdirSync(app,{recursive:true})
-  for(const d of ['server','web'])fs.symlinkSync(path.join(root,d),path.join(app,d),'junction')
+  for(const d of ['server','web']){
+    const from=path.join(root,d),to=path.join(app,d)
+    try{fs.symlinkSync(from,to,'junction')}catch(e){
+      if(e.code!=='EPERM')throw e
+      fs.cpSync(from,to,{recursive:true})
+    }
+  }
   t.after(async()=>{await quit(socket);env.cleanup()})
   const go=(dir,parent)=>start({base,app:dir,socket,parent,platform:'linux'})
   assert.deepEqual(await go(app,4777),{ok:true,version:'0123456789ab',outdated:false,plain:false})

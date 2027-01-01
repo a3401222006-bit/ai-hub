@@ -44,14 +44,15 @@ function onDisk(root){
 export const repoName=key=>createHash('sha1').update(key).digest('hex')+'.git'
 const attributes='* -text !eol -filter -ident !working-tree-encoding\n'
 const refName=/^[0-9a-f]{40}-[0-9a-f]{8}$/
-function inspect(dir,cutoff,files){
+async function inspect(dir,cutoff,files){
   let recent=false
-  for(const name of fs.readdirSync(dir)){
+  for(const name of await fs.promises.readdir(dir)){
+    if(files.size%256===255)await new Promise(resolve=>setImmediate(resolve))
     const file=path.join(dir,name),s=fs.lstatSync(file)
     if(s.isSymbolicLink()||!s.isDirectory()&&(!s.isFile()||s.nlink!==1)||name.endsWith('.lock'))throw Error('仓库中有链接或正在写入的文件')
     if(s.mtimeMs>=cutoff)recent=true
     if(s.isDirectory()){
-      if(inspect(file,cutoff,files))recent=true
+      if(await inspect(file,cutoff,files))recent=true
     }else files.set(file,s.mtimeMs)
   }
   return recent
@@ -98,10 +99,15 @@ export class Snapshots{
   async clean(db,days,lock){
     if(!Number.isInteger(days)||days<1||days>365)return
     const cutoff=Date.now()-days*86400000,groups=new Map()
+    let incomplete=false
     for(const row of db.prepare('SELECT id,cwd,ended_at,before_ref,after_ref FROM runs WHERE before_ref IS NOT NULL OR after_ref IS NOT NULL').all()){
       let key
       try{key=folderKey(row.cwd)}catch(e){
-        if(e.code!=='ENOENT')throw e
+        if(e.code!=='ENOENT'){
+          // 路径可能经过联接，认不全时也不能把未匹配的仓库当孤儿删掉
+          incomplete=true
+          continue
+        }
         key=fold(path.resolve(row.cwd))
       }
       const name=repoName(key)
@@ -111,7 +117,7 @@ export class Snapshots{
     const root=stat(this.root)
     if(root&&!root.isDirectory())return
     const names=new Set(groups.keys())
-    for(const name of root?fs.readdirSync(this.root):[])if(/^[0-9a-f]{40}\.git$/.test(name))names.add(name)
+    for(const name of root&&!incomplete?fs.readdirSync(this.root):[])if(/^[0-9a-f]{40}\.git$/.test(name))names.add(name)
     const expire=db.prepare('UPDATE runs SET before_ref=NULL,after_ref=NULL WHERE id=? AND ended_at<?')
     for(const name of names){
       const {key,rows=[]}=groups.get(name)??{}
@@ -132,7 +138,7 @@ export class Snapshots{
   }
   async prune(dir,keep,cutoff,days,owned=true){
     const files=new Map()
-    const recent=inspect(dir,cutoff,files)||fs.lstatSync(dir).mtimeMs>=cutoff
+    const recent=await inspect(dir,cutoff,files)||fs.lstatSync(dir).mtimeMs>=cutoff
     if(!files.has(path.join(dir,'HEAD'))||!stat(path.join(dir,'objects'))?.isDirectory()||
       !stat(path.join(dir,'refs'))?.isDirectory()||files.has(path.join(dir,'commondir'))||
       files.has(path.join(dir,'objects','info','alternates')))return

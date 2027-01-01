@@ -6,8 +6,7 @@ import {mask} from './mask.mjs'
 import {safe} from './card.mjs'
 import {roleOf,roleNames,roleName} from './settings.mjs'
 
-import {BUILTIN,builtin,external} from './agents.mjs'
-const defaults=Object.fromEntries(Object.entries(BUILTIN).map(([id,b])=>[id,b.name]))
+import {BUILTIN,builtin,external,defaults} from './agents.mjs'
 const models={claude:'opus',codex:'gpt-6.2-sol',antigravity:'gemini-4-neon-high'}
 const conflict=message=>new HubError(409,'review_conflict',message)
 const busy=r=>r?.status==='reviewing'||r?.status==='fixing'

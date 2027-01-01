@@ -49,6 +49,17 @@ import {widgetText} from '../web/widget-markers.js'
 const web=fileURLToPath(new URL('../web/',import.meta.url))
 const types={'.webmanifest':'application/manifest+json','.json':'application/json','.html':'text/html','.js':'text/javascript','.mjs':'text/javascript','.css':'text/css','.svg':'image/svg+xml','.png':'image/png','.ico':'image/x-icon'}
 import {modes} from './approvals.mjs'
+async function readBody(req,max){
+  const chunks=[]
+  let size=0
+  for await(const chunk of req){
+    size+=chunk.length
+    if(size>max)return null
+    chunks.push(chunk)
+  }
+  return Buffer.concat(chunks).toString()
+}
+
 const threadSQL=`SELECT t.id,t.side,t.permission,t.grp,t.title,t.project,v.cwd treeCwd,v.provider,v.origin,t.role,t.parent_thread_id parentId,
   (SELECT title FROM threads WHERE id=t.parent_thread_id) parentTitle,
   (SELECT json_group_array(provider) FROM (SELECT provider FROM natives WHERE thread_id=t.id ORDER BY rowid)) providers,t.created_at createdAt,updated_at updatedAt,
@@ -291,14 +302,9 @@ export function api(db,chat,home,{port,platform=process.platform,launch=spawn,re
     if(files&&route==='threads'&&id&&['files','find','file','changes','tasks','diff','products','product'].includes(action)){
       if(get)return files.handle(id,action,q,null,send,hub,level&&level!=='full')
       if(action!=='file'||req.method!=='POST')return send(405)
-      const chunks=[]
-      let size=0
-      for await(const chunk of req){
-        size+=chunk.length
-        if(size>13*1024*1024)return send(413,{message:'文件太大了。'})
-        chunks.push(chunk)
-      }
-      const body=JSON.parse(Buffer.concat(chunks).toString())
+      const text=await readBody(req,13*1024*1024)
+      if(text===null)return send(413,{message:'文件太大了。'})
+      const body=JSON.parse(text)
       if(!body||typeof body!=='object')return send(400,{message:'请填文件路径和内容。'})
       return files.handle(id,action,q,body,send,hub)
     }
@@ -308,10 +314,9 @@ export function api(db,chat,home,{port,platform=process.platform,launch=spawn,re
     }
     if(panelAi&&route==='panel'&&req.method==='POST'&&id&&!action){ // 网页回话：右侧栏的事做成没有
       if(res.remoteHub)return send(403)
-      const chunks=[]
-      let size=0
-      for await(const c of req){if((size+=c.length)>4*1024*1024)return send(413);chunks.push(c)}
-      return send(panelAi.reply(id,JSON.parse(Buffer.concat(chunks).toString()))?200:404)
+      const text=await readBody(req,4*1024*1024)
+      if(text===null)return send(413)
+      return send(panelAi.reply(id,JSON.parse(text))?200:404)
     }
     if(!get){
       const backupPost=backupNow&&req.method==='POST'&&/^\/api\/backup(?:\/(?:now|folder|restore|cancel))?$/.test(pathname)
@@ -335,15 +340,10 @@ export function api(db,chat,home,{port,platform=process.platform,launch=spawn,re
       const updateWrite=update&&req.method==='POST'&&route==='update'&&['check','download','apply'].includes(id)&&!action
       const settings=route==='settings'&&!id&&chat
       if(!terminalPost&&!backupPost&&!updateWrite&&!treeWrite&&!agentWrite&&!cardWrite&&!hostWrite&&!deviceWrite&&!openPost&&!decisionWrite&&!scheduleWrite&&!memoryWrite&&!phone&&!post&&(req.method!=='PATCH'||!settings&&(route!=='threads'||!id||action)))return send(405)
-      const chunks=[]
-      let size=0
-      for await(const chunk of req){
-        size+=chunk.length
-        if(size>(memoryWrite?3*1024*1024:post||scheduleWrite||settings?1048576:65536))return send(413)
-        chunks.push(chunk)
-      }
+      const text=await readBody(req,memoryWrite?3*1024*1024:post||scheduleWrite||settings?1048576:65536)
+      if(text===null)return send(413)
       let body
-      try{body=!size&&(updateWrite||hostWrite&&action==='poke'||deviceWrite||phone||comparePost||reviewPost||post==='warm'||post==='guess'||decisionWrite&&action==='delete'||scheduleWrite&&['run','pause','resume','delete'].includes(action))?{}:JSON.parse(Buffer.concat(chunks).toString())}catch(e){
+      try{body=!text&&(updateWrite||hostWrite&&action==='poke'||deviceWrite||phone||comparePost||reviewPost||post==='warm'||post==='guess'||decisionWrite&&action==='delete'||scheduleWrite&&['run','pause','resume','delete'].includes(action))?{}:JSON.parse(text)}catch(e){
         if(agentWrite||cardWrite||hostWrite)return send(400,{message:'请提交 JSON 对象。'})
         if(settings)return send(400,{error:'bad_request',message:'设置内容的格式不对。'})
         throw e

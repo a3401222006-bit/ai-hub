@@ -54,6 +54,23 @@ function filter(token){
   })
 }
 
+// Node 24.16 高负载时组合 AbortSignal.any 和 timeout 会触发 V8 崩溃
+export function deadline(parent,ms){
+  const task=new AbortController()
+  function clear(){
+    clearTimeout(timer)
+    parent?.removeEventListener('abort',stop)
+  }
+  function stop(){
+    clear()
+    task.abort()
+  }
+  const timer=ms==null?null:setTimeout(stop,ms).unref()
+  if(parent?.aborted)stop()
+  else parent?.addEventListener('abort',stop)
+  return {signal:task.signal,stop,[Symbol.dispose]:clear}
+}
+
 export class Link{
   servers=[]
   active=new Set()
@@ -96,7 +113,9 @@ export class Link{
     this.signal.throwIfAborted()
     if(!(this.r.addresses??addresses)().length)fail(offline)
   }
-  async resolve(signal=this.deadline()){
+  async resolve(){
+    using limit=deadline(this.signal,this.r.timeout??5000)
+    const {signal}=limit
     this.checkLocal()
     // 门只认自己的 IPv4 Host，名字解析后再发请求。
     if(isIPv4(this.host)){
@@ -114,42 +133,35 @@ export class Link{
   trusted(ip){
     return (this.r.allow??tail)(ip)?ip:fail(outside)
   }
-  deadline(){
-    // 不用 AbortSignal.any 加 timeout：Node 24.16 上高负载时会让整个进程崩掉（V8 致命错误，压测 12 次崩 5 次）。
-    const task=new AbortController(),stop=()=>{
-      clearTimeout(timer)
-      this.signal.removeEventListener('abort',stop)
-      task.abort()
-    }
-    const timer=setTimeout(stop,this.r.timeout??5000).unref()
-    if(this.signal.aborted)stop()
-    else this.signal.addEventListener('abort',stop)
-    return task.signal
-  }
-  async call(path,data,signal=this.deadline()){
+  async call(path,data){
+    using limit=deadline(this.signal,this.r.timeout??5000)
+    const {signal}=limit
     signal.throwIfAborted()
     const headers=data?{'content-type':'application/json'}:{authorization:'Bearer '+this.auth}
     const req=http.request({host:this.ip,port:this.port,path,method:data?'POST':'GET',headers,signal,agent:false})
-    const response=once(req,'response')
-    req.end(data?JSON.stringify(data):undefined)
-    const [res]=await response
-    if(res.statusCode!==200){
-      res.destroy()
-      return {status:res.statusCode}
-    }
-    let text=''
-    res.setEncoding('utf8')
-    for await(const chunk of res){
-      text+=chunk
-      if(text.length>4096)throw Error()
-    }
-    this.signal.throwIfAborted()
-    return {status:200,data:JSON.parse(text)}
+    // once 收到响应头就撤掉错误监听，读正文时仍可能超时
+    req.on('error',()=>req.destroy())
+    try{
+      const response=once(req,'response')
+      req.end(data?JSON.stringify(data):undefined)
+      const [res]=await response
+      if(res.statusCode!==200){
+        res.destroy()
+        return {status:res.statusCode}
+      }
+      let text=''
+      res.setEncoding('utf8')
+      for await(const chunk of res){
+        text+=chunk
+        if(text.length>4096)throw Error()
+      }
+      signal.throwIfAborted()
+      return {status:200,data:JSON.parse(text)}
+    }finally{req.destroy()}
   }
   async hello(){
-    const signal=this.deadline()
     this.checkLocal()
-    const {status,data}=await this.call('/gate/hello',null,signal)
+    const {status,data}=await this.call('/gate/hello')
     if(status===401)return false
     if(!data?.hub||!data.ok)throw Error()
     return true
@@ -213,10 +225,11 @@ export class Link{
         this.r.change(this.h,'retrying')
         return this.retry(true)
       }
-      if(!this.auth)await this.resolve()
       if(!this.auth||!await this.hello()){
         this.signal.throwIfAborted()
         drop(this.r.home,this.id)
+        this.auth=null
+        await this.resolve()
         await this.pair()
       }
       this.signal.throwIfAborted()

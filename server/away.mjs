@@ -35,13 +35,21 @@ export class Away{
       this.emit({id:h.id})
     }
   }
-  tell(id,w){w.timer??=setTimeout(()=>{w.timer=null;this.emit({id})},1000).unref()}
+  tell(id,w,slow=false){
+    const delay=slow?4000:1000
+    if(w.timer&&w.delay<=delay)return
+    clearTimeout(w.timer)
+    w.delay=delay
+    w.timer=setTimeout(()=>{w.timer=null;this.emit({id})},delay).unref()
+  }
   async follow(id,w){
     const {signal}=w.stop
     while(!signal.aborted){
       try{
         const r=await fetch('http://127.0.0.1:'+w.base+'/api/events',{signal,redirect:'error'})
         if(r.ok){
+          w.active.clear()
+          w.type=null
           this.tell(id,w) // 断开的空当里可能有变化
           let rest='',skip=false
           const utf=new TextDecoder()
@@ -68,7 +76,7 @@ export class Away{
         if(active)w.active.add(threadId);else w.active.delete(threadId)
       }catch{return}
     }else if(!['thread.updated','resync','approvals','compare','decisions','schedules','progress','settings'].includes(w.type))return
-    this.tell(id,w)
+    this.tell(id,w,w.type==='thread.updated')
   }
   async list(id){
     const h=this.r.hosts.get(id)

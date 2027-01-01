@@ -327,7 +327,12 @@ export class Worktrees{
       if((await list(root)).some(t=>t.branch===branch))throw failure(reason.in_use)
       if(!fresh)this.save({removed:[entry,...this.data.removed]})
       // 主线和分支都还是查的时候那样才删
-      await git(root,'update-ref','--stdin',{input:(fresh?'':'verify '+last.main+' '+last.base+'\n')+'delete '+ref(branch)+' '+head+'\n'})
+      try{
+        await git(root,'update-ref','--stdin',{input:(fresh?'':'verify '+last.main+' '+last.base+'\n')+'delete '+ref(branch)+' '+head+'\n'})
+      }catch(e){
+        if(!fresh)this.save({removed:this.data.removed.filter(r=>r.id!==entry.id)})
+        throw e
+      }
       if(fresh){
         this.save({trees:this.data.trees.filter(t=>!same(t))})
         return {branch,ok:true}
