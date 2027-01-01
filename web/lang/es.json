@@ -2551,5 +2551,7 @@
  "照这个做": "Hacerlo así",
  "照这个做，不用再问": "Hacerlo sin preguntar",
  "改文件或跑命令前还会问你": "Te preguntará antes de editar archivos o ejecutar comandos",
- "中间不再问你": "No volverá a preguntar durante el proceso"
+ "中间不再问你": "No volverá a preguntar durante el proceso",
+ "这台电脑": "Este equipo",
+ "开在哪台电脑上": "En qué equipo abrir"
 }

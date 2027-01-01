@@ -209,13 +209,13 @@ h1:focus{outline:none}
 .mob-back:not([data-icon]){justify-content:center;align-items:center;background:transparent}
 @media(prefers-reduced-motion:reduce){#busy-go i,.live-dot,.rail-item i{animation:none!important}}
 #list .project-head{display:flex;align-items:center}
-.project-head .ico{flex:none;width:28px;height:28px;padding:0;justify-content:center}
+#list .project-head .ico{flex:none;width:28px;height:24px;min-height:0;padding:0;justify-content:center} /* 比标题矮，移上去冒出来时不撑高这一行 */
 .project-head .fold{flex:1}
 .project-head .fold span{text-overflow:ellipsis}
 .project-head .fold small{flex:none}
 .project-menu button:disabled{opacity:.5}
 @media(hover:hover) and (min-width:760px){
-  .project-head:not(:hover,:focus-within,.menu-open) .ico{position:absolute;right:0;opacity:0;pointer-events:none}
+  #list .project-head:not(:hover,:focus-within,.menu-open) .ico{position:absolute;right:0;opacity:0;pointer-events:none}
   .project-head:is(:hover,:focus-within,.menu-open) small{display:none}
 }
 #list .editing{flex-wrap:wrap;white-space:normal}
@@ -229,7 +229,7 @@ h1:focus{outline:none}
 .project-menu hr{border:0;border-top:1px solid var(--bd);margin:4px 6px}
 @media(hover:none),(max-width:759px){
   .project-menu button{min-height:40px}
-  .project-head .ico{width:32px;height:34px}
+  #list .project-head .ico{width:32px;height:32px}
 }
 #list .section-head .fold{color:var(--tx)}
 #list.sorting>:not(h2){display:none}

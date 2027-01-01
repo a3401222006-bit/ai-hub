@@ -67,7 +67,7 @@ export class Away{
         if(w.active.has(threadId)===!!active)return
         if(active)w.active.add(threadId);else w.active.delete(threadId)
       }catch{return}
-    }else if(!['thread.updated','resync','approvals','compare','decisions','schedules','progress'].includes(w.type))return
+    }else if(!['thread.updated','resync','approvals','compare','decisions','schedules','progress','settings'].includes(w.type))return
     this.tell(id,w)
   }
   async list(id){
@@ -75,13 +75,16 @@ export class Away{
     if(!h)throw new HubError(404,'no_host','找不到这台机器。')
     if(h.state!=='connected')throw new HubError(409,'not_connected','还没连上这台机器。')
     const base='http://127.0.0.1:'+h.base,signal=AbortSignal.timeout(15000)
-    let all,box
-    try{[all,box]=await Promise.all([read(base+'/api/threads?mine=1&all=1',signal),read(base+'/api/inbox',signal)])}
+    let all,box,look
+    try{[all,box,look]=await Promise.all([read(base+'/api/threads?mine=1&all=1',signal),read(base+'/api/inbox',signal),read(base+'/api/settings',signal).catch(()=>null)])}
     catch{throw new HubError(502,'away_failed','那台电脑没响应，稍后再试。')}
     const threads=(Array.isArray(all?.threads)?all.threads:[]).slice(0,5000).map(pick).filter(Boolean)
     const running=(Array.isArray(box?.running)?box.running:[]).filter(x=>typeof x==='string'&&ID.test(x)).slice(0,200)
     const items=(Array.isArray(box?.items)?box.items:[]).filter(x=>ID.test(x?.threadId??'')&&['needs_you','error','done','quiet'].includes(x.kind)).slice(0,500).map(x=>({threadId:x.threadId,kind:x.kind}))
-    return {threads,running,items}
+    // 那台上项目怎么排：钉在最上面的在前，再是拖出来的顺序
+    const side=look?.settings?.sidebar,names=x=>(Array.isArray(x)?x:[]).filter(k=>typeof k==='string').slice(0,300).map(k=>k.slice(0,300))
+    const order=[...names(Object.entries(side?.projects??{}).filter(([,p])=>p?.top).map(([k])=>k)),...names(side?.order)]
+    return {threads,running,items,order}
   }
   close(){for(const w of this.watching.values()){w.stop.abort();clearTimeout(w.timer)}this.watching.clear()}
 }

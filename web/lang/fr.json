@@ -2545,5 +2545,7 @@
  "照这个做": "Appliquer ce plan",
  "照这个做，不用再问": "Appliquer sans demander",
  "改文件或跑命令前还会问你": "Demande confirmation avant de modifier des fichiers ou lancer des commandes",
- "中间不再问你": "Ne redemande plus en cours de route"
+ "中间不再问你": "Ne redemande plus en cours de route",
+ "这台电脑": "Cet ordinateur",
+ "开在哪台电脑上": "Sur quel ordinateur ouvrir"
 }

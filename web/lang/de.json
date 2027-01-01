@@ -2507,5 +2507,7 @@
  "照这个做": "So umsetzen",
  "照这个做，不用再问": "Ohne Rückfragen umsetzen",
  "改文件或跑命令前还会问你": "Fragt vor Dateiänderungen und Befehlen weiter nach",
- "中间不再问你": "Fragt zwischendurch nicht mehr nach"
+ "中间不再问你": "Fragt zwischendurch nicht mehr nach",
+ "这台电脑": "Dieser Computer",
+ "开在哪台电脑上": "Auf welchem Computer öffnen"
 }

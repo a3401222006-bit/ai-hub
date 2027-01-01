@@ -1,20 +1,21 @@
 import { t as tr } from './i18n.js';
 
 // 别的机器上的会话，和本机的并在同一个列表里。编号前面加上那台的编号，免得和本机的混了
-const KEEP = 300;
+const KEEP = 300, NEW = '__new__';
 export const awayId = (host, id) => host + '~' + id;
 export const wire = (host, threads) => threads.map(t => ({ ...t, id: awayId(host, t.id), realId: t.id, host, tags: t.tags || [], ...t.nestId && { nestId: awayId(host, t.nestId) } }));
 
 export function awayUi({ api, el, $, readLocal, storeLocal, cleanTitle, enter, leave, changed }) {
   const kept = new Map(); // 那台的编号 → {threads,running,items}
-  let hosts = [], current = null, frame = null;
+  let hosts = [], current = null, frame = null, start = {};
   const box = el('section'); box.id = 'away'; box.hidden = true; box.setAttribute('aria-label', tr('别的机器上的会话'));
   $('main').append(box);
   const shown = h => h.state !== 'off' && h.state !== 'pairing' && h.state !== 'confirm';
   const host = id => hosts.find(h => h.id === id);
   const name = id => host(id)?.name || '';
   function recall(id) { // 那台睡着时也列得出来，只是灰的
-    try { return { threads: JSON.parse(readLocal('away:' + id)) || [], running: [], items: [] } } catch { return { threads: [], running: [], items: [] } }
+    const was = (key, no) => { try { return JSON.parse(readLocal(key + id)) || no } catch { return no } };
+    return { threads: was('away:', []), order: was('away-order:', []), running: [], items: [] };
   }
   const loading = new Map();
   async function load(id) {
@@ -25,6 +26,7 @@ export function awayUi({ api, el, $, readLocal, storeLocal, cleanTitle, enter, l
       if (!host(id)) return;
       kept.set(id, r);
       storeLocal('away:' + id, JSON.stringify([...r.threads].filter(t => !t.archived).sort((a, b) => b.updatedAt - a.updatedAt).slice(0, KEEP)));
+      storeLocal('away-order:' + id, JSON.stringify(r.order || []));
       changed(); head();
     } catch { } finally {
       const again = loading.get(id); loading.delete(id);
@@ -34,7 +36,7 @@ export function awayUi({ api, el, $, readLocal, storeLocal, cleanTitle, enter, l
   function update(list) {
     const before = new Map(hosts.map(h => [h.id, h.state]));
     hosts = list;
-    for (const id of [...kept.keys()]) if (!host(id)) { kept.delete(id); storeLocal('away:' + id, '') }
+    for (const id of [...kept.keys()]) if (!host(id)) { kept.delete(id); storeLocal('away:' + id, ''); storeLocal('away-order:' + id, '') }
     for (const h of hosts) {
       if (!kept.has(h.id)) kept.set(h.id, recall(h.id));
       if (h.state !== 'connected') Object.assign(kept.get(h.id), { running: [], items: [] });
@@ -58,10 +60,10 @@ export function awayUi({ api, el, $, readLocal, storeLocal, cleanTitle, enter, l
 
   const top = el('div', 'page-top away-top'), title = el('h1');
   function head() {
-    const t = current && find(current);
-    if (!t) return;
-    title.textContent = title.title = cleanTitle(t.title);
-    top.replaceChildren(title, badge(t));
+    if (!current) return;
+    const t = find(current), h = host(current.slice(0, current.indexOf('~')));
+    title.textContent = title.title = t ? cleanTitle(t.title) : tr('新会话');
+    top.replaceChildren(title, badge(t || { hostName: h?.name || '', off: h?.state !== 'connected' }));
   }
   const note = el('p', 'note');
   function draw() {
@@ -74,7 +76,7 @@ export function awayUi({ api, el, $, readLocal, storeLocal, cleanTitle, enter, l
       // 和整页切过去时一样：带不走整个窗口，读不了剪贴板
       frame.setAttribute('sandbox', 'allow-scripts allow-same-origin allow-forms allow-modals allow-downloads allow-popups allow-popups-to-escape-sandbox');
       frame.allow = 'clipboard-write'; frame.referrerPolicy = 'no-referrer';
-      frame.title = tr('在「{0}」上', h.name); frame.dataset.url = h.url + real; frame.src = h.url + '?only=' + encodeURIComponent(real);
+      frame.title = tr('在「{0}」上', h.name); frame.dataset.url = h.url + real; frame.src = h.url + '?' + new URLSearchParams({ only: real, ...real === NEW && start });
       const mine = frame; frame.onload = () => { if (frame === mine && !box.hidden) mine.focus() };
       box.append(frame);
     }
@@ -82,6 +84,15 @@ export function awayUi({ api, el, $, readLocal, storeLocal, cleanTitle, enter, l
     note.hidden = !note.textContent;
     if (!note.isConnected) box.prepend(note);
   }
+  // 在那台上开新会话：who 是谁来答，project 是哪个项目
+  function create(id, who = '', project = '') {
+    start = { ...who && { who }, ...project && { project } };
+    if (current === awayId(id, NEW)) close();
+    open(awayId(id, NEW));
+  }
+  const ready = () => hosts.filter(h => h.state === 'connected');
+  // 哪台上有这家的会话，或有这个项目
+  const having = ok => ready().find(h => kept.get(h.id)?.threads.some(ok))?.id;
   function open(id) {
     if (current === id && !box.hidden) return frame?.focus();
     if (!enter(id, top)) return;
@@ -92,7 +103,7 @@ export function awayUi({ api, el, $, readLocal, storeLocal, cleanTitle, enter, l
   window.addEventListener('message', e => {
     if (!frame || e.source !== frame.contentWindow || e.origin !== new URL(frame.src).origin || !/^[\w.-]{1,100}$/.test(e.data?.hubOpen || '')) return;
     const id = awayId(current.slice(0, current.indexOf('~')), e.data.hubOpen);
-    if (find(id)) open(id);
+    open(id); load(id.slice(0, id.indexOf('~')));
   });
-  return { update, refresh: () => hosts.forEach(h => h.state === 'connected' && load(h.id)), rows, marks, badge, open, close, changed: id => host(id)?.state === 'connected' && load(id), get id() { return current } };
+  return { create, ready, having, order: () => [...new Set(hosts.filter(shown).flatMap(h => kept.get(h.id)?.order || []))], update, refresh: () => hosts.forEach(h => h.state === 'connected' && load(h.id)), rows, marks, badge, open, close, changed: id => host(id)?.state === 'connected' && load(id), get id() { return current } };
 }

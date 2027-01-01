@@ -338,6 +338,8 @@ function editProject(key, change) {
 async function newInProject(key) {
   if (!S.options) await loadOptions();
   const folders = S.options?.folders?.filter(f => f.name === key) || [];
+  const there = !folders.length && !S.threads.some(t => t.project === key) && away?.having(t => t.project === key); // 只有那台才有的项目
+  if (there) return away.create(there, S.filter, key);
   const token = S.token;
   await newFromSide(S.filter || (/^g-p-[0-9a-f]+$/i.test(key) ? 'codex' : '')); // ChatGPT 的项目说明只有 GPT 会读
   if (!S.newChat || S.token !== token + 1) return;
@@ -483,7 +485,7 @@ $('filter-btn').onclick = () => {
   ]);
 };
 function placeProject(key, target, after) {
-  editSections(sidebar => reorder(sidebar, projectOrder(sidebar, [...new Set([...S.threads.map(t => t.project || ''), ...projectKeys])]), key, target, after));
+  editSections(sidebar => reorder(sidebar, projectOrder(withAwayOrder(sidebar), [...new Set([...S.threads.map(t => t.project || ''), ...projectKeys])]), key, target, after));
 }
 function groupMenu(trigger, key, section, record, e) {
   const { ids, rows } = record;
@@ -565,7 +567,7 @@ function renderList() {
     groups.get(k).push(t);
   }
   headers.clear();
-  projectKeys = projectOrder(settings.sidebar || { projects: {} }, [...groups.keys()].filter(k => !byTime && typeof k === 'string'));
+  projectKeys = projectOrder(withAwayOrder(settings.sidebar || { projects: {} }), [...groups.keys()].filter(k => !byTime && typeof k === 'string'));
   const rank = k => k === null ? 302 : Array.isArray(k) ? 301 : byTime ? 0 : projectKeys.length - projectKeys.indexOf(k);
   for (const k of [...groups.keys()].sort((a, b) => rank(b) - rank(a))) {
     const section = owners.get(k);
@@ -670,9 +672,12 @@ function setMembers(ids, agents) {
   usage.membersChanged();
   if (S.options && !optReq && (changed || ids.join() !== S.options.members?.join())) loadOptions(true);
 }
+const awayRows = () => away?.rows() || [];
+// 别的机器上项目的排法接在本机的后面：本机没拖过，就和那台一样
+const withAwayOrder = sidebar => ({ ...sidebar, order: [...sidebar.order || [], ...away?.order() || []] });
 function renderFilters() {
   const f = $('lens');
-  const ids = PROVIDERS.filter(p => !BUILTINS.includes(p) || shown().includes(p) || S.filter === p || S.threads.some(t => providersOf(t).includes(p)));
+  const ids = PROVIDERS.filter(p => !BUILTINS.includes(p) || shown().includes(p) || S.filter === p || S.threads.concat(awayRows()).some(t => providersOf(t).includes(p)));
   f.hidden = ids.length < 2;
   if (f.hidden) S.filter = '';
   f.previousElementSibling.classList.toggle('vh', !f.hidden);
@@ -715,7 +720,7 @@ function providersOf(t) {
 }
 function lensMarks() {
   const active = new Map();
-  for (const t of S.threads.concat(comparisons)) {
+  for (const t of S.threads.concat(comparisons, awayRows())) {
     const kind = marks.get(t.id);
     if (!['needs_you', 'error', 'running'].includes(kind)) continue;
     for (const id of providersOf(t)) {
@@ -735,6 +740,8 @@ function refreshQuota() {
 }
 function newFromSide(who = S.filter) {
   if (who && (!S.options || availableMembers().includes(who))) return startWith(who, '', false, true);
+  const there = who && away?.having(t => providersOf(t).includes(who)); // 本机没有这家，就开在有的那台上
+  if (there) return away.create(there, who);
   openNewChat();
 }
 let listVersion = 0;
@@ -940,6 +947,13 @@ const hello = () => {
   const h = new Date().getHours(), list = h < 5 ? [tr('还没睡？说说看'), tr('夜里安静，慢慢来')] : h < 11 ? [tr('早，今天先做哪件？'), tr('早上好，从哪儿开始？')] : h < 18 ? [tr('想做点什么？'), tr('说来听听')] : [tr('晚上好，想聊点什么？'), tr('今天还剩哪件没做？')];
   return list[new Date().getDate() % list.length];
 };
+// 连着别的机器时，新会话可以开在那台上
+function renderPlaces() {
+  const box = $('places'), list = away?.ready() || [];
+  box.hidden = !list.length;
+  const pill = (name, on, run) => { const b = el('button', '', name); b.type = 'button'; b.setAttribute('aria-pressed', String(on)); b.onclick = run; return b };
+  box.replaceChildren(...list.length ? [pill(tr('这台电脑'), true, () => $('input').focus()), ...list.map(h => pill(h.name, false, () => away.create(h.id)))] : []);
+}
 function openNewChat() {
   probeFolder('', false, true);
   if (!memory.confirmLeave()) return;
@@ -954,6 +968,7 @@ function openNewChat() {
   document.body.classList.add('reading');
   $('stage').hidden = true; $('newbox').hidden = false; $('latest').hidden = true;
   $('hello').textContent = hello();
+  renderPlaces();
   S.newProvider = curProvider();
   $('cwd').value = S.newCwd;
   renderList(); renderHead(); renderNewChat();
@@ -4503,7 +4518,7 @@ document.addEventListener('visibilitychange', markSeen);
 document.addEventListener('visibilitychange', () => { if (!document.hidden) askGuess() });
 const devices = desktop.embedded ? null : devicesUi({ api, el });
 const updates = desktop.embedded ? null : updateUi({ api, el, $ });
-if (!desktop.embedded && !desktop.panelOnly) away = awayUi({ api, el, $, readLocal, storeLocal, cleanTitle, changed: () => { if (S.loaded) updateMarks() }, leave: () => openNewChat(),
+if (!desktop.embedded && !desktop.panelOnly) away = awayUi({ api, el, $, readLocal, storeLocal, cleanTitle, changed: () => { if (S.loaded) { updateMarks(); renderFilters() } if (S.newChat) renderPlaces() }, leave: () => openNewChat(),
   enter(id, top) { if (!enterFlows('away', id)) return false; pageHead(top); renderHead(); return true } });
 const machines = desktop.embedded ? null : hostsUi({ api, el, $, changed: list => away?.update(list) });
 const { openRoles, openAgents, refreshAgents, reload: reloadSettings, optionsChanged, save: saveSetting, open: openSettingsPage, place: settingsPlace, restore: restoreSettings } = initSettings(api, $, el, () => {
@@ -4671,7 +4686,7 @@ if (desktop.panelOnly) {
   uncover();
   document.body.classList.add('only', 'reading');
   renderStatus(); connect(); syncApprovals(); loadOptions(); loadThreads().catch(() => { });
-  open(desktop.only).finally(() => { S.resuming = false });
+  (desktop.begin ? loadOptions().catch(() => { }).then(() => desktop.begin.project ? newInProject(desktop.begin.project) : newFromSide(desktop.begin.who)) : open(desktop.only)).finally(() => { S.resuming = false });
 } else {
   desktop.onOpen(id => { window.focus(); machines?.home(); open(id) });
   const back = comeBack(), resumed = resume(back).finally(() => { S.resuming = false; renderWelcome(); split.resume() }); findLost().catch(() => { });

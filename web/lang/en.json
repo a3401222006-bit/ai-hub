@@ -2537,5 +2537,7 @@
  "照这个做": "Go ahead",
  "照这个做，不用再问": "Go ahead, don't ask",
  "改文件或跑命令前还会问你": "Still asks before editing files or running commands",
- "中间不再问你": "Won't ask again along the way"
+ "中间不再问你": "Won't ask again along the way",
+ "这台电脑": "This computer",
+ "开在哪台电脑上": "Which computer to open on"
 }

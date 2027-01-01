@@ -2,6 +2,9 @@
 export const framed = !!globalThis.window && window.self !== window.top;
 // 只显示一个会话：右侧栏里的侧边会话，或拆出来的小窗
 export const only = /^[\w.-]{1,100}$/.exec(new URLSearchParams(globalThis.window?.location?.search).get('only') ?? '')?.[0] || '';
+// 只显示「新会话」那一页时，先选好谁来答、哪个项目
+const asked = only === '__new__' && new URLSearchParams(window.location.search);
+export const begin = asked && { who: /^[\w.-]{1,100}$/.exec(asked.get('who') ?? '')?.[0] || '', project: (asked.get('project') || '').slice(0, 300) };
 const host = only && framed ? null : globalThis.window?.chrome?.webview || null, hands = new Map();
 export const inApp = !!host;
 export const mac = inApp && /Macintosh/.test(navigator.userAgent); // launcher/mac/app.swift：没有托盘、水滴和管理员终端
