@@ -280,5 +280,5 @@ h1:focus{outline:none}
 .kids-toggle:hover{background:var(--on)}
 /* 只显示一个会话：右侧栏里的侧边会话和拆出来的小窗 */
 body.only{grid-template-columns:minmax(0,1fr)}
-body.only :is(#side,#head,#page-head,#panel,#panel-shade,#side-shade){display:none!important}
+body.only :is(#side,.top,#page-head,#panel,#panel-shade,#side-shade){display:none!important}
 body.only main{display:flex}
