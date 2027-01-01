@@ -22,7 +22,7 @@ import path from 'node:path'
 import os,{hostname} from 'node:os'
 import {execFile} from 'node:child_process'
 import {promisify} from 'node:util'
-import {uid,tx,event} from './db.mjs'
+import {uid,tx,event,quotaInsert} from './db.mjs'
 import {find,childEnv} from './cli.mjs'
 import {readers,redeem} from './quota.mjs'
 import {Snapshots,HubError,folderKey,repoName} from './snapshot.mjs'
@@ -184,7 +184,8 @@ export class Chat{
         if(this.closing)return
         if(id==='codex'&&!this.resetting&&!(started<=this.resetDone)){ // 用卡之前就发出的查询，回来晚了也不能把用掉的卡写回来
           this.resetCards=rows.cards;this.cardsAt=started}
-        for(const [pool,used,resets] of rows)this.db.prepare('INSERT INTO quotas VALUES(?,?,?,?,?,?,?)').run(uid(),id,pool,used,resets,now,'live:'+pool+':'+now)
+        const quota=quotaInsert(this.db)
+        for(const [pool,used,resets] of rows)quota.run(uid(),id,pool,used,resets,now,'live:'+id+':'+pool+':'+now)
         this.emit('quota',{provider:id})
       }catch(e){console.error('额度查询失败',id,e.message)}
     })])

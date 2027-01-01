@@ -5,7 +5,7 @@ import path from 'node:path'
 import {hostname} from 'node:os'
 import {createHash} from 'node:crypto'
 import {parentPort,workerData} from 'node:worker_threads'
-import {open,uid,tx,event} from './db.mjs'
+import {open,uid,tx,event,quotaInsert} from './db.mjs'
 import generic from './adapters/generic.mjs'
 import claude from './adapters/claude.mjs'
 import codex from './adapters/codex.mjs'
@@ -61,7 +61,12 @@ function digest(previous,line){
   return createHash('sha256').update(previous??'').update(line).digest('hex')
 }
 
-function ingest(db,{file,provider,origin,size,mtimeMs},name,home){
+const caches=new WeakMap()
+function cache(db){
+  if(!caches.has(db))caches.set(db,{tails:new Map(),known:new Map(),recent:[],pruneAt:0})
+  return caches.get(db)
+}
+function ingest(db,{file,provider,origin,size,mtimeMs,ino},name,home){
   const P=sql=>db.prepare(sql),VERSION=Object.hasOwn(VERSIONS,provider)?VERSIONS[provider]:1
   let nid=path.basename(file,'.jsonl'),parent=null
   if(provider==='antigravity')nid=path.basename(path.dirname(path.dirname(path.dirname(file))))
@@ -74,11 +79,19 @@ function ingest(db,{file,provider,origin,size,mtimeMs},name,home){
   const same=n?.read_offset===size&&n.adapter_version===VERSION
   const cursor=JSON.parse(n?.cursor_state??'{}')
   const active=same&&n.state==='active'&&n.path===file
+  const tails=cache(db).tails,tail=tails.get(file)
+  tails.delete(file)
   if(active&&cursor.mtimeMs===mtimeMs)return false
   const fd=fs.openSync(file,'r')
   try{return read(fd)}finally{fs.closeSync(fd)}
 
   function read(fd){
+  // 半行不会推进落库游标，补齐后再核对文件头并从行首解析
+  if(tail&&tail.ino===ino&&tail.offset===n?.read_offset&&n.state==='active'&&n.path===file&&n.adapter_version===VERSION&&
+    (size>tail.size||size===tail.size&&mtimeMs===tail.mtimeMs)&&chunks(fd,tail.size,size).next().done){
+    tails.set(file,{offset:n.read_offset,size,mtimeMs,ino})
+    return false
+  }
   const head=Buffer.alloc(Math.min(4096,size))
   fs.readSync(fd,head,0,head.length,0)
   const lf=head.indexOf(10)
@@ -105,7 +118,7 @@ function ingest(db,{file,provider,origin,size,mtimeMs},name,home){
     upd=P('UPDATE items SET tool_output=?,tool_status=?,output_offset=?,truncated=max(truncated,?) WHERE native_ref=? AND native_key=?'),
     turnIn=P("INSERT INTO turns(id,native_ref,native_key,status,started_at) VALUES(?,?,?,'unknown',?) ON CONFLICT DO NOTHING"),turnGet=P('SELECT id FROM turns WHERE native_ref=? AND native_key=?'),
     ctx=P('UPDATE turns SET context_used=?,context_limit=coalesce(?,context_limit) WHERE id=?'),end=P('UPDATE turns SET status=?,ended_at=? WHERE id=?'),
-    quota=P('INSERT INTO quotas VALUES(?,?,?,?,?,?,?) ON CONFLICT DO NOTHING');
+    quota=quotaInsert(db)
   const turn=(k,t)=>{turnIn.run(uid(),n.id,k,t);S.turn=turnGet.get(n.id,k).id};
   const add=(key,kind,author,text,off,at,tool={})=>{if(has.get(n.id,key))return;const[ti,a]=cut(tool.input);
     ins.run(ids.get(key)??uid(),n.thread_id,n.id,key,S.turn??null,kind,author,text??null,tool.name??null,kind==='tool'?'running':null,ti,a,off,at,++ord);if(kind==='message'&&author==='user'&&!S.first){
@@ -129,6 +142,7 @@ function ingest(db,{file,provider,origin,size,mtimeMs},name,home){
   S.unknown??=0
   S.line??=0
   const api={S,add,res,turn,ign,unk,ctx,end,turnGet,n,quota,nid,uid}
+  const adapt=Object.hasOwn(adapters,provider)?adapters[provider]:generic
   let first=true,offset=n.read_offset,untimed=false
   function save(rows){
     tx(db,()=>{
@@ -151,7 +165,15 @@ function ingest(db,{file,provider,origin,size,mtimeMs},name,home){
       untimed=false
       for(const [line,next] of rows){
         if(track)S.sum=digest(S.sum,line)
-        try{if(line.length)(Object.hasOwn(adapters,provider)?adapters[provider]:generic)(JSON.parse(line.toString()),offset,api)}
+        try{if(line.length){
+          const row=JSON.parse(line.toString())
+          // 跨会话和实时查询共用一条曲线，不能让单会话的缓存吞掉每小时的读数
+          if(provider==='codex'&&row?.payload?.type==='token_count'){
+            const limits=row.payload.rate_limits
+            for(const r of [limits?.primary,limits?.secondary])if(r)delete S['q'+(limits.limit_id||'codex')+'/'+r.window_minutes+'m']
+          }
+          adapt(row,offset,api)
+        }}
         catch(e){if(e.code==='ERR_SQLITE_ERROR')throw e;S.errors++}
         S.line++
         offset=next
@@ -162,7 +184,7 @@ function ingest(db,{file,provider,origin,size,mtimeMs},name,home){
       if(sources.length>1){
         // 新行都不早于旧行就是正常追加，不用整个会话重排
         const t=P('SELECT max(CASE WHEN ord<=? THEN created_at END) old,min(CASE WHEN ord>? THEN created_at END) new FROM items WHERE thread_id=?').get(before,before,n.thread_id)
-        if(untimed||t.new<=t.old)reorder(db,n.thread_id)
+        if(untimed||t.new!=null&&t.new<=t.old)reorder(db,n.thread_id)
         if(reset)P('UPDATE threads SET updated_at=(SELECT max(created_at) FROM items WHERE thread_id=?) WHERE id=?').run(n.thread_id,n.thread_id)
         else P('UPDATE threads SET updated_at=? WHERE id=? AND (updated_at IS NULL OR updated_at<?)').run(S.latest??null,n.thread_id,S.latest??null)
         if(sources[0].id!==n.id)return
@@ -173,12 +195,32 @@ function ingest(db,{file,provider,origin,size,mtimeMs},name,home){
   }
   for(const rows of chunks(fd,offset,size))save(rows)
   if(first&&(fresh||reset||n.state==='missing'||file!==n.path))save([])
-  return !first
+  if(offset<size)tails.set(file,{offset,size,mtimeMs,ino})
+  return !first&&n.id
   }
 }
 
-export function scan(db,root,progress=()=>{},quiet=false,home=workerData?.home??root){
+export function scan(db,root,progress=()=>{},quiet=false,home=workerData?.home??root,paths){
   const files=[],seen=new Set()
+  const state=cache(db),ids=[]
+  if(paths){
+    for(const file of paths){
+      const f=state.known.get(file)
+      if(!f)return scan(db,root,progress,quiet,home)
+      let stat
+      try{stat=fs.statSync(file)}catch{return scan(db,root,progress,quiet,home)}
+      if(stat.size<f.size||stat.size===f.size&&stat.mtimeMs!==f.mtimeMs)return scan(db,root,progress,quiet,home)
+      if(stat.size>f.size)files.push({...f,...stat})
+    }
+  }else{
+    for(const [dir,p,o] of roots)walk(path.join(root,dir),p,o)
+    const talks=path.join(home,'talks')
+    if(fs.existsSync(talks))for(const d of fs.readdirSync(talks,{withFileTypes:true})){
+      if(d.isDirectory()&&/^[a-z][a-z0-9-]{1,23}$/.test(d.name)&&
+        !'claude codex antigravity jev user peer system hub group compare all review'.split(' ').includes(d.name))
+        walk(path.join(talks,d.name),d.name,'app')
+    }
+  }
   function walk(dir,provider,origin,depth=0){
     let entries
     try{entries=fs.readdirSync(dir,{withFileTypes:true})}catch{return}
@@ -193,35 +235,51 @@ export function scan(db,root,progress=()=>{},quiet=false,home=workerData?.home??
       }
     }
   }
-  for(const [dir,p,o] of roots)walk(path.join(root,dir),p,o)
-  const talks=path.join(home,'talks')
-  if(fs.existsSync(talks))for(const d of fs.readdirSync(talks,{withFileTypes:true})){
-    if(d.isDirectory()&&/^[a-z][a-z0-9-]{1,23}$/.test(d.name)&&
-      !'claude codex antigravity jev user peer system hub group compare all review'.split(' ').includes(d.name))
-      walk(path.join(talks,d.name),d.name,'app')
-  }
   let filesDone=0,changed=false
-  recent=files.toSorted((a,b)=>b.mtimeMs-a.mtimeMs).slice(0,8)
-  const name=titles(root)
+  files.sort((a,b)=>b.mtimeMs-a.mtimeMs)
+  if(!paths){
+    state.known.clear()
+    for(const file of state.tails.keys())if(!seen.has(file))state.tails.delete(file)
+    state.name=titles(root)
+    state.recent=files.slice(0,8)
+  }else if(files.length){
+    const grown=new Set(files.map(f=>f.file))
+    state.recent=[...files,...state.recent.filter(f=>!grown.has(f.file))].slice(0,8)
+  }
+  const name=state.name
   const report=scanning=>progress({scanning,filesDone,filesTotal:files.length})
-  for(const f of files.sort((a,b)=>b.mtimeMs-a.mtimeMs)){
+  for(const f of files){
     try{
-      if(ingest(db,f,name,home)){changed=true;report(true)}
+      const id=ingest(db,f,name,home)
+      state.known.set(f.file,f)
+      if(id){ids.push(id);changed=true;report(true)}
     }catch(e){console.error('导入失败',e.code)}
     filesDone++
   }
-  tx(db,()=>{
-    for(const n of db.prepare("SELECT * FROM natives WHERE state='active'").all()){
-      if(!seen.has(n.path)&&!fs.existsSync(n.path)){
-        db.prepare("UPDATE natives SET state='missing' WHERE id=?").run(n.id)
-        event(db,n.thread_id)
-        changed=true
-      }
+  if(paths){
+    if(!changed)return false
+    const pending=backfill(db,chunks,1500,ids)
+    report(false)
+    return pending
+  }
+  const missing=db.prepare("SELECT id,path,thread_id FROM natives WHERE state='active'").all()
+    .filter(n=>!seen.has(n.path)&&!fs.existsSync(n.path))
+  if(missing.length)tx(db,()=>{
+    for(const n of missing){
+      db.prepare("UPDATE natives SET state='missing' WHERE id=?").run(n.id)
+      event(db,n.thread_id)
+      changed=true
     }
-    const cutoff=Date.now()-7*86400000
-    db.prepare("UPDATE meta SET value=coalesce((SELECT max(seq) FROM events WHERE at<?),value) WHERE key='events_pruned_to'").run(cutoff)
-    db.prepare('DELETE FROM events WHERE at<?').run(cutoff)
   })
+  const now=Date.now()
+  if(now>=state.pruneAt){
+    const cutoff=now-7*86400000
+    if(db.prepare('SELECT 1 FROM events WHERE at<? LIMIT 1').get(cutoff))tx(db,()=>{
+      db.prepare("UPDATE meta SET value=coalesce((SELECT max(seq) FROM events WHERE at<?),value) WHERE key='events_pruned_to'").run(cutoff)
+      db.prepare('DELETE FROM events WHERE at<?').run(cutoff)
+    })
+    state.pruneAt=now+3600000
+  }
   const links=claudeNest(root), nest=Object.create(null)
   if(links.size){
     const ids=new Map(db.prepare("SELECT native_id,thread_id FROM natives WHERE provider='claude' AND machine=? ORDER BY native_id").all(machine).map(r=>[r.native_id,r.thread_id]))
@@ -244,14 +302,22 @@ export function scan(db,root,progress=()=>{},quiet=false,home=workerData?.home??
   if(changed||!quiet)report(false) // 没变化就不打扰界面
   return pending
 }
-let recent=[] // 最近写过的几个文件
 const roots=[['.claude/projects','claude','app'],['.codex/sessions','codex','app'],
   ['.claude/codex-gpt/sessions','codex','ask_gpt'],...['antigravity','antigravity-cli'].map(x=>['.gemini/'+x+'/brain','antigravity','app'])]
 if(parentPort&&workerData?.sourceHome){
   const db=open(workerData.home)
   const talks=path.join(workerData.home,'talks')
   fs.mkdirSync(talks,{recursive:true})
-  const watches=new Map()
+  const watches=new Map(),dirty=new Set()
+  function flush(){
+    clearTimeout(timer)
+    timer=null
+    try{
+      const pending=scan(db,workerData.sourceHome,p=>parentPort.postMessage(p),true,workerData.home,dirty)
+      if(pending&&!more)more=setTimeout(resume,50)
+    }catch(e){fail(e)}
+    dirty.clear()
+  }
   let timer,started=false,more,failed=0
   // 数据库偶尔被别的程序占着：这一轮不算，过会儿再来，别让整个线程退出
   function fail(e){
@@ -260,22 +326,27 @@ if(parentPort&&workerData?.sourceHome){
     if(failed===1)more=setTimeout(run,3000) // 再不行就等每 30 秒那一轮
   }
   function resume(){
+    more=null
     try{if(backfill(db,chunks))more=setTimeout(resume,50)}catch(e){fail(e)}
   }
   function run(){
+    clearTimeout(timer)
+    timer=null
+    dirty.clear()
     for(const file of [talks,...roots.map(([dir])=>path.join(workerData.sourceHome,dir))]){
       if(watches.has(file))continue
       try{ // 路径里有 RUNNER~1 这种短名时，直接监听会让整个 Node 崩掉，先换成全名
         const watch=fs.watch(fs.realpathSync.native(file),{recursive:true},(_,name)=>{
           if(name?.endsWith('.jsonl')&&file.endsWith('projects'))parentPort.postMessage({claudeFile:path.join(file,name)})
-          clearTimeout(timer)
-          timer=setTimeout(run,300)
+          dirty.add(name?path.join(file,name):file)
+          timer??=setTimeout(flush,300)
         })
         watch.on('error',()=>{watch.close();watches.delete(file)})
         watches.set(file,watch)
       }catch{}
     }
     clearTimeout(more)
+    more=null
     try{
       const rest=scan(db,workerData.sourceHome,p=>parentPort.postMessage(p),started&&!failed)
       failed=0
@@ -291,8 +362,9 @@ if(parentPort&&workerData?.sourceHome){
   setInterval(run,30000)
   // Mac 和 Windows 要等写的程序关上文件才通知，AI 一直开着就收不到：自己看最近那几个长没长
   if(process.platform!=='linux')setInterval(()=>{
-    const grown=recent.filter(f=>{try{return fs.statSync(f.file).size!==f.size}catch{return false}})
+    const grown=cache(db).recent.filter(f=>{try{return fs.statSync(f.file).size!==f.size}catch{return false}})
     for(const f of grown)if(f.provider==='claude')parentPort.postMessage({claudeFile:f.file})
-    if(grown.length){clearTimeout(timer);run()}
+    for(const f of grown)dirty.add(f.file)
+    if(grown.length)flush()
   },700)
 }

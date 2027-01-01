@@ -162,10 +162,22 @@ function indexes(db){
 }
 // 会话列表的消息数、短词搜索（按时间倒着找，够 50 条就停）、AI 之间的会话起点和脚本派活查询
 const INDEXES={
+  quotas_pool_time:'quotas(provider,pool,taken_at)',
   items_msg:"items(thread_id) WHERE kind='message'",
   items_msg_time:"items(created_at) WHERE kind='message'",
   items_native_time:'items(native_ref,created_at)',
   items_tool_time:"items(tool_name,created_at) WHERE kind='tool'"
+}
+export function quotaInsert(db){
+  const insert=db.prepare(`INSERT INTO quotas
+    SELECT $id,$provider,$pool,$used,$resets,$at,$source
+    WHERE NOT EXISTS (SELECT 1 FROM (
+      SELECT used_pct,resets_at,taken_at FROM quotas
+      WHERE provider=$provider AND pool=$pool AND taken_at<=$at
+      ORDER BY taken_at DESC,rowid DESC LIMIT 1
+    ) WHERE used_pct IS $used AND resets_at IS $resets AND taken_at>$at-3600000)
+    ON CONFLICT DO NOTHING`)
+  return {run:(id,provider,pool,used,resets,at,source)=>insert.run({id,provider,pool,used,resets,at,source})}
 }
 export function tx(db,fn){
   db.exec('BEGIN IMMEDIATE')

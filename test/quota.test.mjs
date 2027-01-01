@@ -1,5 +1,26 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
+import {Chat} from '../server/chat.mjs'
+import {readers} from '../server/quota.mjs'
+import {open} from '../server/db.mjs'
+import {makeEnv} from './helper.mjs'
+
+test('实时额度连续查询不重复写，同一毫秒不同提供方各留一条',async t=>{
+  const env=makeEnv(),db=open(env.home),now=Date.now()
+  t.after(()=>{db.close();env.cleanup()})
+  const installed=['codex','claude']
+  const chat={db,installed,members(){},cmd(){},emit(){},agents:{async refreshBalances(){}}}
+  for(const id of installed)t.mock.method(readers,id,async()=>[['shared/300m',22,null]])
+  let at=now
+  t.mock.method(Date,'now',()=>at)
+  await Chat.prototype.quotas.call(chat,installed)
+  at+=3599999
+  await Chat.prototype.quotas.call(chat,installed)
+  assert.deepEqual(db.prepare('SELECT provider FROM quotas ORDER BY provider').all().map(r=>r.provider),['claude','codex'])
+  at++
+  await Chat.prototype.quotas.call(chat,installed)
+  assert.equal(db.prepare('SELECT count(*) n FROM quotas').get().n,4)
+})
 import {NAME} from '../web/roster.js'
 
 globalThis.document={addEventListener(){}}

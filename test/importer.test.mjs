@@ -25,6 +25,83 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { open } from '../server/db.mjs'
 import { scan } from '../server/importer.mjs'
+
+test('长半行只查新增字节，补换行才读回整行',t=>{
+  const env=makeEnv(),db=open(env.home)
+  t.after(()=>{db.close();env.cleanup()})
+  const file=writeFile(claudePath(env.sourceHome,'p','tail.jsonl'),'{}\n{"type":"user","uuid":"a","message":{"content":"'+'a'.repeat(500000))
+  const run=()=>scan(db,env.sourceHome)
+  run()
+  const read=fs.readSync
+  let bytes=0
+  t.mock.method(fs,'readSync',(...args)=>{
+    const n=read(...args)
+    bytes+=n
+    return n
+  })
+  for(const part of ['b','c']){
+    fs.appendFileSync(file,part)
+    run()
+    assert.equal(db.prepare('SELECT read_offset FROM natives').get().read_offset,3)
+  }
+  assert.equal(bytes,2)
+  fs.appendFileSync(file,'"}}\n')
+  run()
+  assert.ok(db.prepare('SELECT text FROM items WHERE kind=\'message\'').get().text.endsWith('bc'))
+})
+
+test('已知文件追加只补自己的用量并报进度，陌生路径仍整扫',t=>{
+  const env=makeEnv(),db=open(env.home),root=env.sourceHome
+  t.after(()=>{db.close();env.cleanup()})
+  const file=writeLines(claudePath(root,'p','a.jsonl'),[{}])
+  writeLines(claudePath(root,'p','b.jsonl'),[{}])
+  scan(db,root)
+  db.prepare('UPDATE natives SET usage_state=NULL WHERE native_id=?').run('b')
+  const dirs=t.mock.method(fs,'readdirSync'),reports=[]
+  const notify=f=>scan(db,root,p=>reports.push(p),true,root,new Set([f]))
+  fs.appendFileSync(file,JSON.stringify({timestamp:Date.now(),type:'assistant',message:{id:'x',usage:{input_tokens:8},content:[]}})+'\n')
+  notify(file)
+  assert.equal(dirs.mock.callCount(),0)
+  assert.deepEqual(reports.map(p=>[p.scanning,p.filesTotal]),[[true,1],[false,1]])
+  assert.equal(db.prepare('SELECT count(*) n FROM usage').get().n,1)
+  assert.equal(db.prepare("SELECT usage_state FROM natives WHERE native_id='b'").get().usage_state,null)
+  notify(writeLines(claudePath(root,'p','c.jsonl'),[{}]))
+  assert.equal(db.prepare('SELECT count(*) n FROM natives').get().n,3)
+  dirs.mock.resetCalls()
+  notify('session_index.jsonl')
+  assert.ok(dirs.mock.callCount()>0)
+})
+
+test('启动和每小时才清过期事件，空扫不开写事务',t=>{
+  const env=makeEnv(),db=open(env.home)
+  t.after(()=>{db.close();env.cleanup()})
+  let now=Date.now(),writes=0
+  t.mock.method(Date,'now',()=>now)
+  const exec=db.exec.bind(db)
+  db.exec=sql=>{
+    if(sql.startsWith('BEGIN'))writes++
+    return exec(sql)
+  }
+  const stale=()=>db.prepare("INSERT INTO events(at,type) VALUES(?,'resync')").run(now-8*86400000)
+  const run=()=>scan(db,env.sourceHome)
+  stale()
+  run()
+  assert.equal(db.prepare('SELECT count(*) n FROM events').get().n,0)
+  stale()
+  writes=0
+  now+=3599999
+  run()
+  assert.equal(writes,0)
+  assert.equal(db.prepare('SELECT count(*) n FROM events').get().n,1)
+  now++
+  run()
+  assert.equal(db.prepare('SELECT count(*) n FROM events').get().n,0)
+  assert.equal(db.prepare("SELECT value FROM meta WHERE key='events_pruned_to'").get().value,'2')
+  writes=0
+  now+=3600000
+  run()
+  assert.equal(writes,0)
+})
 import { makeEnv, writeFile, writeLines, claudePath, codexPath, antigravityPath } from './helper.mjs'
 
 test('Codex 的 cwd 格式错误时仍导入后面的消息', t => {
@@ -303,6 +380,15 @@ test('同一会话的两个来源文件只算一个会话', async () => {
     db.prepare('UPDATE natives SET thread_id=? WHERE thread_id=?').run(a.thread_id,b.thread_id)
     db.prepare('UPDATE items SET thread_id=?,ord=2 WHERE thread_id=?').run(a.thread_id,b.thread_id)
     db.exec('COMMIT')
+    let sorts=0
+    const prepare=db.prepare.bind(db)
+    db.prepare=sql=>{
+      if(sql.includes('ORDER BY source'))sorts++
+      return prepare(sql)
+    }
+    fs.appendFileSync(claudePath(env.sourceHome,'p','b.jsonl'),'{"type":"custom-title","customTitle":"改名"}\n')
+    scan(db,env.sourceHome)
+    assert.equal(sorts,0)
     await new Promise(ok => server.listen(0,'127.0.0.1',ok))
     const res = await fetch('http://127.0.0.1:'+server.address().port+'/api/state')
     const {sources} = await res.json()

@@ -1,7 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import fs from 'node:fs'
-import {open} from '../server/db.mjs'
+import {open,quotaInsert} from '../server/db.mjs'
 import {scan,chunks} from '../server/importer.mjs'
 import {backfill,summarize,quotaHistory} from '../server/usage.mjs'
 import {makeEnv,writeLines,claudePath,codexPath,antigravityPath,startApp} from './helper.mjs'
@@ -164,7 +164,7 @@ test('额度跨重置和长空档断开，同一池最多两百点并保留峰�
 test('接口校验和缓存更新',async t=>{
   const env=makeEnv()
   const f=writeLines(claudePath(env.sourceHome,'p','main.jsonl'),[assistant('a',1,Date.now())])
-  const app=await startApp(env,{cli:{claude:[]}})
+  const app=await startApp(env,{timeoutMs:30000,cli:{claude:[]}})
   t.after(async()=>{await app.close();env.cleanup()})
   const get=path=>app.req({path:'/api/usage'+path})
   for(const suffix of ['?days=2','?days=0','?days=7&year=2026','?days=365&year=abc','?days=','?who=you','?days=7&days=1','/quota?days=1','/quota?who=all'])
@@ -211,4 +211,43 @@ test('旧记录还没补完时文件被换短，也从头读',t=>{
   writeLines(f,[first,assistant('new1'),assistant('new2')])
   run()
   assert.deepEqual(rows().map(r=>r.key),['head','new1','new2'])
+})
+
+test('首行不变，等长改写和截短后写得更长都清掉旧用量',t=>{
+  const {db,sourceHome,run,rows}=setup(t)
+  const head=assistant('head'),file=writeLines(claudePath(sourceHome,'p','same.jsonl'),[head,assistant('old')])
+  run()
+  const size=fs.statSync(file).size
+  writeLines(file,[head,assistant('new')])
+  fs.utimesSync(file,now/1000,now/1000)
+  assert.equal(fs.statSync(file).size,size)
+  run()
+  assert.deepEqual(rows().map(r=>r.key),['head','new'])
+  writeLines(file,[head])
+  run()
+  fs.appendFileSync(file,JSON.stringify(assistant('replacement'))+'\n')
+  run()
+  assert.deepEqual(rows().map(r=>r.key),['head','replacement'])
+  assert.equal(db.prepare('SELECT usage_offset FROM natives').get().usage_offset,fs.statSync(file).size)
+})
+
+test('额度按家和池去重，导入和实时查询交替时每小时仍留一点',t=>{
+  const {db,sourceHome,run}=setup(t)
+  const point=min=>({...old,timestamp:new Date(now+min*60000).toISOString(),
+    payload:{...old.payload,rate_limits:{primary:{window_minutes:300,used_percent:20,resets_at:123}}}})
+  writeLines(codexPath(sourceHome,'q.jsonl'),[0,59,60,119,120,179,180].map(point))
+  run()
+  const insert=quotaInsert(db)
+  function live(min,used=20,reset=123000,provider='codex',pool='codex/300m'){
+    const key='live'+min
+    return insert.run(key,provider,pool,used,reset,now+min*60000,key).changes
+  }
+  assert.equal(live(181),0)
+  assert.equal(live(182,21),1)
+  assert.equal(live(183,21,124000),1)
+  assert.equal(live(184,21,124000,'other'),1)
+  assert.equal(live(185,21,124000,'codex','other/300m'),1)
+  const q=quotaHistory(db,7,now+181*60000).quotas[0]
+  assert.deepEqual(q.segments.map(s=>s.map(r=>(r.at-now)/60000)),[[0,60,120,180]])
+  assert.deepEqual(db.prepare("PRAGMA index_info('quotas_pool_time')").all().map(r=>r.name),['provider','pool','taken_at'])
 })

@@ -63,12 +63,12 @@ function record(n,s,line,put,clear){
   }
 }
 
-export function backfill(db,chunks,budget=1500){
+export function backfill(db,chunks,budget=1500,ids){
   const until=performance.now()+budget
   const files=db.prepare(`SELECT id,provider,native_id,path,head_hash,read_offset,usage_offset,usage_state
-    FROM natives WHERE state='active' AND (usage_offset!=read_offset OR usage_state IS NULL
+    FROM natives WHERE ${ids?'id IN (SELECT value FROM json_each(?)) AND ':''}state='active' AND (usage_offset!=read_offset OR usage_state IS NULL
       OR json_extract(usage_state,'$.hash') IS NOT head_hash)
-    ORDER BY (SELECT updated_at FROM threads WHERE id=natives.thread_id) DESC,rowid DESC`).all()
+    ORDER BY (SELECT updated_at FROM threads WHERE id=natives.thread_id) DESC,rowid DESC`).all(...(ids?[JSON.stringify(ids)]:[]))
   if(!files.length)return false
   const clear=db.prepare('DELETE FROM usage WHERE native_ref=?')
   const put=db.prepare(`INSERT INTO usage VALUES(?,?,?,?,?,?,?,?) ON CONFLICT(key,native_ref) DO UPDATE SET
