@@ -2598,5 +2598,11 @@
  "Codex 没有开始压缩": "Codex didn’t start compacting",
  "新会话也放进各家桌面端": "Also add new chats to the desktop apps",
  "在这里新建的会话，Claude、ChatGPT、Gemini 自己的桌面应用里也能看到。Gemini 桌面端开着时，要重开它才会出现。": "Chats started here also show up in the desktop apps of Claude, ChatGPT and Gemini. If the Gemini desktop app is open, restart it to see them.",
- "会话没能放进 Claude 桌面版": "Couldn't add the chat to the Claude desktop app"
+ "会话没能放进 Claude 桌面版": "Couldn't add the chat to the Claude desktop app",
+ "让 {0} 先接着": "Let {0} take over for now",
+ "一直用 {0}": "Keep using {0}",
+ "{0} 的额度用完了，大约 {1} 恢复。": "{0} is out of quota until about {1}.",
+ "{0} 先替 {1} 答着，大约 {2} 恢复后自动换回。": "{0} is standing in for {1}. It switches back automatically at about {2}.",
+ "{0} 的额度恢复了，下一句起换回它，会带上中间聊的。": "{0} has quota again. Your next message goes back to it, along with what was said in between.",
+ "下一句起由 {0} 先接着答，{1} 大约 {2} 恢复后自动换回。": "{0} takes over from your next message. {1} comes back automatically at about {2}."
 }

@@ -213,7 +213,7 @@ export function decodeDrafts(raw) {
 export function afterSend(draft, sent, isNew, unchanged) {
   if (!unchanged || draft.who !== sent.who) return draft;
   const next = { ...draft };
-  delete next.who;
+  for (const k of ['who', 'standIn', 'stay', 'back']) delete next[k];
   if (isNew && draft.model === sent.model && draft.effort === sent.effort) next.picked = false;
   return next;
 }

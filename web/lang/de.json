@@ -2568,5 +2568,11 @@
  "Codex 没有开始压缩": "Codex hat nicht mit dem Verdichten begonnen",
  "新会话也放进各家桌面端": "Neue Chats auch in die Desktop-Apps übernehmen",
  "在这里新建的会话，Claude、ChatGPT、Gemini 自己的桌面应用里也能看到。Gemini 桌面端开着时，要重开它才会出现。": "Hier begonnene Chats erscheinen auch in den Desktop-Apps von Claude, ChatGPT und Gemini. Ist die Gemini-App geöffnet, muss sie neu gestartet werden, damit sie dort auftauchen.",
- "会话没能放进 Claude 桌面版": "Der Chat konnte nicht in die Claude-Desktop-App übernommen werden"
+ "会话没能放进 Claude 桌面版": "Der Chat konnte nicht in die Claude-Desktop-App übernommen werden",
+ "让 {0} 先接着": "{0} vorerst übernehmen lassen",
+ "一直用 {0}": "Bei {0} bleiben",
+ "{0} 的额度用完了，大约 {1} 恢复。": "Das Kontingent von {0} ist bis etwa {1} aufgebraucht.",
+ "{0} 先替 {1} 答着，大约 {2} 恢复后自动换回。": "{0} vertritt {1}. Etwa um {2} wird automatisch zurückgewechselt.",
+ "{0} 的额度恢复了，下一句起换回它，会带上中间聊的。": "{0} hat wieder Kontingent. Ihre nächste Nachricht geht dorthin zurück, samt dem Gespräch dazwischen.",
+ "下一句起由 {0} 先接着答，{1} 大约 {2} 恢复后自动换回。": "Ab Ihrer nächsten Nachricht übernimmt {0}. {1} kommt etwa um {2} automatisch zurück."
 }

@@ -466,7 +466,9 @@ export class Chat{
       if(b.limit&&this.reviews?.jobs.has(id))throw new HubError(409,'device_level','电脑上这一轮能改文件，等它做完再从这里聊。')
       const w=this.reviews?.user(id)
       const send=()=>this.deliver(id,b,b.mode==='queue'?'queue':mode,checkStop)
-      return await (w?this.reviews.after(id,w,send):send())
+      const from=this.current(id)?.provider,r=await (w?this.reviews.after(id,w,send):send())
+      if(!grp)this.swapped(id,from,b)
+      return r
     }finally{
       pending.delete(token)
       if(!pending.size)this.sending.delete(id)
@@ -574,6 +576,21 @@ export class Chat{
     if(run.o.grp&&!run.handle)queue=[run.o,...queue]
     const pending=missed(run,null,waitingWords(queue))
     this.db.prepare('UPDATE runs SET unsent=? WHERE id=?').run(pending.json,run.id)
+  }
+  // 额度用完了就返回什么时候恢复；两个窗口都满了，要等晚的那个
+  full(provider){
+    const q=['300m','10080m'].map(w=>latestQuota(this.db,provider,w)).filter(q=>q?.used_pct>=99&&q.resets_at>Date.now()).map(q=>q.resets_at)
+    return q.length?Math.max(...q):0
+  }
+  // 谁在替谁、到几点。换回原来那家后就不算了
+  standIn(id,provider){
+    const v=this.db.prepare('SELECT value FROM meta WHERE key=?').get('standin:'+id)?.value,s=v&&JSON.parse(v)
+    return s&&s.from!==provider?s:null
+  }
+  swapped(id,from,b){
+    const until=b.standIn===true&&b.provider&&b.provider!==from&&this.full(from)
+    if(until)this.db.prepare('INSERT OR REPLACE INTO meta VALUES(?,?)').run('standin:'+id,JSON.stringify({from,until}))
+    else if(b.standIn===false||b.provider&&b.provider!==from)this.db.prepare('DELETE FROM meta WHERE key=?').run('standin:'+id)
   }
   reason(n){return ['app','scheduled'].includes(n.origin)?null:'这是派活或子 agent 的会话，只能看。'}
 
@@ -987,8 +1004,8 @@ export class Chat{
     const runs=this.db.prepare('SELECT * FROM runs WHERE thread_id=? AND (unsent IS NOT NULL OR rowid IN (SELECT rowid FROM runs WHERE thread_id=? ORDER BY started_at DESC,rowid DESC LIMIT 20)) ORDER BY started_at DESC,rowid DESC').all(id,id).map(r=>{
       const changedFiles=JSON.parse(r.changed_files)
       if(run?.o.previous?.id===r.id&&!run.o.previous.words)r.unsent=null
-      const q=r.status==='error'&&['300m','10080m'].map(w=>latestQuota(this.db,r.provider,w)).filter(q=>q?.used_pct>=99&&q.resets_at>Date.now()).sort((a,b)=>b.resets_at-a.resets_at)[0] // 两个都满了，要等晚的那个
-      return {...r.relay&&{relay:JSON.parse(r.relay)},...r.unsent&&{unsent:JSON.parse(r.unsent)},...q&&{quota:{resetsAt:q.resets_at}},id:r.id,provider:r.provider,role:r.role,status:r.status,model:r.model,effort:r.effort,pick:JSON.parse(r.pick),error:r.error,startedAt:r.started_at,endedAt:r.ended_at,changedFiles,undone:!!r.undone_at,
+      const q=r.status==='error'&&this.full(r.provider)
+      return {...r.relay&&{relay:JSON.parse(r.relay)},...r.unsent&&{unsent:JSON.parse(r.unsent)},...q&&{quota:{resetsAt:q}},id:r.id,provider:r.provider,role:r.role,status:r.status,model:r.model,effort:r.effort,pick:JSON.parse(r.pick),error:r.error,startedAt:r.started_at,endedAt:r.ended_at,changedFiles,undone:!!r.undone_at,
         canUndo:!!(r.after_ref&&!r.undone_at&&changedFiles.length)}
     }).filter(r=>r.status!=='running')
     const latest=this.reviews.latest(id)
@@ -996,7 +1013,8 @@ export class Chat{
     const helper=[...this.active.values()].find(r=>r.quietAt&&r.threadId!==id&&r.o.job?.row.thread_id===id) // 复核的那家卡住了，在原会话里说
     const hint=this.suggestions.get(id),suggestion=!run&&hint?.runId===runs[0]?.id&&runs[0]?.status==='done'?hint?.text:undefined
     const goal=this.goals.view(id)
-    return {...compareId&&{compareId},...goal&&{goal},...suggestion&&{suggestion},seenAt,review:this.reviews.view(id,latest),...helper&&{quietAt:helper.quietAt},canSend:!reason,reason,active:run?(this.mark(run),this.shape(run)):null,runs}
+    const cur=this.current(id),full=!run&&cur&&!cur.grp&&this.full(cur.provider),standIn=cur&&this.standIn(id,cur.provider)
+    return {...full&&{full:{provider:cur.provider,resetsAt:full}},...standIn&&{standIn},...compareId&&{compareId},...goal&&{goal},...suggestion&&{suggestion},seenAt,review:this.reviews.view(id,latest),...helper&&{quietAt:helper.quietAt},canSend:!reason,reason,active:run?(this.mark(run),this.shape(run)):null,runs}
   }
   // 用户正开着刚答完的 GPT 会话时，界面来叫一声；一轮只猜一次，额度紧就不猜。总是回 202
   async guess(id,body){

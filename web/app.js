@@ -37,6 +37,7 @@ import { awayUi } from '/away.js';
 import { updateUi } from '/update.js';
 import { backGesture, swipes } from '/back.js';
 import { splitUi } from '/split.js';
+import { standState, bestStandIn, standRow } from '/standin.js';
 import { slashQuery, pickCommands, say } from '/slash.js';
 const $ = id => document.getElementById(id);
 const JEV = { pass: tr('Jev 放行'), check: tr('Jev 要人看'), fail: tr('Jev 判没交出结果'), none: tr('Jev 没跑') };
@@ -1768,10 +1769,9 @@ function recovery(box, run) {
     const at = time(run.quota.resetsAt);
     row.append(tr('额度用完了，大约 {0} 恢复', at), btn);
     btn.onclick = () => {
-      const now = S.thread?.provider, other = PROVIDERS.find(id => id !== run.provider && providerInfo(id)?.ok);
+      const now = S.thread?.provider;
       if (now && now !== run.provider) setErr(tr('现在就是 {0} 在接着聊，直接发就行。', NAME[now]));
-      else if (other) choose('p:' + other);
-      else setErr(tr('没找到别家能用的 AI。'));
+      else if (!takeOver()) setErr(tr('没找到别家能用的 AI。'));
       $('input').focus();
     };
     box.append(row);
@@ -2548,10 +2548,36 @@ function choose(who) {
   }
   if (roleId(who) && !roleConfig(roleId(who))?.provider && !who.split(':')[2]) who += ':' + curProvider();
   if (S.newChat) S.newProvider = who === 'group' ? S.newGroup.host : target(who).provider;
-  S.drafts.set(draftKey(), { ...S.drafts.get(draftKey()), text: $('input').value, who, picked: false });
+  S.drafts.set(draftKey(), { ...S.drafts.get(draftKey()), text: $('input').value, who, picked: false, standIn: false, back: false });
   remember(draftKey());
   if (S.newChat) renderNewChat();
   renderModels(); renderComposer(); warm();
+}
+const leftNow = id => {
+  const all = ['300m', '10080m'].map(w => S.quotas && quotaReading(S.quotas, id, w)).filter(Boolean);
+  return all.length ? Math.max(0, 100 - Math.max(...all.map(q => q.used))) : undefined;
+};
+const standInFor = () => bestStandIn(PROVIDERS.filter(id => id !== S.thread?.provider && providerInfo(id)?.ok), leftNow);
+function takeOver() {
+  const id = standInFor(); if (!id) return false;
+  const last = S.run?.runs?.[0], asked = S.items.findLast(i => i?.kind === 'message' && i.author === 'user');
+  choose('p:' + id);
+  S.drafts.set(draftKey(), { ...S.drafts.get(draftKey()), standIn: true });
+  if (!$('input').value && last?.quota && asked?.text) { $('input').value = userMessage(asked.text); autoGrow() } // 没答成的那句放回来，直接发就行
+  renderSwitch(); $('input').focus();
+  return true;
+}
+let standTimer;
+function renderStandIn() {
+  clearTimeout(standTimer);
+  const { full, standIn } = S.run || {}, provider = S.thread?.provider, d = S.drafts.get(draftKey());
+  const busy = !!S.run?.active || S.newChat || !S.thread || !!groupInfo() || S.run?.canSend === false || S.inflight.has(draftKey());
+  const state = busy ? '' : standState({ full, standIn, provider, next: curProvider(), stay: d?.stay });
+  const at = standIn?.until > Date.now() ? standIn.until : full?.resetsAt;
+  if (at > Date.now()) standTimer = setTimeout(() => S.cur && loadRun(S.cur, S.token), Math.min(at - Date.now() + 1000, 2 ** 31 - 1));
+  if (state === 'back' && providerInfo(standIn.from)?.ok) { choose('p:' + standIn.from); S.drafts.get(draftKey()).back = true; return renderSwitch() }
+  standRow({ el, box: $('standin'), name: id => NAME[id], time, state, full, standIn, provider, best: standInFor(), take: takeOver,
+    keep: () => { S.drafts.set(draftKey(), { ...S.drafts.get(draftKey()), text: $('input').value, stay: true }); renderSwitch() } });
 }
 const warmAt = new Map();
 // 换了答的人或模型：提前把命令行备好（失败不用管，同一会话同一选择 60 秒内只叫一次）
@@ -2574,8 +2600,12 @@ function renderSwitch() {
   $('who').disabled = busy || sending || !S.options;
   $('who').title = busy ? tr('等这一轮做完再换') : '';
   renderGroup();
-  $('switch').hidden = !!groupInfo() || !S.thread || curProvider() === S.thread.provider;
-  $('switch-note').textContent = tr('下一句起由 {0} 接着答，会带上前面的摘要。', NAME[curProvider()]);
+  $('switch').hidden = busy || sending || !!groupInfo() || !S.thread || curProvider() === S.thread.provider;
+  const d = S.drafts.get(draftKey()), next = NAME[curProvider()];
+  $('switch-note').textContent = d?.back ? tr('{0} 的额度恢复了，下一句起换回它，会带上中间聊的。', next)
+    : d?.standIn && S.run?.full ? tr('下一句起由 {0} 先接着答，{1} 大约 {2} 恢复后自动换回。', next, NAME[S.thread?.provider], time(S.run.full.resetsAt))
+    : tr('下一句起由 {0} 接着答，会带上前面的摘要。', next);
+  renderStandIn();
 }
 function autoGrow() {
   const ta = $('input'), max = Math.round(window.innerHeight * 0.4);
@@ -3053,7 +3083,7 @@ async function send(e, card) {
     const carried = { ...decisionIds.length && { decisions: decisionIds }, ...goal && { goal: true } };
     const res = providers ? await api('/api/compares', { providers, cwd, text, images }, 'POST')
       : await withForce(force => isNew ? api('/api/chats', { ...(grp ? { grp } : { ...changes, permission: selectedMode() }), ...(tree && { tree: true }), cwd, text, images, ...carried, ...choice, ...(force && { force: true }) }, 'POST')
-      : api(`/api/threads/${targetId}/send`, { text, images, ...changes, ...carried, ...choice, ...(mode && { mode }), ...(force && { force: true }) }, 'POST'), words => putBack(key, words.join('\n\n')));
+      : api(`/api/threads/${targetId}/send`, { text, images, ...changes, ...carried, ...choice, ...(mode && { mode }), ...(sent.standIn && { standIn: true }), ...(sent.stay && { standIn: false }), ...(force && { force: true }) }, 'POST'), words => putBack(key, words.join('\n\n')));
     if (res != null) {
       confirmed = true;
       if (decisionIds.length) decisions.clearCarried(key);
@@ -4127,7 +4157,11 @@ $('input').onkeydown = e => {
   }
 };
 $('who').onchange = () => choose($('who').value);
-$('cancel-switch').onclick = () => choose(currentWho());
+$('cancel-switch').onclick = () => {
+  const back = S.drafts.get(draftKey())?.back;
+  choose(currentWho());
+  if (back) { S.drafts.get(draftKey()).stay = true; renderSwitch() } // 不想换回，就一直用现在这家
+};
 function pick() {
   const key = draftKey();
   if (!key) return;

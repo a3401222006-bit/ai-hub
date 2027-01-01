@@ -28,8 +28,8 @@ main{display:flex;flex-direction:column;min-width:0;min-height:0;position:relati
 #branch,#card{background:var(--bg);color:var(--tx);border:1px solid var(--bd);border-radius:var(--radius);width:min(560px,92vw);max-height:85dvh}
 #branch textarea,.role textarea{background:var(--card);border:1px solid var(--bd);border-radius:var(--radius);padding:8px;resize:vertical;width:100%}
 #branch summary,.intro summary,.role summary{cursor:pointer;overflow-wrap:anywhere}
-#switch,.intro{font-size:.8667rem;color:var(--mu)}
-#switch button{font-size:.8667rem;color:var(--tx);padding:2px 7px}
+#switch,#standin,.intro{font-size:.8667rem;color:var(--mu)}
+#switch button,#standin button{font-size:.8667rem;color:var(--tx);padding:2px 7px}
 .msg{position:relative;min-width:0}
 #back{display:none}
 .new-inner{display:flex;flex-direction:column;gap:18px}
