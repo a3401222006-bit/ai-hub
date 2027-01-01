@@ -35,6 +35,7 @@ import { hostsUi } from '/hosts.js';
 import { updateUi } from '/update.js';
 import { backGesture, swipes } from '/back.js';
 import { splitUi } from '/split.js';
+import { slashQuery, pickCommands, say } from '/slash.js';
 const $ = id => document.getElementById(id);
 const JEV = { pass: tr('Jev 放行'), check: tr('Jev 要人看'), fail: tr('Jev 判没交出结果'), none: tr('Jev 没跑') };
 const FROM = { review: tr('复核'), app: '', ask_gpt: tr('派活'), ask_gemini: tr('派活'), scheduled: tr('定时'), subagent: tr('子 agent'), hub: tr('总管') };
@@ -2339,7 +2340,7 @@ function renderGroup() {
   composer.sync(g ? g.host : comparing() ? '' : curProvider());
   renderSuggestion();
   $('group-state').hidden = !g || !act;
-  if (!g) { $('mentions').hidden = true; return }
+  if (!g) { if (!$('mentions').classList.contains('slash')) $('mentions').hidden = true; return }
   head.disabled = !!act || reviewBusy(S.run?.review) || S.inflight.has(draftKey());
   if (S.newChat) return;
   head.replaceChildren();
@@ -2354,8 +2355,44 @@ function renderGroup() {
 }
 
 let mentionIndex = 0, mentionStart = 0;
+// 打「/」：列出正在用的那家的命令和技能
+const commandsOf = new Map();
+function slashMenu() {
+  const ta = $('input'), menu = $('mentions'), q = groupInfo() || comparing() || ta.selectionStart !== ta.selectionEnd ? undefined : slashQuery(ta.value.slice(0, ta.selectionStart));
+  const was = menu.classList.contains('slash');
+  menu.classList.toggle('slash', q !== undefined);
+  if (q === undefined) { if (was) menu.hidden = true; return false }
+  const provider = curProvider(), where = S.newChat ? 'cwd=' + encodeURIComponent($('cwd').value.trim()) : 'thread=' + encodeURIComponent(S.cur), key = provider + '?' + where;
+  let e = commandsOf.get(key);
+  if (!e || Date.now() - e.at > 60000) {
+    e = { at: Date.now(), list: e?.list };
+    commandsOf.set(key, e); if (commandsOf.size > 30) commandsOf.delete(commandsOf.keys().next().value);
+    api('/api/commands?provider=' + encodeURIComponent(provider) + '&' + where).then(r => { e.list = r.commands }, err => { e.at = 0; e.error = err.message })
+      .finally(() => { if (commandsOf.get(key) === e && document.activeElement === ta) slashMenu() });
+  }
+  mentionIndex = 0;
+  menu.setAttribute('aria-label', tr('命令和技能'));
+  const found = e.list ? pickCommands(e.list, q) : [];
+  menu.replaceChildren(...found.map((c, i) => {
+    const b = el('button'); b.type = 'button'; b.title = c.text;
+    b.setAttribute('aria-pressed', String(!i));
+    b.append(el('b', '', '/' + c.name), el('span', '', say(c)));
+    if (c.hint) b.append(el('small', '', c.hint));
+    b.onclick = () => {
+      ta.setRangeText((c.insert || '/' + c.name) + ' ', 0, slashQuery(ta.value.slice(0, ta.selectionStart)) === undefined ? 0 : ta.selectionStart, 'end');
+      menu.hidden = true; ta.focus(); ta.oninput();
+    };
+    return b;
+  }));
+  menu.scrollTop = 0;
+  if (!found.length && !q) menu.append(el('p', '', e.error && !e.at ? e.error : e.list ? tr('{0} 没有可用的命令。', NAME[provider] || provider) : tr('正在问 {0} 有哪些命令…', NAME[provider] || provider)));
+  menu.hidden = !menu.childElementCount;
+  return true;
+}
 function mentionMenu() {
+  if (slashMenu()) return;
   const ta = $('input'), menu = $('mentions'), g = groupInfo();
+  menu.setAttribute('aria-label', tr('点名'));
   const match = g && /(?<![\w./-])@([a-z]*)$/i.exec(ta.value.slice(0, ta.selectionStart));
   menu.replaceChildren(); menu.hidden = true;
   if (!match) return;
@@ -2379,13 +2416,17 @@ function mentionMenu() {
 function mentionKey(e) {
   const menu = $('mentions'), list = menu.children;
   if (menu.hidden || !list.length) return false;
+  const slash = menu.classList.contains('slash');
+  if (slash && e.key !== 'Escape' && !menu.querySelector('button')) return false;
+  if (slash && e.key === 'Tab' && !e.shiftKey) { list[mentionIndex].click(); e.preventDefault(); return true }
   if (e.key === 'Escape') menu.hidden = true;
   else if (e.key === 'Enter' && !e.shiftKey && !e.ctrlKey && !e.metaKey) list[mentionIndex].click();
   else if (['ArrowDown', 'ArrowUp'].includes(e.key)) {
     list[mentionIndex].setAttribute('aria-pressed', 'false');
     mentionIndex = (mentionIndex + (e.key === 'ArrowDown' ? 1 : -1) + list.length) % list.length;
     list[mentionIndex].setAttribute('aria-pressed', 'true');
-    for (const b of list) { // 点到谁谁竖起耳朵
+    if (slash) list[mentionIndex].scrollIntoView({ block: 'nearest' });
+    else for (const b of list) { // 点到谁谁竖起耳朵
       const on = b === list[mentionIndex], id = PROVIDERS.find(p => b.classList.contains('p-' + p)), f = b.querySelector('.face');
       f.classList.toggle('live', on); setMood(f, id, on ? 'listen' : 'idle', id);
     }

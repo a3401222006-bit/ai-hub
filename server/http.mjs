@@ -741,7 +741,7 @@ export function api(db,chat,home,{port,platform=process.platform,launch=spawn,re
     }
     if(route==='bark'&&!id&&chat)return send(200,bark.view())
     if(route==='settings'&&!id&&chat)return send(200,chat.settings.view())
-    if(['agents','options','health'].includes(route)&&req.headers['x-ai-hub']!=='1')return send(403) // 会启动命令行，别的网页带不了这个头
+    if(['agents','options','health','commands'].includes(route)&&req.headers['x-ai-hub']!=='1')return send(403) // 会启动命令行，别的网页带不了这个头
     if(route==='embed'){
       if(!get||req.headers['x-ai-hub']!=='1')return send(403)
       return send(200,{ok:await canEmbed(q.get('url')||'')})
@@ -756,6 +756,11 @@ export function api(db,chat,home,{port,platform=process.platform,launch=spawn,re
     if(route==='hosts'&&!id&&remotes)return send(200,remotes.view())
     if(route==='dirs'&&!id&&socket)return send(200,{dirs:dirs(String(q.get('path')??'').slice(0,4000))})
     if(route==='agents'&&!id&&chat)return send(200,chat.agents.view())
+    if(route==='commands'&&!id&&chat){
+      if(!q.get('thread')&&res.remoteHub)return send(200,{commands:[]}) // 没有会话就是随便一个文件夹，别的设备不给查
+      try{return send(200,{commands:await chat.commandList(q.get('provider')??'',q.get('thread'),q.get('cwd')?.slice(0,4000))})}
+      catch(e){return send(e.status??502,{error:e.code??'failed',message:e.status?e.message:'没问到命令，稍后再试。'})}
+    }
     if(route==='options'&&chat)return send(200,{...await chat.options(),terminal:localTerminal&&platform==='linux'})
     if(route==='threads'&&action==='card'&&chat){
       try{

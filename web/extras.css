@@ -84,6 +84,16 @@
 #settings section h2{margin-bottom:6px}
 #settings section :is(.explain,p),#settings section{--mu:color-mix(in srgb,var(--tx) 72%,var(--card))}
 #mentions button{display:flex;align-items:center;gap:8px}
+#mentions.slash{display:block;max-height:min(44vh,360px);padding:6px;background:var(--float);border:1px solid var(--bd);border-radius:14px;box-shadow:var(--lift)}
+#mentions.slash[hidden]{display:none}
+#mentions.slash p{margin:6px 10px;color:var(--mu);font-size:.8667rem}
+#mentions.slash button{width:100%;min-height:0;padding:7px 10px;gap:12px;border:0;border-radius:9px;background:none;color:var(--tx);text-align:left;box-shadow:none;font-size:.8667rem}
+#mentions.slash button>*{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;overflow-wrap:normal}
+#mentions.slash b{flex:0 0 auto;min-width:130px;max-width:46%;font-weight:600}
+#mentions.slash span{flex:1 1 0;min-width:0;color:var(--mu)}
+#mentions.slash small{flex:0 1 auto;max-width:30%;color:var(--mu);font-family:var(--f-mono);font-size:.7333rem}
+#mentions.slash button:is([aria-pressed=true],:hover){background:var(--hover)}
+@media(max-width:600px){#mentions.slash small{display:none}#mentions.slash b{min-width:96px}#mentions.slash button{min-height:42px}}
 .pal-swap{display:flex;gap:3px;align-items:center;flex:none}
 .pal-swap button{padding:2px;border:1px solid transparent;background:transparent;border-radius:var(--pill);font-size:.8rem;color:var(--mu);display:flex;align-items:center;min-height:30px}
 .pal-swap button:not(:has(.face)){padding:2px 8px}

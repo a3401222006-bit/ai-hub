@@ -1,3 +1,4 @@
+import claudeLine from '../server/adapters/claude.mjs'
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { open } from '../server/db.mjs'
@@ -413,3 +414,16 @@ test('Antigravity 样本：两个工具调用与两个结果按顺序配对', ()
     env.cleanup()
   }
 })
+
+test('Claude 的「/」命令：还原成用户打的那句，结果算它的回答', () => {
+  const got = [], S = {}, api = { S, add: (k, kind, who, text) => got.push([kind, who, text]), res() {}, turn() {}, ign() {}, unk: x => assert.fail(x), ctx: { run() {} }, end() {}, turnGet() {}, n: {}, quota() {}, nid: 'x', uid: () => 'u' };
+  const line = o => claudeLine({ uuid: 'a', timestamp: 1, ...o }, 0, api), user = content => line({ type: 'user', message: { content } });
+  line({ type: 'user', isMeta: true, message: { content: '<local-command-caveat>说明</local-command-caveat>' } });
+  user('<command-name>/context</command-name>\n  <command-message>context</command-message>\n  <command-args></command-args>');
+  line({ type: 'system', subtype: 'local_command', content: '<local-command-stdout>\u001b[1m用了 9%\u001b[0m</local-command-stdout>' });
+  user('<command-message>pdf</command-message>\n<command-name>/pdf</command-name>\n<command-args>看 a.pdf</command-args>');
+  user('<local-command-stdout>Compacted </local-command-stdout>');
+  user('<local-command-stdout></local-command-stdout>');
+  user('普通一句，提到 <command-name>/x</command-name>');
+  assert.deepEqual(got, [['message', 'user', '/context'], ['message', 'claude', '用了 9%'], ['message', 'user', '/pdf 看 a.pdf'], ['message', 'claude', '前面的对话已经压成摘要。'], ['message', 'user', '普通一句，提到 <command-name>/x</command-name>']]);
+});

@@ -16,7 +16,7 @@ import {auto} from './auto.mjs'
 import {health} from './health.mjs'
 import fs from 'node:fs'
 import path from 'node:path'
-import {hostname} from 'node:os'
+import os,{hostname} from 'node:os'
 import {execFile} from 'node:child_process'
 import {promisify} from 'node:util'
 import {uid,tx,event} from './db.mjs'
@@ -27,6 +27,7 @@ import {Agents,BUILTIN,builtin,external} from './agents.mjs'
 
 import {pictures,recover,cleanPictures} from './attach.mjs'
 import {decisionText} from './decisions.mjs'
+import {commandLists,local,refuse,slashName,withCommand} from './commands.mjs'
 
 const runners=Object.fromEntries(Object.entries(BUILTIN).map(([id,x])=>[id,x.runner]))
 const SECRETISH=/(?<![\w-])(?:sk-|gh[pousr]_|github_pat_|AKIA|AIza|xox[a-z]-|eyJ|Bearer)/
@@ -414,6 +415,8 @@ export class Chat{
     this.sending??=new Map()
     const pending=this.sending.get(id)??new Set()
     this.sending.set(id,pending)
+    refuse(b.provider??this.current(id)?.provider,b.text)
+    if(mode==='steer'&&slashName(b.text)&&(b.provider??this.current(id)?.provider)!=='codex')b={...b,mode:'queue'} // 命令要在一轮的开头才认
     const token={images:b.images}
     pending.add(token)
     const checkStop=()=>{
@@ -423,7 +426,7 @@ export class Chat{
       // 要赶在 user() 前面：它会把正在改文件的复核停掉
       if(b.limit&&this.reviews?.jobs.has(id))throw new HubError(409,'device_level','电脑上这一轮能改文件，等它做完再从这里聊。')
       const w=this.reviews?.user(id)
-      const send=()=>this.deliver(id,b,mode,checkStop)
+      const send=()=>this.deliver(id,b,b.mode??mode,checkStop)
       return await (w?this.reviews.after(id,w,send):send())
     }finally{
       pending.delete(token)
@@ -565,6 +568,7 @@ export class Chat{
     const side=o.side||this.sideOf(o.threadId)
     if(side)o.limit=o.permission='read'
     if(this.closing)throw new HubError(503,'closing','总管正在关闭')
+    refuse(o.provider,o.text)
     if(this.active.has(o.threadId))throw new HubError(409,'thread_busy','这个会话刚刚已经开始跑了，稍等再发。')
     if(!roleOf(this.settings.values,o.role))o.role=null
     if(external(o.provider)){
@@ -671,17 +675,19 @@ export class Chat{
       const instructions=[prompt,hint,o.grp&&rules(o.grp,this.agents.names())].filter(Boolean).join('\n\n')
       // 发回和复核修改沿用原会话的说明，免得下次用户说话又发一遍。
       const hash=(role||instructions)&&roleKey({name,prompt:instructions})
-      const key=o.reviewId&&o.nativeId?had||null:run.canAsk?'help:'+hash:hash||null
+      const slash=!o.reviewId&&!o.grp&&!!slashName(o.text)&&await this.commands.has(o.provider,o.cwd,o.text),plain=slash&&local(o.text)
+      const key=o.reviewId&&o.nativeId||plain?had||null:run.canAsk?'help:'+hash:hash||null
       const off=!run.canAsk&&!o.reviewId&&had?.startsWith('help:')?'之前互相请教的说明不再适用。\n':''
       const intro=key===(had||null)?'':key?rolePrefix(name,off+instructions):roleOff()
-      const undone=o.nativeId||o.card?undoneText(this.db,o.threadId,o.provider):''
+      const undone=!plain&&(o.nativeId||o.card)?undoneText(this.db,o.threadId,o.provider):''
       if(undone)run.told='undone:'+o.threadId+':'+o.provider
       if(o.provider==='claude'&&o.nativePath){
         try{run.tail={offset:fs.statSync(o.nativePath).size}}catch{}
       }
       const approve=!readOnly&&o.permission==='ask'?data=>this.approvals.ask(run,data):undefined
       const panel=this.panelFor(o)
-      run.handle=await runner.run({...o,approve,panel,text:intro+(o.card??'')+undone+(o.decisions??'')+(o.scheduleIntro??'')+o.text,readOnly,live,onProc,onNative:id=>{if(o.provider==='claude')run.sessionId=id;o.fresh(id);if(!saved)save()},
+      const before=intro+(o.card??'')+undone+(o.decisions??'')+(o.scheduleIntro??'')
+      run.handle=await runner.run({...o,approve,panel,slash,text:slash?withCommand(o.text,before):before+o.text,readOnly,live,onProc,onNative:id=>{if(o.provider==='claude')run.sessionId=id;o.fresh(id);if(!saved)save()},
         ...this.canSuggest(o)&&{suggest:true,onSuggest:t=>this.suggested(o.threadId,run.id,t)}})
       tx(this.db,()=>{
         this.remember(run)
@@ -944,6 +950,24 @@ export class Chat{
   }
   // 会话里的 AI 才给用右侧栏；对比、复核、定时任务跑的时候用户不在看
   panelFor(o){return o.limit||o.compare||o.reviewId||o.scheduleId?undefined:this.panelAi?.of(o.threadId)}
+  // 每家自己的「/」命令和技能
+  get commands(){
+    return this.commandLists??=commandLists(async(provider,cwd)=>{
+      if(external(provider)){
+        const {agent,cmd}=this.agents.ready(provider)
+        return agent.kind==='acp'?{kind:'acp',cmd,cwd}:null
+      }
+      const cmd=this.cmd(provider)
+      return provider==='antigravity'?{kind:'acp',cmd,args:['acp'],cwd}:{kind:provider,cmd,cwd}
+    })
+  }
+  async commandList(provider,thread,cwd){
+    if(!builtin(provider)&&!this.agents.known(provider))throw bad('没有这个 AI')
+    if(thread){const n=this.current(thread);if(!n)throw new HubError(404,'not_found','没有这个会话');cwd=await this.cwdOf(n)}
+    cwd||=os.homedir() // 新会话还没选文件夹
+    if(typeof cwd!=='string'||!path.isAbsolute(cwd)||!fs.existsSync(cwd))return []
+    return this.commands.list(provider,cwd)
+  }
   // 提前备好命令行（不发话、不花额度）；备不成也不影响正常发送
   warmUp(o,model,effort,readOnly,signal){
     if(this.closing)return

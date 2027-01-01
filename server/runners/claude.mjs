@@ -161,8 +161,9 @@ export async function run(o){
   const message=async previous=>{
     let prefix=''
     if(o.repair&&!e.turned)try{prefix=await o.repair()}catch{}
-    if(!previous)return user(prefix+text,o.images)
-    const msg=user(prefix+text)
+    const all=o.slash&&prefix?text+'\n\n'+prefix.trim():prefix+text
+    if(!previous)return user(all,o.images)
+    const msg=user(all)
     msg.message.content.unshift(...previous.message.content.filter(c=>c.type==='image'))
     return msg
   }
@@ -208,6 +209,7 @@ export async function run(o){
       if(ev.type==='content_block_delta'&&ev.delta.type==='text_delta')live.text(ev.delta.text)
     }else if(m.type==='assistant'){
       for(const b of m.message.content)if(b.type==='tool_use')live.tool(b.name,brief(b.input))
+        else if(o.slash&&m.message.model==='<synthetic>'&&b.type==='text'){live.begin();live.text(b.text)} // 命令的结果不是一点点吐的
     }else if(m.type==='result'){
       e.waiting=e.suggest&&Date.now()
       e.onSuggest=o.onSuggest

@@ -93,6 +93,11 @@ function runClaude() {
     } catch {
       return
     }
+    if (msg.type === 'control_request' && msg.request?.subtype === 'initialize' && !msg.request.promptSuggestions) {
+      return send({ type: 'control_response', response: { subtype: 'success', request_id: msg.request_id, response: { commands: [
+        { name: 'compact', description: 'Free up context', argumentHint: '<instructions>' }, { name: 'code-review', description: 'Review the diff', argumentHint: '' },
+        { name: 'clear', description: 'Start over', argumentHint: '' }, { name: '__inner', description: '', argumentHint: '' }, { name: 'pdf', description: 'Work with PDF files', argumentHint: '' }] } } })
+    }
     if (msg.type === 'control_request' && msg.request?.subtype === 'interrupt') {
       clear()
       active = false
@@ -221,6 +226,7 @@ function runCodex() {
       return reply(id, { userAgent: 'fake-codex' })
     }
     if (method === 'initialized') return
+    if (method === 'skills/list') return reply(id, { data: [{ cwd: params.cwds[0], skills: [{ name: 'documents', description: 'Word files', enabled: true }, { name: 'off', description: '', enabled: false }] }] })
     if (method === 'model/list') {
       return reply(id, {
         data: [
@@ -381,6 +387,7 @@ function runAgy() {
     if (msg.id === 'permission-check' && msg.result) { log({ event: 'permission', result: msg.result }); return }
     if (method === 'session/new') {
       sessionId = randomUUID()
+      send({ jsonrpc: '2.0', method: 'session/update', params: { sessionId, update: { sessionUpdate: 'available_commands_update', availableCommands: [{ name: 'goal', description: 'Run until done' }, { name: 'schedule', description: '' }] } } })
       return reply(id, { sessionId })
     }
     if (method === 'session/load') {
