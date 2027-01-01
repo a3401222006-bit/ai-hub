@@ -22,6 +22,7 @@ export default function codex(o,off,{S,add,res,turn,ign,unk,ctx,end,turnGet,n,qu
         if(S['q'+pool]!==v){S['q'+pool]=v;quota.run(uid(),'codex',pool,r.used_percent,r.resets_at?r.resets_at*1000:null,t??0,nid+':'+off+':'+w)}}}
     else if(p.type==='item_completed'){const x=p.item,k=x.id??'@'+off,T=x.type;
       if(T==='UserMessage'||T==='AgentMessage')add(k,'message',T==='UserMessage'?'user':'codex',txt(x.content)||x.text||'',off,t);
+      else if(T==='Plan')x.text?add(k,'message','codex',x.text,off,t,{name:'plan'}):ign('空计划')
       else if(T==='Reasoning'){const s=str(x.summary_text??x.summary);s&&s!=='[]'?add(k,'thinking','codex',s,off,t):ign('空思考')}
       else if(drawn(x)){if(!x.failure)S.drew=(S.drew||0)+1;add(k,'tool','codex',null,off,t,{name:'generate_image',input:{prompt:x.revisedPrompt??''}});res(k,codexOutput(x),x.failure?'failed':x.status??'done',off)}
       else if(TOOLS.has(T)){add(k,'tool','codex',null,off,t,{name:T,input:x.command??x.changes??x.arguments??x.tool??x.path});res(k,codexOutput(x),x.status??'done',off)}

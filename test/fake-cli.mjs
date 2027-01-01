@@ -115,6 +115,12 @@ function runClaude() {
     const text = (msg.message?.content ?? []).map(c => c.text ?? '').join('')
     log({ event: active ? 'steer' : 'prompt', text, session })
 
+    if (text.includes('PLAN_ME')) {
+      const input = { plan: '第一步：改 a.txt' }
+      send({ type: 'assistant', message: { role: 'assistant', content: [{ type: 'tool_use', id: 'p1', name: 'ExitPlanMode', input }] } })
+      send({ type: 'control_request', request_id: 'plan', request: { subtype: 'can_use_tool', tool_name: 'ExitPlanMode', input } })
+      return
+    }
     if (text.includes('APPROVE_ME')) {
       send({ type: 'control_request', request_id: 'check', request: { subtype: 'can_use_tool', tool_name: text.includes('ASK_QUESTION') ? 'AskUserQuestion' : 'Bash', input: { command: 'echo <hello>' } } })
       return
@@ -243,13 +249,13 @@ function runCodex() {
     if (method === 'thread/start') {
       threadId = randomUUID()
       const fakePath = path.join(os.tmpdir(), 'fake-codex', `rollout-2026-12-24T00-00-00-${threadId}.jsonl`)
-      return reply(id, { thread: { id: threadId, path: fakePath } })
+      return reply(id, { model: 'fake-model', thread: { id: threadId, path: fakePath } })
     }
     if (method === 'thread/resume') {
       if (desktop) return replyErr(id, 'thread already has an active writer')
       threadId = params.threadId || randomUUID()
       const fakePath = path.join(os.tmpdir(), 'fake-codex', `rollout-2026-12-24T00-00-00-${threadId}.jsonl`)
-      return reply(id, { thread: { id: threadId, path: fakePath } })
+      return reply(id, { model: 'fake-model', thread: { id: threadId, path: fakePath } })
     }
     if (method === 'thread/queue/add' && experimental) {
       clientId = params.clientUserMessageId
@@ -290,9 +296,10 @@ function runCodex() {
       const text = (params.input ?? []).map(x => x.text ?? '').join('')
       const turnId = `turn-${randomUUID().slice(0, 8)}`
       activeTurnId = turnId
-      log({ event: 'prompt', text })
+      log({ event: 'prompt', text, mode: params.collaborationMode })
       reply(id, { turn: { id: turnId } })
       notify('turn/started', { threadId, turn: { id: turnId } })
+      if (text.includes('PLAN_ME')) notify('item/plan/delta', { threadId, turnId, itemId: 'plan', delta: '第一步：改 a.txt' })
       if (text.includes('APPROVE_ME')) {
         send({ jsonrpc: '2.0', id: 'check', method: 'item/commandExecution/requestApproval', params: { threadId, turnId, command: 'echo <hello>' } })
         return

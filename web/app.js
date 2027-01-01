@@ -1032,11 +1032,11 @@ function carriedNode(block) {
 function userMessage(raw, article, after) {
   let text = stripReq(raw);
   while (true) {
-    const sched = /^【定时任务】[\s\S]*?【定时任务到此】(?:\r?\n){0,2}/.exec(text);
+    const sched = /^【(?:(定时任务)|计划模式)】[\s\S]*?【(?:定时任务|计划模式)到此】(?:\r?\n){0,2}/.exec(text);
     if (sched) {
       if (article) {
         const info = el('details', 'intro');
-        info.append(el('summary', '', tr('定时任务说明')), el('pre', '', sched[0].trim()));
+        info.append(el('summary', '', sched[1] ? tr('定时任务说明') : tr('计划模式说明')), el('pre', '', sched[0].trim()));
         article.append(info);
       }
       text = text.slice(sched[0].length);
@@ -1325,6 +1325,7 @@ function messageNode(i) {
   const user = i.author === 'user', intro = user && document.createDocumentFragment(), after = user && document.createDocumentFragment();
   const text = user ? userMessage(i.text, intro, after) : i.text || '', feedback = user && reviewAuthor(text);
   const m = el('article', feedback ? 'msg feedback' : `msg ${i.author} p-${i.author}`); m.dataset.ord = i.ord;
+  if (i.toolName === 'plan') { m.classList.add('plan'); m.append(el('div', 'plan-name', tr('计划'))) }
   if (feedback) { const w = el('div', 'who'); w.append(el('b', '', feedback)); m.append(w) }
   else if (user) m.append(el('span', 'vh', tr('你说：')));
   const b = el('div', 'body');
@@ -1862,7 +1863,29 @@ function acceptSuggestion() {
   saveDraft(); autoGrow(); renderSuggestion();
   input.focus();
 }
+// 计划出来了：点一下换掉权限并开工；打字框里写了东西就当补充一起发
+function planReady() {
+  if (!canShowNext() || S.level === 'chat' || S.thread.side) return false;
+  const at = S.items.findLastIndex(i => i.kind === 'message' && i.author === 'user'), turn = S.items.slice(at + 1);
+  const plan = turn.findLastIndex(i => i.toolName === 'plan');
+  if (plan >= 0) return !turn.slice(plan + 1).some(i => i.kind === 'tool');
+  // 没有单独计划格式的几家：在计划模式里正常答完就算
+  return S.thread.permission === 'plan' && !['claude', 'codex'].includes(S.thread.provider) && S.run?.runs?.[0]?.status === 'done' && turn.some(i => i.kind === 'message');
+}
+function renderPlan() { $('plan-bar').hidden = !planReady() }
+async function startPlan(permission) {
+  const id = S.cur;
+  if (!planReady() || !await patch({ permission }) || S.cur !== id || !canShowNext()) return;
+  renderPermission();
+  const input = $('input'), more = input.value.trim();
+  input.value = tr('照上面的计划做。') + (more ? '\n' + more : '');
+  saveDraft(); autoGrow();
+  $('compose').requestSubmit();
+}
+$('plan-go').onclick = () => startPlan('ask');
+$('plan-full').onclick = () => startPlan('full');
 function renderNext(wasAtEnd) {
+  renderPlan();
   const m = $('msgs'), end = wasAtEnd ?? atEnd();
   todo.render(end);
   let sig = '', data = null;
@@ -2676,6 +2699,7 @@ setInterval(renderQuiet, 30000);
 let dismissedRun;
 const permissionModes = () => [
   ['read', tr('只读'), tr('只看文件，不做改动')],
+  ['plan', tr('计划'), tr('先出计划，你点头再动手')],
   ['ask', tr('改前先问'), tr('改文件或跑命令前先确认')],
   ['full', tr('全放行'), tr('允许直接改文件和跑命令')]
 ];

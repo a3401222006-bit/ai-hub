@@ -179,6 +179,7 @@ async function begin(e,t,o){
     const command=method==='item/commandExecution/requestApproval'
     const file=method==='item/fileChange/requestApproval'
     const permissions=method==='item/permissions/requestApproval'
+    if(method==='item/tool/requestUserInput')return {result:{answers:Object.fromEntries((p.questions??[]).map(x=>[x.id,{answers:['No picker is available here. Write the question and its options in your reply, in the user\'s language, then end this turn and wait for the answer.']}]))}}
     if(!command&&!file&&!permissions)return {error:{code:-32601,message:'not supported'}}
     const item=changes.get(p.itemId)
     const info={tool:method,title:command?'Shell':item?.changes?.map(x=>x.path).join(', ')||p.grantRoot||method,
@@ -198,6 +199,7 @@ async function begin(e,t,o){
     if(method==='turn/completed'||method==='turn/started'?turn&&m.turn.id!==turn:m.turnId&&turn&&m.turnId!==turn)return // 上一轮的尾巴
     if(method==='turn/started'&&t.stopped)halt()
     if(method==='item/agentMessage/delta')live.text(m.delta,m.itemId)
+    if(method==='item/plan/delta')live.text(m.delta,m.itemId)
     if(method==='item/started'){
       const i=m.item
       if(o.approve&&i.id)changes.set(i.id,i)
@@ -223,13 +225,19 @@ async function begin(e,t,o){
       t.notify=null
       return queued(e,t,o)
     }
-    t.thread=e.thread=r.thread.id;e.file=r.thread.path
+    t.thread=e.thread=r.thread.id;e.file=r.thread.path;e.model=r.model;e.mode=r.collaborationMode?.mode
     if(!nativeId){
       if(!r.thread.path)throw new Error('Codex 没有给出会话文件的位置')
       onNative(path.basename(r.thread.path,'.jsonl'))
     }
   }
-  const s=await e.c.call('turn/start',{threadId:t.thread,input:input(text,images),...model&&{model},...effort&&{effort}})
+  // 计划模式会记在会话里，离开时要明说；平常不带，免得盖掉用户自己的设置
+  const mode=o.permission==='plan'?'plan':e.mode==='plan'?'default':null,use=model||e.model
+  if(mode==='plan'&&!use)throw new Error('codex did not report a model for plan mode')
+  const s=await e.c.call('turn/start',{threadId:t.thread,input:input(text,images),...model&&{model},...effort&&{effort},
+    ...mode&&use&&{collaborationMode:{mode,settings:{model:use,reasoning_effort:effort||null,developer_instructions:null}}}})
+  if(mode)e.mode=mode
+  if(model)e.model=model
   turn=s.turn.id
   const l=early;early=null
   for(const [method,m] of l)t.notify(method,m)

@@ -25,7 +25,9 @@ export default function claude(o,off,{S,add,res,turn,ign,unk,ctx,end,turnGet,n,q
         if(b.type==='text'&&o.message.model==='<synthetic>'&&b.text==='No response requested.')ign('synthetic')
         else if(b.type==='text')add(k,'message','claude',b.text,off,t);
         else if(/thinking/.test(b.type))b.thinking?add(k,'thinking','claude',b.thinking,off,t):ign('空思考');
-        else if(/tool_use$/.test(b.type))add(b.id,'tool','claude',null,off,t,{name:b.name,input:b.input});else unk('assistant/'+b.type,off)})}
+        else if(/tool_use$/.test(b.type)){add(b.id,'tool','claude',null,off,t,{name:b.name,input:b.input});
+          if(b.name==='ExitPlanMode'&&b.input?.plan)add(b.id+':plan','message','claude',b.input.plan,off,t,{name:'plan'})} // 计划是写给人看的，单独成一条
+        else unk('assistant/'+b.type,off)})}
     else if(o.type==='system'&&o.subtype==='local_command'){const say=output(o.content),name=command(o.content??'');say?add(o.uuid+':0','message','claude',say,off,t):name?add(o.uuid+':0','message','user',name,off,t):ign('命令')}
     else if(o.type==='attachment'&&o.attachment?.type==='queued_command'){ // AI 干活时插进来的话
       const a=o.attachment,w=a.origin?.kind,me=w==='human'||(!w&&!a.isMeta);

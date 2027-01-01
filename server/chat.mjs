@@ -56,6 +56,8 @@ function missed(run,reason,queue=waitingWords(run.queue)){
     waiting.length&&'有 '+waiting.length+' 句排队的话没有发出'].filter(Boolean).join('\n')
   return {words,error:mask(note||null),json:words.length?JSON.stringify(words):null}
 }
+// 没有自带计划模式、或自带的会另写文件等批准的，用一段话说清楚
+const PLAN='【计划模式】\n这一轮只出计划：不改文件，也不运行终端命令，看文件用读文件的工具。先看清楚相关文件，再把完整计划直接写在回复里（不要另建文件）：要做的步骤、动哪些文件、做完怎么验、有什么风险。拿不准的先问。用户看过点头后才动手。\n【计划模式到此】\n\n'
 export class Chat{
   constructor(db,{home,sourceHome,classify,cli={},runners:injected,agents,keys,check:agentCheck,now,minuteMs,treeBase}){ // injected：测试里换假的 runner
     Object.assign(this,{db,sourceHome,cli,runners:injected??runners,active:new Map(),suggestions:new Map(),guesser:guess,starts:new Set(),asking:new Set(),folders:new Set(),emit:()=>{}})
@@ -630,7 +632,8 @@ export class Chat{
       if(o.grp&&(o.chained||!o.fresh))save()
       this.emit('run',{threadId:o.threadId});this.push(run)
       const role=o.role&&this.role(o.role)
-      let readOnly=o.permission==='read'||o.readOnly||role?.readOnly||external(o.provider)&&needsRead(o.role,role)
+      const planning=o.permission==='plan' // Claude 用自带的计划模式，别家都按只读跑
+      let readOnly=o.permission==='read'||planning&&o.provider!=='claude'||o.readOnly||role?.readOnly||external(o.provider)&&needsRead(o.role,role)
       run.roleReadOnly=!!readOnly
       if(!o.auto)run.warm=this.warmUp(o,o.model,o.effort,readOnly,run.quit.signal) // 自动选档要等选完才知道模型；手选的现在就能备
       // 选档、发送前快照、备命令行并行。快照必须在命令行动文件之前存好（撤回靠它），下面 await 完才往下走
@@ -684,9 +687,9 @@ export class Chat{
       if(o.provider==='claude'&&o.nativePath){
         try{run.tail={offset:fs.statSync(o.nativePath).size}}catch{}
       }
-      const approve=!readOnly&&o.permission==='ask'?data=>this.approvals.ask(run,data):undefined
+      const approve=!readOnly&&['ask','plan'].includes(o.permission)?data=>this.approvals.ask(run,data):undefined
       const panel=this.panelFor(o)
-      const before=intro+(o.card??'')+undone+(o.decisions??'')+(o.scheduleIntro??'')
+      const before=intro+(o.card??'')+undone+(o.decisions??'')+(o.scheduleIntro??'')+(planning&&!['claude','codex'].includes(o.provider)?PLAN:'')
       run.handle=await runner.run({...o,approve,panel,slash,text:slash?withCommand(o.text,before):before+o.text,readOnly,live,onProc,onNative:id=>{if(o.provider==='claude')run.sessionId=id;o.fresh(id);if(!saved)save()},
         ...this.canSuggest(o)&&{suggest:true,onSuggest:t=>this.suggested(o.threadId,run.id,t)}})
       tx(this.db,()=>{

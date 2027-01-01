@@ -3,7 +3,8 @@ import { tool, toolId } from './ui.js';
 
 // 把一串工具记录说成人话。界面上：一段过程一条胶囊，点开是时间轴。
 // 用户自己打断的不算没成
-export const failed = i => /error|fail/i.test(i.toolStatus || '') && !/^The user doesn't want to (proceed with|take) this/.test(i.toolOutput || '');
+// 计划交出来时总管会让它停下等人，原厂记成「没成」
+export const failed = i => i.toolName !== 'ExitPlanMode' && /error|fail/i.test(i.toolStatus || '') && !/^The user doesn't want to (proceed with|take) this/.test(i.toolOutput || '');
 const KINDS = [
   ['ask', /ask_gpt|ask_gemini|ask_jev|^(Agent|Task|spawn_agent|wait_agent|CollabAgentToolCall|SubAgentActivity|SubagentHandback)$/i],
   ['plan', /^(TodoWrite|Task(Create|Update|List|Output|Stop)|update_(plan|focus|steps)|EnterPlanMode|ExitPlanMode|ToolSearch|Skill)$|ccd_turn/i],

@@ -1,6 +1,6 @@
 import {uid} from './db.mjs'
 
-export const modes=['ask','read','full']
+export const modes=['ask','read','full','plan']
 
 export class Approvals {
   pending=new Map()

@@ -557,7 +557,7 @@ export function api(db,chat,home,{port,platform=process.platform,launch=spawn,re
       let thread
       tx(db,()=>{
         if(P('UPDATE threads SET '+sets.join(',')+' WHERE id=?').run(...values,id).changes){
-          if(['read','ask'].includes(body.permission))chat.approvals.grants.delete(id)
+          if(['read','ask','plan'].includes(body.permission))chat.approvals.grants.delete(id)
           event(db,id)
           thread=P(threadSQL+' WHERE t.id=?').get(id)
         }

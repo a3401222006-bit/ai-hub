@@ -108,7 +108,7 @@ function ingest(db,{file,provider,origin,size,mtimeMs},name,home){
     quota=P('INSERT INTO quotas VALUES(?,?,?,?,?,?,?) ON CONFLICT DO NOTHING');
   const turn=(k,t)=>{turnIn.run(uid(),n.id,k,t);S.turn=turnGet.get(n.id,k).id};
   const add=(key,kind,author,text,off,at,tool={})=>{if(has.get(n.id,key))return;const[ti,a]=cut(tool.input);
-    ins.run(ids.get(key)??uid(),n.thread_id,n.id,key,S.turn??null,kind,author,text??null,tool.name??null,tool.name?'running':null,ti,a,off,at,++ord);if(kind==='message'&&author==='user'&&!S.first){
+    ins.run(ids.get(key)??uid(),n.thread_id,n.id,key,S.turn??null,kind,author,text??null,tool.name??null,kind==='tool'?'running':null,ti,a,off,at,++ord);if(kind==='message'&&author==='user'&&!S.first){
       const raw=String(text??'').trim()
       // 定时任务和派给 Gemini 的活，默认都不进主列表
       if(!S.seenUser){

@@ -2528,5 +2528,14 @@
  "和「{0}」断开了，正在重连…": "Lost connection to “{0}”. Reconnecting…",
  "「{0}」现在连不上：可能睡了、关机，或总管没开。连上后这里会自己打开。": "Can’t reach “{0}” right now. It may be asleep, turned off, or AI Hub isn’t open there. This will open once it’s back.",
  "还没连上这台机器。": "Not connected to this computer yet.",
- "那台电脑没响应，稍后再试。": "That computer didn’t respond. Try again in a moment."
+ "那台电脑没响应，稍后再试。": "That computer didn’t respond. Try again in a moment.",
+ "计划": "Plan",
+ "计划模式说明": "About plan mode",
+ "先出计划，你点头再动手": "Plans first, waits for your go-ahead",
+ "照上面的计划做。": "Go ahead with the plan above.",
+ "计划好了。想改就直接打字说。": "Plan ready. Type any changes you want.",
+ "照这个做": "Go ahead",
+ "照这个做，不用再问": "Go ahead, don't ask",
+ "改文件或跑命令前还会问你": "Still asks before editing files or running commands",
+ "中间不再问你": "Won't ask again along the way"
 }

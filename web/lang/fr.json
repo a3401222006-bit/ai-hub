@@ -2536,5 +2536,14 @@
  "和「{0}」断开了，正在重连…": "Connexion perdue avec « {0} ». Reconnexion…",
  "「{0}」现在连不上：可能睡了、关机，或总管没开。连上后这里会自己打开。": "Impossible de joindre « {0} » pour l’instant : il est peut-être en veille, éteint, ou AI Hub n’y est pas ouvert. Cela s’ouvrira tout seul dès qu’il sera reconnecté.",
  "还没连上这台机器。": "Pas encore connecté à cet ordinateur.",
- "那台电脑没响应，稍后再试。": "Cet ordinateur n’a pas répondu. Réessayez dans un instant."
+ "那台电脑没响应，稍后再试。": "Cet ordinateur n’a pas répondu. Réessayez dans un instant.",
+ "计划": "Plan",
+ "计划模式说明": "À propos du mode plan",
+ "先出计划，你点头再动手": "Planifie d'abord et attend votre accord",
+ "照上面的计划做。": "Suivez le plan ci-dessus.",
+ "计划好了。想改就直接打字说。": "Plan prêt. Écrivez si vous voulez le modifier.",
+ "照这个做": "Appliquer ce plan",
+ "照这个做，不用再问": "Appliquer sans demander",
+ "改文件或跑命令前还会问你": "Demande confirmation avant de modifier des fichiers ou lancer des commandes",
+ "中间不再问你": "Ne redemande plus en cours de route"
 }
