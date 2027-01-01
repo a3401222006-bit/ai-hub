@@ -1174,6 +1174,7 @@ export function sidePanel({ attachShot, $, el, api, NAME, markdown, undoRun, rea
       d.note.textContent = e.message
       d.asked = null
       d.saving = false
+      d.editor.oninput()
       if (e.status === 409) checkFile(s,d)
     } finally {
       d.saving = false
@@ -1251,7 +1252,7 @@ export function sidePanel({ attachShot, $, el, api, NAME, markdown, undoRun, rea
           } else drawFile(s,d)
         }))
         editor.oninput = () => {
-          d.dirty = editor.value !== d.data.text.replace(/\r\n?/g,'\n')
+          d.dirty = d.saving || editor.value !== d.data.text.replace(/\r\n?/g,'\n')
           saveBtn.hidden = !d.dirty
           titles(s)
         }
@@ -1571,7 +1572,9 @@ export function sidePanel({ attachShot, $, el, api, NAME, markdown, undoRun, rea
       if (/^https?:/i.test(url)) window.open(url,'_blank','noopener,noreferrer')
       return
     }
+    const version = epoch
     const r = await api('/api/embed?url='+encode(url)).catch(() => null)
+    if (version !== epoch) return
     if (r?.ok === false) window.open(url,'_blank','noopener,noreferrer')
     else show()
   }

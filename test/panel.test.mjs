@@ -65,6 +65,31 @@ test('保存途中继续输入，旧请求成功时不能提示已保存', async
   assert.notEqual(d.note.textContent,'已保存')
 })
 
+test('保存途中撤回到原文，关标签仍要确认，保存成功后能再存原文', async () => {
+  const src = fs.readFileSync(new URL('../web/panel.js', import.meta.url),'utf8')
+  const el = () => ({
+    dataset:{},setAttribute(){},focus(){},paint(){},querySelector:()=>null,
+    append(){},replaceChildren(first){ this.firstChild = first }
+  })
+  const d = {box:el(),path:'a.txt',data:{hash:'旧',text:'原文'}}
+  const current = {docs:new Map([[d.path,d]])}
+  const buttons = {}
+  const ctx = {current,opened:true,el,trr:t=>t,codeView:el,titles:()=>{},
+    api:async()=>({hash:'新'}),button:(label,click)=>buttons[label] = {click}}
+  vm.runInNewContext(src.slice(src.indexOf('  async function save('),src.indexOf('  function codeView(')),ctx)
+  ctx.drawFile(current,d)
+  buttons['编辑'].click()
+  d.editor.value = '修改'
+  d.editor.oninput()
+  const saving = buttons['保存'].click()
+  d.editor.value = '原文'
+  d.editor.oninput()
+  assert.equal(d.dirty,true)
+  await saving
+  assert.equal(d.dirty,true)
+  assert.equal(d.save.hidden,false)
+})
+
 test('保存前发出的磁盘检查晚到，不能把刚保存的内容报成冲突', async () => {
   const src = fs.readFileSync(new URL('../web/panel.js', import.meta.url),'utf8')
   const d = {path:'a.txt',box:{querySelector:()=>null},data:{hash:'旧'},dirty:true,
@@ -175,6 +200,19 @@ test('切换后关闭回到最近标签，取消放弃编辑保留原顺序', ()
   assert.deepEqual(closeTab(keys,'file',true,true),['terminal','diff'])
   assert.equal(closeTab(keys,'terminal').at(-1),'file')
   assert.deepEqual(closeTab(['terminal'],'terminal'),[])
+})
+
+test('收起面板后，晚到的网址检查不能再打开标签', async () => {
+  const src = fs.readFileSync(new URL('../web/panel.js', import.meta.url),'utf8')
+  const current = {}
+  let added = false
+  const ctx = {current,epoch:0,pages:false,route:()=>false,embeddable:()=>true,
+    encode:encodeURIComponent,api:async()=>({ok:true}),addProduct:()=>{ added = true }}
+  vm.runInNewContext(src.slice(src.indexOf('  async function visit('),src.indexOf('  function addProduct(')),ctx)
+  const opening = ctx.openProduct(current,{url:'https://example.org/'})
+  ctx.epoch++
+  await opening
+  assert.equal(added,false)
 })
 
 test('地址栏分得清网址和要搜的词',() => {
