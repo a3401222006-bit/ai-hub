@@ -448,7 +448,7 @@ export function schedulesFeature({
   const mCwd = el('input');
   mCwd.id = 's-cwd-input';
   mCwd.type = 'text';
-  mCwd.setAttribute('list', 'folders');
+  mCwd.setAttribute('list', 'all-folders');
   mCwd.placeholder = tr('选择或输入绝对路径');
   mCwd.autocomplete = 'off';
   const mRecent = el('div', 'quick');

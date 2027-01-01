@@ -5,7 +5,7 @@ import { todoCard } from './todo.js';
 import { showWidget, splitWidgets, widgetText } from './widget-markers.js';
 import { folderProbe } from './trees.js';
 import { popup, closeMenu } from '/menu.js';
-import { families, mergedPrefs, projectOrder, reorder, rangeIds, groupSections, moveThread, deleteSection, restoreSection, shiftSection, projectRows, slipIn, visibleThread, changeProject } from '/sidebar.js';
+import { families, mergedPrefs, projectOrder, reorder, rangeIds, groupSections, moveThread, deleteSection, restoreSection, shiftSection, projectRows, slipIn, visibleThread, changeProject, foldersFor, autoFolder, usedFolder } from '/sidebar.js';
 import { projectName as originalName, legacyProjectName, setProjectNames, flowProjects, flowSections, flowHighlights, foldedGroups, flowGroups, hiddenSteps, noticeDelay } from '/ui.js';
 import { backupDrafts, restoreDrafts, otherTool, states, canStop, clean, decodeDrafts, mergeDraft, mergeRunning, afterSend, recent, canResume, rowIndex } from '/ui.js';
 import { nextCanSend, pageDirection, steerPending, toolPics, toolText, relativeTime, speechText, quoteText, undoMatch } from '/ui.js';
@@ -50,7 +50,7 @@ const S = {
   members: PROVIDERS.filter(p => cachedMembers.includes(p)),
   threads: [], cur: null, thread: null, items: [], older: false, newer: false,
   filter: '', host: '', busy: false, token: 0,
-  newChat: false, newProvider: '', newCwd: readLocal('cwd'),
+  newChat: false, newProvider: '', newCwd: readLocal('cwd'), cwdPicked: false,
   options: null, optErr: '', run: null, running: new Set(), drafts: new Map(), inflight: new Set(), pending: [], hold: null,
   flowView: '', flowId: null, flow: null, flows: null, flowExpanded: new Set(), fromFlow: null
 };
@@ -787,12 +787,7 @@ async function loadOptions(force) {
   optReq = api('/api/options').then(o => {
     S.options = o; terminalButtons(); setMembers(o.members, o.agents); optionsChanged(); schedules.onOptions();
     if ($('branch').open) { fillWho($('branch-who'), $('branch-who').value || currentWho()); previewBranch() }
-    const dl = $('folders'); dl.replaceChildren();
-    for (const f of o.folders || []) {
-      const op = el('option'); op.value = f.cwd;
-      if (f.name && f.name !== f.cwd) op.label = f.name;
-      dl.append(op);
-    }
+    $('all-folders').replaceChildren(...(o.folders || []).map(folderOption));
     const ok = (o.providers || []).find(p => p.ok);
     if (S.newChat && selected().startsWith('p:') && !shown().includes(curProvider())) {
       const draft = S.drafts.get(draftKey());
@@ -811,6 +806,11 @@ async function loadOptions(force) {
     if (S.newChat) renderNewChat();
   }).finally(() => { optReq = null });
   return optReq;
+}
+function folderOption(f) {
+  const op = el('option'); op.value = f.cwd;
+  if (f.name && f.name !== f.cwd) op.label = f.name;
+  return op;
 }
 function renderNewChat() {
   const box = $('providers'), notes = $('p-notes');
@@ -905,7 +905,13 @@ function renderNewChat() {
   manage.type = 'button'; manage.setAttribute('role', 'menuitem');
   manage.onclick = () => { $('role-pop').hidePopover(); openRoles() };
   $('role-pop').append(manage);
-  const paths = (S.options.folders || []).map(f => f.cwd).filter(p => !/[\\/]g-p-[0-9a-f]+$/.test(p)).slice(0, 6); // ChatGPT 项目的文件夹名是一串编号，不列
+  const own = kind === 'solo' ? curProvider() : null, mine = foldersFor(S.options.folders, own);
+  if (!S.cwdPicked) {
+    const next = autoFolder(S.options.folders, own, readLocal('cwd') || '');
+    if (next !== $('cwd').value) { S.newCwd = $('cwd').value = next; decisions.onNewChatCwd(next, true) }
+  }
+  if (document.activeElement !== $('cwd')) $('folders').replaceChildren(...mine.map(folderOption));
+  const paths = mine.map(f => f.cwd).slice(0, 6);
   $('recent').replaceChildren(...paths.map(path => {
     const b = el('button', 'pick-item'), text = el('span', 'pick-tx');
     b.type = 'button';
@@ -1129,6 +1135,7 @@ async function resend(i, text) {
     if (prev) return startBranch(prev.id, false, text);
     const folders = S.options.folders.filter(f => f.name === S.thread.project);
     S.newCwd = folders.length === 1 ? folders[0].cwd : '';
+    S.cwdPicked = true;
     openNewChat();
     insertText(text + ($('input').value ? '\n\n' : ''));
     if (folders.length !== 1) setErr(tr('没法确定原来的文件夹，请先选一下。'));
@@ -3045,7 +3052,8 @@ async function send(e, card) {
       if (isNew) {
         draftPermission = undefined;
         storeLocal('cwd', cwd);
-        if (S.newCwd.trim() === cwd) S.newCwd = cwd;
+        if (S.newCwd.trim() === cwd) { S.newCwd = cwd; S.cwdPicked = false }
+        if (!grp && !providers && S.options) S.options.folders = usedFolder(S.options.folders || [], cwd, provider, Date.now());
       }
       const draft = S.drafts.get(key);
       // 打字只改原对象，重新选择 AI 或模型时会换成新对象。
@@ -4109,7 +4117,7 @@ function pick() {
 $('model').onchange = () => { renderEfforts(''); pick(); warm() };
 $('effort').onchange = () => { pick(); composer.sync(); warm() };
 $('cwd').onkeydown = e => { if (e.key === 'Enter' && !e.isComposing) { e.preventDefault(); $('folder-pop').hidePopover(); $('input').focus() } };
-$('cwd').oninput = () => { S.newCwd = $('cwd').value; renderFolder(); setErr(''); decisions.onNewChatCwd($('cwd').value) };
+$('cwd').oninput = () => { S.newCwd = $('cwd').value; S.cwdPicked = true; renderFolder(); setErr(''); decisions.onNewChatCwd($('cwd').value) };
 $('pin').onclick = () => patch({ pinned: !S.thread.pinned });
 $('archive').onclick = () => archive(S.thread);
 const actions = $('actions'), moreBtn = $('more'), nameInput = $('rename-input');

@@ -1085,13 +1085,16 @@ export class Chat{
     }finally{unlock()}
   }
   async options(){
-    const folders=[],seen=new Set()
-    for(let {cwd} of this.db.prepare(`SELECT v.cwd,max(t.updated_at) u FROM natives v JOIN threads t ON t.id=v.thread_id
-      WHERE v.origin='app' AND v.cwd IS NOT NULL GROUP BY v.cwd ORDER BY u DESC`).all()){
+    const folders=[],seen=new Map()
+    // used：哪几家在这个文件夹里干过活、各自最近一次是什么时候
+    for(let {cwd,provider,u} of this.db.prepare(`SELECT v.cwd,v.provider,max(t.updated_at) u FROM natives v JOIN threads t ON t.id=v.thread_id
+      WHERE v.origin='app' AND v.cwd IS NOT NULL GROUP BY v.cwd,v.provider ORDER BY u DESC`).all()){
       try{
         cwd=this.trees.treeOf(cwd)?.root??cwd
         const key=folderKey(cwd)
-        if(!seen.has(key)){seen.add(key);folders.push({name:path.basename(cwd),cwd})}
+        let folder=seen.get(key)
+        if(!folder){folder={name:path.basename(cwd),cwd,used:{}};seen.set(key,folder);folders.push(folder)}
+        folder.used[provider]=Math.max(folder.used[provider]??0,u??0)
       }catch{}
     }
     const members=this.members(true)
