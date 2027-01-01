@@ -338,6 +338,7 @@ if(parentPort&&workerData?.sourceHome){
       try{ // 路径里有 RUNNER~1 这种短名时，直接监听会让整个 Node 崩掉，先换成全名
         const watch=fs.watch(fs.realpathSync.native(file),{recursive:true},(_,name)=>{
           if(name?.endsWith('.jsonl')&&file.endsWith('projects'))parentPort.postMessage({claudeFile:path.join(file,name)})
+          if(name&&/\.[a-z]{1,6}$/i.test(name)&&!name.endsWith('.jsonl'))return // AI 顺手写的别的文件不用扫；文件夹和看不出的照扫
           dirty.add(name?path.join(file,name):file)
           timer??=setTimeout(flush,300)
         })

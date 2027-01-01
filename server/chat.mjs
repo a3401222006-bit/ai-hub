@@ -186,6 +186,7 @@ export class Chat{
           this.resetCards=rows.cards;this.cardsAt=started}
         const quota=quotaInsert(this.db)
         for(const [pool,used,resets] of rows)quota.run(uid(),id,pool,used,resets,now,'live:'+id+':'+pool+':'+now)
+        if(rows.length)(this.readAt??={})[id]=now // 数字没变时不写库，查询时间另记
         this.emit('quota',{provider:id})
       }catch(e){console.error('额度查询失败',id,e.message)}
     })])

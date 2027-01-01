@@ -793,7 +793,7 @@ export function api(db,chat,home,{port,platform=process.platform,launch=spawn,re
       return r?send(200,r):send(404)
     }
     if(route==='art'&&!id&&chat)return send(200,{art:chat.agents.arts()})
-    if(route==='quotas'&&!id)return send(200,{resetCards:chat?.resetCards??null,meters:chat?meters(db,chat.agents.meters()):{},members:chat?.members(),agents:chat?.agents.summary(),quotas:P('SELECT provider,pool,used_pct usedPct,resets_at resetsAt,max(taken_at) takenAt FROM quotas GROUP BY provider,pool').all()})
+    if(route==='quotas'&&!id)return send(200,{resetCards:chat?.resetCards??null,meters:chat?meters(db,chat.agents.meters()):{},members:chat?.members(),agents:chat?.agents.summary(),quotas:P('SELECT provider,pool,used_pct usedPct,resets_at resetsAt,max(taken_at) takenAt FROM quotas GROUP BY provider,pool').all().map(q=>({...q,takenAt:Math.max(q.takenAt,chat?.readAt?.[q.provider]??0)}))})
     send(404)
   }
   return {

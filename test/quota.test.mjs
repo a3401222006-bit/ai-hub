@@ -17,6 +17,7 @@ test('实时额度连续查询不重复写，同一毫秒不同提供方各留�
   at+=3599999
   await Chat.prototype.quotas.call(chat,installed)
   assert.deepEqual(db.prepare('SELECT provider FROM quotas ORDER BY provider').all().map(r=>r.provider),['claude','codex'])
+  assert.equal(chat.readAt.codex,at) // 数字没变，查询时间也要跟上
   at++
   await Chat.prototype.quotas.call(chat,installed)
   assert.equal(db.prepare('SELECT count(*) n FROM quotas').get().n,4)
