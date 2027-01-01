@@ -35,8 +35,8 @@ export function usagePage({ $, el, api, NAME, PROVIDERS, shown = () => PROVIDERS
   const savedYear = readLocal('usage-year');
   if (/^20\d\d$/.test(savedYear)) year.add(new Option(yearName(Number(savedYear)), savedYear));
   const who = select(t('谁发起的'), 'usage-who', [['all', t('全部')], ['me', t('我聊的')], ['ai', t('AI 自己跑的')]], () => refresh(true));
-  const metric = select(t('指标'), 'usage-metric', [['tokens', t('读写量')], ['replies', t('步数')]], paint);
-  const value = r => metric.value === 'tokens' ? r.new + r.out : r.replies;
+  const metric = select(t('指标'), 'usage-metric', [['tokens', t('读写量')], ['all', t('连重看前文')], ['replies', t('步数')]], paint);
+  const size = r => r.new + r.out + (metric.value === 'all' ? r.cache : 0), value = r => metric.value === 'replies' ? r.replies : size(r);
   const percent = n => n && n < 1 ? '<1%' : Math.round(n) + '%';
   const number = n => {
     const span = el('span', '', compact(n));
@@ -70,7 +70,7 @@ export function usagePage({ $, el, api, NAME, PROVIDERS, shown = () => PROVIDERS
     toggle.setAttribute('aria-expanded', String(open));
   };
   root.append(head, el('h2', '', t('额度')), cards, filters, summary, tools, note, plot, scale, foot, detail,
-    el('h2', '', t('花在哪了')), ranks, el('p', 'u-note', t('token 是 AI 数字数的单位。新读：第一次看到的内容。写出：AI 写的字和它的思考。重看前文：AI 每走一步都要把前面的对话再看一遍，所以数字特别大；它单价便宜得多，图里没算进去。一步：AI 想一次或动一次手。这些都不是订阅额度，还剩多少看上面。')), toggle, table);
+    el('h2', '', t('花在哪了')), ranks, el('p', 'u-note', t('token 是 AI 数字数的单位。新读：第一次看到的内容。写出：AI 写的字和它的思考。重看前文：AI 每走一步都要把前面的对话再看一遍，所以数字特别大；它单价便宜得多，图里选「连重看前文」才算上。一步：AI 想一次或动一次手。这些都不是订阅额度，还剩多少看上面。')), toggle, table);
 
   let quotaSignature = '';
   function quota(current, history, meters) {
@@ -150,14 +150,14 @@ export function usagePage({ $, el, api, NAME, PROVIDERS, shown = () => PROVIDERS
     for (const c of bars.querySelectorAll('.active')) c.classList.remove('active');
     for (const c of bars.querySelectorAll('[data-i="' + index + '"]')) c.classList.add('active');
     detail.replaceChildren(el('b', '', spanName(data.unit, day.at, endOf(index))));
-    const work = d => PROVIDERS.reduce((sum, p) => sum + (d[p] ? d[p].new + d[p].out : 0), 0), all = work(day);
+    const work = d => PROVIDERS.reduce((sum, p) => sum + (d[p] ? size(d[p]) : 0), 0), all = work(day);
     const others = data.days.slice(0, -1).filter(d => d !== day && work(d)), usual = others.reduce((sum, d) => sum + work(d), 0) / others.length;
     // 今天还没过完，不拿来比；不是一天一栏时也不比
     if (all && data.unit === 'day' && others.length > 1 && index < data.days.length - 1) detail.append(el('span', '', t('是其他日子平均的 {0} 倍', (all / usual).toLocaleString(lang, { maximumFractionDigits: 1 }))));
     const used = visible.filter(p => day[p]?.replies);
     if (!used.length) detail.append(el('span', '', t('没有用 AI')));
     for (const p of used) {
-      const r = day[p], share = (r.new + r.out) / (all || 1) * 100, line = el('div', 'p-' + p);
+      const r = day[p], share = size(r) / (all || 1) * 100, line = el('div', 'p-' + p);
       line.append(el('i', 'dot'), ...tn('{0} 占 {1}：新读 {2}，写出 {3}，重看前文 {4}，走了 {5} 步', NAME[p], percent(share), number(r.new), number(r.out), number(r.cache), number(r.replies)));
       detail.append(line);
     }
@@ -178,7 +178,7 @@ export function usagePage({ $, el, api, NAME, PROVIDERS, shown = () => PROVIDERS
   // 鼠标旁边也说一句，不用低头看图下面
   const tip = el('div', 'u-tip');
   function tell(e, i) {
-    const day = data.days[i], all = PROVIDERS.reduce((sum, p) => sum + (day[p] ? day[p].new + day[p].out : 0), 0);
+    const day = data.days[i], all = PROVIDERS.reduce((sum, p) => sum + (day[p] ? size(day[p]) : 0), 0);
     tip.replaceChildren(el('b', '', spanName(data.unit, day.at, endOf(i))), el('span'));
     tip.lastChild.append(...all ? [number(all), ' token'] : [t('没有用 AI')]);
     if (!tip.isConnected) document.body.append(tip);
@@ -194,9 +194,9 @@ export function usagePage({ $, el, api, NAME, PROVIDERS, shown = () => PROVIDERS
     drawLegend();
     const { totals, prev, unit } = data, n = data.range; // 按这份数据自己的时间段说，不看下拉框
     const span = unit === 'hour' ? t('今天') : unit === 'year' ? yearName(data.year) : t('这 {0} 天', n);
-    summary.replaceChildren(...tn('{0} AI 读写了 {1} token，走了 {2} 步', span, number(totals.new + totals.out), number(totals.replies)));
+    summary.replaceChildren(...tn('{0} AI 读写了 {1} token，走了 {2} 步', span, number(size(totals)), number(totals.replies)));
     if (prev?.replies) {
-      const before = number(prev.new + prev.out);
+      const before = number(size(prev));
       summary.append(...unit === 'hour' ? tn('，昨天到这个时候是 {0}', before) : unit === 'year' ? tn('，前一年同期是 {0}', before) : tn('，再往前 {1} 天是 {0}', before, n));
     }
     summary.append(sep.stop);

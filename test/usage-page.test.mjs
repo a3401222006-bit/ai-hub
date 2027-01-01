@@ -102,3 +102,14 @@ test('表格收着时不建，数字照常出来', async t => {
   const { nodes } = await page(t, undefined, {}, false)
   assert.equal(nodes['u-table'].lastChild, undefined)
 })
+
+test('选「连重看前文」时把重看的也算进去，默认不算', async t => {
+  const days = [1, 1, 1, 1].map((n, i) => ({ at: +new Date(2026, 0, i + 1), gpt: { new: 10, out: 5, cache: i ? 85 : 285, replies: 1 } }))
+  const ratio = async saved => {
+    const { nodes } = await page(t, { unit: 'day', days }, saved)
+    nodes['u-bars'].onpointerdown({ pointerType: 'touch' })
+    return nodes['u-detail'].children.at(-2).textContent
+  }
+  assert.equal(await ratio({}), '是其他日子平均的 1 倍')
+  assert.equal(await ratio({ 'usage-metric': 'all' }), '是其他日子平均的 3 倍')
+})
