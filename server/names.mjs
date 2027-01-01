@@ -78,6 +78,11 @@ export function projects(root,now=Date.now()){ // {g-p-编号:名字}；它的�
 }
 
 let desktopCache=new Map()
+// 桌面版登记表里已经有的会话编号
+export function claudeListed(root){
+  claudeNest(root)
+  return new Set([...desktopCache.values()].map(r=>r.cliSessionId))
+}
 export function claudeNest(root){
   const local=path.join(root,'AppData/Local')
   function dirs(dir,prefix){

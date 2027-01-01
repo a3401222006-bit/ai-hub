@@ -2565,5 +2565,8 @@
  "这家在这个会话里还没说过话，没有可以压缩的。": "Diese KI hat in diesem Chat noch nichts gesagt, es gibt also nichts zu verdichten.",
  "压缩前面的对话": "Frühere Nachrichten verdichten",
  "这个会话正开在 ChatGPT 应用里，要压缩请到那边操作，或先在那边关掉它。": "Dieser Chat ist in der ChatGPT-App geöffnet. Verdichte ihn dort oder schließe ihn dort zuerst.",
- "Codex 没有开始压缩": "Codex hat nicht mit dem Verdichten begonnen"
+ "Codex 没有开始压缩": "Codex hat nicht mit dem Verdichten begonnen",
+ "新会话也放进各家桌面端": "Neue Chats auch in die Desktop-Apps übernehmen",
+ "在这里新建的会话，Claude、ChatGPT、Gemini 自己的桌面应用里也能看到。Gemini 桌面端开着时，要重开它才会出现。": "Hier begonnene Chats erscheinen auch in den Desktop-Apps von Claude, ChatGPT und Gemini. Ist die Gemini-App geöffnet, muss sie neu gestartet werden, damit sie dort auftauchen.",
+ "会话没能放进 Claude 桌面版": "Der Chat konnte nicht in die Claude-Desktop-App übernommen werden"
 }

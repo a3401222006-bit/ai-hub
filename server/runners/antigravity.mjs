@@ -21,7 +21,7 @@ let tidied
 const open=(cmd,a,cwd,readOnly,key,warmUp,then)=>pool.open('agy',{cmd,args:a,cwd,key,permission:readOnly?'read':undefined,idleMs:IDLE,init:async e=>{if(!process.env.AI_HUB_SOURCE_HOME&&!tidied)tidied=setTimeout(tidy,5000).unref();await e.c.call('initialize',init);if(warmUp)await e.c.call('session/list',{});await then?.(e)}})
 // 会话文件：用来看我们上一轮之后有没有被别处写过
 const fileOf=(id,desktop)=>{
-  const dirs=(desktop?['antigravity','antigravity-cli']:['antigravity-cli','antigravity']).map(d=>path.join(os.homedir(),'.gemini',d,'brain',id,'.system_generated','logs','transcript_full.jsonl'))
+  const dirs=(desktop?['antigravity','antigravity-cli']:['antigravity-cli','antigravity']).map(d=>path.join(process.env.AI_HUB_SOURCE_HOME||os.homedir(),'.gemini',d,'brain',id,'.system_generated','logs','transcript_full.jsonl'))
   return dirs.find(f=>fs.existsSync(f))??dirs[0]
 }
 const note=(e,id,desktop)=>{
