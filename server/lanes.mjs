@@ -115,16 +115,16 @@ export function createLanes({db,worktrees,now=Date.now,ttl=15000,days=7,git=read
     return (await Promise.all(repos.values())).filter(Boolean).sort((a,b)=>newest(b)-newest(a)||(a.id<b.id?-1:1))
   }
 
-  async function list(){
+  async function list(force=false){
     if(now()>=expires){
       const old=cache
       pending??=scan().then(result=>{
         cache=result
         expires=now()+ttl
-        if(old&&JSON.stringify(result)!==JSON.stringify(old))changed?.()
+        if(old&&!force&&JSON.stringify(result)!==JSON.stringify(old))changed?.()
       }).finally(()=>{pending=null})
       // 有上次的就先给上次的，扫完有变化再通知界面；一次都没扫过才等
-      if(old)pending.catch(()=>{})
+      if(old&&!force)pending.catch(()=>{})
       else await pending
     }
     const roots=cache.flatMap(r=>r.trees.map(w=>({dir:key(w.path),items:new Map()})))
@@ -170,9 +170,8 @@ export function createLanes({db,worktrees,now=Date.now,ttl=15000,days=7,git=read
   }
   async function refresh(){
     await pending
-    cache=null
     expires=0
-    await list()
+    await list(true)
     changed?.()
   }
   return {list,files,refresh,repo:id=>last.get(id)}

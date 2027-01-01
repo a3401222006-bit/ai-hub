@@ -326,7 +326,7 @@ async function productView(full,dirs,preview){
 }
 
 export function panel(db,chat,home,sockets,full){
-  const previews=new Preview(relative,hidden,sockets),recent=new Map()
+  const previews=new Preview(relative,hidden,sockets),recent=new Map(),diffs=new Map()
   const protectedDirs=[home,...['.claude/projects','.codex/sessions','.claude/codex-gpt/sessions','.gemini/antigravity/brain','.gemini/antigravity-cli/brain'].map(d=>path.join(chat.sourceHome,d))].filter(Boolean)
   return {
     stop:()=>previews.stop(),
@@ -347,7 +347,7 @@ export function panel(db,chat,home,sockets,full){
           return send(200,body?await save(chat,box,file,body):(await read(box,file,preview)).view)
         }
         if(action==='find')return send(200,await find(box,q.get('q')??''))
-        const h=history(db,chat,id,box,preview)
+        const h=history(db,chat,id,box,preview,diffs)
         if(action==='tasks')return send(200,await h.tasks())
         if(action==='diff'&&guarded&&hidden(relative(q.get('path'))))throw secret()
         if(action==='diff')return send(200,await h.diff(q.get('run'),relative(q.get('path'))))
@@ -530,7 +530,7 @@ async function tasks(db,id){
   return last??{provider:null,at:null,items:[]}
 }
 
-function history(db,chat,id,box,preview){
+function history(db,chat,id,box,preview,diffs){
   const P=sql=>db.prepare(sql)
   const git=(args,limit)=>chat.snaps.git(box.root,['--no-replace-objects',...args],'',null,undefined,limit)
   const diffArgs=['diff-tree','-r','--no-renames','--no-ext-diff','--no-textconv']
@@ -568,18 +568,24 @@ function history(db,chat,id,box,preview){
       const refs=[a.r.before_ref,a.r.after_ref]
       if(!refs.every(v=>/^[a-f0-9]{40}-[a-f0-9]{8}$/.test(v)))throw absent()
       a.trees=refs.map(v=>v.slice(0,40))
-      const raw=(await git([...diffArgs,'--raw','--numstat','-z',...a.trees])).split('\0')
-      const states=new Map()
-      let i=0
-      while(raw[i]?.startsWith(':')){
-        const status=raw[i++].slice(-1)
-        states.set(raw[i++],status==='A'?'new':status==='D'?'gone':'edit')
+      const key=a.trees.join(':')
+      if(!diffs.has(key)){
+        const raw=(await git([...diffArgs,'--raw','--numstat','-z',...a.trees])).split('\0')
+        const states=new Map()
+        let i=0
+        while(raw[i]?.startsWith(':')){
+          const status=raw[i++].slice(-1)
+          states.set(raw[i++],status==='A'?'new':status==='D'?'gone':'edit')
+        }
+        for(;i<raw.length&&raw[i];i++){
+          const [add,del,file]=raw[i].split('\t')
+          try{relative(file)}catch{continue}
+          a.files.push({path:file,status:states.get(file),add:Number(add)||0,del:Number(del)||0})
+        }
+        if(diffs.size>=400)diffs.delete(diffs.keys().next().value)
+        diffs.set(key,a.files)
       }
-      for(;i<raw.length&&raw[i];i++){
-        const [add,del,file]=raw[i].split('\t')
-        try{relative(file)}catch{continue}
-        a.files.push({path:file,status:states.get(file),add:Number(add)||0,del:Number(del)||0})
-      }
+      a.files=diffs.get(key).map(f=>({...f}))
       a.canUndo=!!a.files.length&&!a.undone
     }else{
       a.note='从操作记录还原，可能不全'

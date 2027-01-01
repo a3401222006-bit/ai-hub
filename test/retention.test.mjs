@@ -27,6 +27,35 @@ function age(dir){
   fs.utimesSync(dir,old,old)
 }
 
+test('一个项目读不了仍清理其它项目，不能把读不了的库当孤儿删掉',async t=>{
+  const {dir,db,add,s,repo}=setup(t)
+  add('bad','x',null,1)
+  add('ok','y',null,1)
+  db.prepare("UPDATE runs SET cwd=? WHERE id='ok'").run(path.dirname(dir))
+  fs.mkdirSync(repo,{recursive:true})
+  age(repo)
+  const real=fs.realpathSync.native
+  t.mock.method(fs.realpathSync,'native',p=>{
+    if(p===dir)throw Object.assign(Error(),{code:'EIO'})
+    return real(p)
+  })
+  const seen=[]
+  await s.clean(db,30,(key,name)=>{seen.push(name);return ()=>{}})
+  assert.equal(db.prepare("SELECT before_ref FROM runs WHERE id='ok'").get().before_ref,null)
+  assert.equal(db.prepare("SELECT before_ref FROM runs WHERE id='bad'").get().before_ref,'x')
+  assert.ok(!seen.includes(path.basename(repo)))
+})
+
+test('大影子仓库检查期间能处理其它事件',async t=>{
+  const {s,repo}=setup(t)
+  fs.mkdirSync(repo,{recursive:true})
+  for(let i=0;i<300;i++)fs.writeFileSync(path.join(repo,String(i)),'')
+  let tick=false
+  setImmediate(()=>{tick=true})
+  await s.prune(repo,new Set(),0,30)
+  assert.equal(tick,true)
+})
+
 test('锁住时跳过，到期不能撤回，留下的能撤回，索引还能接着用',async t=>{
   const {dir,repo,chat,db,add,s}=setup(t)
   const file=writeFile(path.join(dir,'a'),'one')

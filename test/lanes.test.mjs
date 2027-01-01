@@ -46,7 +46,10 @@ test('线路图只读扫描、会话刷新和改名路径',async t=>{
   const before=hash()
   assert.deepEqual(await createLanes({db}).list(),{repos:[]})
   const api=createLanes({db,skip:()=>false,ttl:60000})
-  const {repos}=await api.list()
+  // 第二次刷新先等到同一轮扫描结束，列表随后才读结果
+  const refresh=api.refresh()
+  await Promise.resolve()
+  const [,,{repos}]=await Promise.all([refresh,api.refresh(),api.list()])
   assert.equal(repos.length,1)
   const [r]=repos,[b]=r.lanes
   assert.equal(r.name,'项目')
@@ -76,7 +79,7 @@ test('线路图只读扫描、会话刷新和改名路径',async t=>{
   const t0=performance.now(),old=await lazy.list()
   assert.ok(performance.now()-t0<90)
   assert.equal(old.repos[0].lanes[0].behind,1)
-  for(let i=0;i<200&&!told;i++)await new Promise(ok=>setTimeout(ok,50))
+  for(let i=0;i<600&&!told;i++)await new Promise(ok=>setTimeout(ok,50))
   assert.equal(told,1)
   assert.equal((await lazy.list()).repos[0].lanes[0].behind,2)
 

@@ -3,6 +3,7 @@ import path from 'node:path'
 import {randomUUID} from 'node:crypto'
 import {mask} from './mask.mjs'
 import {words} from './lang.mjs'
+import {deadline} from './link.mjs'
 
 export function address(value){
   if(typeof value!=='string')return null
@@ -109,7 +110,8 @@ export class Bark{
   async deliver(message,retry=true,test=false,ids=[]){
     const target=this.target
     if(!target)return
-    const signal=AbortSignal.any([this.controller.signal,AbortSignal.timeout(5000)])
+    using limit=deadline(this.controller.signal,5000)
+    const {signal}=limit
     const payload={device_key:target.key,group:this.words.t('AI 总管'),...message}
     let ok=false
     try{ok=!!await this.send(target.server+'/push',payload,signal)}catch{}

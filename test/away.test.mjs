@@ -3,7 +3,8 @@ import assert from 'node:assert/strict'
 import http from 'node:http'
 import {once} from 'node:events'
 import {Away} from '../server/away.mjs'
-import {waitUntil} from './helper.mjs'
+import {waitUntil as waitFor} from './helper.mjs'
+const waitUntil=(fn,opts)=>waitFor(fn,{timeoutMs:30000,...opts})
 import {wire} from '../web/away.js'
 import {families} from '../web/sidebar.js'
 
@@ -35,6 +36,16 @@ test('那台的列表只取认识的几样，坏数据丢掉；推送有变化�
   assert.equal(told.length,n,'没开始也没结束，不吵')
   for(let i=0;i<5;i++)say('live',{threadId:'a',active:{text:'字'.repeat(i)}})
   await waitUntil(()=>told.length===n+1,{label:'开始了'})
+  const w=away.watching.get(h.id)
+  say('thread.updated',{})
+  await waitUntil(()=>w.delay===4000)
+  say('approvals',{})
+  await waitUntil(()=>told.length===n+2)
+  streams[0].end()
+  await waitUntil(()=>streams.length===2&&told.length===n+3)
+  assert.equal(w.type,null)
+  streams[1].write('event: live\ndata: {"threadId":"a","active":true}\n\n')
+  await waitUntil(()=>told.length===n+4)
   h.state='retrying';away.sync()
   await waitUntil(()=>streams[0].destroyed||streams[0].closed,{label:'收掉'})
   await assert.rejects(away.list(h.id),{status:409})

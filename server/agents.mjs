@@ -14,6 +14,7 @@ export const BUILTIN={
   codex:{name:'GPT',runner:codex,missing:'未找到 codex 命令行'},
   antigravity:{name:'Gemini',runner:antigravity,missing:'未找到 agy 命令行'}
 }
+export const defaults=Object.fromEntries(Object.entries(BUILTIN).map(([id,b])=>[id,b.name]))
 export const builtin=id=>typeof id==='string'&&Object.hasOwn(BUILTIN,id)
 const reserved=new Set('jev user peer system hub group compare all review'.split(' '))
 export const external=id=>typeof id==='string'&&/^[a-z][a-z0-9-]{1,23}$/.test(id)&&!builtin(id)&&!reserved.has(id)

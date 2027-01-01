@@ -34,10 +34,23 @@ function verify(file){
 // 只在主线程拿到独占锁后调用。先领走标记，导入线程和下次启动都不会再执行。
 export function openRestored(home,install=fs.renameSync){
   const pending=marker(home),used=pending+'.used'
-  const saved=path.join(home,'before-restore'),previous=saved+'.old'
+  const saved=path.join(home,'before-restore')
+  let previous=saved+'.old'
   // used 还在，说明上次换到一半断电。旧库已挪走、新库没放上时先放回去，不然会开出一个空库
   if(fs.existsSync(used)){
-    const group=fs.existsSync(path.join(home,'hub.db'))?['settings.json']:['hub.db-wal','hub.db-shm','settings.json','hub.db']
+    const live=path.join(home,'hub.db'),settings=path.join(home,'settings.json')
+    // 临时库已改名但设置还没装上时，只能续装同一次校验过的设置
+    const id=fs.readFileSync(used,'utf8')
+    if(fs.existsSync(live)&&!fs.existsSync(settings)){
+      const stage=/^restore-\w{6}$/.test(id)?path.join(home,id):null
+      if(stage&&!fs.existsSync(path.join(stage,'hub.db'))&&fs.existsSync(path.join(stage,'settings.json')))
+        fs.renameSync(path.join(stage,'settings.json'),settings)
+      else if(fs.existsSync(path.join(saved,'hub.db'))&&fs.existsSync(path.join(saved,'settings.json'))){
+        // 老版本没有记临时目录，整组退回才不会混用两份
+        for(const name of members)fs.rmSync(path.join(home,name),{force:true})
+      }
+    }
+    const group=fs.existsSync(live)?[]:['hub.db-wal','hub.db-shm','settings.json','hub.db']
     for(const name of group)
       if(!fs.existsSync(path.join(home,name))&&fs.existsSync(path.join(saved,name)))fs.renameSync(path.join(saved,name),path.join(home,name))
     for(const name of fs.readdirSync(home))if(/^restore-\w{6}$/.test(name))fs.rmSync(path.join(home,name),{recursive:true,force:true})
@@ -69,6 +82,8 @@ export function openRestored(home,install=fs.renameSync){
       group.push('settings.json')
     }
     reason='无法存档或替换数据库，请检查磁盘空间和文件权限。'
+    try{fs.rmSync(previous,{recursive:true,force:true})}
+    catch{previous+='-'+path.basename(stage)}
     if(fs.existsSync(saved)){
       fs.renameSync(saved,previous)
       rotated=true
@@ -81,6 +96,7 @@ export function openRestored(home,install=fs.renameSync){
       fs.renameSync(source,path.join(saved,name))
       moved.push(name)
     }
+    fs.writeFileSync(used,path.basename(stage))
     install(copy,live)
     installed=true
     if(group.includes('settings.json')){

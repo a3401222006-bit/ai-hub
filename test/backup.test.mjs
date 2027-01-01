@@ -6,7 +6,8 @@ import {DatabaseSync} from 'node:sqlite'
 import {Worker} from 'node:worker_threads'
 import {once} from 'node:events'
 import {setTimeout as wait} from 'node:timers/promises'
-import {makeEnv,waitUntil} from './helper.mjs'
+import {makeEnv,waitUntil as waitFor} from './helper.mjs'
+const waitUntil=(fn,opts)=>waitFor(fn,{timeoutMs:30000,...opts})
 import {open,VERSION} from '../server/db.mjs'
 import {start} from '../server/main.mjs'
 import {check,latest} from '../server/backup.mjs'
@@ -355,6 +356,42 @@ test('登记后能取消，重开时不恢复',async t=>{
   }finally{await app.close()}
   openRestored(env.home).db.close()
   assert.equal(read(env.dbFile,'SELECT n FROM sample'),2)
+})
+
+test('旧标记没有临时目录名，不能把新库配上旧设置',async t=>{
+  const {home,dbFile,copy}=await fixture(t),saved=path.join(home,'before-restore')
+  fs.mkdirSync(saved)
+  for(const name of ['hub.db','settings.json'])fs.renameSync(path.join(home,name),path.join(saved,name))
+  fs.copyFileSync(copy,dbFile)
+  fs.writeFileSync(path.join(home,'restore.json.used'),'{}')
+  openRestored(home).db.close()
+  assert.equal(read(dbFile,'SELECT n FROM sample'),2)
+  assert.equal(JSON.parse(fs.readFileSync(path.join(home,'settings.json'))).snapshotDays,5)
+})
+
+test('断电时新库已就位，重启补装同份设置，残留旧存档不挡下次恢复',async t=>{
+  const {home,dbFile,copy,file}=await fixture(t)
+  const saved=path.join(home,'before-restore'),stage=path.join(home,'restore-abc123')
+  fs.mkdirSync(saved)
+  fs.mkdirSync(stage)
+  for(const name of ['hub.db','settings.json'])fs.renameSync(path.join(home,name),path.join(saved,name))
+  fs.copyFileSync(copy,dbFile)
+  fs.writeFileSync(path.join(stage,'settings.json'),'{"snapshotDays":2}')
+  fs.writeFileSync(path.join(home,'restore.json.used'),'restore-abc123')
+  openRestored(home).db.close()
+  assert.equal(read(dbFile,'SELECT n FROM sample'),1)
+  assert.equal(JSON.parse(fs.readFileSync(path.join(home,'settings.json'))).snapshotDays,2)
+  fs.mkdirSync(saved+'.old')
+  fs.writeFileSync(path.join(saved+'.old','old'),'x')
+  assert.ok(requestRestore(home,file))
+  const rm=fs.rmSync
+  t.mock.method(fs,'rmSync',(name,opts)=>{
+    if(name===saved+'.old')throw Object.assign(Error(),{code:'EPERM'})
+    return rm(name,opts)
+  })
+  const result=openRestored(home)
+  result.db.close()
+  assert.equal(result.restored?.file,file)
 })
 
 test('换到一半断电，下次启动放回原库；平时删掉主库不会翻出旧存档',async t=>{

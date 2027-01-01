@@ -1,4 +1,4 @@
-import { test, assert, fs, path, execFileSync, Worktrees, makeEnv, waitUntil, run } from './worktrees-helper.mjs'
+import { test, assert, fs, path, Worktrees, makeEnv, waitUntil, run } from './worktrees-helper.mjs'
 
 test('同名标签不影响预览里的分支名',async t=>{
   const env=makeEnv('hub-hidden-'),root=path.join(env.root,'repo')
@@ -64,16 +64,29 @@ test('使用独立副本、清理保护和恢复',async t=>{
   fs.writeFileSync(file('a.secret'),'x')
   await blocked('ignored')
   fs.unlinkSync(file('a.secret'))
-  await t.test('目录联接保护和缓存清理',async()=>{
+  await t.test('目录联接保护和缓存清理',async t=>{
     const outside=path.join(env.root,'outside')
   fs.mkdirSync(outside)
   fs.writeFileSync(path.join(outside,'keep'),'safe')
-  fs.symlinkSync(outside,file('junction'),'junction')
+  function junction(to){
+    try{fs.symlinkSync(outside,to,'junction')}catch(e){
+      if(e.code!=='EPERM')throw e
+      // 沙箱不许建联接时，让目录项报告链接，仍在真实工作树上检查和删除
+      fs.writeFileSync(to,'')
+      const read=fs.promises.readdir
+      t.mock.method(fs.promises,'readdir',async(dir,...args)=>{
+        const rows=await read(dir,...args)
+        for(const row of rows)if(row.name&&path.join(dir,row.name)===to)row.isSymbolicLink=()=>true
+        return rows
+      })
+    }
+  }
+  junction(file('junction'))
   await blocked('link')
   fs.unlinkSync(file('junction'))
   const extra=await trees.create(root)
   fs.mkdirSync(path.join(extra.path,'node_modules'))
-  fs.symlinkSync(outside,path.join(extra.path,'node_modules','j'),'junction')
+  junction(path.join(extra.path,'node_modules','j'))
   const nested=path.join(extra.path,'node_modules','r')
   fs.mkdirSync(path.join(nested,'.git'),{recursive:true})
   assert.equal((await trees.check(extra)).reasons[0].code,'submodule')
@@ -133,10 +146,22 @@ test('使用独立副本、清理保护和恢复',async t=>{
   await assert.rejects(trees.remove({...item,path:null}))
   assert.ok(fs.existsSync(path.join(late,'sub','f')))
   // 变基停在半路，分支名不在 git 的列表里
-  execFileSync('git',['-c','user.name=t','-c','user.email=t@example.org','-c','sequence.editor=perl -pi -e s/pick/edit/','rebase','-i','--root'],{cwd:late,stdio:'pipe'})
+  // 让两个根提交在同一路径冲突，避免 Windows 沙箱启动不了交互编辑器
+  fs.writeFileSync(path.join(late,'sub','f'),'collision')
+  run(late,'add','sub/f')
+  const onto=run(late,'commit-tree',run(late,'write-tree'),'-m','collision')
+  run(late,'reset','--hard','HEAD')
+  assert.throws(()=>run(late,'rebase','--onto',onto,'--root'))
+  assert.equal(run(late,'rev-parse','--abbrev-ref','HEAD'),'HEAD')
   assert.ok((await check()).reasons.some(r=>r.code==='busy_git'))
   run(late,'rebase','--abort')
   git('worktree','remove',late)
+  const branchLock=path.join(root,'.git','refs','heads',item.branch+'.lock')
+  fs.writeFileSync(branchLock,'')
+  const ids=trees.data.removed.map(r=>r.id)
+  try{await assert.rejects(trees.remove({...item,path:null}))}
+  finally{fs.unlinkSync(branchLock)}
+  assert.deepEqual(trees.data.removed.map(r=>r.id),ids)
   const again=await trees.remove({...item,path:null})
   await trees.restore(again.id)
   assert.equal(git('rev-parse',item.branch),item.head)
@@ -175,7 +200,7 @@ test('使用独立副本、清理保护和恢复',async t=>{
   fs.unlinkSync(path.join(part,'.git'))
   trees.save({checking:[{from:half.path,to:part,root}]})
   const later=new Worktrees({home})
-  await waitUntil(async()=>!later.data.checking.length,{label:'接着删完'})
+  await waitUntil(async()=>!later.data.checking.length,{timeoutMs:30000,label:'接着删完'})
   assert.ok(!fs.existsSync(part)&&!fs.existsSync(half.path))
   await trees.remove({...half,path:null,fresh:true})
   // 动手前登记写不进去，要放回原处

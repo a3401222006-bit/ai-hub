@@ -4,6 +4,7 @@ import path from 'node:path'
 import {randomBytes} from 'node:crypto'
 import * as acp from './runners/acp.mjs'
 import * as openai from './runners/openai.mjs'
+import {deadline} from './link.mjs'
 
 const steps=[
   ['start','正常启动',60],['reply','能够正常回复',120],['stop','正常停止',60],
@@ -90,7 +91,8 @@ export async function check({home,agent,cmd,signal,onStep}){
     for(const [id,name,seconds] of steps){
       const item={id,name,ok:null,message:'前置项未通过，已跳过'}
       if(!failed){
-        const limit=AbortSignal.timeout(seconds*1000),abort=signal?AbortSignal.any([signal,limit]):limit
+        using limit=deadline(signal,seconds*1000)
+        const abort=limit.signal
         try{
           item.message=await step(id,abort)
           abort.throwIfAborted()
