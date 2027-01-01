@@ -33,6 +33,7 @@ import * as desktop from '/desktop.js';
 import { devicesUi } from '/devices.js';
 import { hostsUi } from '/hosts.js';
 import { updateUi } from '/update.js';
+import { backGesture } from '/back.js';
 const $ = id => document.getElementById(id);
 const JEV = { pass: tr('Jev 放行'), check: tr('Jev 要人看'), fail: tr('Jev 判没交出结果'), none: tr('Jev 没跑') };
 const FROM = { review: tr('复核'), app: '', ask_gpt: tr('派活'), ask_gemini: tr('派活'), scheduled: tr('定时'), subagent: tr('子 agent'), hub: tr('总管') };
@@ -4231,6 +4232,24 @@ nameInput.onkeydown = e => {
   }
 };
 $('back').onclick = () => document.body.classList.remove('reading');
+// 手机边缘滑动、返回键：和左上角的返回一样
+if (!desktop.embedded) {
+  const phone = matchMedia('(max-width:759px)'), cls = document.body.classList;
+  const sync = backGesture({
+    reading: () => cls.contains('reading'), setReading: on => cls.toggle('reading', on), narrow: () => phone.matches,
+    closeTop() {
+      const pop = [...document.querySelectorAll(':popover-open')].at(-1), box = [...document.querySelectorAll('dialog[open]')].at(-1);
+      if (pop) pop.hidePopover();
+      else if (box) { if (box.dispatchEvent(new Event('cancel', { cancelable: true })) && box.open) box.close() }
+      else if (cls.contains('panel-open')) $('panel-toggle').click();
+      else if (document.querySelector('#memory.m-reading')?.offsetParent) document.querySelector('.m-back-list').click();
+      else return false;
+      return true;
+    }
+  });
+  new MutationObserver(sync).observe(document.body, { attributeFilter: ['class'] });
+  phone.addEventListener('change', sync);
+}
 function latest(changed = false) {
   const m = $('msgs'), button = $('latest');
   const distance = m.scrollHeight - m.scrollTop - m.clientHeight;
