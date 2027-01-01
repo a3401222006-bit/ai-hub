@@ -248,7 +248,7 @@ for(const [name,setup] of [['桌面版数据文件夹不存在',()=>{}],['设置
   })
 
 test('认桌面版进程：Claude 靠程序路径，和命令行版分开',async()=>{
-  const cli='claude|C:\\Users\\u\\AppData\\Local\\Claude-Data\\x\\claude-code\\2.1\\h\\claude.exe'
+  const cli='claude|C:\\Users\\me\\AppData\\Local\\Claude-Data\\x\\claude-code\\2.1\\h\\claude.exe'
   const desk='claude|C:\\Program Files\\WindowsApps\\Claude_1.0_x64__x\\app\\claude.exe'
   assert.equal(isOpen('claude','win32',[cli,'claude|']),false)
   assert.equal(isOpen('claude','win32',[cli,desk]),true)
