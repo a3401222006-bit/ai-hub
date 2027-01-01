@@ -2558,15 +2558,6 @@ function finishDraft(key) {
 }
 let restoringDrafts = false;
 window.addEventListener('pagehide', () => { if (!restoringDrafts) { saveDraft(); flushDrafts() } });
-if (desktop.only) window.hubFlush = () => { saveDraft(); flushDrafts() };
-// 右边那页刚存下的草稿，拿过来
-function rereadDraft(key) {
-  const raw = readLocal('draft:' + key);
-  if (dirty.has(key) || raw === (written.get(key) || '')) return;
-  let d; try { d = raw && clean(key, JSON.parse(raw)) } catch { }
-  written.set(key, raw || '');
-  if (d) { disk.set(key, raw); S.drafts.set(key, d) } else { disk.delete(key); S.drafts.delete(key) }
-}
 
 function saveDraft() {
   const k = draftKey(); if (!k) return;
@@ -4545,6 +4536,15 @@ if (desktop.inApp) {
     ta.setRangeText(desktop.quotePaths(paths), ta.selectionStart, ta.selectionEnd, 'end'); ta.oninput(); ta.focus();
   });
   desktop.on('new', () => { machines?.home(); openNewChat() });
+}
+if (desktop.only) window.hubFlush = () => { saveDraft(); flushDrafts() };
+// 右边那页刚存下的草稿，拿过来
+function rereadDraft(key) {
+  const raw = readLocal('draft:' + key);
+  if (dirty.has(key) || raw === (written.get(key) || '')) return;
+  let d; try { d = raw && clean(key, JSON.parse(raw)) } catch { }
+  written.set(key, raw || '');
+  if (d) { disk.set(key, raw); S.drafts.set(key, d) } else { disk.delete(key); S.drafts.delete(key) }
 }
 split = desktop.only || desktop.panelOnly ? null : splitUi({ $, el, cleanTitle, thread: id => S.threads.find(t => t.id === id), current: () => S.newChat ? null : S.cur, open, flush: () => { saveDraft(); flushDrafts() }, reread: rereadDraft,
   readLocal, storeLocal, changed: () => renderList(), hidePanel: () => panel.hide(), notify });
