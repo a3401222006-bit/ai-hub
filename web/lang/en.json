@@ -713,7 +713,6 @@
  "核对那台设备上的数字，一样再同意": "Check that the code matches the one on that device before approving.",
  "允许别的设备连进来": "Allow other devices to connect",
  "关闭后会马上断开并移除全部设备，确定关闭吗？": "Turning this off will disconnect and remove all devices right away. Continue?",
- "打开后，你点过同意的设备可以经 Tailscale 打开这台电脑的总管，能看会话、让 AI 改文件和跑命令。": "When on, devices you approve can open AI Hub on this computer over Tailscale to view sessions, edit files, and run commands.",
  "手机用浏览器打开 http://{0}": "Open http://{0} in your phone's browser",
  "提前结束": "End early",
  "10 分钟内可以申请，还剩 {0} 分 {1} 秒": "You have 10 min to connect · {0}m {1}s left",
@@ -2462,5 +2461,19 @@
  "全部任务": "All tasks",
  "改过的文件": "Changed files",
  "按轮次看": "By turn",
- "另外 {0} 个": "{0} more"
+ "另外 {0} 个": "{0} more",
+ "只看": "View only",
+ "只读聊": "Read-only chat",
+ "完全控制": "Full control",
+ "能看会话和文件，不能发消息": "View chats and files; can’t send messages",
+ "能聊天，AI 只看不改": "Chat; AI can read, not edit",
+ "能让 AI 改文件、跑命令，也能替你点允许": "AI can edit files and run commands; you can also approve requests here",
+ "这台设备能做什么": "What this device can do",
+ "打开后，你点过同意的设备可以经 Tailscale 打开这台电脑的总管。每台能做什么，由你来选。": "When on, devices you approve can open AI Hub on this computer over Tailscale. You choose what each one can do.",
+ "想像 app 一样用：手机打开后先选「分享 → 添加到主屏幕」，再从桌面图标进去申请连接。": "Use it like an app: after opening it on your phone, choose Share → Add to Home Screen, then open the Home Screen icon to request a connection.",
+ "想像 app 一样用：先在浏览器里选「分享 → 添加到主屏幕」，再从桌面图标打开，在那里申请连接。": "Use it like an app: in your browser, choose Share → Add to Home Screen, then open the Home Screen icon and request a connection there.",
+ "这台设备只能看。": "This device is view only.",
+ "这台设备只能看和只读聊。": "This device can only view or use read-only chat.",
+ "电脑上这一轮能改文件，等它做完再从这里聊。": "This turn on your computer can edit files. Wait for it to finish before chatting here.",
+ "群聊要在电脑上聊。": "Group chats are only available on your computer."
 }

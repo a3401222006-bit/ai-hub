@@ -725,7 +725,6 @@
  "核对那台设备上的数字，一样再同意": "Comprueba que el código coincide con el de ese dispositivo antes de aprobar.",
  "允许别的设备连进来": "Permitir que se conecten otros dispositivos",
  "关闭后会马上断开并移除全部设备，确定关闭吗？": "Al desactivarlo se desconectarán y eliminarán todos los dispositivos al instante. ¿Continuar?",
- "打开后，你点过同意的设备可以经 Tailscale 打开这台电脑的总管，能看会话、让 AI 改文件和跑命令。": "Al activarlo, los dispositivos que apruebes podrán abrir AI Hub en este equipo por Tailscale para ver sesiones, editar archivos y ejecutar comandos.",
  "手机用浏览器打开 http://{0}": "Abre http://{0} en el navegador del móvil",
  "提前结束": "Terminar antes",
  "10 分钟内可以申请，还剩 {0} 分 {1} 秒": "Tienes 10 min para conectar · quedan {0} m {1} s",
@@ -2476,5 +2475,19 @@
  "全部任务": "Todas las tareas",
  "改过的文件": "Archivos modificados",
  "按轮次看": "Por turno",
- "另外 {0} 个": "{0} más"
+ "另外 {0} 个": "{0} más",
+ "只看": "Solo ver",
+ "只读聊": "Chat de solo lectura",
+ "完全控制": "Control total",
+ "能看会话和文件，不能发消息": "Ver chats y archivos; no enviar mensajes",
+ "能聊天，AI 只看不改": "Chatear; la IA solo lee y no edita",
+ "能让 AI 改文件、跑命令，也能替你点允许": "La IA puede editar archivos y ejecutar comandos; aquí también puedes aprobar solicitudes",
+ "这台设备能做什么": "Qué puede hacer este dispositivo",
+ "打开后，你点过同意的设备可以经 Tailscale 打开这台电脑的总管。每台能做什么，由你来选。": "Al activarlo, los dispositivos que apruebes pueden abrir AI Hub en este ordenador a través de Tailscale. Tú eliges qué puede hacer cada uno.",
+ "想像 app 一样用：手机打开后先选「分享 → 添加到主屏幕」，再从桌面图标进去申请连接。": "Úsalo como una app: al abrirlo en el móvil, elige «Compartir → Añadir a pantalla de inicio» y entra desde el icono para solicitar la conexión.",
+ "想像 app 一样用：先在浏览器里选「分享 → 添加到主屏幕」，再从桌面图标打开，在那里申请连接。": "Úsalo como una app: primero elige «Compartir → Añadir a pantalla de inicio» en el navegador, abre el icono y solicita allí la conexión.",
+ "这台设备只能看。": "Este dispositivo solo puede ver.",
+ "这台设备只能看和只读聊。": "Este dispositivo solo puede ver o usar el chat de solo lectura.",
+ "电脑上这一轮能改文件，等它做完再从这里聊。": "Este turno en el ordenador puede editar archivos. Espera a que termine para chatear aquí.",
+ "群聊要在电脑上聊。": "Los chats en grupo solo están disponibles en el ordenador."
 }

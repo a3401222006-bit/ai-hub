@@ -3,10 +3,12 @@ crypto.randomUUID ??= () => ([1e7]+-1e3+-4e3+-8e3+-1e11).replace(/[018]/g, c => 
 if (!navigator.clipboard) Object.defineProperty(navigator, 'clipboard', { value: { writeText: async text => {
   const box = document.createElement('textarea'), back = document.activeElement;
   box.value = text; box.style.cssText = 'position:fixed;opacity:0;font-size:16px';
-  (document.querySelector('dialog[open]') || document.body).append(box);
-  box.select();
-  const ok = document.execCommand('copy');
-  box.remove(); back?.focus?.({ preventScroll: true });
+  let ok;
+  try {
+    (document.querySelector('dialog[open]') || document.body).append(box);
+    box.select();
+    ok = document.execCommand('copy');
+  } finally { box.remove(); back?.focus?.({ preventScroll: true }) }
   if (!ok) throw Error('copy');
 } } });
 (() => {

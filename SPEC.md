@@ -622,7 +622,14 @@ nextAt 四种规则（跨月、跨年、周几、夏令时两头；用注入的�
 - 已知的限制：手机的 Cookie 按地址走，同一个 Tailscale 地址上别的端口也会收到；AI 本身能改文件，移除设备不会撤回它已经让 AI 做的事。
 - 只转发白名单里的请求头：accept、content-type、content-length、range、last-event-id、x-ai-hub、if-none-match；去掉回来的 set-cookie。请求体、回复、SSE 都用流，不攒在内存里；任一边断开，另一边跟着断。
 - 文件预览：每个预览文件夹是本机的一个随机端口。给它们编 1–8 的位置，hub 设备请求 `/preview/<位置>/…` 时转到那个端口。hub 带 `x-ai-hub-base`（合法的端口段）时，后台给的预览地址写成 `http://127.0.0.1:<base+位置>/…`。预览里是项目自己的网页，可能有恶意脚本：用 Cookie 来的请求一律不给 `/preview/`（同一个来源会借 Cookie 操作电脑），只有带 Bearer 的 hub 能用，在对面落到单独的端口。browser 第一版不支持预览，给一句说明。
-- 界面接口（只在本机）：`GET /api/devices`、`POST /api/devices {on}`、`POST /api/devices/<id>/approve|deny|remove`，变化时推 `devices` 事件。
+- 界面接口（只在本机）：`GET /api/devices`、`POST /api/devices {on}`、`POST /api/devices/<id>/approve|deny|remove|level`，变化时推 `devices` 事件。
+
+### 每台设备的权限（2027-01-01）
+- 三档：`view` 只看、`chat` 只读聊、`full` 完全控制。同意连接时在电脑上选（界面默认只读聊，接口不带就不给过），之后能改；一改就断开那台，重连后按新的来。名单里没写的按只看算。
+- 门把档位放进 `x-ai-hub-level` 交给后台，设备自己带的不转发；后台只在门的令牌对得上时采用，认不出的按只看。
+- 只看：除了 GET 一律 403。只读聊：只多了新会话、传图、发消息、停止、标记看过。它发的每一句都带 `limit:'read'`，不管会话是什么档，这一轮都只读，也拿不到右侧栏工具；会话自己的档位不变。电脑上正跑着能改文件的一轮时回 409，不插话、不排队、不打断。群聊和同题对比不给。
+- 完全控制：多了批准或拒绝单次请求；「本会话都允许」和改成全放行仍只能在电脑上点。
+- 主屏幕网页：`phone.webmanifest` 和两张图标不用配对就能取（手机取它们不带凭证）。http 页面没有 `randomUUID` 和剪贴板，由 `boot.js` 补。
 
 ### 去连的那台（`server/link.mjs`，挂在 Remotes 里，hosts.json 的一行加 `kind:'hub'`）
 - 填 Tailscale 地址（IP 或名字）。名字只在配对时解析一次，之后只连配对时的那个 IP，而且必须在 100.64.0.0/10。复用现有的端口段（base～base+8）、左上角切换和 iframe。

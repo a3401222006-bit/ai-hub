@@ -252,3 +252,6 @@ button.fold{width:100%;border:0;padding:4px 0;text-align:left;color:var(--mu);fo
 .covered::view-transition-group(root){animation:none}
 .covered::view-transition-old(root){animation:cover 4s both;mix-blend-mode:normal}
 .covered::view-transition-new(root){animation:none;opacity:0}
+/* 手机：让开底部横条；字小于 16px 时 iPhone 一点输入框就把整页放大 */
+body{padding:env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left)}
+@media(pointer:coarse){:is(input,textarea,select){font-size:max(16px,1em)!important}}
