@@ -60,6 +60,34 @@ test('同一会话换了任务，停止要重新确认', async t => {
   assert.equal(button.disabled, false)
 })
 
+test('旧任务停止失败不能解锁新任务正在等待的停止按钮', async t => {
+  let since = 1, button
+  const pending = []
+  const { page } = await showBoard(t, async url => {
+    if (url === '/api/board') return { running: [{ threadId: 'a', title: '任务', mine: true, since }] }
+    if (url.endsWith('/stop')) return new Promise((resolve, reject) => pending.push({ resolve, reject }))
+    return { repos: [] }
+  }, () => {}, (_, entries, cache) => {
+    for (const entry of entries) {
+      if (!cache.has(entry.key)) cache.set(entry.key, entry.make())
+      else entry.update(cache.get(entry.key))
+      button = cache.get(entry.key).stopBtn
+    }
+  })
+  await button.onclick()
+  const first = button.onclick()
+  since++
+  page.show()
+  await new Promise(resolve => setImmediate(resolve))
+  await button.onclick()
+  const second = button.onclick()
+  pending[0].reject(new Error('超时'))
+  await first
+  assert.equal(button.disabled, true)
+  pending[1].resolve()
+  await second
+})
+
 test('线路图读取中收到变更，读完后再取一次', async t => {
   let finish, reads = 0
   const { page } = await showBoard(t, async url => {
@@ -143,6 +171,56 @@ test('派活参数 task 格式异常时仍能打开状态台', t => {
       toolStatus: 'running', toolInput: '{"task":{"text":"检查文件"}}' }],
   })
   assert.equal(board(db, {}, now).running[0].threadId, 'a')
+})
+
+test('同时派活时按完整任务匹配，别把同一段开头认成同一个任务', t => {
+  const env = makeEnv('ai-hub-board-parallel-')
+  const db = open(env.home)
+  t.after(() => {
+    db.close()
+    env.cleanup()
+  })
+  const now = Date.now()
+  for (const id of ['a', 'b']) {
+    const task = '请检查下面的文件并给出修改意见。'.repeat(5) + id + '.js'
+    seedExternal(db, {
+      threadId: id, nativeRef: 'n-' + id, nativeId: id, provider: 'claude', updatedAt: now,
+      items: [{ kind: 'tool', author: 'claude', toolName: 'mcp__gpt__ask_gpt',
+        toolStatus: 'running', toolInput: JSON.stringify({ task }), at: id === 'a' ? now : now - 1000 }],
+    })
+    seedExternal(db, {
+      threadId: 'child-' + id, nativeRef: 'child-n-' + id, nativeId: 'child-' + id,
+      provider: 'codex', origin: 'ask_gpt', updatedAt: now,
+      items: [{ kind: 'message', author: 'user', text: task, at: id === 'b' ? now : now - 500 }],
+    })
+  }
+  const rows = board(db, {}, now).running
+  assert.equal(rows.length, 2)
+  for (const row of rows) assert.deepEqual(row.members, [row.threadId, 'child-' + row.threadId])
+  db.prepare("UPDATE items SET text=substr(text,1,length(text)-4)||CASE thread_id WHEN 'child-a' THEN 'b.js' ELSE 'a.js' END WHERE author='user'").run()
+  for (const row of board(db, {}, now).running) {
+    assert.deepEqual(row.members, [row.threadId, row.threadId === 'a' ? 'child-b' : 'child-a'])
+  }
+})
+
+test('外部会话派活后又问用户，只出现在等你里', t => {
+  const env = makeEnv('ai-hub-board-wait-')
+  const db = open(env.home)
+  t.after(() => {
+    db.close()
+    env.cleanup()
+  })
+  const now = Date.now()
+  seedExternal(db, {
+    threadId: 'a', nativeRef: 'n-a', nativeId: 'root', provider: 'claude', updatedAt: now,
+    items: [
+      { kind: 'tool', author: 'claude', toolName: 'mcp__gpt__ask_gpt', toolStatus: 'running', at: now - 1000 },
+      { kind: 'tool', author: 'claude', toolName: 'AskUserQuestion', toolStatus: 'running' },
+    ],
+  })
+  const result = board(db, {}, now)
+  assert.equal(result.waiting[0].threadId, 'a')
+  assert.deepEqual(result.running, [])
 })
 
 test('没有东西时返回四个空数组', async t => {

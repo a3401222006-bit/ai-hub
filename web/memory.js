@@ -600,7 +600,8 @@ export function memoryPage({ $, el, api, NAME, markdown, enter, notify, storeLoc
     editorEl.setAttribute('aria-label', tr('{0} 正文', doc.name));
     editorEl.oninput = () => {
       doc._draft = editorEl.value;
-      dirty = editorEl.value !== (doc.text ?? '');
+      // 文本框会把换行统一成 LF
+      dirty = editorEl.value !== (doc.text ?? '').replace(/\r\n?/g, '\n');
       updateStats();
       updateDirtyUI();
     };
@@ -821,7 +822,7 @@ export function memoryPage({ $, el, api, NAME, markdown, enter, notify, storeLoc
       const { items } = await api('/api/memory/' + id + '/history');
       if (token !== histReq || !opened || doc?.id !== id) return;
       histItems = items || [];
-      if (histItems.length && !histSelected) histSelected = histItems[0];
+      if (histItems.length && !histSelected) return pickHistory(histItems[0]);
       drawEditor();
     } catch (e) {
       if (token !== histReq) return;

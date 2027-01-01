@@ -187,11 +187,12 @@ export function flows(db){
       return step
     }
     if(to==='jev'){
+      if(c.status==='running'&&Date.now()-c.at<3600000)step.status='running'
       let q={}
       try{q=JSON.parse(c.input)}catch{}
       step.label='判断'
       step.ask=cut(Object.values(q?.questions??{}).filter(x=>x!=null).map(x=>'- '+x.instructions).join('\n')||c.input)
-      try{step.answer=Object.entries(JSON.parse(out.split('\n[log:')[0]).answers).map(([k,v])=>`${k}：${v.noul??v.choice??v.score??JSON.stringify(v)}`).join('\n')}catch{step.answer=cut(out)}
+      try{step.answer=cut(Object.entries(JSON.parse(out.split('\n[log:')[0]).answers).map(([k,v])=>`${k}：${v.noul??v.choice??v.score??JSON.stringify(v)}`).join('\n'))}catch{step.answer=cut(out)}
       return step
     }
     const tag=[],kind=field(c.input,c.name===GEM?'role':c.name===GPT?'kind':'subagent_type')

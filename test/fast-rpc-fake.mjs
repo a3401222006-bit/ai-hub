@@ -67,6 +67,11 @@ if(kind==='codex'){
       const text=params.input.map(x=>x.text).join(''),tid='turn-'+randomUUID().slice(0,6),thread=params.threadId
       turn={id:tid,thread,deaf:text.includes('DEAF')}
       log({ev:'prompt',text,thread,model:params.model})
+      if(text==='EARLY_OLD'){
+        note('turn/started',{threadId:thread,turn:{id:'old'}})
+        note('item/agentMessage/delta',{threadId:thread,turnId:'old',itemId:'old',delta:'旧回答'})
+        note('turn/completed',{threadId:thread,turn:{id:'old',status:'interrupted'}})
+      }
       reply(id,{turn:{id:tid}})
       note('turn/started',{threadId:thread,turn:{id:tid}})
       if(text.includes('LATE_START')){

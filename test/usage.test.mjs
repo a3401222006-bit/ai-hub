@@ -134,6 +134,19 @@ test('本机零点两边分属今天和昨天，每一段按自己的栏分，�
   assert.equal(outs(365,2025).days.find(d=>d.day==='2025-03-03').claude.out,9) // 记录不在零点也要落进栏里
 })
 
+test('切换夏令时后，昨天也只算到本地同一时刻',t=>{
+  const zone=process.env.TZ
+  process.env.TZ='Europe/London'
+  t.after(()=>{if(zone==null)delete process.env.TZ;else process.env.TZ=zone})
+  const {db,sourceHome,run}=setup(t)
+  writeLines(claudePath(sourceHome,'p','dst.jsonl'),[
+    assistant('first',1,+new Date(2026,0,1)),assistant('before',2,+new Date(2026,2,28,11,30)),
+    assistant('after',3,+new Date(2026,9,24,12,30))])
+  run()
+  const yesterday=month=>summarize(db,1,'all',+new Date(2026,month,month===2?29:25,12)).prev.out
+  assert.deepEqual([yesterday(2),yesterday(9)],[2,0])
+})
+
 test('额度跨重置和长空档断开，同一池最多两百点并保留峰值',t=>{
   const {db}=setup(t)
   const put=db.prepare('INSERT INTO quotas VALUES(?,?,?,?,?,?,?)')
@@ -176,7 +189,8 @@ test('格式怪的行跳过，不清掉已有读数，后面的照常算',t=>{
   const f=writeLines(codexPath(sourceHome,'odd.jsonl'),[event('session_meta',{}),old])
   run()
   assert.equal(rows().length,1)
-  const lines=[event('token_usage_record',{response_id:'empty',usage:{}}),
+  const lines=[event('token_usage_record',{response_id:'bad-model',model:{},usage}),
+    event('token_usage_record',{response_id:'empty',usage:{}}),
     event('token_usage_record',{response_id:'minus',usage:{input_tokens:-1,cached_input_tokens:50,output_tokens:1}}),
     {...modern('ancient'),timestamp:-8e15},{...modern('far'),timestamp:9e15},
     {...modern('strange'),timestamp:{toString:null}},event('turn_context',{model:{a:1}}),null,7]

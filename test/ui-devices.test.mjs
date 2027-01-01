@@ -120,6 +120,32 @@ test('主机刷新晚到时保留推送的配对码', async t => {
   assert.ok(find(section, '001234'));
 });
 
+test('同时添加机器时只连接自己刚加的那台', async t => {
+  const calls = [], hosts = ['mac', 'linux'].map(target => ({ id: 'h' + target, target, name: target, state: 'off' }));
+  const { section } = mount(t, hostsUi, async (path, body) => {
+    calls.push(path);
+    return { hosts: body ? hosts : [] };
+  });
+  const form = tag(section, 'form');
+  tag(section, 'select').value = 'ssh';
+  tag(form, 'input').value = 'linux';
+  await form.onsubmit({ preventDefault() {} });
+  assert.equal(calls.at(-1), '/api/hosts/hlinux/connect');
+});
+
+test('连接响应晚到时保留推送的配对码', async t => {
+  const pending = Promise.withResolvers(), h = { id: 'h1', name: '家', state: 'off' };
+  let hosts = [h];
+  const { section, ui } = mount(t, hostsUi, async (path, body) => body ? pending.promise : { hosts });
+  await Promise.resolve();
+  const click = find(section, '连接').onclick();
+  hosts = [{ ...h, state: 'pairing', code: '001234' }];
+  ui.update({ hosts });
+  pending.resolve({ hosts: [{ ...h, state: 'checking' }] });
+  await click;
+  assert.ok(find(section, '001234'));
+});
+
 test('加完 SSH 后回到默认总管方式，隐藏端口并更新地址提示', async t => {
   const { section } = mount(t, hostsUi, async () => ({ hosts: [] }));
   const kind = tag(section, 'select'), form = tag(section, 'form');

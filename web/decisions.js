@@ -651,6 +651,8 @@ export function decisionsFeature({
     if (!pickerCtx) return;
     const token = ++pickerReq;
     pOk.disabled = true;
+    pStat.textContent = '';
+    pErr.textContent = '';
     pList.replaceChildren(el('p', 'd-why', t('正在读取…')));
     const q = new URLSearchParams();
     if (!pScope.checked && pickerCtx.project) q.set('project', pickerCtx.project);
@@ -753,9 +755,7 @@ export function decisionsFeature({
         if (!newChatPicked.length) newChatChecked = false;
       }
       renderCarry(draftKey());
-    }).catch(() => {
-      if (token === newChatReq && newChatCwd === dir) { newChatPool = []; renderCarry(draftKey()) }
-    });
+    }).catch(() => { /* 刷新失败时保留当前目录的选择 */ });
   }
 
   function onNewChatCwd(cwd, immediate = false) {

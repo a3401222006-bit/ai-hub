@@ -253,6 +253,7 @@ export class Remotes{
       if(this.closed)return
       if(h.base===base)return
       // 一组端口只给一台机器用，移除了也不转给别人：上一台留在浏览器里的脚本还认得这个地址
+      const previous=this.used[base]
       this.used[base]=h.id
       const old=h.base
       h.base=base
@@ -262,7 +263,8 @@ export class Remotes{
         fs.writeFileSync(this.usedFile,JSON.stringify(this.used),{mode:0o600})
         this.save()
       }catch(e){
-        delete this.used[base]
+        if(previous===undefined)delete this.used[base]
+        else this.used[base]=previous
         if(!old)this.hosts.delete(h.id)
         h.base=old
         throw e

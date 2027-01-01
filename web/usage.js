@@ -30,8 +30,10 @@ export function usagePage({ $, el, api, NAME, PROVIDERS, shown = () => PROVIDERS
   const days = select(t('时间'), 'usage-days', [['7', t('7 天')], ['1', t('今天')], ['30', t('30 天')], ['90', t('90 天')], ['365', t('一年')]], () => refresh(true));
   const year = el('select'); // 选了「一年」才出现，挑哪一年
   year.setAttribute('aria-label', t('哪一年')); year.hidden = days.value !== '365';
-  year.onchange = () => refresh(true);
+  year.onchange = () => { storeLocal('usage-year', year.value); refresh(true) };
   const yearName = y => new Date(y, 0).toLocaleDateString(lang, { year: 'numeric' });
+  const savedYear = readLocal('usage-year');
+  if (/^20\d\d$/.test(savedYear)) year.add(new Option(yearName(Number(savedYear)), savedYear));
   const who = select(t('谁发起的'), 'usage-who', [['all', t('全部')], ['me', t('我聊的')], ['ai', t('AI 自己跑的')]], () => refresh(true));
   const metric = select(t('指标'), 'usage-metric', [['tokens', t('读写量')], ['replies', t('步数')]], paint);
   const value = r => metric.value === 'tokens' ? r.new + r.out : r.replies;
@@ -227,8 +229,10 @@ export function usagePage({ $, el, api, NAME, PROVIDERS, shown = () => PROVIDERS
       status.textContent = done < total ? t('正在整理旧记录 {0}/{1}', done, total) : '';
       const signature = JSON.stringify({ ...result, members: shown(), backfill: null });
       if (url !== loadedUrl || signature !== previous) {
-        year.replaceChildren(...result.years.map(y => new Option(yearName(y), y)));
-        if (result.unit === 'year') year.value = result.year;
+        if (result.unit === 'year') {
+          year.replaceChildren(...result.years.map(y => new Option(yearName(y), y)));
+          year.value = result.year;
+        }
         data = { ...result, range }; paint(); previous = signature; loadedUrl = url;
       }
     } catch { if (token === request) status.textContent = data ? t('没读到新的，下面还是之前的数字。') : t('没读到用量，稍后再试。') }

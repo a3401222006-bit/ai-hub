@@ -4,6 +4,17 @@ import {open} from '../server/db.mjs'
 import {Reviews} from '../server/review.mjs'
 import {makeEnv} from './helper.mjs'
 
+test('旧记录本轮没有文字回答时，不把下一轮的回答交给复核者',async t=>{
+  const env=makeEnv(),db=open(env.home)
+  t.after(()=>{db.close();env.cleanup()})
+  db.exec(`INSERT INTO threads(id,machine) VALUES('a','b');
+    INSERT INTO runs(id,thread_id,cwd,status,started_at,ended_at) VALUES('u','a','here','done',1000,2000),('v','a','here','done',2100,3000);
+    INSERT INTO items(id,thread_id,ord,kind,author,text,created_at) VALUES('1','a',1,'message','claude','下一轮回答',2800)`)
+  const reviews=new Reviews({db,native:()=>({provider:'claude'})})
+  const prompt=await reviews.prompt(reviews.sql("SELECT * FROM runs WHERE id='u'").get(),1)
+  assert.equal(prompt.includes('下一轮回答'),false)
+})
+
 test('旧记录复核只取本轮的原话和回答',async t=>{
   const env=makeEnv(),db=open(env.home)
   t.after(()=>{db.close();env.cleanup()})

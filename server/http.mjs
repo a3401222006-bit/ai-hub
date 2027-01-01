@@ -198,7 +198,7 @@ export function api(db,chat,home,{port,platform=process.platform,launch=spawn,re
     const low=pruned(),sent=new Map() // 大家通常停在同一处，查一次库、拼一次就够
     for(const [res,last] of only?[[only,clients.get(only)]]:clients){
       let cursor=last
-      if(cursor<low){
+      if(cursor<low||only&&cursor>seq()){ // 恢复旧备份后，浏览器的游标可能超前
         res.write('event: resync\ndata: {}\n\n')
         cursor=seq()
       }

@@ -241,8 +241,8 @@ export function relativeTime(at, now = Date.now()) {
   return t('{0}月{1}日 {2}', (d.getFullYear() === today.getFullYear() ? '' : t('{0}年', d.getFullYear())) + (d.getMonth() + 1), d.getDate(), clock);
 }
 export function speechText(text) {
-  return text.replace(/^[^\S\r\n]*(?=([\x60~]))(\x60{3,}|~{3,})[^\n]*\n[\s\S]*?(?:^[^\S\r\n]*\2\1*[^\S\r\n]*$|(?![\s\S]))/gm, '')
-    .replace(/!?\[([^\]]*)\]\([^)]*\)/g, '$1').replace(/(?:https?|file):\/\/[^\s，。]+/g, '')
+  return text.replace(/^[^\S\r\n]*(?=([\x60~]))(\x60{3,}|~{3,})[^\n]*(?:\n[\s\S]*?(?:^[^\S\r\n]*\2\1*[^\S\r\n]*$|(?![\s\S]))|$)/gm, '')
+    .replace(/!?\[([^\]]*)\]\([^)]*\)/g, '$1').replace(/(?:https?|file):\/\/[^\s，。；、）]+/g, '')
     .replace(/^ *[-+>] +|[*#_\x60~|]/gm, '').trim();
 }
 export function quoteText(text, selected = '') {

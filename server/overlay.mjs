@@ -141,7 +141,7 @@ export function detail(db,state,provider,now=Date.now()){
     .map(({status,unread,...r})=>({...r,unread:!!unread,kind:status==='done'?'done':['error','interrupted'].includes(status)?'error':'chat'}))
   // 新会话开在这家最近用的文件夹（还在的那个），卡片上写明是哪
   const folder=db.prepare(`SELECT v.cwd FROM natives v JOIN threads t ON t.current_ref=v.id WHERE v.provider=? AND v.origin='app' AND v.cwd IS NOT NULL AND v.cwd NOT LIKE '%.chatgpt-projects%'
-    GROUP BY v.cwd ORDER BY max(t.updated_at) DESC LIMIT 5`).all(provider).map(r=>r.cwd).find(d=>fs.existsSync(d))??os.homedir()
+    GROUP BY v.cwd ORDER BY max(t.updated_at) DESC`).iterate(provider).map(r=>r.cwd).find(d=>fs.existsSync(d))??os.homedir()
   return {folder,provider,model:state.running.find(r=>r.provider===provider&&r.model)?.model??model??
     db.prepare('SELECT model FROM turns JOIN natives ON natives.id=native_ref WHERE provider=? AND model IS NOT NULL ORDER BY started_at DESC LIMIT 1').get(provider)?.model??null,
     tasks,recent,days,last:tasks[0]?.threadId??recent[0]?.threadId??null}
@@ -184,13 +184,16 @@ if(import.meta.main){
   const inbox=()=>{
     if(request)return
     asked=Date.now()
-    const req=request=get('inbox',async r=>{
+    const req=request=get('inbox',r=>{
       if(r.statusCode!==200){r.resume();return}
-      try{
-        let s=''
-        for await(const c of r)s+=c
-        if(online&&request===req&&r.complete)pending=JSON.parse(s).items.filter(i=>i.kind!=='done').map(({threadId,title,provider,kind})=>({threadId,title,provider,kind}))
-      }catch{}
+      let s=''
+      r.setEncoding('utf8')
+      r.on('data',c=>{s+=c})
+      r.on('end',()=>{
+        try{
+          if(online&&request===req&&r.complete)pending=JSON.parse(s).items.filter(i=>i.kind!=='done').map(({threadId,title,provider,kind})=>({threadId,title,provider,kind}))
+        }catch{}
+      })
     }).on('error',()=>{})
     const timer=setTimeout(()=>req.destroy(),3000)
     req.once('close',()=>{clearTimeout(timer);request=null})

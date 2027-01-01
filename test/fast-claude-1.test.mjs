@@ -46,6 +46,15 @@ test('会话文件被别处写过：不复用，--resume 起新进程，老的�
   assert.ok(starts()[1].args.includes('--resume')&&starts()[1].args.includes(a.id))
   assert.ok(await until(()=>!alive(old)))
 })
+test('查上下文时别处追加了对话，下一句重新恢复会话',async()=>{
+  const a=await turn({text:'一'});await a.handle.done
+  const opts={cmd,cwd:work,nativeId:a.id}
+  assert.equal((await claude.inspectContext(opts))?.totalTokens,42)
+  const b=await turn({...opts,text:'二'})
+  assert.equal((await b.handle.done).status,'done')
+  assert.equal(starts().length,2)
+  assert.ok(starts()[1].args.includes('--resume'))
+})
 test('只改 mtime 也算被改过',async()=>{
   const a=await turn({text:'一'});await a.handle.done
   const t=new Date(Date.now()+5000);fs.utimesSync(fileOf(a.id),t,t)

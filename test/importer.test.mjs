@@ -27,6 +27,29 @@ import { open } from '../server/db.mjs'
 import { scan } from '../server/importer.mjs'
 import { makeEnv, writeFile, writeLines, claudePath, codexPath, antigravityPath } from './helper.mjs'
 
+test('Codex 的 cwd 格式错误时仍导入后面的消息', t => {
+  const env = makeEnv(), db = open(env.home)
+  t.after(() => { db.close(); env.cleanup() })
+  writeLines(codexPath(env.sourceHome, 'bad.jsonl'), [
+    {type:'session_meta', payload:{cwd:{}}},
+    {type:'event_msg', payload:{type:'item_completed', item:{id:'m', type:'UserMessage', content:[{type:'Text', text:'你好'}]}}}
+  ])
+  scan(db, env.sourceHome)
+  assert.equal(db.prepare('SELECT text FROM items').get()?.text, '你好')
+  assert.equal(db.prepare('SELECT project FROM threads').get().project, null)
+})
+
+test('第二条才出现定时任务标签时仍留在主列表', t => {
+  const env = makeEnv(), db = open(env.home)
+  t.after(() => { db.close(); env.cleanup() })
+  const file = claudePath(env.sourceHome, 'p', 'main.jsonl')
+  writeLines(file, [{type:'user', uuid:'a', message:{content:'<context>说明</context>'}}])
+  scan(db, env.sourceHome)
+  fs.appendFileSync(file, JSON.stringify({type:'user', uuid:'b', message:{content:'<scheduled-task>任务'}})+'\n')
+  scan(db, env.sourceHome)
+  assert.equal(db.prepare('SELECT origin FROM natives').get().origin, 'app')
+})
+
 const selectComparable = db =>
   db.prepare('SELECT native_key, kind, author, text, tool_output, ord FROM items ORDER BY ord').all().map(r => ({
     native_key: r.native_key,

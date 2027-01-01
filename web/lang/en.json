@@ -2454,5 +2454,6 @@
  "{0} 想看右侧的网页": "{0} wants to look at the web page in the side panel",
  "用右侧栏": "Use side panel",
  "{0} 想点右侧网页里的一处": "{0} wants to click something on the web page in the side panel",
- "{0} 想在右侧网页里填字": "{0} wants to type on the web page in the side panel"
+ "{0} 想在右侧网页里填字": "{0} wants to type on the web page in the side panel",
+ "读不到快照的排除清单，无法安全撤回。": "Couldn't read the snapshot's exclusion list, so undo can't run safely."
 }

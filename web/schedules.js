@@ -397,7 +397,11 @@ export function schedulesFeature({
     loadOptions();
     load();
     clearInterval(tickTimer);
-    tickTimer = setInterval(() => { if (pageOpen && items.length) draw() }, 30000);
+    tickTimer = setInterval(() => {
+      items.forEach((item, i) => {
+        if (item.nextAt && item.state !== 'paused') grid.children[i].querySelector('.s-next').textContent = relativeNext(item.nextAt);
+      });
+    }, 30000);
   }
 
   function leave() {
@@ -550,7 +554,9 @@ export function schedulesFeature({
       mPreview.textContent = tr('运行时间：{0}', shortDateTime(rule.at));
       return;
     }
-    const list = nextRuns(rule, 3, now);
+    const edit = modalCtx.edit;
+    const keepNext = rule.type === 'every' && edit?.rule.type === 'every' && edit.rule.hours === rule.hours && edit.nextAt > now;
+    const list = keepNext ? [edit.nextAt, ...nextRuns(rule, 2, edit.nextAt)] : nextRuns(rule, 3, now);
     mPreview.textContent = list.length ? tr('接下来三次：{0}', list.map(shortDateTime).join(sep.list)) : '';
   }
 

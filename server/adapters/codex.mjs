@@ -5,7 +5,8 @@ const txt=c=>typeof c==='string'?c:Array.isArray(c)?c.map(x=>/^(local_?image|ima
 const TOOLS=new Set(['CommandExecution','FileChange','McpToolCall','Extension','ImageView','SubAgentActivity','CollabAgentToolCall','DynamicToolCall','FunctionCallOutput','WebSearch']);
 
 export default function codex(o,off,{S,add,res,turn,ign,unk,ctx,end,turnGet,n,quota,nid,uid}){const p=o.payload||{},t=ms(o.timestamp);if(o.type==='session_meta'){if(S.meta)return;S.meta=1; // 子 agent 文件里第二条是父会话的，只认第一条
-      S.cwd=p.cwd; S.skip=p.subagent_history_start_ordinal??0; if(p.source==='subagent'||p.source?.subagent) S.origin='subagent'; S.parent=p.parent_thread_id??null; return}
+      if(typeof p.cwd==='string')S.cwd=p.cwd
+      S.skip=p.subagent_history_start_ordinal??0; if(p.source==='subagent'||p.source?.subagent) S.origin='subagent'; S.parent=p.parent_thread_id??null; return}
     if(S.line>=S.skip&&o.type==='response_item'&&/^(?:function|custom_tool)_call_output$/.test(p.type)&&Array.isArray(p.output)&&p.output.some(image)){
       const k=(p.call_id??'@'+off)+':pic' // 同一次调用另有一条 item_completed，分开记，免得互相盖掉
       add(k,'tool','codex',null,off,t,{name:'ImageView'})

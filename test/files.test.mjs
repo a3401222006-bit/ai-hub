@@ -38,6 +38,15 @@ test('操作记录对比按行拆开 Windows 换行',async t=>{
   assert.deepEqual(d.hunks[0].lines,[['-','a'],['-','b'],['+','c']])
 })
 
+test('操作记录里的 ./ 路径归到同一文件，缺路径的编辑跳过',async t=>{
+  const {req}=await project(t,[
+    {type:'tool_use',id:'again',name:'Edit',input:{file_path:'./中文.txt',old_string:'旧文',new_string:'新文'}},
+    {type:'tool_use',id:'missing',name:'Edit',input:{old_string:'甲',new_string:'乙'}}
+  ])
+  const [r]=(await req('changes')).json().changes
+  assert.deepEqual(r.files,[{path:'中文.txt',status:'edit',add:2,del:2}])
+})
+
 test('改动摘要保留文件名里的下划线',async t=>{
   const {req}=await project(t,[],'改了 `user_name.js`')
   const [r]=(await req('changes')).json().changes
@@ -190,7 +199,8 @@ test('Codex 改动和计划，长记录从原文件只读补齐',async t=>{
       {path:target,kind:{type:'update'},diff:'@@ -3 +3 @@\n-原\n+'+'新'.repeat(4100)},
       {path:path.join(cwd,'b.js'),kind:{type:'update'},diff:'-旧\n+const marker = "@@"'}
     ]}}),
-    event({type:'item_completed',item:{type:'FunctionCallOutput',id:'p',arguments:JSON.stringify({plan:[{step:'核对',status:'in_progress'}]})}})
+    event({type:'item_completed',item:{type:'FunctionCallOutput',id:'p',arguments:JSON.stringify({plan:[{step:'核对',status:'in_progress'}]})}}),
+    event({type:'item_completed',item:{type:'FunctionCallOutput',id:'skip',status:'declined',arguments:JSON.stringify({plan:[{step:'发布',status:'completed'}]})}})
   ])
   const original=fs.readFileSync(log)
   let app

@@ -452,7 +452,8 @@ export class Chat{
       let steered=false
       if(mode==='steer'&&!run.o.grp&&this.permission(id)!==run.o.permission)mode='queue'
       if(mode==='steer'){
-        try{steered=await run.handle.steer((b.decisions||'')+b.text,b.images)}finally{checkStop()}
+        // 已接收的插话仍要记下，停止只拦住没送到的那句。
+        try{steered=await run.handle.steer((b.decisions||'')+b.text,b.images)}finally{if(!steered)checkStop()}
       }
       if(steered){
         if(b.images.length)(run.o.images??=[]).push(...b.images)

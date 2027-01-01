@@ -138,7 +138,13 @@ export function drawQuota(root, quotas, lowQuota = 70, members = PROVIDERS, mete
     else if (meter) pill.append(el('span', 'q-num' + (balance(meter) && broke(meter) ? ' full' : meter.balance?.error ? ' warn' : ''), (balance(meter) || spent(meter, meter.days.at(-1)))));
     else pill.append(el('span', 'q-num', '…'));
     btn.append(pill); if (top && top === least) best = pill;
-    said.push(`${NAME[id]} ${top ? t('剩 {0}%', left(top)) : meter ? t('{0}今天约花 {1}', balance(meter) ? (meter.balance.error ? t('上次查到余额 {0}', balance(meter)) : t('余额 {0}', balance(meter))) + sep.comma : '', spent(meter, meter.days.at(-1))) : t('还没查到')}`);
+    let hint = top ? t('剩 {0}%', left(top)) : t('还没查到');
+    if (meter) {
+      const amount = balance(meter), today = spent(meter, meter.days.at(-1));
+      const prefix = amount ? (meter.balance.error ? t('上次查到余额 {0}', amount) : t('余额 {0}', amount)) + sep.comma : '';
+      hint = priced(meter) ? t('{0}今天约花 {1}', prefix, today) : prefix + t('今天用了 {0}', today);
+    }
+    said.push(`${NAME[id]} ${hint}`);
     pill.title = said.at(-1);
     const card = el('section', 'q-card p-' + id), worst = Math.max(h?.used ?? 0, w?.used ?? 0);
     card.append(face(id, meter ? 'idle' : !h && !w ? 'sleepy' : worst >= 100 ? 'out' : worst >= lowQuota ? 'low' : 'idle', { size: 32 }), el('h3', '', NAME[id]));

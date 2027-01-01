@@ -59,3 +59,39 @@ test('按住 Ctrl+K 打开面板，重复按键不会立即关闭它', async t =
   press(false);
   assert.equal(box.open, false);
 });
+
+test('等展开结果时移到下一会话，回车仍打开选中的那一处', async t => {
+  const { commandPalette } = await import('../web/palette.js');
+  let box, input, opened;
+  const el = tag => {
+    const node = {
+      dataset: {}, classList: { add() {} }, querySelector: () => node,
+      append() {}, replaceChildren() {}, setAttribute() {}, removeAttribute() {}, focus() {}, scrollIntoView() {},
+      showModal() { this.open = true }, close() { this.open = false },
+      addEventListener(name, fn) { this[name] = fn }
+    };
+    if (tag === 'input') input = node;
+    return node;
+  };
+  globalThis.document = { body: { append(d) { box = d } }, querySelector: () => null, createElementNS: () => el() };
+  t.after(() => { delete globalThis.document });
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const a = { threadId: 'a', hits: 3, ord: 7 }, b = { threadId: 'b', ord: 4 };
+  commandPalette({
+    el, NAME: { claude: 'Claude' }, enabled: () => ['claude'], scope: () => '', inLens: () => true,
+    threads: () => [], waiting: () => [], commands: () => [], open: (thread, ord) => { opened = [thread.id, ord] },
+    api: async url => ({ results: url.includes('thread=') ? [a, { ...a, ord: 5 }, { ...a, ord: 1 }] : [a, b] })
+  }).show();
+  const press = key => box.keydown({ key, stopPropagation() {}, preventDefault() {} });
+  input.value = '周报';
+  input.oninput();
+  t.mock.timers.tick(180);
+  await Promise.resolve();
+  press('ArrowDown');
+  press('ArrowDown');
+  press('Enter');
+  press('ArrowDown');
+  await Promise.resolve();
+  press('Enter');
+  assert.deepEqual(opened, ['b', 4]);
+});

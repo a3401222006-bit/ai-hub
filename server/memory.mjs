@@ -70,7 +70,7 @@ function* outsideFences(text){
 export function extractImports(text){
   const out=[]
   for(const line of outsideFences(text)){
-    const clean=line.replace(/(`+)[^`]*?\1/g,' ')
+    const clean=line.replace(/(?<!`)(`+)(?!`)[\s\S]*?(?<!`)\1(?!`)/g,' ')
     const re=/(?<![A-Za-z0-9_.\-/\\])@([^\s<>()[\]'"`,;，。；、）]+)/g
     let m
     while((m=re.exec(clean))){
@@ -86,7 +86,7 @@ export function extractImports(text){
 export function parseMeta(text){
   let s=String(text||'').replace(/\r\n?/g,'\n')
   let title=null
-  const fm=/^---\n([\s\S]*?)\n---(?:\n|$)/.exec(s)
+  const fm=/^---\n([\s\S]*?)(?<=\n)---(?:\n|$)/.exec(s)
   if(fm){
     const desc=/^description[ \t]*:[ \t]*(.+)$/mi.exec(fm[1])
     if(desc){
@@ -421,7 +421,7 @@ export function memoryApi(db,{home,sourceHome=os.homedir(),emit=()=>{}}={}){
             if(scopeDir&&inside(scopeDir,targetLogical)){
               targetBaseLogical=scopeDir
               targetBaseReal=scopeReal
-            }else if(parent.group==='global'&&homeReal&&inside(sourceHome,targetLogical)){
+            }else if((parent.group==='global'||scopeDir&&!inside(scopeDir,parent.path))&&homeReal&&inside(sourceHome,targetLogical)){
               const relHome=path.relative(sourceHome,targetLogical)
               const first=relHome.split(path.sep)[0]
               if(/^\.(claude|codex|gemini)$/i.test(first)){

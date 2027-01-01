@@ -97,7 +97,10 @@ async function findLost() {
       if (d) lost.set(key, [...lost.get(key) || [], { ...d, name: name.slice(4) }]);
     } catch { }
   }
-  if (lost.has(draftKey())) { saveDraft(); restoreDraft() }
+  if (lost.has(draftKey())) {
+    if ($('input').value) saveDraft(); // 空框建的草稿会挡住找回的模型和角色
+    restoreDraft();
+  }
 }
 S.newGroup = S.drafts.get('__new__')?.group;
 const reviewEl = el('div'), todoEl = el('div'), nextEl = el('div'); todoEl.id = 'todo'; nextEl.id = 'next-step';

@@ -106,8 +106,8 @@ export async function tryOut(stage,dir,wait=60000){
     })
     const page=await fetch(url+'/',{signal:AbortSignal.timeout(10000)}).then(r=>r.ok?r.text():'').catch(()=>'')
     if(!page.includes('AI 总管'))throw fail('新版试开没成功，没有换。')
-    await fetch(url+'/api/quit',{method:'POST',headers:{'x-ai-hub':'1'}}).catch(()=>{})
-    await Promise.race([gone,new Promise(r=>setTimeout(r,10000))])
+    await fetch(url+'/api/quit',{method:'POST',headers:{'x-ai-hub':'1'},signal:AbortSignal.timeout(10000)}).catch(()=>{})
+    await Promise.race([gone,new Promise(r=>setTimeout(r,10000).unref())])
   }finally{
     if(p.exitCode===null&&p.signalCode===null){p.kill('SIGKILL');await Promise.race([gone,new Promise(r=>setTimeout(r,5000))])}
     await fs.promises.rm(dir,{recursive:true,force:true,maxRetries:10,retryDelay:200}).catch(()=>{})
@@ -198,7 +198,7 @@ export class Update{
       try{
         alive()
         const r=await this.send(asset.url,{headers:{'User-Agent':'ai-hub'},signal:stop.signal})
-        if(!r.ok)throw Error()
+        if(!r.ok){await r.body?.cancel().catch(()=>{});throw Error()}
         for await(const chunk of r.body){
           alive()
           if((got+=chunk.length)>asset.size)throw fail('下载下来的安装包不对，已经丢掉。')

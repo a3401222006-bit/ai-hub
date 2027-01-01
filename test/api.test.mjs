@@ -271,6 +271,26 @@ test('HTTP 安全：非法 Host / 缺少 x-ai-hub / 跨源 Origin 均 403，正�
   }
 })
 
+test('SSE：恢复旧备份后，超前的游标要重新同步并收到下一次改名', async t => {
+  const env = makeEnv('ai-hub-sse-restore-')
+  writeLines(claudePath(env.sourceHome,'sse','restore.jsonl'), [
+    {type:'user',uuid:'u',message:{role:'user',content:'恢复前'}}
+  ])
+  const app = await startApp(env)
+  t.after(async () => { await app.close(); env.cleanup() })
+  const seq = (await app.req({path:'/api/state'})).json().seq
+  const thread = (await app.req({path:'/api/threads'})).json().threads[0]
+  const sse = await openSse(app.port,{headers:{'Last-Event-ID':String(seq+10)}})
+  try {
+    assert.equal((await sse.nextEvent(e=>e.event!=='progress')).event,'resync')
+    await app.req({method:'PATCH',path:'/api/threads/'+thread.id,headers:{'x-ai-hub':'1'},body:{title:'恢复后'}})
+    const update = await sse.nextEvent(e=>e.event==='thread.updated')
+    assert.equal(JSON.parse(update.data).threadId,thread.id)
+  } finally {
+    sse.close()
+  }
+})
+
 test('SSE：带 Last-Event-ID 补发后续事件；调大 meta.events_pruned_to 后旧游标收到 resync', async () => {
   const env = makeEnv('ai-hub-sse-')
   let app

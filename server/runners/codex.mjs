@@ -193,10 +193,10 @@ async function begin(e,t,o){
   t.notify=(method,m)=>{
 
     if(/^(turn|item)\//.test(method))t.heard=true
-    if(early&&method==='turn/completed'&&!turn)return early.push(m) // 还不知道这一轮的编号，先记着，免得把上一轮的结束当成这一轮的
     if(m.threadId&&t.thread&&m.threadId!==t.thread)return // 子 agent 的事件
+    if(early&&/^(turn|item)\//.test(method))return early.push([method,m]) // 等回包确认轮号，旧轮的开始也可能迟到
     if(method==='turn/completed'||method==='turn/started'?turn&&m.turn.id!==turn:m.turnId&&turn&&m.turnId!==turn)return // 上一轮的尾巴
-    if(method==='turn/started'){turn=m.turn.id;if(t.stopped)halt()}
+    if(method==='turn/started'&&t.stopped)halt()
     if(method==='item/agentMessage/delta')live.text(m.delta,m.itemId)
     if(method==='item/started'){
       const i=m.item
@@ -229,9 +229,9 @@ async function begin(e,t,o){
     }
   }
   const s=await e.c.call('turn/start',{threadId:t.thread,input:input(text,images),...model&&{model},...effort&&{effort}})
-  turn??=s.turn.id
+  turn=s.turn.id
   const l=early;early=null
-  for(const m of l)t.notify('turn/completed',m)
+  for(const [method,m] of l)t.notify(method,m)
   e.model=model;e.effort=effort
   return {
     async steer(x,pics){try{await e.c.call('turn/steer',{threadId:t.thread,expectedTurnId:turn,input:input(x,pics)});return true}catch{return false}},

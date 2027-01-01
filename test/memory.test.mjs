@@ -71,7 +71,9 @@ test('名单：全局、嵌套导入最多 5 层、循环、代码块里的 @、
   writeFile(path.join(env.sourceHome, '.gemini', 'GEMINI.md'), '# Gemini 全局规则')
 
   // 项目规则（projA 已知，projUnknown 未知）
-  writeFile(path.join(projA, 'CLAUDE.md'), '# 项目规则\n参考 @./docs/guide.md')
+  writeFile(path.join(projA, 'CLAUDE.md'), '# 项目规则\n参考 @./docs/guide.md @~/shared/team.md')
+  writeFile(path.join(env.sourceHome, 'shared', 'team.md'), '@./steps.md')
+  writeFile(path.join(env.sourceHome, 'shared', 'steps.md'), '# 操作步骤')
   writeFile(path.join(projA, 'docs', 'guide.md'), '# 项目指南')
   writeFile(path.join(projA, 'AGENTS.md'), '# 项目 Codex 规则')
   writeFile(path.join(projA, '.claude', 'CLAUDE.md'), '# 隐藏目录里的规则')
@@ -100,6 +102,7 @@ test('名单：全局、嵌套导入最多 5 层、循环、代码块里的 @、
   assert.ok(names.includes('global:AGENTS.md'))
   assert.ok(names.includes('global:GEMINI.md'))
   assert.ok(names.includes('global:home-rule.md'))
+  assert.ok(names.includes('project:steps.md'))
   for (let i = 1; i <= 5; i++) assert.ok(names.includes(`global:sub/l${i}.md`), `缺 l${i}`)
   assert.ok(!names.some(n => n.includes('l6.md')), '超过 5 层不应出现')
   assert.ok(!names.some(n => n.includes('fake-')), '代码块里的 @ 不应导入')
@@ -324,6 +327,14 @@ test('备份与恢复、只留 20 份', async t => {
   const blocked = await app.req({ method: 'POST', path: `/api/memory/${f.id}/restore`, headers: H, body: { at: v10.at, hash: current.hash } })
   assert.equal(blocked.status, 403)
   assert.deepEqual(fs.readFileSync(ruleFile), binary)
+})
+
+test('双反引号包住的代码里可以有单反引号', () => {
+  assert.deepEqual(extractImports('``示例 @fake.md ` 内容`` @real.md'), ['real.md'])
+})
+
+test('空元数据后的分隔线不吞掉正文标题', () => {
+  assert.equal(parseMeta('---\n---\n# 发布步骤\n---\n正文'), '发布步骤')
 })
 
 test('记忆标题保留 C# 末尾的井号', () => {

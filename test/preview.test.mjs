@@ -52,6 +52,19 @@ test('网页保留开头和编码，注入选取脚本，安全头、令牌、Ho
   await assert.rejects(request(),e=>['ECONNREFUSED','ECONNRESET'].includes(e.code))
 })
 
+test('放开的无 BOM 双字节网页能读到选取脚本',async t=>{
+  const {put,view}=await preview(t)
+  const html='<!doctype html><p>中文</p>'
+  for(const encoding of ['utf-16le','utf-16be']){
+    const bytes=Buffer.from(html,'utf16le')
+    put('宽.html',encoding==='utf-16le'?bytes:bytes.swap16())
+    const r=await fetch((await view('宽.html')).url)
+    const text=new TextDecoder(encoding).decode(await r.arrayBuffer())
+    assert.ok(text.startsWith(html+"<script>"),encoding)
+    assert.equal(r.headers.get('content-type'),'text/html; charset='+encoding)
+  }
+})
+
 test('中文名、媒体类型、范围和只读请求',async t=>{
   const {get,view}=await preview(t)
   const name=encodeURIComponent('中文.mp4')
@@ -170,6 +183,19 @@ test('隔离网页的存储替身：点属性、方法、枚举、defineProperty
   s.clear()
   assert.equal(s.length,0)
   assert.equal(window.sessionStorage.length,0)
+})
+
+test('隔离网页写入和更新 cookie 时保留其他设置',async t=>{
+  const {view}=await preview(t)
+  const r=await inner(new URL((await view('网页.html')).safe))
+  const document={}
+  vm.runInNewContext(/<script>([\s\S]*?)<\/script>/.exec(r.text)[1],{window:{},document,addEventListener(){}})
+  document.cookie='theme=dark; Path=/'
+  document.cookie='lang=zh'
+  document.cookie='theme=light'
+  assert.equal(document.cookie,'theme=light; lang=zh')
+  document.cookie='theme=; Max-Age=0'
+  assert.equal(document.cookie,'lang=zh')
 })
 
 test('用户文件夹和上级目录不给运行网页',async t=>{

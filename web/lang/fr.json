@@ -1618,7 +1618,7 @@
  "请提供 preset 或 spec。": "Fournissez preset ou spec.",
  "已经添加过了。": "Déjà ajouté.",
  "请求格式不对。": "Format de requête invalide.",
- "id 不对。": "id invalide.",
+ "id 不对。": "Id invalide.",
  "找不到这家 AI。": "Fournisseur d’IA introuvable.",
  "正在保存，请稍后再试。": "Enregistrement en cours. Réessayez dans un instant.",
  "说明文件变了，请刷新后重新允许。": "Le fichier de configuration a changé. Actualisez puis autorisez à nouveau.",
@@ -2462,5 +2462,6 @@
  "{0} 想看右侧的网页": "{0} veut consulter la page web à droite",
  "用右侧栏": "Utiliser le panneau latéral",
  "{0} 想点右侧网页里的一处": "{0} veut cliquer sur la page web à droite",
- "{0} 想在右侧网页里填字": "{0} veut saisir du texte sur la page web à droite"
+ "{0} 想在右侧网页里填字": "{0} veut saisir du texte sur la page web à droite",
+ "读不到快照的排除清单，无法安全撤回。": "Impossible de lire la liste d'exclusions de l'instantané ; l'annulation ne peut pas être effectuée en toute sécurité."
 }

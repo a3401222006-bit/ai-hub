@@ -1,6 +1,33 @@
 import {test,assert,makeEnv,startApp,makeCli,path,fs,readLog,post,waitUntil} from './chat-helper.mjs'
-import {TOOLS} from '../server/panelai.mjs'
+import {PanelAi,TOOLS} from '../server/panelai.mjs'
 import {ownTool} from '../server/approvals.mjs'
+
+function localPage(run={o:{}}){
+  const url='http://localhost/',sent=[]
+  const panel=new PanelAi({port:()=>1,active:()=>run,windows:()=>1,emit:(_,m)=>{
+    sent.push(m)
+    if(m.action==='list')panel.reply(m.id,{open:true,tabs:[{id:'1',url,current:true}]})
+    if(m.action==='text')panel.reply(m.id,{text:'字'.repeat(13000)})
+    if(m.action==='act')panel.reply(m.id,{url})
+  }})
+  panel.of('a')
+  return {sent,call:(name,args)=>panel.call('a',name,args)}
+}
+
+test('网页正文保留前 12000 字',async()=>{
+  const {call}=localPage()
+  const r=await call('panel_look',{what:'text'})
+  assert.equal(r.content[0].text.match(/字{2,}/)[0].length,12000)
+})
+
+test('等标签列表时停止，不再发出网页操作',async()=>{
+  const run={o:{}}
+  const {sent,call}=localPage(run)
+  const result=call('panel_act',{do:'reload'})
+  run.stopped=true
+  assert.equal((await result).isError,true)
+  assert.deepEqual(sent.map(m=>m.action),['list'])
+})
 
 // 一个假窗口：连上推送，按 answer 回话
 async function windowOf(app,answer){

@@ -74,8 +74,14 @@ function shelter(){
     })
     Object.defineProperty(window,name,{value,configurable:true})
   }
-  let cookie=''
-  Object.defineProperty(document,'cookie',{get:()=>cookie,set:v=>{cookie=String(v).split(';')[0]},configurable:true})
+  const cookies=new Map()
+  Object.defineProperty(document,'cookie',{get:()=>[...cookies.values()].join('; '),set:v=>{
+    const [pair,...attrs]=String(v).split(';'),at=pair.indexOf('=')
+    if(at<1)return
+    const name=pair.slice(0,at).trim()
+    if(attrs.some(a=>/^\s*max-age\s*=\s*(?:0|-\d+)\s*$/i.test(a)))cookies.delete(name)
+    else cookies.set(name,name+'='+pair.slice(at+1).trim())
+  },configurable:true})
   let told=false
   addEventListener('securitypolicyviolation',event=>{
     if(told||/^font|^frame-anc/.test(event.effectiveDirective))return
@@ -86,10 +92,10 @@ function shelter(){
 const tag=code=>'<script>('+code.toString().replace(/\n\s*/g,'\n')+')()</script>'
 const script=tag(picker),guard=tag(shelter).replace('<script>','<script>'+lockNetwork+'\n')
 // 放到末尾，浏览器读到声明和原来的头部时，字节位置都没变。
-function inject(data){
-  const mark=data.length>=2?data.readUInt16LE(0):0,wide=mark===0xfeff||mark===0xfffe
+function inject(data,charset){
+  const mark=data.length>=2?data.readUInt16LE(0):0,wide=charset||mark===0xfeff||mark===0xfffe
   const bytes=Buffer.from(script,wide?'utf16le':'ascii')
-  return Buffer.concat([data,mark===0xfffe?bytes.swap16():bytes])
+  return Buffer.concat([data,mark===0xfffe||charset==='utf-16be'?bytes.swap16():bytes])
 }
 // 隔离用的那段得抢在网页自己的脚本前面，会把网页写的编码声明挤到浏览器不看的地方，
 // 所以先按原来的编码读成文字，统一用 UTF-8 发出去。
@@ -232,8 +238,13 @@ export class Preview{
             if(!bytesRead)break
             pos+=bytesRead
           }
-          data=(alone?shield:inject)(bytes.subarray(0,pos))
+          const page=bytes.subarray(0,pos)
           if(alone)charset='utf-8'
+          else{
+            const head=decode(page.subarray(0,1024),pos>1024)
+            if(!head?.bom&&head?.encoding.startsWith('utf-16'))charset=head.encoding
+          }
+          data=alone?shield(page):inject(page,charset)
           size=data.length
         }
       }

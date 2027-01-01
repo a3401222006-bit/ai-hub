@@ -22,6 +22,21 @@ function draftWindow() {
   return {ctx, input, storage}
 }
 
+test('会话先打开，找回未确认发送的话时也恢复模型和强度', async () => {
+  const {ctx, input} = draftWindow()
+  const src = fs.readFileSync(new URL('../web/app.js', import.meta.url), 'utf8')
+  const noop = () => {}
+  ctx.localStorage = {'hub:sending:a:win#1': JSON.stringify({text: '原话', picked: true, model: 'auto', effort: 'high'})}
+  Object.assign(ctx, {navigator: {}, renderModels: noop, setErr: noop})
+  vm.runInNewContext(src.slice(src.indexOf('async function findLost('), src.indexOf('S.newGroup = S.drafts')) +
+    src.slice(src.indexOf('function restoreDraft('), src.indexOf('function renderModels(')), ctx)
+  ctx.restoreDraft()
+  await ctx.findLost()
+  assert.equal(input.value, '原话')
+  assert.equal(ctx.S.drafts.get('a').model, 'auto')
+  assert.equal(ctx.S.drafts.get('a').effort, 'high')
+})
+
 test('放回没发出的话时，保留另一个窗口刚存的草稿', () => {
   const {ctx, storage} = draftWindow()
   storage.set('hub:draft:a', JSON.stringify({text: '另一窗刚写的'}))

@@ -315,7 +315,7 @@ export class Worktrees{
           if(await status(moved.to))throw failure(reason.dirty) // 上面走遍缓存要一会儿，最后再看一眼
           // 先登记再动手，中途断了也认得回原项目
           const known=this.data.trees.some(same)
-          this.save({checking:this.data.checking.map(c=>c.to===moved.to?{...c,root}:c),trees:[...!known?[{path:p,root,branch,createdAt:entry.at,byApp:false,goneAt:entry.at}]:[],...this.data.trees.map(t=>same(t)?{...t,goneAt:entry.at}:t)]})
+          this.save({checking:this.data.checking.map(c=>c.to===moved.to?{...c,root}:c),trees:[...!known?[{path:p,root,branch,createdAt:entry.at,byApp:false,goneAt:entry.at}]:[],...this.data.trees.map(t=>same(t)?{...t,root,branch,goneAt:entry.at}:t)]})
         }catch(e){
           this.recover(moved)
           throw e

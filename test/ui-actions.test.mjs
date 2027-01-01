@@ -14,6 +14,12 @@ test('跳过代码和地址', () => {
   assert.equal(speechText('开头\n~~~js\nx\n~~~~\n结尾'), '开头\n\n结尾');
   assert.equal(speechText('**读**[这里](https://a)\n~~~js\nx\n~~~\n结尾'), '读这里\n\n结尾');
 });
+test('朗读保留网址后分号隔开的正文', () => {
+  assert.equal(speechText('见 https://example.org；记得保存。'), '见 ；记得保存。');
+});
+test('末行刚开始的代码块不朗读语言名', () => {
+  assert.equal(speechText('示例\n```python'), '示例');
+});
 test('引用保留原稿', () => {
   assert.equal(quoteText('甲\r\n乙'), '> 甲\n> 乙\n\n');
   assert.equal(quoteText('全文', '甲\n乙'), '> 甲\n> 乙\n\n');

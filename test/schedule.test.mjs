@@ -337,6 +337,26 @@ test('换时区不补跑创建前的任务', t => {
   assert.equal(s.one(id).nextAt, Date.parse('2026-06-02T07:55:00+08:00'))
 })
 
+for (const action of ['恢复', '改时间']) test('换时区后不补跑' + action + '前的任务', t => {
+  const old = process.env.TZ
+  t.after(() => { if (old === undefined) delete process.env.TZ; else process.env.TZ = old })
+  process.env.TZ = 'UTC'
+  const { chat, cwd, advance } = mockRig(t)
+  const s = chat.schedules
+  s.tick()
+  const rule = { type: 'daily', time: '08:05' }
+  const { id } = s.create({ name: '日报', text: '执行', provider: 'claude', cwd, rule })[1]
+  if (action === '恢复') s.pause(id)
+  advance(10 * 60000)
+  process.env.TZ = 'Asia/Shanghai'
+  if (action === '恢复') s.resume(id)
+  else s.patch(id, { rule: { type: 'daily', time: '08:06' } })
+  const next = s.one(id).nextAt
+  s.tick()
+  assert.equal(s.one(id).runs.length, 0)
+  assert.equal(s.one(id).nextAt, next)
+})
+
 test('只改任务名并原样提交间隔，下一次仍按原时间跑', t => {
   const { chat, cwd, advance } = mockRig(t)
   const s = chat.schedules.create({ name: '日报', text: '执行', provider: 'claude', cwd, rule: { type: 'every', hours: 1 } })[1]

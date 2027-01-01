@@ -137,6 +137,20 @@ test('同家插话，异家排队，打断换人，旧标记和未轮到的点�
   assert.equal(chat.view(id).runs.some(r=>r.unsent),false)
 })
 
+test('GPT 已接收插话，停止后才回执也要记下原话',async t=>{
+  const {chat,start}=rig(t)
+  const id=await start('@GPT 开场')
+  const run=chat.active.get(id)
+  const ack=Promise.withResolvers()
+  run.handle.steer=()=>ack.promise
+  const sending=chat.send(id,{text:'@GPT 补充'})
+  await chat.stop(id)
+  ack.resolve(true)
+  assert.ok((await sending)[1].steered)
+  await run.finished
+  assert.equal(chat.db.prepare('SELECT text FROM runs WHERE id=?').get(run.id).text,'@GPT 开场\n@GPT 补充')
+})
+
 test('隐藏的点名转发即使猜中编号也取不走',async t=>{
   const {chat,start}=rig(t)
   const id=await start('@GPT @Claude 一起看')

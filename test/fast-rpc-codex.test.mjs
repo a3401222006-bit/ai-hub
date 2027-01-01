@@ -49,6 +49,16 @@ test('codex：同一会话迟到的旧轮开始和结束不能打断本轮',asyn
   assert.match(a.live.out,/LATE_START/)
 })
 
+test('codex：复用时 turn/start 回包前的旧轮通知不能串进来',async()=>{
+  const c=ctx()
+  const a=await ask('codex',c)
+  await finish(a)
+  const b=await ask('codex',c,{nativeId:a.id,text:'EARLY_OLD'})
+  assert.equal((await finish(b)).status,'done')
+  assert.doesNotMatch(b.live.out,/旧回答/)
+  assert.match(b.live.out,/EARLY_OLD/)
+})
+
 test('codex：插话 steer 走当前这一轮',async()=>{
   const c=ctx()
   const a=await ask('codex',c,{text:'SLOW'})

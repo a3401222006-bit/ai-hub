@@ -31,7 +31,13 @@ export function hostsUi({ api, el, $ }) {
     };
     return b;
   }
-  const post = async (id, action, body = {}) => update(await api('/api/hosts' + (id ? '/' + id + '/' + action : ''), body, 'POST'));
+  async function post(id, action, body = {}) {
+    const before = hosts;
+    const v = await api('/api/hosts' + (id ? '/' + id + '/' + action : ''), body, 'POST');
+    if (hosts === before) update(v);
+    else await refresh(); // 推送和响应可能乱序，重新核对名单
+    return v.hosts;
+  }
   function detail(h) {
     const box = document.createDocumentFragment(), note = el('p', 'host-note');
     note.setAttribute('role', 'status');
@@ -101,18 +107,17 @@ export function hostsUi({ api, el, $ }) {
     form.onsubmit = async e => {
       e.preventDefault(); add.disabled = true; note.textContent = '';
       try {
-        const old = new Set(hosts.map(h => h.id));
         const data = { target: target.value.trim() };
         if (kind.value === 'hub') {
           data.kind = 'hub';
           data.target = data.target.replace(/:4790$/, '');
         } else if (port.value.trim()) data.port = Number(port.value);
         if (name.value.trim()) data.name = name.value.trim();
-        await post('', '', data);
+        const added = await post('', '', data);
         form.reset();
         kind.value = 'hub';
         kind.onchange();
-        const h = hosts.find(h => !old.has(h.id));
+        const h = added.at(-1); // 后台按顺序添加，本次新增的排在响应末尾
         if (h) await post(h.id, 'connect');
       } catch (e) { note.textContent = e.data?.message || t('没加上，请再试一次。') } finally { add.disabled = false }
     };

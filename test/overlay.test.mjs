@@ -109,6 +109,18 @@ test('详情按本地日去重，不计读缓存，排除派活、复核和对�
   assert.equal(info.last,'t')
 })
 
+test('最近五个目录都已删除时，卡片继续找上一个可用目录',t=>{
+  const {db,dir,read}=fixture(t)
+  db.prepare("UPDATE natives SET cwd=? WHERE id='n'").run(dir)
+  for(let i=1;i<=5;i++){
+    const id='t'+i
+    db.prepare('INSERT INTO threads(id,machine,updated_at) VALUES(?,?,?)').run(id,'pc',1000000+i)
+    db.prepare("INSERT INTO natives(id,thread_id,provider,origin,native_id,machine,adapter_version,cwd) VALUES(?,?,'claude','app',?,'pc',1,?)").run(id,id,id,join(dir,id))
+    db.prepare('UPDATE threads SET current_ref=? WHERE id=?').run(id,id)
+  }
+  assert.equal(detail(db,read(),'claude').folder,dir)
+})
+
 test('助手串行返回状态、详情和动作，失败发送仅请求一次',{timeout:10000},async t=>{
   let child,exit
   const {dir,db}=fixture(t,async()=>{
@@ -120,7 +132,13 @@ test('助手串行返回状态、详情和动作，失败发送仅请求一次',
   const ready=new Promise(resolve=>{connected=resolve})
   const server=createServer(async(req,res)=>{
     if(req.url==='/api/events'){res.writeHead(200).flushHeaders();connected();return}
-    if(req.url==='/api/inbox'){res.end('{"items":[]}');return}
+    if(req.url==='/api/inbox'){
+      const body=Buffer.from('{"items":[{"threadId":"t","title":"中文标题","provider":"claude","kind":"needs_you"}]}')
+      const split=body.indexOf('中')+1
+      res.write(body.subarray(0,split))
+      setTimeout(()=>res.end(body.subarray(split)),20)
+      return
+    }
     if(req.url==='/api/quotas'){res.end('{"members":["claude"],"agents":[]}');return}
     if(req.url==='/api/art'){res.end('{"art":{"dsh":"@x"}}');return}
     let body=''
@@ -152,6 +170,12 @@ test('助手串行返回状态、详情和动作，失败发送仅请求一次',
     if(!state.offline){assert.equal(state.detail,undefined);break}
   }
   assert.equal((await ask({want:'claude'})).detail.recent[0].title,'中文标题')
+  let pending=[]
+  for(let i=0;i<100&&!pending.length;i++){
+    await new Promise(resolve=>setTimeout(resolve,10))
+    pending=(await ask()).pending
+  }
+  assert.equal(pending[0]?.title,'中文标题')
   assert.deepEqual(await ask({do:'open',id:'t'}),{done:true,message:'',windows:0})
   assert.deepEqual(await ask({do:'stop',id:'t'}),{done:true,message:''})
   const text='第一行\n第二行 🐟'

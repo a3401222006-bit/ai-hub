@@ -111,8 +111,11 @@ function ingest(db,{file,provider,origin,size,mtimeMs},name,home){
     ins.run(ids.get(key)??uid(),n.thread_id,n.id,key,S.turn??null,kind,author,text??null,tool.name??null,tool.name?'running':null,ti,a,off,at,++ord);if(kind==='message'&&author==='user'&&!S.first){
       const raw=String(text??'').trim()
       // 定时任务和派给 Gemini 的活，默认都不进主列表
-      if(origin==='app'&&raw.startsWith('<scheduled-task'))S.origin='scheduled'
-      if(provider==='antigravity'&&/^<USER_REQUEST>\s*(?:\/plan\s+)?This is a read-only consultation/.test(raw))S.origin='ask_gemini'
+      if(!S.seenUser){
+        S.seenUser=true
+        if(origin==='app'&&raw.startsWith('<scheduled-task'))S.origin='scheduled'
+        if(provider==='antigravity'&&/^<USER_REQUEST>\s*(?:\/plan\s+)?This is a read-only consultation/.test(raw))S.origin='ask_gemini'
+      }
       const title=strip(raw).replace(/\s+/g,' ').trim()
       if(title&&!title.startsWith('<'))S.first=Array.from(title.slice(0,100)).slice(0,40).join('')
     }

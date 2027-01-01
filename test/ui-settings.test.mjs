@@ -1,6 +1,48 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { preview, modified, matches, hint, needsReload } from '../web/settings.js'
+import { preview, modified, matches, hint, needsReload, initSettings, settings } from '../web/settings.js'
+
+test('只聚焦角色名字再离开，不覆盖另一窗口刚保存的名字', async t => {
+  const before = { ...settings }, inputs = [], writes = []
+  t.after(() => {
+    Object.assign(settings, before)
+    for (const key of ['document', 'Option', 'ResizeObserver']) delete globalThis[key]
+  })
+  globalThis.document = {}
+  globalThis.Option = class {}
+  globalThis.ResizeObserver = class { observe() {} }
+  t.mock.method(globalThis, 'setInterval', () => {})
+  function el(tag) {
+    const node = {
+      dataset: {}, style: {}, value: '', setAttribute() {}, removeAttribute() {},
+      append(...children) { for (const child of children) if (typeof child === 'object') child.parentElement = node },
+      prepend() {}, replaceChildren() {}, querySelector: () => ({}), querySelectorAll: () => [],
+      getBoundingClientRect: () => ({ top: 0 })
+    }
+    if (tag === 'input') inputs.push(node)
+    return node
+  }
+  let name = '旧名'
+  async function api(path, body) {
+    if (body) writes.push(body)
+    return { items: [], settings: { ...before, customRoles: [{ id: 'c_12345678', name }] } }
+  }
+  const ui = initSettings(api, el, el, () => {}, null, () => [], null, () => [])
+  await ui.reload()
+  const input = document.activeElement = inputs.find(i => i.value === name)
+  name = '新名'
+  await ui.reload()
+  document.activeElement = null
+  input.onblur()
+  await new Promise(resolve => setImmediate(resolve))
+  assert.deepEqual(writes, [])
+  assert.equal(input.value, name)
+  input.value = '主动改名'
+  input.oninput()
+  input.onblur()
+  await new Promise(resolve => setImmediate(resolve))
+  assert.equal(writes[0].customRoles[0].name, '主动改名')
+})
 
 test('另一窗口已写入新语言时，本页仍要重新载入', () => {
   const storage = { language: 'en' }

@@ -285,6 +285,7 @@ export function activity(db,chat,now=Date.now()){
     const open=r.kind==='tool'&&r.toolStatus==='running'
     if(!(now-r.at<(open?10:2)*MIN&&(open||r.kind!=='message'||r.author==='user')))continue
     if(open&&ASK_USER.has(r.toolName)){
+      openAskByThread.delete(r.id)
       asking.push({
         threadId:r.id,title:r.title||'未命名',provider:r.provider,kind:'ask',
         text:askQuestion(r.toolInput),at:r.at,outside:true
@@ -325,11 +326,13 @@ export function activity(db,chat,now=Date.now()){
     const toProvider=p.openAsk?ASK[p.openAsk.name]:p.askTo
     if(!toProvider)continue
     const callAt=p.openAsk?.at??p.since
-    const task=flat(field(p.openAsk?.input,'task')||field(p.openAsk?.input,'prompt')||'').slice(0,60)
+    const task=flat(field(p.openAsk?.input,'task')||field(p.openAsk?.input,'prompt')||'')
     const pool=list.filter(c=>c!==p&&!parentOf.has(c.threadId)&&!c.mine&&c.provider===toProvider)
     let hit=pool.find(c=>c.parentNativeId&&p.nativeId&&c.parentNativeId===p.nativeId)
     if(!hit&&task.length>=4){
-      hit=pool.find(c=>c.since>=callAt-60000&&c.since<=callAt+30*MIN&&firstTextOf(c.threadId).includes(task))
+      const near=pool.filter(c=>c.since>=callAt-60000&&c.since<=callAt+30*MIN)
+      hit=near.find(c=>firstTextOf(c.threadId).includes(task))
+      if(!hit)hit=near.find(c=>firstTextOf(c.threadId).includes(task.slice(0,60)))
     }
     if(!hit){
       const wantOrigin=toProvider==='codex'?'ask_gpt':'ask_gemini'

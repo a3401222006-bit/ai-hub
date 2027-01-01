@@ -223,6 +223,25 @@ test('转发端口占用时换一组并记住',async t=>{
   assert.notEqual(base(),first)
   assert.equal(h.url,'http://127.0.0.1:'+base()+'/')
 })
+test('切回旧端口时名单保存失败，旧端口仍不能转给别的机器',async t=>{
+  const {r,add,file,act,write}=await fixture(t)
+  await add()
+  const rows=()=>JSON.parse(fs.readFileSync(file('hosts.json')))
+  const first=rows()[0].base,server=net.createServer()
+  await new Promise((resolve,reject)=>server.once('error',reject).listen(first,'127.0.0.1',resolve))
+  const h=r.hosts.get(rows()[0].id)
+  try{await r.reserve(h)}finally{server.close()}
+  const saved=rows()
+  const busy=net.createServer()
+  await new Promise((resolve,reject)=>busy.once('error',reject).listen(h.base,'127.0.0.1',resolve))
+  t.after(()=>busy.close())
+  write('hosts.json','[')
+  await assert.rejects(r.reserve(h),/机器名单/)
+  write('hosts.json',JSON.stringify(saved))
+  await act('remove')
+  await add()
+  assert.notEqual(rows()[0].base,first)
+})
 test('加载名单时跳过坏记录，保留合法机器',async t=>{
   const row={id:'h123abc',target:'box',name:'机器',base:4810,port:null,installed:true}
   const {r}=await fixture(t,{},JSON.stringify([null,{...row,target:'-x'},{...row,port:90000},row]))

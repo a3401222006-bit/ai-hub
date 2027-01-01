@@ -187,8 +187,13 @@ export class Reviews{
       if(first.before_ref&&b){a=first.before_ref;files=await this.chat.snaps.diff(cwd,a,b)}
     }
     if(text==null||answer==null){
+      // 前后两秒的容差不能跨进相邻轮次。
+      const {thread_id:id,started_at:start,ended_at:end}=run
       const rows=this.sql(`SELECT author,text,created_at FROM items WHERE thread_id=? AND kind='message'
-        AND created_at BETWEEN ? AND ? ORDER BY ord`).all(run.thread_id,run.started_at-2000,run.ended_at+2000)
+        AND created_at BETWEEN ? AND ?
+        AND NOT EXISTS(SELECT 1 FROM runs WHERE thread_id=? AND started_at>? AND started_at<=items.created_at)
+        AND NOT EXISTS(SELECT 1 FROM runs WHERE thread_id=? AND ended_at<? AND ended_at>=items.created_at)
+        ORDER BY ord`).all(id,start-2000,end+2000,id,end,id,start)
       // 优先取本轮，时间有偏差时才用前后两秒的消息
       const current=rows.filter(x=>x.created_at>=run.started_at&&x.created_at<=run.ended_at)
       const byOwner=x=>x.author===this.chat.native(run.thread_id)?.provider

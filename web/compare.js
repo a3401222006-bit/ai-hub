@@ -3,6 +3,7 @@ import { widgetText } from './widget-markers.js';
 import { canRead } from './roster.js';
 import { face, setMood } from './faces.js';
 import { modelName, plainError } from './steps.js';
+const EFFORT = { off: tr('关#effort'), minimal: tr('最低#effort'), low: tr('低#effort'), medium: tr('中#effort'), high: tr('高#effort'), xhigh: tr('很高#effort'), max: tr('最高#effort') };
 export const quietMinutes = at => Math.max(10, Math.floor((Date.now() - at) / 60000));
 export const busy = m => ['starting', 'running'].includes(m.status);
 export const answerOf = m => widgetText(m.answer || (m.live?.live || []).filter(b => b.kind === 'text').map(b => b.text).join('\n\n'), tr('互动演示'));
@@ -194,6 +195,10 @@ export function comparePage({ $, el, api, NAME, markdown, copyButton, enter, ope
     const first = fastest(data?.members || []);
     for (const m of data?.members || []) {
       const c = columns.get(m.provider), win = m === first;
+      if (m.live?.quietAt && c.minutes !== quietMinutes(m.live.quietAt)) {
+        draw();
+        return;
+      }
       c.clock.textContent = win ? tr('最快 · {0}', elapsed(m, Date.now())) : elapsed(m, Date.now());
       c.clock.classList.toggle('first', win);
     }
@@ -232,7 +237,8 @@ export function comparePage({ $, el, api, NAME, markdown, copyButton, enter, ope
       c.f.classList.toggle('live', busy(m));
       setMood(c.f, m.provider, busy(m) ? writing ? 'write' : 'think' : m.status === 'done' ? 'done' : m.status === 'error' ? 'error' : 'idle', page.id);
       c.tab.setAttribute('aria-label', name + sep.comma + state);
-      c.meta.replaceChildren(el('b', '', name), [m.model ? modelName(m.model) : tr('默认模型'), m.picked ? tr('已选') : m.live?.quietAt ? tr('{0} 分钟没动静了', quietMinutes(m.live.quietAt)) : state, m.status === 'done' && m.answer ? tr('{0} 字', Array.from(m.answer).length) : ''].filter(Boolean).join(' · '));
+      c.minutes = m.live?.quietAt && quietMinutes(m.live.quietAt);
+      c.meta.replaceChildren(el('b', '', name), [m.model ? modelName(m.model) : tr('默认模型'), EFFORT[m.effort] || m.effort, m.picked ? tr('已选') : m.live?.quietAt ? tr('{0} 分钟没动静了', c.minutes) : state, m.status === 'done' && m.answer ? tr('{0} 字', Array.from(m.answer).length) : ''].filter(Boolean).join(' · '));
       const blocks = m.live?.live || [], answer = answerOf(m);
       c.tools.textContent = blocks.at(-1)?.kind === 'tool' ? tr('正在看文件…') : '';
       const text = [answer, plainError(m.error) || (!busy(m) && !answer ? tr('没有收到回答。') : '')];

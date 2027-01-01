@@ -13,3 +13,4 @@ frames-card/
 
 # 测试没收干净的临时目录
 /fast-*/
+/ai-hub-mem-sec-*/

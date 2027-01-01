@@ -195,3 +195,18 @@ test('单独开一份、清理保护和恢复',async t=>{
   fs.renameSync(lost.path,lost.path+'-moved')
   assert.ok((await trees.check(lost)).reasons.some(x=>x.code==='missing'))
 })
+
+test('清理复用同一路径的两份后指回最近的项目',async t=>{
+  const env=makeEnv('hub-reuse-'),own=path.join(env.root,'own')
+  t.after(()=>env.cleanup())
+  const trees=new Worktrees({home:env.home})
+  for(const branch of ['first','second']){
+    const root=path.join(env.root,branch)
+    fs.mkdirSync(root)
+    run(root,'init','-b','main')
+    run(root,'commit','--allow-empty','-m','start')
+    run(root,'worktree','add','-b',branch,own)
+    await trees.remove({root,branch,head:run(root,'rev-parse','HEAD'),path:own})
+    assert.deepEqual(trees.info(own),{root,branch,gone:true})
+  }
+})

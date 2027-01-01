@@ -1,7 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 
-async function page(t, sample) {
+async function page(t, sample, saved = {}) {
   const nodes = {}, fields = []
   function el(tag, cls, textContent) {
     const node = {
@@ -30,8 +30,12 @@ async function page(t, sample) {
     projects: [], models: [], quotas: []
   }
   if (sample) Object.assign(result, sample)
-  const view = usagePage({ el, $: () => root, PROVIDERS: sample ? ['gpt'] : [], NAME: { gpt: 'GPT' }, enter() {}, storeLocal() {},
-    readLocal: key => key === 'usage-days' ? '365' : '', api: async () => result })
+  const view = usagePage({ el, $: () => root, PROVIDERS: sample ? ['gpt'] : [], NAME: { gpt: 'GPT' }, enter() {}, storeLocal(key, value) { saved[key] = value },
+    readLocal: key => saved[key] ?? (key === 'usage-days' ? '365' : ''), api: async url => {
+      const query = new URLSearchParams(url.split('?')[1])
+      if (query.get('days') === '7') return { ...result, unit: 'day', days: result.days.slice(0, 7) }
+      return { ...result, year: Number(query.get('year')) || year }
+    } })
   t.after(view.leave)
   view.show()
   await new Promise(resolve => setImmediate(resolve))
@@ -56,6 +60,32 @@ test('切换年份时改指标，保留刚选的年份', async t => {
   metric.value = 'replies'
   metric.onchange()
   assert.equal(year.value, selected)
+})
+
+test('重新打开用量页时恢复本机选过的年份', async t => {
+  const saved = {}
+  const { fields: [, year], view } = await page(t, null, saved)
+  const selected = String(year.value - 1)
+  year.value = selected
+  year.onchange()
+  await new Promise(resolve => setImmediate(resolve))
+  view.leave()
+  const { fields } = await page(t, null, saved)
+  assert.equal(String(fields[1].value), selected)
+})
+
+test('切到七天再回到一年，保留选中的年份', async t => {
+  const { fields: [days, year] } = await page(t)
+  const selected = String(year.value - 1)
+  year.value = selected
+  year.onchange()
+  await new Promise(resolve => setImmediate(resolve))
+  for (const range of ['7', '365']) {
+    days.value = range
+    days.onchange()
+    await new Promise(resolve => setImmediate(resolve))
+  }
+  assert.equal(String(year.value), selected)
 })
 
 for (const action of ['方向键换栏', '离开页面']) test(action + '后收起旧栏提示', async t => {

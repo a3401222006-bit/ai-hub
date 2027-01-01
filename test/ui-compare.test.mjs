@@ -3,6 +3,35 @@ import assert from 'node:assert/strict'
 import {answerOf,otherAnswers,busy,elapsed,comparePage} from '../web/compare.js'
 import {clean} from '../web/ui.js'
 
+async function column(t,member){
+  const nodes={}, noop=()=>{}
+  const el=(tag,cls,text)=>({dataset:{},classList:{toggle:noop},children:[],append(...items){this.children.push(...items)},setAttribute:noop,
+    querySelector:el,replaceChildren(...children){this.children=children},textContent:text})
+  globalThis.window=new EventTarget()
+  globalThis.document={addEventListener:noop,createElementNS:el}
+  t.after(()=>{delete globalThis.window; delete globalThis.document})
+  const $=id=>nodes[id]??=el()
+  const api=async()=>({title:'问',question:'问',images:[],members:[{provider:'codex',threadId:'a',startedAt:1,status:'running',answer:'',...member}]})
+  const page=comparePage({$,el,api,NAME:{codex:'GPT'},enter:noop,renderList:noop,storeLocal:noop,pageHead:noop,markdown:noop,readLocal:noop,copyButton:noop})
+  t.after(page.leave)
+  page.show('a')
+  await new Promise(resolve=>setImmediate(resolve))
+  return $('compare').children[3].children[0].children[0].children[1]
+}
+
+test('列头显示模型和强度',async t=>{
+  const meta=await column(t,{model:'gpt-5',effort:'high'})
+  assert.match(meta.children[1],/5 · 高 · 正在回答/)
+})
+
+test('没有新消息时，列头的静默时间也会走',async t=>{
+  t.mock.timers.enable({apis:['Date','setInterval'],now:660000})
+  const meta=await column(t,{live:{quietAt:60000,live:[]}})
+  assert.match(meta.children[1],/10 分钟没动静了/)
+  t.mock.timers.tick(60000)
+  assert.match(meta.children[1],/11 分钟没动静了/)
+})
+
 test('标为已读失败后，窗口再次聚焦能重试',async t=>{
   const win=new EventTarget(), nodes={}
   globalThis.window=win

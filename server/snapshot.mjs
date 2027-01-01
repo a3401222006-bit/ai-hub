@@ -200,7 +200,13 @@ export class Snapshots{
   }
   outside(dir,ref,list){
     const f=path.join(dir,'outside',ref+'.json')
-    if(!list)try{return JSON.parse(fs.readFileSync(f,'utf8'))}catch{return []}
+    if(!list){
+      try{
+        const saved=JSON.parse(fs.readFileSync(f,'utf8'))
+        if(Array.isArray(saved)&&saved.every(x=>typeof x==='string'))return saved
+      }catch{}
+      throw new HubError(409,'undo_failed','读不到快照的排除清单，无法安全撤回。')
+    }
     fs.mkdirSync(path.dirname(f),{recursive:true})
     fs.writeFileSync(f,JSON.stringify(list))
   }
@@ -253,14 +259,18 @@ export class Snapshots{
       for({path:file} of changes){
         if(linked(file))throw new Error('所在的文件夹刚被换成了指向别处的链接')
         const s=stat(at(file))
-        if(!s||s.isDirectory())continue
         const id=scanned.get(fold(file))
+        if(!s||s.isDirectory()){
+          if(id)throw new Error('刚刚又被改过，再试一次。')
+          continue
+        }
         if(s.isFile()&&(id||!force)){ // 扫描之后、动手之前又被存过一次，就别盖掉
           const data=fs.readFileSync(at(file))
           if(createHash('sha1').update(`blob ${data.length}\0`).update(data).digest('hex')!==id)throw new Error('刚刚又被改过，再试一次。')
         }
         const to=path.join(hold,String(moved.length))
         fs.renameSync(at(file),to)
+        scanned.delete(fold(file)) // 只改大小写时，同一个文件会遇到两次
         moved.push([at(file),to])
       }
       file=null

@@ -60,9 +60,12 @@ function park(e){ // 放进空闲池
   e.turn=null
   e.sig=sig(e)
   idle.add(e)
+  resetIdle(e)
+  while(idle.size>LIMITS.max)for(const old of idle){old.p.kill();idle.delete(old);break}
+}
+function resetIdle(e){
   clearTimeout(e.timer)
   e.timer=setTimeout(()=>e.p.kill(),LIMITS.idleMs);e.timer.unref()
-  while(idle.size>LIMITS.max)for(const old of idle){old.p.kill();idle.delete(old);break}
 }
 const same=(e,o,id)=>!e.dead&&e.nativeId===id&&e.cmd===JSON.stringify(o.cmd)&&e.cwd===o.cwd&&e.ask===(o.permission==='ask')&&e.readOnly===!!o.readOnly&&e.panel===o.panel?.auth&&e.effort===o.effort&&e.suggest===!!o.suggest
 // 取一个能用的空闲进程；同一会话有但不能用的，关掉（免得两个进程写同一个文件）
@@ -81,7 +84,7 @@ async function claim(o,id){
         e.p.send({type:'control_request',request_id:rid,request:{subtype:'set_model',model:o.model}})
       })
       e.pending.delete(rid)
-      if(r?.subtype!=='success'||e.dead){e.p.kill();continue}
+      if(r?.subtype!=='success'||e.dead||sig(e)!==e.sig){e.p.kill();continue}
       e.model=o.model
     }
     return e
@@ -132,7 +135,7 @@ export async function inspectContext(o){
       e.p.end()
       const force=setTimeout(()=>e.p.kill(),100)
       e.p.exited.then(()=>clearTimeout(force))
-    }else if(idle.has(e))park(e)
+    }else if(idle.has(e))resetIdle(e) // 只续期，别把查询期间别处写入的内容算进已读
   }
 }
 

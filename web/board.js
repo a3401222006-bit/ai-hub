@@ -504,7 +504,7 @@ export function boardPage({
                 schedule();
               } catch (e) {
                 notify(e.message || tr('没停下来，再试一次。'));
-                stopBtn.disabled = false;
+                if (rec.item.since === cur.since) stopBtn.disabled = false;
               }
             };
             right.append(stopBtn);

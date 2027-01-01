@@ -49,6 +49,39 @@ function setup(t) {
   return { feature, nodes, requests }
 }
 
+test('新会话刷新失败时仍带上已勾选的决定', async t => {
+  const { feature, nodes, requests } = setup(t)
+  feature.onNewChatCwd('A', true)
+  requests[0].resolve({ items: [{ id: 'a1', text: 'A' }] })
+  await requests[0].promise
+  const cb = nodes['decision-carry'].children[0].children[0]
+  cb.checked = true
+  cb.onchange()
+  feature.onUpdate()
+  requests[1].reject(new Error('读取失败'))
+  await requests[1].promise.catch(() => {})
+  assert.deepEqual(feature.getCarried('__new__'), ['a1'])
+})
+
+test('切换会话后读取失败不显示上次挑选的数量和超限提示', async t => {
+  const { feature, nodes, requests } = setup(t)
+  feature.pickForThread('a', 'A')
+  requests[0].resolve({ items: Array.from({ length: 21 }, (_, i) => ({ id: String(i), text: 'A' })) })
+  await requests[0].promise
+  for (const row of nodes['d-pick-list'].children) {
+    const cb = row.children[0]
+    cb.checked = true
+    cb.onchange()
+  }
+  const err = nodes['d-dialog'].children[0].children[2]
+  assert.ok(err.textContent)
+  feature.closeDialogs()
+  feature.pickForThread('b', 'B')
+  requests[1].reject(new Error('读取失败'))
+  await requests[1].promise.catch(() => {})
+  assert.deepEqual([nodes['d-pick-stat'].textContent, err.textContent], ['', ''])
+})
+
 test('重新挑选时列表读取失败，点确定保留原选择', async t => {
   const { feature, nodes, requests } = setup(t)
   feature.pickForThread('a', 'A')

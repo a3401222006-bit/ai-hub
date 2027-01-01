@@ -2424,5 +2424,6 @@
  "{0} 想看右侧的网页": "{0} möchte die Webseite rechts ansehen",
  "用右侧栏": "Seitenleiste nutzen",
  "{0} 想点右侧网页里的一处": "{0} möchte rechts auf der Webseite etwas anklicken",
- "{0} 想在右侧网页里填字": "{0} möchte rechts auf der Webseite Text eingeben"
+ "{0} 想在右侧网页里填字": "{0} möchte rechts auf der Webseite Text eingeben",
+ "读不到快照的排除清单，无法安全撤回。": "Die Ausschlussliste des Snapshots konnte nicht gelesen werden, daher kann nicht sicher rückgängig gemacht werden."
 }

@@ -270,6 +270,7 @@ export class Schedules{
     if(!body||typeof body!=='object'||Array.isArray(body)||!Object.keys(body).length)throw bad('没有要修改的内容。')
     const allowed=new Set(['name','text','provider','model','effort','cwd','rule','canWrite','limitMin'])
     if(Object.keys(body).some(k=>!allowed.has(k)))throw bad('包含不认识的字段。')
+    if('rule' in body)this.follow()
     let updated
     tx(this.chat.db,()=>{
       const row=this.sql('SELECT * FROM schedules WHERE id=?').get(id)
@@ -338,6 +339,7 @@ export class Schedules{
     return [200,updated]
   }
   resume(id){
+    this.follow()
     let updated
     tx(this.chat.db,()=>{
       const row=this.sql('SELECT * FROM schedules WHERE id=?').get(id)

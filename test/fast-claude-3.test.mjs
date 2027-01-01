@@ -57,6 +57,15 @@ test('cmd、cwd 不同不复用',async()=>{
   await (await turn({text:'二',nativeId:a.id,cmd:[process.execPath,fake,'--extra']})).handle.done
   assert.equal(starts().length,2)
 })
+test('等换模型回执时别处追加了对话，用新模型重新恢复会话',async()=>{
+  process.env.FAKEC_APPEND='1'
+  const a=await turn({text:'一',model:'m1'});await a.handle.done
+  const b=await turn({text:'二',nativeId:a.id,model:'m2'})
+  assert.equal((await b.handle.done).status,'done')
+  assert.equal(starts().length,2)
+  assert.ok(starts()[1].args.includes('--resume'))
+  assert.equal(logs('user').at(-1).model,'m2')
+})
 test('换模型：set_model 成功就复用；失败换新进程；effort 变了换新进程',async()=>{
   const a=await turn({text:'一',model:'m1'});await a.handle.done
   const b=await turn({text:'二',nativeId:a.id,model:'m2'});await b.handle.done

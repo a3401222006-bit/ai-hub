@@ -123,6 +123,42 @@ test('保存前的读取失败晚到，不能盖掉已保存提示', async () =>
   assert.equal(d.note.textContent,'已保存')
 })
 
+test('冲突后读取失败，再读到同一新版时恢复冲突按钮', () => {
+  const src = fs.readFileSync(new URL('../web/panel.js', import.meta.url),'utf8')
+  const note = {replaceChildren(...items){ this.textContent = items.join('') }}
+  const d = {path:'a.txt',box:{querySelector:()=>null},data:{hash:'旧'},editor:{},note}
+  const s = {docs:new Map([[d.path,d]])}
+  const ctx = {encode:encodeURIComponent,trr:t=>t,button:t=>t,
+    request:(s,path,box,done,error)=>{ ctx.done = done; ctx.error = error }}
+  vm.runInNewContext(src.slice(src.indexOf('  function checkFile('),src.indexOf('  async function save(')),ctx)
+  ctx.checkFile(s,d)
+  ctx.done({hash:'新'})
+  ctx.checkFile(s,d)
+  ctx.error(Error('读取失败'))
+  ctx.checkFile(s,d)
+  ctx.done({hash:'新'})
+  assert.match(note.textContent,/看看新的/)
+})
+
+test('覆盖保存还在途中时，采用新版不能销毁正在保存的编辑器', async () => {
+  const src = fs.readFileSync(new URL('../web/panel.js', import.meta.url),'utf8')
+  const el = () => ({append(){},replaceChildren(){},setAttribute(){},paint(){},querySelector:()=>null})
+  const d = {path:'a.txt',box:el(),note:el(),data:{hash:'旧'},latest:{hash:'新',text:'磁盘'},
+    editor:{value:'修改'},save:{},dirty:true}
+  const current = {docs:new Map([[d.path,d]])}
+  const buttons = {}
+  const ctx = {current,opened:true,el,row:el,codeView:el,trr:t=>t,titles:()=>{},
+    api:async()=>({hash:'已写入'}),button:(label,click)=>buttons[label] = {click}}
+  vm.runInNewContext(src.slice(src.indexOf('  function conflict('),src.indexOf('  function codeView(')),ctx)
+  ctx.conflict(current,d)
+  const saving = buttons['用我的盖掉'].click()
+  buttons['看看新的'].click()
+  buttons['采用新版'].click()
+  await saving
+  assert.equal(d.data.text,'修改')
+  assert.equal(d.editor.value,'修改')
+})
+
 test('着色只分文字，保留原字符和空白', () => {
   for (const ext of 'js ts json css html py c cpp java go rs sh ps1 sql yaml toml m'.split(' ')) {
     for (const line of ['  if (a < 10) return "<script>&\\""; // 注释', '中文 😀\t<svg onload="x">', '', 'x = 2 # 注']) {

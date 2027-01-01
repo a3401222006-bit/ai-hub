@@ -39,6 +39,22 @@ test('派活报错后，子会话刚更新也应显示错误',t=>{
   assert.equal(flow.one('root').steps[0].status,'error')
 })
 
+test('Jev 还在判断时显示进行中',t=>{
+  const {db,thread,call,flow}=fixture(t)
+  thread('root')
+  call('root',Date.now(),'mcp__jev__ask_jev',{questions:{x:{instructions:'检查文件'}}},null)
+  db.prepare("UPDATE items SET tool_status='running'").run()
+  assert.equal(flow.one('root').steps[0].status,'running')
+})
+
+test('Jev 长回答只搜流程里展示的部分',t=>{
+  const {thread,call,flow}=fixture(t)
+  thread('root')
+  call('root',1,'mcp__jev__ask_jev',{questions:{x:{instructions:'检查文件'}}},JSON.stringify({answers:{x:{choice:'字'.repeat(3000)+'隐藏末尾'}}}))
+  assert.equal(flow.search('隐藏末尾').results.length,0)
+  assert.equal(flow.one('root').steps[0].answer,'x：'+'字'.repeat(2998)+'…')
+})
+
 test('Jev 问题为空项时仍能查看和搜索其他步骤',t=>{
   const {thread,call,flow}=fixture(t)
   thread('root')

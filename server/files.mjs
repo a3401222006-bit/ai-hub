@@ -446,7 +446,7 @@ function tools(map,i,x,{root,given}){
       const short=path.relative(given,file)
       file=short&&!short.startsWith('..')&&!path.isAbsolute(short)?short:path.relative(root,file)
     }
-    try{file=relative(file)}catch{continue}
+    try{file=relative(file.replace(/^(?:\.[\\/])+/,''))}catch{continue}
     const d=map.get(file)??delta(file)
     let invalid=false
     const type=c.kind?.type??c.kind??c.type
@@ -475,7 +475,7 @@ function taskStatus(s){
 async function tasks(db,id){
   const records=db.prepare(`SELECT i.*,v.provider,v.path log FROM items i JOIN natives v ON i.native_ref=v.id
     WHERE i.thread_id=? AND i.tool_name IN ('TodoWrite','mcp__ccd_turn__update_plan','mcp__ccd_turn__wrap_up','TaskCreate','TaskUpdate','update_plan','UpdatePlan','PlanUpdate','FunctionCallOutput','McpToolCall')
-    AND coalesce(i.tool_status,'') NOT IN ('error','failed') ORDER BY ord DESC LIMIT 1000`).all(id)
+    AND coalesce(i.tool_status,'') NOT IN ('error','failed','declined') ORDER BY ord DESC LIMIT 1000`).all(id)
   const created=new Map()
   const lastId=new Map() // 删任务后也不能复用编号
   let last

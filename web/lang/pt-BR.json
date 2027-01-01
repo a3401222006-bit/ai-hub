@@ -1630,7 +1630,7 @@
  "请提供 preset 或 spec。": "Informe preset ou spec.",
  "已经添加过了。": "Já adicionado.",
  "请求格式不对。": "Formato de solicitação inválido.",
- "id 不对。": "id inválido.",
+ "id 不对。": "Id inválido.",
  "找不到这家 AI。": "Provedor de IA não encontrado.",
  "正在保存，请稍后再试。": "Salvando. Tente novamente em instantes.",
  "说明文件变了，请刷新后重新允许。": "O arquivo de especificação mudou. Atualize e permita novamente.",
@@ -2474,5 +2474,6 @@
  "{0} 想看右侧的网页": "{0} quer ver a página da web à direita",
  "用右侧栏": "Usar o painel lateral",
  "{0} 想点右侧网页里的一处": "{0} quer clicar na página da web à direita",
- "{0} 想在右侧网页里填字": "{0} quer digitar na página da web à direita"
+ "{0} 想在右侧网页里填字": "{0} quer digitar na página da web à direita",
+ "读不到快照的排除清单，无法安全撤回。": "Não foi possível ler a lista de exclusões do snapshot, então não é possível desfazer com segurança."
 }

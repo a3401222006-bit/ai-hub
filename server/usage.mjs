@@ -47,10 +47,12 @@ function record(n,s,line,put,clear){
     if(o.type==='token_usage_record'&&typeof p.response_id==='string'&&p.response_id&&good&&Number.isSafeInteger(p.usage?.input_tokens)&&
         p.usage.input_tokens>=count(p.usage.cached_input_tokens)){
       // 新格式可能在下一批才出现，之前暂记的旧读数整批撤掉。
+      const u=p.usage,c=count(u.cached_input_tokens)
+      const model=p.model??u.model??s.model
+      if(model!=null&&typeof model!=='string')return
       if(!s.modern)clear.run(n.id)
       s.modern=true
-      const u=p.usage,c=count(u.cached_input_tokens)
-      add(p.response_id,p.model??u.model??s.model,count(u.input_tokens)-c,c,u.output_tokens)
+      add(p.response_id,model,count(u.input_tokens)-c,c,u.output_tokens)
     }else if(!s.modern&&o.type==='event_msg'&&p.type==='token_count'){
       const i=p.info,u=i?.last_token_usage,total=i?.total_token_usage?.total_tokens
       if(u&&total!=null){
@@ -132,7 +134,9 @@ export function summarize(db,days,who,now=Date.now(),year){
   year??=thisYear
   const [since,start,end]=unit==='year'?[year-1,year,year+1].map(y=>+new Date(y,0)):[midnight(1-2*days),midnight(1-days),midnight(1)]
   // 还没过完的一段只和上一段走到同样位置时比，不拿半天比一整天
-  const until=now<end?Math.min(start,since+now-start):start
+  const previous=new Date(now)
+  previous.setDate(previous.getDate()-days)
+  const until=now<end?Math.min(start,unit==='year'?since+now-start:+previous):start
   // 每一栏从哪一刻开始。都从零点往后排，不能从第一条记录的时刻排，否则和按天归好的数对不上
   const starts=[]
   for(let i=0,at=start;at<end;){

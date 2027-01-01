@@ -5,7 +5,7 @@ import os from 'node:os'
 import path from 'node:path'
 import zlib from 'node:zlib'
 import {createHash} from 'node:crypto'
-import {Update,newer,pickRelease,unzip,modeOf,assetName} from '../server/update.mjs'
+import {Update,newer,pickRelease,unzip,modeOf,assetName,tryOut} from '../server/update.mjs'
 
 const sha=b=>createHash('sha256').update(b).digest('hex')
 // 一个小 zip；名字里用反斜杠，和 .NET 打出来的一样
@@ -41,6 +41,35 @@ function setup(t,{version='1.0.0',git=false,...more}={}){
   return {root,home,seen,make}
 }
 const serve=(v,b,more)=>async url=>new Response(url.startsWith('https://api.')?JSON.stringify(release(v,b,more)):b)
+
+test('试开时请求退出也要有超时',async t=>{
+  const {root,home}=setup(t),node=path.join(root,'runtime',process.platform==='win32'?'node.exe':'node')
+  fs.copyFileSync(process.execPath,node)
+  fs.mkdirSync(path.join(root,'server'))
+  fs.writeFileSync(path.join(root,'server','main.mjs'),"console.log('http://127.0.0.1:12345')")
+  const timeout=AbortSignal.timeout
+  t.mock.method(AbortSignal,'timeout',()=>timeout(30))
+  let aborted=false
+  t.mock.method(globalThis,'fetch',async(url,init)=>{
+    if(!url.endsWith('/api/quit'))return new Response('AI 总管')
+    await new Promise(resolve=>{
+      const timer=setTimeout(resolve,1000)
+      init.signal?.addEventListener('abort',()=>{aborted=true;clearTimeout(timer);resolve()})
+    })
+    throw Error()
+  })
+  await tryOut(root,home)
+  assert.ok(aborted)
+})
+
+test('下载遇到错误状态码就停止接收响应',async t=>{
+  const {make}=setup(t),u=make({send:serve('1.1.0',good('1.1.0'))})
+  await u.check()
+  let stopped=false
+  u.send=async()=>new Response(new ReadableStream({cancel(){stopped=true}}),{status:503})
+  await u.download()
+  assert.equal(stopped,true)
+})
 
 test('复查断网时保留已知新版和下载入口',async t=>{
   const {make}=setup(t),u=make({send:serve('1.1.0',good('1.1.0'))})

@@ -4,7 +4,7 @@ import { memoryPage, diffLines } from '../web/memory.js'
 
 const tick = () => new Promise(resolve => setImmediate(resolve))
 
-async function setup(t, group = 'global', history) {
+async function setup(t, group = 'global', history, initial = 'a') {
   const nodes = []
   const noop = () => {}
   function el(tag, cls, textContent) {
@@ -23,8 +23,10 @@ async function setup(t, group = 'global', history) {
   })
   const files = ['a', 'b'].map(id => ({ id, size: 1, name: id, path: id, group: 'global', providers: ['claude'], text: id, hash: id, mtime: Date.now() }))
   files[0].group = group
+  files[0].text = initial
   let finish
   function api(url, body) {
+    if (url.endsWith('/history?at=1')) return { at: 1, text: 'old' }
     if (url.endsWith('/history')) return history || { items: [{ at: Date.now(), text: 'old' }] }
     if (url.endsWith('/restore') || url.endsWith('/delete')) return new Promise((resolve, reject) => {
       finish = err => err ? reject(err) : resolve({ ...files[0], text: 'old', backupAt: Date.now() })
@@ -49,6 +51,26 @@ async function setup(t, group = 'global', history) {
   const saved = nodes.findLast(n => n.textContent === '保存').onclick()
   return { nodes, select, editor, type, page, undo: () => undo(), finish: async err => { finish(err); await saved; await tick() } }
 }
+
+test('历史列表省略首版正文时自动补读并显示对比', async t => {
+  const ui = await setup(t, 'global', { items: [{ at: 1, text: null }] })
+  await ui.finish()
+  ui.nodes.findLast(n => n.textContent === '历史').onclick()
+  await tick()
+  assert.ok(ui.nodes.some(n => n.cls === 'm-diff-line del'))
+})
+
+test('撤回所有输入后，Windows 换行的文件不应提示未保存', async t => {
+  const ui = await setup(t, 'global', null, 'a\r\nb')
+  await ui.finish()
+  globalThis.confirm = () => true
+  await ui.select('b')
+  await ui.select('a')
+  globalThis.confirm = () => false
+  ui.type('a\nb!')
+  ui.type('a\nb')
+  assert.equal(ui.page.confirmLeave(), true)
+})
 
 test('恢复遇到冲突后可以再次恢复历史版本', async t => {
   const ui = await restoring(t)

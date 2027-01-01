@@ -1166,6 +1166,7 @@ export function sidePanel({ attachShot, $, el, api, NAME, markdown, undoRun, rea
     }, e => {
       if (s.docs.get(d.path) !== d || d.saving || d.data?.hash !== hash) return
       d.failed = true
+      d.asked = null
       if (d.note) d.note.textContent = e.message
       else d.box.replaceChildren(hint(e.message))
     })
@@ -1179,6 +1180,7 @@ export function sidePanel({ attachShot, $, el, api, NAME, markdown, undoRun, rea
     d.note.replaceChildren(trr('文件变了。'), button(trr('看看新的'), () => {
       const view = el('div','panel-latest')
       view.append(row(button(trr('回去修改'), () => view.remove()),button(trr('采用新版'), () => {
+        if (d.saving) return
         d.dirty = false
         d.data = latest
         d.asked = null

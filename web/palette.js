@@ -128,6 +128,9 @@ export function commandPalette({ $, el, api, NAME, enabled, scope, inLens, proje
       api('/api/search?mine=1&thread=' + encodeURIComponent(id) + '&q=' + encodeURIComponent(query)).then(r => {
         if (version !== asked || !box.open) return;
         if (!r.results.length) throw new Error(tr('没查到'));
+        // 展开前占两行，等结果时可能已选到后面的行。
+        const i = rows.findIndex(r => r.o.expand === o.expand);
+        if (i >= 0 && at > i) at += r.results.length - 2;
         hits = hits.map(h => h === o.expand ? { ...h, details: r.results } : h);
         draw();
       }).catch(() => {

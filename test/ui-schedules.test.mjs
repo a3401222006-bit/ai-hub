@@ -4,9 +4,16 @@ import { schedulesFeature } from '../web/schedules.js';
 
 function mount(t, api) {
   const nodes = [];
-  function el(tag, cls) {
+  function el(tag, cls, textContent) {
     const node = {
-      tag, cls, dataset: {}, value: '', children: [],
+      tag, cls, textContent, dataset: {}, value: '', children: [],
+      querySelector(selector) {
+        for (const child of this.children) {
+          if ('.' + child.cls === selector) return child;
+          const match = child.querySelector?.(selector);
+          if (match) return match;
+        }
+      },
       append(...xs) { this.children.push(...xs) },
       replaceChildren(...xs) { this.children = xs }, prepend() {}, add() {},
       setAttribute() {}, addEventListener() {}, focus() {},
@@ -32,6 +39,35 @@ const item = {
   id: 'a', provider: 'codex', model: 'm', effort: 'high', cwd: process.cwd(),
   rule: { type: 'daily', time: '08:30' }, text: '检查项目'
 };
+
+test('修改间隔任务时按原定的下次时间预览，改间隔后重新起算', async t => {
+  const now = +new Date(2026, 5, 1, 10);
+  t.mock.timers.enable({ apis: ['Date', 'setInterval'], now });
+  const task = { ...item, rule: { type: 'every', hours: 6 }, nextAt: now + 3600000 };
+  const find = mount(t, async () => ({ schedules: [task] }));
+  find.show();
+  await Promise.resolve();
+  find('s-acts').children[1].onclick();
+  assert.match(find('s-preview').textContent, /11:00.*17:00.*23:00/);
+  const hours = find('s-row').children.find(n => n.type === 'number');
+  hours.value = '2';
+  hours.oninput();
+  assert.match(find('s-preview').textContent, /12:00.*14:00.*16:00/);
+});
+
+test('倒计时刷新保留键盘操作中的按钮并更新剩余时间', async t => {
+  const now = +new Date(2026, 5, 1, 10);
+  t.mock.timers.enable({ apis: ['Date', 'setInterval'], now });
+  const find = mount(t, async () => ({ schedules: [{ ...item, nextAt: now + 90000 }] }));
+  find.show();
+  await Promise.resolve();
+  const grid = find('s-grid');
+  const button = grid.querySelector('.s-acts').children[0];
+  assert.equal(find('s-next').textContent, '2 分钟后跑');
+  t.mock.timers.tick(30000);
+  assert.ok(grid.querySelector('.s-acts').children[0] === button);
+  assert.equal(grid.querySelector('.s-next').textContent, '马上跑');
+});
 
 test('刷新失败后计时器不会恢复旧卡片', async t => {
   t.mock.timers.enable({ apis: ['setInterval'] });

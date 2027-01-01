@@ -489,15 +489,18 @@ export function initSettings(api, $, el, changed, show, providers, openMemory, s
     }
     const name = custom && control(t('名字'), 'input'), warning = el('div', 'bad');
     if (name) {
+      let edited = false;
       warning.setAttribute('role', 'alert');
       box.append(warning);
       name.oninput = () => {
+        edited = true;
         warning.textContent = roleError(name.value, settings.customRoles, key);
         name.setAttribute('aria-invalid', String(!!warning.textContent));
       };
       name.onblur = () => {
         const old = roleConfig(key)?.name;
-        if (old && !roleError(name.value, settings.customRoles, key) && name.value.trim() !== old) update({ name: name.value.trim() });
+        if (edited && old && !roleError(name.value, settings.customRoles, key) && name.value.trim() !== old) update({ name: name.value.trim() });
+        edited = false;
         name.value = roleConfig(key)?.name || '';
         warning.textContent = '';
         name.removeAttribute('aria-invalid');

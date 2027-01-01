@@ -1,5 +1,30 @@
 import { fs, path, test, assert, writeFile, setup } from './undo-safety-helper.mjs'
 
+test('快照排除清单损坏时，撤回不能删掉原有的忽略文件', () => setup(async ({ dir, snaps, put, read }) => {
+  put('.gitignore', 'private\n'); put('private', 'mine')
+  const before = await snaps.take(dir)
+  put('.gitignore', '')
+  const after = await snaps.take(dir)
+  fs.writeFileSync(path.join(await snaps.init(dir), 'outside', before + '.json'), '[')
+  await assert.rejects(snaps.undo(dir, before, after, true), { code: 'undo_failed' })
+  assert.equal(read('private'), 'mine')
+}))
+
+test('撤回扫描后用户又删了文件，不把它写回来', () => setup(async ({ dir, snaps, put, has, read }) => {
+  put('a', 'old'); put('z', 'old')
+  const before = await snaps.take(dir)
+  put('a', 'new'); put('z', 'new')
+  const after = await snaps.take(dir)
+  const git = snaps.git
+  snaps.git = async function (...args) {
+    const result = await git.apply(this, args)
+    if (args[1][0] === 'checkout-index') fs.unlinkSync(path.join(dir, 'z'))
+    return result
+  }
+  await assert.rejects(snaps.undo(dir, before, after, false), { code: 'undo_failed' })
+  assert.deepEqual([read('a'), has('z')], ['new', false])
+}))
+
 test('还原到一半失败，已经放好的也退回去（文件夹变文件）', () => setup(async ({ dir, snaps, put, read }) => {
   put('x/y', 'inner'); put('z', 'old')
   const a = await snaps.take(dir)

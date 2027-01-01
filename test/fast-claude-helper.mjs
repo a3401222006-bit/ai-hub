@@ -23,7 +23,7 @@ import fs from 'node:fs'
 import readline from 'node:readline'
 const a=process.argv.slice(2)
 const val=k=>a[a.indexOf(k)+1]
-const id=val('--resume')??val('--session-id')
+const id=val(a.includes('--resume')?'--resume':'--session-id')
 const file=${JSON.stringify(projDir)}+'/'+id+'.jsonl'
 const L=o=>fs.appendFileSync(process.env.FAKEC_LOG,JSON.stringify({pid:process.pid,...o})+'\\n')
 const out=o=>process.stdout.write(JSON.stringify(o)+'\\n')
@@ -40,12 +40,18 @@ rl.on('line',line=>{
   if(m.type==='control_request'){
     const s=m.request.subtype
     L({ev:'ctl',s,model:m.request.model})
+    if(s==='get_context_usage'){
+      bump() // 查询期间别处追加了对话
+      out({type:'control_response',response:{subtype:'success',request_id:m.request_id,response:{totalTokens:42}}})
+      return
+    }
     if(s==='initialize'){suggest=m.request.promptSuggestions;out({type:'control_response',response:{subtype:'success',request_id:m.request_id,response:{}}});return}
     if(s==='interrupt'){
       if(process.env.FAKEC_NOINTR)return
       if(busy){const b=busy;clearInterval(busy.t);busy=null;bump();res({is_error:true,subtype:'error_during_execution',result:'interrupted'})
         if(b.msgs.some(x=>x.includes('LATER')))setTimeout(()=>{out({type:'system',subtype:'init'});text('read-now');bump();res()},40)} // 打断后接着读插进来的话
     }else if(s==='set_model'){
+      if(process.env.FAKEC_APPEND)bump()
       if(fs.existsSync(process.env.FAKEC_DIR+'/noset'))out({type:'control_response',response:{subtype:'error',request_id:m.request_id,error:'no'}})
       else{model=m.request.model;out({type:'control_response',response:{subtype:'success',request_id:m.request_id,response:{model}}})}
     }
