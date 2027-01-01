@@ -139,7 +139,7 @@ constructor(title,o={}){const id=String(++n);notes.set(id,this);send({cmd:'note'
     switch s("cmd") {
     case "ready": if m.webView == web { loaded = true }; tell(m.webView)
     case "theme": paint(s("bg"))
-    case "side-open": openSide(s("id"))
+    case "side-open": openSide(s("id"), b["wide"] as? Bool == true)
     case "folder":
       let p = NSOpenPanel(); p.canChooseDirectories = true; p.canChooseFiles = false; p.canCreateDirectories = true
       if !s("path").isEmpty { p.directoryURL = URL(fileURLWithPath: s("path")) }
@@ -161,15 +161,15 @@ constructor(title,o={}){const id=String(++n);notes.set(id,this);send({cmd:'note'
   func tell(_ v: WKWebView? = nil) { say(["event": "prefs", "sides": true, "autostart": SMAppService.mainApp.status == .enabled], to: v) }
   // 侧边会话的小窗：同一个会话再点就放到前面，最多三个
   var sides: [(id: String, window: NSWindow)] = []
-  func openSide(_ id: String) {
+  func openSide(_ id: String, _ wide: Bool) {
     guard id.range(of: "^[\\w.-]{1,100}$", options: .regularExpression) != nil else { return }
     sides.removeAll { !$0.window.isVisible && !$0.window.isMiniaturized }
     if let old = sides.first(where: { $0.id == id }) { old.window.makeKeyAndOrderFront(nil); return }
     if sides.count >= 3 { sides.removeFirst().window.close() }
     let v = Web(frame: .zero, configuration: web.configuration); v.navigationDelegate = self; v.uiDelegate = self; v.underPageBackgroundColor = window.backgroundColor
     let f = window.frame, step = CGFloat(28 * (sides.count + 1))
-    let w = NSWindow(contentRect: NSRect(x: f.maxX - 440 - step, y: f.minY + step, width: 420, height: 560), styleMask: [.titled, .closable, .miniaturizable, .resizable], backing: .buffered, defer: false)
-    w.title = L("侧边会话", "Side chat"); w.titlebarAppearsTransparent = true; w.isReleasedWhenClosed = false; w.minSize = NSSize(width: 320, height: 300)
+    let w = NSWindow(contentRect: NSRect(x: f.maxX - (wide ? 840 : 440) - step, y: f.minY + step, width: wide ? 820 : 420, height: wide ? 760 : 560), styleMask: [.titled, .closable, .miniaturizable, .resizable], backing: .buffered, defer: false)
+    w.title = wide ? L("会话", "Chat") : L("侧边会话", "Side chat"); w.titlebarAppearsTransparent = true; w.isReleasedWhenClosed = false; w.minSize = NSSize(width: 320, height: 300)
     w.backgroundColor = window.backgroundColor; w.appearance = window.appearance; w.contentView = v
     sides.append((id, w)); v.load(URLRequest(url: URL(string: "?only=" + id, relativeTo: base)!)); w.makeKeyAndOrderFront(nil)
   }

@@ -455,11 +455,12 @@ export function sidePanel({ attachShot, $, el, api, NAME, markdown, undoRun, rea
     }
     if (panelOnly) send('ready')
   })
+  const split = () => document.body.classList.contains('split') // 左右各有一个会话时，右侧栏盖在上面
   function layout() {
     const mobile = innerWidth <= 600
     const available = document.body.clientWidth - main.offsetLeft
-    narrow = available < 900
-    const size = large || mobile ? available : narrow ? available * .88 :
+    narrow = available < 900 || split()
+    const size = large || mobile ? available : narrow ? available * (split() ? .5 : .88) :
       Math.max(340, Math.min(available - 420, available * width / 100))
     document.body.style.setProperty('--panel-width',size+'px')
     document.body.classList.toggle('panel-open', opened)
@@ -569,7 +570,7 @@ export function sidePanel({ attachShot, $, el, api, NAME, markdown, undoRun, rea
     current.box.hidden = false
     strip.append(...[...current.views.values()].map(v => v.bar))
     badge()
-    if (!remote && !staging && !panelOnly && resume && current.resume !== false) show()
+    if (!remote && !staging && !panelOnly && resume && current.resume !== false && !split()) show()
     else layout()
   }
   function create(id) {
@@ -2230,5 +2231,5 @@ export function sidePanel({ attachShot, $, el, api, NAME, markdown, undoRun, rea
   function openWidget(p) {
     if (current) openProduct(current,{...p,kind:'widget',key:p.item+':'+p.n})
   }
-  return { session, terminal:() => openTerminal(current), keydown, finished, link, fileButton, openWidget, assist }
+  return { session, hide:() => { if (opened) hide() }, terminal:() => openTerminal(current), keydown, finished, link, fileButton, openWidget, assist }
 }

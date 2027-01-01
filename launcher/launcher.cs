@@ -158,12 +158,12 @@ class Shell : Form {
   bool committed, lost;
   readonly string side; // 侧边会话的小窗，装的是哪个会话；关掉就是关掉，不用放回哪里
   readonly List<Shell> sides = new List<Shell>();
-  Shell(Shell owner, string thread = null) {
+  Shell(Shell owner, string thread = null, bool wide = false) {
     parent = owner; side = thread; url = owner.url; home = owner.home; root = owner.root;
     prefs = owner.prefs; env = owner.env; channel = owner.channel;
     Text = owner.Text; Icon = owner.Icon; BackColor = owner.BackColor;
     AutoScaleMode = AutoScaleMode.Dpi; MinimumSize = owner.MinimumSize;
-    Place();
+    Place(wide);
     note = new Label(); Controls.Add(note);
   }
   async void OpenPanel() {
@@ -181,13 +181,13 @@ class Shell : Form {
       if (panel == child) { panel = null; Say(new { @event = "cancelpanel" }); }
     }
   }
-  async void OpenSide(string id) {
-    if (parent != null) { parent.OpenSide(id); return; }
+  async void OpenSide(string id, bool wide) {
+    if (parent != null) { parent.OpenSide(id, wide); return; }
     if (!Regex.IsMatch(id, @"^[\w.-]{1,100}$")) return;
     var old = sides.Find(x => x.side == id);
     if (old != null) { old.Up(); return; }
     if (sides.Count >= 3) { sides[0].Close(); } // 每个小窗占一条实时连接，开多了主窗口会卡
-    var child = new Shell(this, id);
+    var child = new Shell(this, id, wide);
     sides.Add(child);
     child.FormClosed += delegate { sides.Remove(child); };
     child.Show();
@@ -216,11 +216,11 @@ class Shell : Form {
   }
   Color Back() { try { return ColorTranslator.FromHtml(prefs.Bg); } catch { return Color.FromArgb(31, 30, 29); } }
   // 上次的位置还看得见才用（副屏拔了就回主屏）
-  void Place() {
+  void Place(bool wide = false) {
     StartPosition = FormStartPosition.Manual;
     if (side != null) { // 靠着主窗口右下角，多开的错开一点
       var area = Screen.FromControl(parent).WorkingArea; float z = Native.GetDpiForSystem() / 96f; int step = (int)(28 * z) * parent.sides.Count;
-      int sw = Math.Min((int)(480 * z), area.Width), sh = Math.Min((int)(680 * z), area.Height);
+      int sw = Math.Min((int)((wide ? 820 : 480) * z), area.Width), sh = Math.Min((int)((wide ? 800 : 680) * z), area.Height);
       int sx = Math.Max(area.X, Math.Min(parent.Right, area.Right) - sw - (int)(24 * z) - step), sy = Math.Max(area.Y, Math.Min(parent.Bottom, area.Bottom) - sh - (int)(24 * z) - step);
       Bounds = new Rectangle(sx, sy, sw, sh); return;
     }
@@ -596,7 +596,7 @@ class Shell : Form {
     if (m == null) return;
     switch (Str(m, "cmd")) {
       case "panel-open": if (parent == null) OpenPanel(); break;
-      case "side-open": var thread = Str(m, "id"); BeginInvoke((Action)delegate { OpenSide(thread); }); break;
+      case "side-open": var thread = Str(m, "id"); object big; var wide = m.TryGetValue("wide", out big) && big is bool && (bool)big; BeginInvoke((Action)delegate { OpenSide(thread, wide); }); break;
       case "panel-focus": if (panel != null) panel.Up(); break;
       case "main-focus": if (parent != null) parent.Up(); break;
       case "panel-active": if (panel != null) panel.committed = true; break;

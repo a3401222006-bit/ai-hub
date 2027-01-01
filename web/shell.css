@@ -278,6 +278,28 @@ h1:focus{outline:none}
 .kids-toggle::before{content:"";display:block;width:16px;height:16px;margin:3px auto;background:var(--mu);mask:var(--i) center/contain no-repeat}
 .row[aria-expanded=true] .kids-toggle{transform:rotate(90deg)}
 .kids-toggle:hover{background:var(--on)}
+/* 左右各放一个会话 */
+#right,#split-close{display:none}
+.split-zones{position:fixed;inset:0 0 0 auto;z-index:60;display:flex}
+.split-zones[hidden]{display:none}
+.split-zones div{flex:calc(1 - var(--at)) 1 0;display:grid;place-items:center;margin:10px;border-radius:14px;color:transparent;border:2px dashed transparent}
+.split-zones div:first-child{flex-grow:var(--at)}
+.split-zones .on{background:color-mix(in srgb,var(--bg) 78%,transparent);border-color:var(--accent);color:var(--tx)}
+@media(min-width:1000px){
+ body.split{grid-template-columns:var(--side-w,288px) minmax(0,var(--left,1fr)) minmax(0,var(--right,1fr))}
+ body.split.rail{grid-template-columns:56px minmax(0,var(--left,1fr)) minmax(0,var(--right,1fr))}
+ body.split #main{grid-column:2}
+ body.split #right{grid-column:3;position:relative;display:flex;flex-direction:column;min-width:0;min-height:0;border-left:1px solid var(--line)}
+ body.split #split-close{display:inline-flex}
+ #right iframe{flex:1;min-height:0;width:100%;border:0;background:var(--bg)}
+ #right h2{margin:0;font-size:1.0333rem;font-weight:600;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+ #right .top>span{flex:none;display:flex}
+ /* 正在用的那边，顶上亮一条线 */
+ body.split:not(.split-right) #main>.top::after,body.split-right #right>.top::after{content:"";position:absolute;inset:0 0 auto;height:2px;background:var(--accent)}
+}
+.split-grip{position:absolute;z-index:5;inset:0 auto 0 -4px;width:8px;cursor:col-resize;touch-action:none}
+.split-grip:hover,.split-grip:focus-visible{background:color-mix(in srgb,var(--accent) 50%,transparent);outline:none}
+.split-drag iframe{pointer-events:none}
 /* 只显示一个会话：右侧栏里的侧边会话和拆出来的小窗 */
 body.only{grid-template-columns:minmax(0,1fr)}
 body.only :is(#side,.top,#page-head,#panel,#panel-shade,#side-shade){display:none!important}

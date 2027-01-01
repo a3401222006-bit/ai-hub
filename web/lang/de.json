@@ -2455,5 +2455,15 @@
  "顺便问一句…": "Kurz nachfragen…",
  "它看得到这个会话说过的话，只回答，不改文件，也不打断这边。": "Sieht diesen Chat, antwortet aber nur – ändert keine Dateien und unterbricht nichts.",
  "侧边会话要从一个会话里开。": "Öffne zuerst einen Chat, um einen Seiten-Chat zu starten.",
- "只管这台设备，电脑和手机各调各的。": "Nur für dieses Gerät. Desktop und Smartphone werden getrennt eingestellt."
+ "只管这台设备，电脑和手机各调各的。": "Nur für dieses Gerät. Desktop und Smartphone werden getrennt eingestellt.",
+ "右边的会话": "Rechter Chat",
+ "调整左右宽窄": "Bereichsbreite anpassen",
+ "关掉左边": "Links schließen",
+ "关掉右边": "Rechts schließen",
+ "左右对调": "Seiten tauschen",
+ "在新窗口打开": "In neuem Fenster öffnen",
+ "放到左边": "Links öffnen",
+ "放到右边": "Rechts öffnen",
+ "这个会话已经在左边了，先在左边打开另一个。": "Dieser Chat ist bereits links geöffnet. Öffne dort zuerst einen anderen.",
+ "全部退出总管再打开，就能在新窗口打开了。": "Beende AI Hub vollständig und öffne es neu, um Chats in einem neuen Fenster zu öffnen."
 }

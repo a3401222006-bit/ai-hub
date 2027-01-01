@@ -1,5 +1,5 @@
 // 在自己的窗口里（launcher.cs）打开时，网页能请外壳帮的几件事；在普通浏览器里这些都不出现。
-const framed = !!globalThis.window && window.self !== window.top;
+export const framed = !!globalThis.window && window.self !== window.top;
 // 只显示一个会话：右侧栏里的侧边会话，或拆出来的小窗
 export const only = /^[\w.-]{1,100}$/.exec(new URLSearchParams(globalThis.window?.location?.search).get('only') ?? '')?.[0] || '';
 const host = only && framed ? null : globalThis.window?.chrome?.webview || null, hands = new Map();
@@ -7,6 +7,8 @@ export const inApp = !!host;
 export const mac = inApp && /Macintosh/.test(navigator.userAgent); // launcher/mac/app.swift：没有托盘、水滴和管理员终端
 // 正显示在别的机器上、经 SSH 嵌进来的那份界面里。只显示一个会话的也照它办：没有更新、设备这些
 export const embedded = framed || !!only;
+// 嵌在里面的那页，焦点在外面那半边时也算正看着
+export const focused = () => (only && framed ? window.parent.document : document).hasFocus();
 export const ask = (cmd, more = {}) => host?.postMessage({ cmd, ...more });
 export const on = (event, fn) => hands.set(event, fn);
 export const drop = files => host?.postMessageWithAdditionalObjects({ cmd: 'drop' }, files);

@@ -34,6 +34,7 @@ import { devicesUi } from '/devices.js';
 import { hostsUi } from '/hosts.js';
 import { updateUi } from '/update.js';
 import { backGesture, swipes } from '/back.js';
+import { splitUi } from '/split.js';
 const $ = id => document.getElementById(id);
 const JEV = { pass: tr('Jev 放行'), check: tr('Jev 要人看'), fail: tr('Jev 判没交出结果'), none: tr('Jev 没跑') };
 const FROM = { review: tr('复核'), app: '', ask_gpt: tr('派活'), ask_gemini: tr('派活'), scheduled: tr('定时'), subagent: tr('子 agent'), hub: tr('总管') };
@@ -221,6 +222,7 @@ function row(t, sub, onclick, hide = []) {
   b.onclick = e => {
     if (e.target.closest('.kids-toggle')) { e.stopPropagation(); return foldKids(!t.closed) }
     if (e.target.closest('.row-more')) return rowMenuAt(b, e.clientX, e.clientY);
+    if (!picked.size && !special && !t.members && split?.click(e, t.id)) { e.stopPropagation(); if (document.body.classList.contains('side-over')) showSide(false); return }
     if (b.closest('#list') && (picked.size || e.ctrlKey || e.metaKey || e.shiftKey)) {
       e.stopPropagation(); return toggleRow(t.id, e.shiftKey);
     }
@@ -229,6 +231,7 @@ function row(t, sub, onclick, hide = []) {
   updateRow(b); return b;
 }
 const stateLabels = { running: tr('正在运行'), needs_you: tr('要你定'), error: tr('出了错'), done: tr('还没看') };
+let split; // 左右各放一个会话，只有主窗口有
 // 手动标的未读只存在本机，打开那条会话就清
 let unread = new Set();
 try { unread = new Set(JSON.parse(readLocal('unread')) || []) } catch { }
@@ -532,6 +535,7 @@ function groupDots() {
   }
 }
 function renderList() {
+  split?.title();
   const list = $('list'), entries = [];
   const byTime = mode() === 'time', now = Date.now();
   $('group-by').textContent = byTime ? tr('按时间') : tr('按项目');
@@ -621,7 +625,7 @@ function renderList() {
   // 当前项和运行中的标记不进 sig（它们变得勤），这里单独对一遍：只碰有变化的行
   for (const { node } of listCache.values()) {
     if (!node.dataset.id) continue;
-    const current = node.dataset.id === (S.cur || compare.id);
+    const current = node.dataset.id === (S.cur || compare.id) || !!split?.shown && node.dataset.id === split.shown;
     if (current !== node.hasAttribute('aria-current')) {
       if (current) node.setAttribute('aria-current', 'true'); else node.removeAttribute('aria-current');
     }
@@ -2113,6 +2117,7 @@ async function open(id, ord, fromFlow = null, initial = null, fromTalk = null) {
   if (desktop.only && id !== desktop.only) return desktop.openInMain(id);
   if (!memory.confirmLeave()) return;
 
+  if (split?.id === id) split.close(); // 从别处打开了右边那个，就挪到左边
   setUnread(id, false);
   if (!desktop.only) storeLocal('thread', id);
   $('branch').close(); $('card').close();
@@ -2553,6 +2558,15 @@ function finishDraft(key) {
 }
 let restoringDrafts = false;
 window.addEventListener('pagehide', () => { if (!restoringDrafts) { saveDraft(); flushDrafts() } });
+if (desktop.only) window.hubFlush = () => { saveDraft(); flushDrafts() };
+// 右边那页刚存下的草稿，拿过来
+function rereadDraft(key) {
+  const raw = readLocal('draft:' + key);
+  if (dirty.has(key) || raw === (written.get(key) || '')) return;
+  let d; try { d = raw && clean(key, JSON.parse(raw)) } catch { }
+  written.set(key, raw || '');
+  if (d) { disk.set(key, raw); S.drafts.set(key, d) } else { disk.delete(key); S.drafts.delete(key) }
+}
 
 function saveDraft() {
   const k = draftKey(); if (!k) return;
@@ -3760,7 +3774,11 @@ document.addEventListener('keydown', e => {
     return;
   }
   if (panel.keydown(e)) return;
-  if (desktop.only && (e.ctrlKey || e.metaKey) && !e.altKey && (e.shiftKey ? /^o$/i : /^[kb]$/i).test(e.key)) return e.preventDefault(); // 搜索、左栏、新会话是主窗口的事
+  if (desktop.only && (e.ctrlKey || e.metaKey) && !e.altKey && (e.shiftKey ? /^o$/i : /^[kb]$/i).test(e.key)) { // 搜索、左栏、新会话是主窗口的事
+    e.preventDefault();
+    if (window.parent !== window) { window.parent.focus(); window.parent.document.dispatchEvent(new window.parent.KeyboardEvent('keydown', { key: e.key, code: e.code, ctrlKey: e.ctrlKey, metaKey: e.metaKey, shiftKey: e.shiftKey, bubbles: true, cancelable: true })) }
+    return;
+  }
   if (e.repeat && (e.altKey || !/^Arrow(Up|Down)$/.test(e.key))) return; // 只有在列表里走可以按住
   const input = $('input'), stop = $('stop'), focus = document.activeElement;
   const mod = e.ctrlKey || e.metaKey, key = e.key.toLowerCase();
@@ -4014,6 +4032,7 @@ dragList.ondragstart = e => {
   const row = e.target.closest('.row');
   if (!row || !row.draggable) return;
   dragging = row.dataset.id;
+  if (!row.dataset.compare && !special) split?.drag(dragging);
   e.dataTransfer.setData('text/plain', dragging); e.dataTransfer.effectAllowed = 'move';
 };
 dragList.ondragover = e => {
@@ -4042,7 +4061,7 @@ dragList.ondragover = e => {
   if (head) { e.preventDefault(); e.dataTransfer.dropEffect = 'move' }
 };
 dragList.ondragleave = e => { if (!dragList.contains(e.relatedTarget)) clearDrop() };
-dragList.ondragend = () => { clearDrop(); dragging = null; if (sorting) endSort() };
+dragList.ondragend = () => { clearDrop(); dragging = null; split?.dragEnd(); if (sorting) endSort() };
 dragList.ondrop = e => {
   if (sorting && hoverHead) {
     e.preventDefault();
@@ -4124,6 +4143,7 @@ async function batch(ids, action) {
     }
   } catch (e) { notify(e.message); if (!done.length) return }
   selectRows([]);
+  if (action === 'delete' && done.includes(split?.id)) split.close();
   if (action === 'delete' && done.includes(S.cur)) welcomeAfterDelete();
   const labels = { archive:tr('已归档'), unarchive:tr('已取消归档'), delete:tr('已删除'), restore:tr('已恢复'), pin:tr('已置顶'), unpin:tr('已取消置顶') };
   const undo = { archive:'unarchive', delete:'restore' }[action];
@@ -4201,6 +4221,8 @@ function rowMenuAt(node, x, y) {
   if (multi || marks.get(id) !== 'running') rows.push([read ? tr('标记为已读') : tr('标记为未读'), () => mark(!read), '', false, 'U', read ? 'check' : 'unread']);
   if (mixed) rows.push([tr('标记为已读'), () => mark(false), '', false, '', 'check']);
   rows.push(move, null);
+  if (!multi && split?.can()) rows.push([tr('放到右边'), () => split.put(id), 'Alt', false, 'L', 'compare']);
+  if (!multi && split?.any) rows.push([tr('在新窗口打开'), () => split.popOut(id), desktop.mac ? '⌘' : 'Ctrl', false, 'N', 'enlarge']);
   if (!multi) rows.push([tr('另开会话'), () => viaHead('another')(id), '', false, 'F', 'fork'],
     [desktop.inApp ? tr('在浏览器里打开') : tr('在新标签打开'), () => window.open('/?thread=' + encodeURIComponent(id), '_blank', 'noopener'), '', false, 'W', 'outside'],
     [tr('导出'), () => viaHead('export')(id), '', false, 'E', 'export'], null);
@@ -4362,7 +4384,7 @@ async function notifyEnd(id) {
     const item = items.find(i => (i.compareId || i.runId) === id);
     if (!item) return;
     const watching = !document.hidden && !machines?.away() && document.hasFocus() && (item.compareId ? compare.id === id :
-      S.cur === item.threadId && !$('stage').hidden && $('stage').getClientRects().length);
+      split?.shown === item.threadId || S.cur === item.threadId && !$('stage').hidden && $('stage').getClientRects().length);
     const kind = item.quiet ? 'quiet' : item.kind, key = id + kind + (item.quiet ? item.at : '');
     const body = notificationBody(kind, settings.notify, !!watching, notified.has(key));
     notified.add(key); // 做完之后又要你定，还得再说一声
@@ -4390,7 +4412,7 @@ async function syncInbox() {
 function markSeen() {
   const id = S.cur;
   if (!id || !S.thread || !S.run || S.run.active || reviewBusy(S.run.review) ||
-    document.hidden || machines?.away() || !document.hasFocus() || $('stage').hidden || !$('stage').getClientRects().length) return;
+    document.hidden || machines?.away() || !desktop.focused() || $('stage').hidden || !$('stage').getClientRects().length) return;
   api('/api/threads/' + id + '/seen', { at: S.run.seenAt }, 'POST').then(lazyInbox).catch(() => {});
 }
 let armed = 0;
@@ -4524,6 +4546,8 @@ if (desktop.inApp) {
   });
   desktop.on('new', () => { machines?.home(); openNewChat() });
 }
+split = desktop.only || desktop.panelOnly ? null : splitUi({ $, el, cleanTitle, thread: id => S.threads.find(t => t.id === id), current: () => S.newChat ? null : S.cur, open, flush: () => { saveDraft(); flushDrafts() }, reread: rereadDraft,
+  readLocal, storeLocal, changed: () => renderList(), hidePanel: () => panel.hide(), notify });
 whereAmI(() => ({ view: S.flowView, id: S.flowId, side: $('side-scroll').scrollTop, main: $('flows').scrollTop, ...S.flowView === 'settings' && { settings: settingsPlace() } }));
 async function resume(back) {
   if (back?.view === 'settings') return restoreSettings(back.settings);
@@ -4569,7 +4593,7 @@ if (desktop.panelOnly) {
   open(desktop.only).finally(() => { S.resuming = false });
 } else {
   desktop.onOpen(id => { window.focus(); machines?.home(); open(id) });
-  const back = comeBack(), resumed = resume(back).finally(() => { S.resuming = false; renderWelcome() }); findLost().catch(() => { });
+  const back = comeBack(), resumed = resume(back).finally(() => { S.resuming = false; renderWelcome(); split.resume() }); findLost().catch(() => { });
   renderFilters(); const statusReady = renderStatus(); connect(); loadOptions();
   const listReady = loadThreads().catch(() => { $('list').replaceChildren(el('p', 'note', tr('后台没有响应，确认它还开着。'))) });
   if (back) { // 左栏和这一页都摆好了再揭开；3 秒还没好也揭

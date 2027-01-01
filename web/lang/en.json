@@ -2485,5 +2485,15 @@
  "顺便问一句…": "Ask a quick question…",
  "它看得到这个会话说过的话，只回答，不改文件，也不打断这边。": "It can see this chat, but only answers: no file edits, no interruptions.",
  "侧边会话要从一个会话里开。": "Open a chat first to start a side chat.",
- "只管这台设备，电脑和手机各调各的。": "This device only. Desktop and phone are set separately."
+ "只管这台设备，电脑和手机各调各的。": "This device only. Desktop and phone are set separately.",
+ "右边的会话": "Right chat",
+ "调整左右宽窄": "Resize split panes",
+ "关掉左边": "Close left",
+ "关掉右边": "Close right",
+ "左右对调": "Swap sides",
+ "在新窗口打开": "Open in new window",
+ "放到左边": "Open on left",
+ "放到右边": "Open on right",
+ "这个会话已经在左边了，先在左边打开另一个。": "This chat is already on the left. Open another chat there first.",
+ "全部退出总管再打开，就能在新窗口打开了。": "Fully quit and reopen AI Hub to open in a new window."
 }
