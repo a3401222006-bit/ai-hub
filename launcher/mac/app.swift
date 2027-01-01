@@ -243,7 +243,7 @@ constructor(title,o={}){const id=String(++n);notes.set(id,this);send({cmd:'note'
   func again() {
     let p = Process(); p.executableURL = URL(fileURLWithPath: "/bin/sh")
     p.arguments = ["-c", "while kill -0 $1 2>/dev/null; do sleep .2; done; open \"$2\"", "_", String(ProcessInfo.processInfo.processIdentifier), Bundle.main.bundlePath]
-    try? p.run(); NSApp.terminate(nil)
+    try? p.run(); NSApp.perform(#selector(NSApplication.terminate(_:)), with: nil, afterDelay: 0) // 直接调会卡在当前任务里，退出前的询问轮不到跑
   }
   func menus() {
     let bar = NSMenu(), none = Selector(("none"))
