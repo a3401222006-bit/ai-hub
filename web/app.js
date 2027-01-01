@@ -41,7 +41,7 @@ import { standState, bestStandIn, standRow } from '/standin.js';
 import { slashQuery, pickCommands, say } from '/slash.js';
 const $ = id => document.getElementById(id);
 const JEV = { pass: tr('Jev 放行'), check: tr('Jev 要人看'), fail: tr('Jev 判没交出结果'), none: tr('Jev 没跑') };
-const FROM = { review: tr('复核'), app: '', ask_gpt: tr('派活'), ask_gemini: tr('派活'), scheduled: tr('定时'), subagent: tr('子 agent'), hub: tr('总管') };
+const FROM = { review: tr('复核'), app: '', ask_gpt: tr('派活'), ask_gemini: tr('派活'), exec: tr('派活'), scheduled: tr('定时'), subagent: tr('子 agent'), hub: tr('总管') };
 const FORCEABLE = new Set(['no_snapshot', 'recently_active', 'desktop_session', 'changed_since']);
 const FILE_ST = { A: tr('新增'), M: tr('修改'), D: tr('删除') };
 const stripReq = s => (s || '').replace(/^<USER_REQUEST>\n?(?:\/plan )?|\n?<\/USER_REQUEST>[\s\S]*$/g, '');

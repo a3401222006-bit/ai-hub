@@ -81,7 +81,7 @@ export function flows(db){
       byThread.get(n.thread_id).mine=true
     }
     const byNative=new Map(natives.map(n=>[n.provider+'/'+(n.provider==='codex'?n.native_id.slice(-36):n.native_id),n]))
-    const kids=natives.filter(n=>!n.mine&&(['ask_gpt','ask_gemini','subagent'].includes(n.origin)||n.origin==='app'&&n.provider==='antigravity'))
+    const kids=natives.filter(n=>!n.mine&&(['ask_gpt','ask_gemini','subagent'].includes(n.origin)||['app','exec'].includes(n.origin)&&n.provider==='antigravity'))
     for(const id of ids??[null]){
       if(id!=null)tools.delete(id)
       for(const c of [...direct.all(...TOOLS,id,id),...shell.all(id,id).filter(c=>AGY.test(c.input))]){
@@ -142,7 +142,7 @@ export function flows(db){
     }
     // 剩下的：原厂记了上级就挂过去，否则算没对上
     const unlinked=[]
-    for(const k of kids)if(!taken.has(k)&&k.origin!=='app'){
+    for(const k of kids)if(!taken.has(k)&&!['app','exec'].includes(k.origin)){
       const parent=k.parent_native_id&&byNative.get(k.provider+'/'+k.parent_native_id)
       const step={call:{native_ref:parent?.id,id:'k:'+k.thread_id,name:'',at:k.started,status:'done',input:''},out:'',kid:k}
       if(parent&&parent!==k)add(parent.thread_id,step);else unlinked.push(step)

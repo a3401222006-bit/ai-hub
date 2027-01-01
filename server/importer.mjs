@@ -1,5 +1,5 @@
 import {strip} from './card.mjs'
-import {treeOf} from './worktrees.mjs'
+import {place,projectOf} from './place.mjs'
 import fs from 'node:fs'
 import path from 'node:path'
 import {hostname} from 'node:os'
@@ -156,7 +156,7 @@ function ingest(db,{file,provider,origin,size,mtimeMs},name,home){
         S.line++
         offset=next
       }
-      P("UPDATE natives SET path=?,state='active',head_hash=?,read_offset=?,cursor_state=?,cwd=coalesce(?,cwd),origin=CASE WHEN origin IN ('review','compare','scheduled') THEN origin ELSE ? END,parent_native_id=coalesce(?,parent_native_id),adapter_version=? WHERE id=?")
+      P("UPDATE natives SET path=?,state='active',head_hash=?,read_offset=?,cursor_state=?,cwd=coalesce(?,cwd),origin=CASE WHEN origin IN ('review','compare','scheduled','exec') THEN origin ELSE ? END,parent_native_id=coalesce(?,parent_native_id),adapter_version=? WHERE id=?")
         .run(file,hash,offset,JSON.stringify(S),S.cwd??null,S.origin??origin,S.parent??null,VERSION,n.id)
       const sources=fresh?[n]:P('SELECT id FROM natives WHERE thread_id=? ORDER BY rowid LIMIT 2').all(n.thread_id)
       if(sources.length>1){
@@ -168,7 +168,7 @@ function ingest(db,{file,provider,origin,size,mtimeMs},name,home){
         if(sources[0].id!==n.id)return
       }
       P('UPDATE threads SET title=CASE WHEN title_by_user THEN title ELSE ? END, project=?,updated_at=CASE WHEN ? THEN updated_at ELSE ? END WHERE id=?')
-        .run(S.custom||(S.origin??origin)==='app'&&name(provider,nid)||S.ai||S.first||'未命名',(S.cwd??n.cwd)?path.win32.basename(treeOf(home,S.cwd??n.cwd)?.root??S.cwd??n.cwd):null,Number(sources.length>1),S.latest??null,n.thread_id)
+        .run(S.custom||(S.origin??origin)==='app'&&name(provider,nid)||S.ai||S.first||'未命名',projectOf(home,S.cwd??n.cwd),Number(sources.length>1),S.latest??null,n.thread_id)
     })
   }
   for(const rows of chunks(fd,offset,size))save(rows)
@@ -239,6 +239,7 @@ export function scan(db,root,progress=()=>{},quiet=false,home=workerData?.home??
     changed=true
   }
   if(retitle(db,name))changed=true
+  if(place(db,root,home))changed=true
   const pending=backfill(db,chunks)
   if(changed||!quiet)report(false) // 没变化就不打扰界面
   return pending

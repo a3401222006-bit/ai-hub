@@ -1,5 +1,6 @@
 // 发话、排队、插话、停止、撤回。每轮启动一次原厂命令行，跑完就退。
 import {words} from './lang.mjs'
+import {loose,projectOf} from './place.mjs'
 import {Approvals,modes} from './approvals.mjs'
 import {guess} from './suggest.mjs'
 import {createHash} from 'node:crypto'
@@ -424,7 +425,7 @@ export class Chat{
         const ref=uid()
         const title=b.title||Array.from((b.text||'[图片]').replace(/\s+/g,' ').trim()).slice(0,40).join('')
         this.db.prepare('INSERT INTO threads(id,title,title_by_user,project,machine,created_at,updated_at,current_ref,parent_thread_id) VALUES(?,?,?,?,?,?,?,?,?)')
-          .run(threadId,title,b.title?1:0,path.basename(this.trees.treeOf(cwd)?.root??cwd),hostname(),now,now,ref,parent)
+          .run(threadId,title,b.title?1:0,projectOf(this.home,cwd),hostname(),now,now,ref,parent)
         this.db.prepare("INSERT INTO natives(id,thread_id,provider,origin,native_id,machine,cwd,adapter_version,state) VALUES(?,?,?,?,?,?,?,0,'detached')")
           .run(ref,threadId,b.provider,origin,nativeId,hostname(),cwd)
         if(origin==='app'&&!b.grp)this.db.prepare('UPDATE threads SET permission=? WHERE id=?').run(b.permission??this.settings.values.defaultPermission,threadId)
@@ -1189,6 +1190,7 @@ export class Chat{
       WHERE v.origin='app' AND v.cwd IS NOT NULL GROUP BY v.cwd,v.provider ORDER BY u DESC`).all()){
       try{
         cwd=this.trees.treeOf(cwd)?.root??cwd
+        if(loose(cwd))continue // 没选文件夹时自动建的，选了也没意思
         const key=folderKey(cwd)
         let folder=seen.get(key)
         if(!folder){folder={name:path.basename(cwd),cwd,used:{}};seen.set(key,folder);folders.push(folder)}
