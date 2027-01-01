@@ -63,6 +63,16 @@ export function autoRefresh(kind,busy) {
   return !busy && ['text','markdown','csv','image'].includes(kind)
 }
 
+// 对话里最后一句话：谁说的、最后一段写了什么
+export function lastSaid(box) {
+  for (const m of [...box.querySelectorAll('.msg')].reverse()) {
+    const body = m.querySelector('.body')
+    const text = body && [...body.children,body].map(n => n.textContent.trim()).filter(Boolean).slice(0,-1).at(-1) || body?.textContent.trim()
+    if (text) return {mine:m.classList.contains('user'),who:[...m.classList].find(c => c.startsWith('p-'))?.slice(2),text:text.replace(/\s+/g,' ').slice(0,300)}
+  }
+  return null
+}
+
 export function recentTabs(keys, key) {
   return [...keys.filter(k => k !== key),key]
 }
@@ -129,7 +139,7 @@ export function validShot(blob) {
 }
 
 export function sidePanel({ attachShot, $, el, api, NAME, markdown, undoRun, readLocal, storeLocal, running, title, folder:mainFolder, quote, jump }) {
-  const root = $('panel'), toggle = $('panel-toggle'), shade = $('panel-shade'), main = $('main')
+  const root = $('panel'), toggle = $('panel-toggle'), shade = $('panel-shade'), main = $('main'), foot = $('foot')
   const sessions = new Map()
   let tabId = 0
   const button = (name, click, icon) => {
@@ -188,7 +198,7 @@ export function sidePanel({ attachShot, $, el, api, NAME, markdown, undoRun, rea
   }
   const header = row(tabs,add,zoom,detach,close)
   root.append(grip,header)
-  let current, opened = false, large = false, width = Number(readLocal('panel-width')) || 45
+  let current, opened = false, large = false, docked = false, width = Number(readLocal('panel-width')) || 45
   let epoch = 0, narrow = false, picking, blank = 0
   const menu = el('div','panel-menu')
   menu.popover = 'auto'
@@ -434,6 +444,11 @@ export function sidePanel({ attachShot, $, el, api, NAME, markdown, undoRun, rea
     document.body.classList.toggle('panel-open', opened)
     document.body.classList.toggle('panel-overlay', narrow || large)
     root.classList.toggle('maximized',large)
+    // 放大时停在打字框上面，边看边聊；手机上照旧占满
+    docked = large && !mobile && !panelOnly
+    document.body.classList.toggle('panel-docked',docked)
+    document.body.style.setProperty('--foot-height',(docked ? foot.offsetHeight : 0)+'px')
+    peek()
     shade.hidden = panelOnly || !opened || !narrow || large // 放大时左边栏还露着，要能点
     grip.hidden = panelOnly || narrow || large
     root.inert = !opened || !!pending
@@ -441,6 +456,24 @@ export function sidePanel({ attachShot, $, el, api, NAME, markdown, undoRun, rea
 
     toggle.setAttribute('aria-expanded',opened)
   }
+  // 对话被盖住了，留一行最新的话；点它就缩小回对话
+  const said = button('', () => { maximize(false); $('latest').click() })
+  said.id = 'panel-said'
+  said.removeAttribute('aria-label')
+  said.title = trr('缩小')
+  said.hidden = true
+  foot.prepend(said)
+  let peeking
+  function peek() {
+    clearTimeout(peeking)
+    peeking = null
+    const line = docked ? lastSaid($('msgs')) : null
+    said.hidden = !line
+    if (!line) return
+    said.replaceChildren(el('b','',line.mine ? trr('你') : NAME[line.who] || ''),el('span','',line.text))
+  }
+  new MutationObserver(() => { if (docked) peeking ??= setTimeout(peek,250) })
+    .observe($('msgs'),{subtree:true,childList:true,characterData:true})
   function maximize(value) {
     large = value
     zoom.textContent = zoom.title = value ? trr('缩小') : trr('放大')
@@ -459,7 +492,9 @@ export function sidePanel({ attachShot, $, el, api, NAME, markdown, undoRun, rea
   }
   grip.ondblclick = () => resize(45)
   window.addEventListener('resize',layout)
-  new ResizeObserver(layout).observe($('side')) // 左栏收放、拖宽以后，面板跟着占满剩下的地方
+  const sizes = new ResizeObserver(layout)
+  sizes.observe(foot)
+  sizes.observe($('side')) // 左栏收放、拖宽以后，面板跟着占满剩下的地方
   shade.onclick = hide
   toggle.onclick = () => route('focus') || (opened ? hide() : show())
   function hide() {
@@ -862,8 +897,10 @@ export function sidePanel({ attachShot, $, el, api, NAME, markdown, undoRun, rea
       desktopAsk('main-focus')
       return
     }
-    if (narrow) hide()
-    else if (large) maximize(false)
+    if (!docked) {
+      if (narrow) hide()
+      else if (large) maximize(false)
+    }
     ask.hidden = true
     quote(text+'\n')
     const input = $('input')

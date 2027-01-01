@@ -2,6 +2,12 @@ body:has(#panel:not([inert])) #main,#main:has(#panel-toggle:not([hidden])){trans
 .panel-open:not(.panel-overlay) #main{margin-right:var(--panel-width)}
 #panel{position:fixed;inset:0 0 0 auto;z-index:15;width:var(--panel-width);display:flex;flex-direction:column;background:var(--bg);border-left:1px solid var(--bd);transform:translateX(100%);visibility:hidden;transition:transform 180ms ease,visibility 0s 180ms;font-size:.9rem;container-type:inline-size}
 .panel-open #panel{transform:none;visibility:visible;transition-delay:0s}
+.panel-docked #panel{bottom:var(--foot-height);border-bottom:1px solid var(--bd)}
+.panel-docked #foot{max-height:50vh;overflow-y:auto;padding-top:8px;background:var(--bg)}
+#panel-said{display:flex;gap:8px;width:100%;margin-bottom:6px;padding:4px 10px;border:0;background:none;color:var(--mu);font-size:13px;text-align:left}
+#panel-said[hidden]{display:none}
+#panel-said b{flex:none;font-weight:600}
+#panel-said span{min-width:0;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
 #panel-shade{position:fixed;inset:0;z-index:14;background:color-mix(in srgb,var(--bg) 55%,transparent)}
 .panel-grip{position:absolute;inset:0 auto 0 -5px;width:10px;z-index:2;touch-action:none;cursor:ew-resize}
 .panel-grip:hover,.panel-grip:active{background:color-mix(in srgb,var(--accent) 40%,transparent)}

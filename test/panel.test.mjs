@@ -3,6 +3,7 @@ import fs from 'node:fs'
 import vm from 'node:vm'
 import assert from 'node:assert/strict'
 import { makeEnv, startApp } from './helper.mjs'
+import { lastSaid } from '../web/panel.js'
 import { tokens, csv, locationOf, references, changedWords, products } from '../web/code.js'
 
 test('首次按行号打开 Markdown，点一次就能切回预览', () => {
@@ -258,4 +259,15 @@ test('shot attachment limits', () => {
   const png = size => new Blob([new Uint8Array(size)], {type:'image/png'})
   assert.ok(validShot(png(10485760)))
   for (const value of [png(0), png(10485761), new Blob(['x']), {type:'image/png',size:1}]) assert.equal(validShot(value),false)
+})
+
+test('放大时那行最新的话：取最后一条有字的消息的最后一段',() => {
+  const node = (text,children = []) => ({textContent:text,children})
+  const msg = (names,body) => ({classList:Object.assign(names.split(' '),{contains(c){ return this.includes(c) }}),querySelector:() => body})
+  const box = (...list) => ({querySelectorAll:() => list})
+  const claude = msg('msg claude p-claude',node('第一段最后\n 一段',[node('第一段'),node('最后\n 一段')]))
+  assert.deepEqual(lastSaid(box(claude)),{mine:false,who:'claude',text:'最后 一段'})
+  assert.equal(lastSaid(box(claude,msg('msg gpt p-codex',node(' ')))).who,'claude') // 还没写出字的不算
+  assert.deepEqual(lastSaid(box(claude,msg('msg user p-user',node('好')))),{mine:true,who:'user',text:'好'})
+  assert.equal(lastSaid(box()),null)
 })
