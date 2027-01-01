@@ -50,3 +50,26 @@ test('GPT 用完、Claude 先替、换回后 GPT 拿到中间聊的；手动换�
   await chat.send(id,{provider:'claude',text:'y',standIn:true});await done(id);assert.ok(view(id).standIn)
   await chat.send(id,{provider:'claude',text:'一直用它',standIn:false});await done(id);assert.equal(view(id).standIn,undefined)
 })
+
+test('替了两句以上，换回前先写接力报告；GPT 收到报告和原文，用户那句只发一次',async t=>{
+  const env=makeEnv('ai-hub-report-'),log=path.join(env.root,'log.jsonl'),cwd=path.join(env.root,'proj'),fake=fileURLToPath(new URL('./fake-cli.mjs',import.meta.url))
+  fs.mkdirSync(cwd)
+  const db=open(env.home),cli=Object.fromEntries(['claude','codex'].map(k=>[k,[process.execPath,fake,k,'--log',log]]))
+  const chat=new Chat(db,{home:env.home,sourceHome:env.sourceHome,cli})
+  t.after(async()=>{await chat.close();db.close();env.cleanup()})
+  const done=id=>waitUntil(()=>!chat.active.has(id),{label:'这一轮答完'})
+  const id=(await chat.create({provider:'codex',cwd,text:'第一句'}))[1].threadId;await done(id)
+  db.prepare('INSERT INTO quotas VALUES(?,?,?,?,?,?,?)').run('q','codex','codex/300m',100,Date.now()+3600000,Date.now(),'t')
+  await chat.send(id,{provider:'claude',text:'替一',standIn:true});await done(id)
+  const long='长'.repeat(2500)
+  await chat.send(id,{provider:'claude',text:long+'替二'});await done(id)
+  await chat.send(id,{provider:'codex',text:'回来了'});await done(id)
+  const said=fs.readFileSync(log,'utf8').split('\n').filter(Boolean).map(JSON.parse).filter(l=>l.event==='prompt')
+  const asked=said.filter(l=>l.provider==='claude'&&l.text.includes('【接力报告】')),back=said.filter(l=>l.provider==='codex').at(-1).text
+  assert.equal(asked.length,1)
+  assert.match(back,/接力报告（Claude 替你答的这段时间/)
+  assert.ok(back.includes('替一')&&back.includes(long+'替二')) // 两千多字也没截
+  assert.ok(back.endsWith('回来了'))
+  assert.equal(said.filter(l=>l.text.endsWith('回来了')).length,1)
+  assert.deepEqual(db.prepare('SELECT provider FROM runs WHERE thread_id=? ORDER BY started_at,rowid').all(id).map(r=>r.provider),['codex','claude','claude','claude','codex'])
+})

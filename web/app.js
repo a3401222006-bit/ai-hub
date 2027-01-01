@@ -1071,11 +1071,11 @@ function carriedNode(block) {
 function userMessage(raw, article, after) {
   let text = stripReq(raw);
   while (true) {
-    const sched = /^【(?:(定时任务)|(目标模式)|计划模式)】[\s\S]*?【(?:定时任务|目标模式|计划模式)到此】(?:\r?\n){0,2}/.exec(text);
+    const sched = /^【(?:(定时任务)|(目标模式)|(接力报告)|计划模式)】[\s\S]*?【(?:定时任务|目标模式|接力报告|计划模式)到此】(?:\r?\n){0,2}/.exec(text);
     if (sched) {
       if (article) {
         const info = el('details', 'intro');
-        info.append(el('summary', '', sched[1] ? tr('定时任务说明') : sched[2] ? tr('目标模式说明') : tr('计划模式说明')), el('pre', '', sched[0].trim()));
+        info.append(el('summary', '', sched[1] ? tr('定时任务说明') : sched[2] ? tr('目标模式说明') : sched[3] ? tr('接力报告说明') : tr('计划模式说明')), el('pre', '', sched[0].trim()));
         article.append(info);
       }
       text = text.slice(sched[0].length);
@@ -2602,7 +2602,7 @@ function renderSwitch() {
   renderGroup();
   $('switch').hidden = busy || sending || !!groupInfo() || !S.thread || curProvider() === S.thread.provider;
   const d = S.drafts.get(draftKey()), next = NAME[curProvider()];
-  $('switch-note').textContent = d?.back ? tr('{0} 的额度恢复了，下一句起换回它，会带上中间聊的。', next)
+  $('switch-note').textContent = d?.back ? tr('{0} 的额度恢复了，下一句起换回它。{1} 会先写一份接力报告给它，要等一会儿。', next, NAME[S.thread?.provider])
     : d?.standIn && S.run?.full ? tr('下一句起由 {0} 先接着答，{1} 大约 {2} 恢复后自动换回。', next, NAME[S.thread?.provider], time(S.run.full.resetsAt))
     : tr('下一句起由 {0} 接着答，会带上前面的摘要。', next);
   renderStandIn();

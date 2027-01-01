@@ -1,4 +1,5 @@
 // 发话、排队、插话、停止、撤回。每轮启动一次原厂命令行，跑完就退。
+import {words} from './lang.mjs'
 import {Approvals,modes} from './approvals.mjs'
 import {guess} from './suggest.mjs'
 import {createHash} from 'node:crypto'
@@ -52,6 +53,9 @@ const QUIET_MS=600000 // 这么久一点输出都没有，提醒用户看一眼
 const START_MS=120000 // 命令行这么久还没准备好就算启动失败
 const inside=(a,b)=>a===b||b.startsWith(a.endsWith(path.sep)?a:a+path.sep)
 // 后续点名和接力只是转发，草稿只收回用户自己排的那一份。
+const REPORT='【接力报告】\n{0} 的额度恢复了，用户下一句起换回 {0}。它没看到你替它答的这段。请写一份报告给它，让它能直接接着聊，不用再问用户。\n'+
+  '只写你替它答的这段：用户要做什么、现在进行到哪；定下的结论和要求；用户答错、没弄懂或纠正过你的地方；你拿不准的；下一步该做什么。\n'+
+  '题号、答案、数字、文件名照原样写。不超过 1500 字。不要用工具，不要改文件，不要接着做别的。\n【接力报告到此】\n\n'
 const waitingWords=queue=>queue.filter(q=>!q.relay?.hidden).map(recover)
 function missed(run,reason,queue=waitingWords(run.queue)){
   const dropped=run.dropped??[],waiting=[...(run.cleared??[]),...queue]
@@ -403,7 +407,8 @@ export class Chat{
   cardText(id,{provider,branch,upto}){
     if(!builtin(provider)&&!external(provider)||!this.current(id))return null
     const n=!branch&&this.other(id,provider)
-    return card(this.db,id,{names:this.agents.names(),to:provider,since:n?sinceFor(this.db,id,n.id):0,upto:this.spot(id,upto),branch})
+    return card(this.db,id,{names:this.agents.names(),to:provider,since:n?sinceFor(this.db,id,n.id):0,upto:this.spot(id,upto),branch,
+      roomy:!branch&&(!!this.full(this.current(id).provider)||this.standIn(id,this.current(id).provider)?.from===provider)})
   }
   // 换来的 AI：原厂会话挂在同一个会话下
   join(o){
@@ -466,7 +471,9 @@ export class Chat{
       if(b.limit&&this.reviews?.jobs.has(id))throw new HubError(409,'device_level','电脑上这一轮能改文件，等它做完再从这里聊。')
       const w=this.reviews?.user(id)
       const send=()=>this.deliver(id,b,b.mode==='queue'?'queue':mode,checkStop)
-      const from=this.current(id)?.provider,r=await (w?this.reviews.after(id,w,send):send())
+      const from=this.current(id)?.provider
+      if(!grp&&!activeRun&&b.provider&&this.standIn(id,from)?.from===b.provider){await this.report(id,from,b.provider);checkStop()}
+      const r=await (w?this.reviews.after(id,w,send):send())
       if(!grp)this.swapped(id,from,b)
       return r
     }finally{
@@ -537,7 +544,7 @@ export class Chat{
     let cwd
     try{cwd=await this.cwdOf(n??now)}finally{checkStop()}
     const o={threadId:id,direct:true,provider,cwd,cmd,role:b.role===undefined?now.role:b.role,...this.turn(b),...this.pick({...b,provider})}
-    if(swap)o.card=card(this.db,id,{names:this.agents.names(),to:provider,since:n?sinceFor(this.db,id,n.id):0})
+    if(swap)o.card=card(this.db,id,{names:this.agents.names(),to:provider,since:n?sinceFor(this.db,id,n.id):0,roomy:b.standIn===true||this.standIn(id,now.provider)?.from===provider})
     if(n)Object.assign(o,{nativeId:n.native_id,desktop:this.desktop(n)})
     else o.fresh=this.join(o)
     const r=await this.start(o)
@@ -586,6 +593,20 @@ export class Chat{
   standIn(id,provider){
     const v=this.db.prepare('SELECT value FROM meta WHERE key=?').get('standin:'+id)?.value,s=v&&JSON.parse(v)
     return s&&s.from!==provider?s:null
+  }
+  // 换回原来那家之前，先让替它的那家写一份接力报告。写不成就算了，照样带原文过去
+  async report(id,by,to){
+    const {at}=this.db.prepare('SELECT max(started_at) at FROM runs WHERE thread_id=? AND provider=? AND sent=1').get(id,to)
+    const {n}=this.db.prepare('SELECT count(*) n FROM runs WHERE thread_id=? AND provider=? AND sent=1 AND started_at>?').get(id,by,at??0)
+    if(n<2||this.full(by))return // 只问过一句，原文就够了
+    const last=this.db.prepare('SELECT model,effort FROM runs WHERE thread_id=? AND provider=? ORDER BY started_at DESC,rowid DESC LIMIT 1').get(id,by)
+    const name=this.agents.names()[to]??to
+    try{
+      const [,{runId}]=await this.deliver(id,{text:REPORT.replaceAll('{0}',name)+words(this.settings.values.language).t('写一份接力报告。'),images:[],decisions:'',limit:'read',model:last?.model,effort:last?.effort},'queue',()=>{})
+      for(const end=Date.now()+120000;this.active.get(id)?.id===runId;await new Promise(r=>setTimeout(r,100).unref?.()))
+        if(Date.now()>end){this.halt(this.active.get(id));break}
+      for(let i=0;i<100&&this.active.has(id);i++)await new Promise(r=>setTimeout(r,100))
+    }catch(e){console.error('stand-in report: '+(e.code??e.message))}
   }
   swapped(id,from,b){
     const until=b.standIn===true&&b.provider&&b.provider!==from&&this.full(from)
