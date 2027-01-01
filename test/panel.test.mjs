@@ -3,7 +3,7 @@ import fs from 'node:fs'
 import vm from 'node:vm'
 import assert from 'node:assert/strict'
 import { makeEnv, startApp } from './helper.mjs'
-import { lastSaid } from '../web/panel.js'
+import { lastSaid, keptKey, toggleKept, nextFile, samePart, remarkText } from '../web/panel.js'
 import { tokens, csv, locationOf, references, changedWords, products } from '../web/code.js'
 
 test('首次按行号打开 Markdown，点一次就能切回预览', () => {
@@ -225,6 +225,46 @@ test('面板脚本和样式可从临时服务读取', async t => {
 })
 
 import { destination, homeTarget, changedFiles, recentTabs, closeTab } from '../web/panel.js'
+
+test('收下按轮次和路径区分，取消和淘汰都不改原列表', () => {
+  const keys = Array.from({length:300},(_,i) => keptKey(i,'a'))
+  const id = keptKey(300,'a')
+  const list = toggleKept(keys,id)
+  assert.deepEqual(list,[...keys.slice(1),id])
+  assert.deepEqual(toggleKept(list,id),keys.slice(1))
+  assert.notEqual(keptKey(1,'a'),keptKey(1,'b'))
+})
+
+test('从当前文件往后找，跳过已退回和收下的文件，末尾绕回开头', () => {
+  const files = ['a','b','c','d'].map(path => ({run:'r',path}))
+  files[2].reverted = true
+  const kept = [keptKey('r','b')]
+  assert.equal(nextFile(files,kept,'r','a'),files[3])
+  assert.equal(nextFile(files,kept,'r','d'),files[0])
+  assert.equal(nextFile(files.slice(0,3),kept,'r','a'),undefined)
+})
+
+test('合并只取最新有效轮的退回标记，产物跳过已退回的轮次和文件', () => {
+  const runs = [
+    {runId:'b',files:[{path:'a.md',status:'edit',reverted:true},{path:'b.md',status:'edit'}]},
+    {runId:'a',files:[{path:'a.md',status:'edit'},{path:'b.md',status:'edit',reverted:true}]}
+  ]
+  assert.deepEqual(changedFiles(runs).map(f => !!f.reverted),[true,false])
+  assert.deepEqual(products(runs),['b.md','a.md'])
+})
+
+test('小段两侧的位置和行数都要相同，允许纯新增', () => {
+  const p = {oldStart:2,oldCount:0,newStart:2,newCount:1}
+  assert.ok(samePart(p,{...p}))
+  for (const k of Object.keys(p)) assert.equal(samePart(p,{...p,[k]:p[k]+1}),false)
+})
+
+test('意见保留原行缩进，标明删行，多条间空一行', () => {
+  assert.equal(remarkText([
+    {path:'a.js',line:12,sign:'-',code:'  x',text:'保留'},
+    {path:'b.js',line:3,sign:' ',code:'y',text:'换名'}
+  ]),'请按这些意见改：\n\na.js 第 12 行（已删）\n>   x\n保留\n\nb.js 第 3 行\n> y\n换名')
+})
 
 test('首页搜索框：网址打开，文件名去找', () => {
   for (const v of ['example.com','https://a.b/c','localhost:3000','127.0.0.1:80/x','github.com/a/app.js'])

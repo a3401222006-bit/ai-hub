@@ -1026,19 +1026,60 @@ export class Chat{
     const p=this.list(id);c[id]={at:Date.now(),p};p.catch(()=>{delete c[id]})
     return p
   }
-  async undo(id,b){
+  undo(id,b){
+    return this.withUndo(id,async (r,cwd)=>{
+      const result=await this.snaps.undo(cwd,r.before_ref,r.after_ref,b.force===true)
+      this.db.prepare('UPDATE runs SET undone_at=? WHERE id=?').run(Date.now(),id)
+      return result
+    })
+  }
+  async revert(id,b){
+    if(!b||typeof b.path!=='string'||!b.path||b.path.includes('\0')||Object.keys(b).some(k=>!['path','part','back','force'].includes(k))||
+      'back' in b&&typeof b.back!=='boolean'||'force' in b&&typeof b.force!=='boolean')throw bad('退回参数不对')
+    const {path,back=false}=b
+    let part
+    if('part' in b){
+      const p=b.part
+      if(!p||Object.keys(p).length!==4)throw bad('行号不对')
+      const {oldStart,oldCount,newStart,newCount}=p
+      part={oldStart,oldCount,newStart,newCount}
+      if(!Object.values(part).every(n=>Number.isSafeInteger(n)&&n>=0))throw bad('行号不对')
+    }
+    const key=part?JSON.stringify(part):''
+    return this.withUndo(id,async (r,cwd)=>{
+      const a=r.before_ref,z=r.after_ref
+      const file=(await this.snaps.diff(cwd,a,z)).find(f=>f.path===path)
+      if(!file)throw new HubError(404,'not_found','这一轮没有改这个文件')
+      const active=k=>!!this.db.prepare('SELECT 1 FROM reverts WHERE run_id=? AND path=? AND part=? AND back_at IS NULL').get(id,path,k)
+      if(part&&file.status!=='M')throw new HubError(409,'cannot_undo','这个文件是新建的/删掉的，只能整个退回')
+      if(part&&active(''))throw new HubError(409,'cannot_undo','整个文件已经退回了')
+      if(back!==active(key))throw new HubError(409,'cannot_undo',back?'这里还没退回':'这里已经退回了')
+      if(part)await this.snaps.revertPart(cwd,a,z,path,part,back)
+      else{
+        const result=await this.snaps.undo(cwd,back?z:a,back?a:z,!back&&b.force===true,path)
+        if(result.kept.length)throw new HubError(409,'undo_failed','这个文件受保护，无法撤回。',[path])
+      }
+      const now=Date.now()
+      if(back)this.db.prepare('UPDATE reverts SET back_at=? WHERE run_id=? AND path=? AND part=?').run(now,id,path,key)
+      else this.db.prepare(`INSERT INTO reverts(run_id,path,part,at) VALUES(?,?,?,?)
+        ON CONFLICT(run_id,path,part) DO UPDATE SET at=excluded.at,back_at=NULL`).run(id,path,key,now)
+      // 整个文件的状态已经覆盖各段，避免再发逐段放回的通知。
+      if(!part)this.db.prepare("DELETE FROM reverts WHERE run_id=? AND path=? AND part!=''").run(id,path)
+      return {path,...part&&{part},reverted:!back}
+    })
+  }
+  async withUndo(id,apply){
     const r=this.db.prepare('SELECT * FROM runs WHERE id=?').get(id)
     if(!r)throw new HubError(404,'not_found','没有这一轮')
     this.available(r.cwd)
-    if(!r.after_ref||r.undone_at)throw new HubError(409,'cannot_undo','这一轮不能撤回')
+    if(!r.before_ref||!r.after_ref||r.undone_at)throw new HubError(409,'cannot_undo','这一轮不能撤回')
     const job=this.reviews?.jobs.get(r.thread_id)
     if(job){this.reviews.stop(r.thread_id);await job.done}
     const cwd=this.dir(r.cwd),unlock=this.lock(cwd)
     try{
       // 先放开这个会话占着的常驻进程，免得它缓存着旧文件内容
       await Promise.allSettled(this.db.prepare("SELECT provider,native_id FROM natives WHERE thread_id=? AND state!='missing'").all(r.thread_id).map(n=>(builtin(n.provider)?this.runners[n.provider]:this.byProvider?.get(n.provider))?.release?.({nativeId:n.native_id,cwd})))
-      const r2=await this.snaps.undo(cwd,r.before_ref,r.after_ref,b.force===true)
-      this.db.prepare('UPDATE runs SET undone_at=? WHERE id=?').run(Date.now(),id)
+      const r2=await apply(r,cwd)
       this.emit('run',{threadId:r.thread_id})
       return [200,r2]
     }finally{unlock()}

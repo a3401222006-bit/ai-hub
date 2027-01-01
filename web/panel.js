@@ -103,10 +103,31 @@ export function changedFiles(runs) {
     for (const f of r.files) {
       const old = files.get(f.path)
       if (old) { old.add += f.add || 0; old.del += f.del || 0 }
-      else files.set(f.path,{path:f.path,run:r.runId,add:f.add || 0,del:f.del || 0})
+      else files.set(f.path,{path:f.path,run:r.runId,add:f.add || 0,del:f.del || 0,...f.reverted && {reverted:true}})
     }
   }
   return [...files.values()]
+}
+
+export const keptKey = (run,path) => run+':'+path
+
+export function toggleKept(list,key) {
+  return list.includes(key) ? list.filter(k => k !== key) : [...list,key].slice(-300)
+}
+
+export function nextFile(files,kept,run,path) {
+  const i = files.findIndex(f => f.run === run && f.path === path)
+  const order = i < 0 ? files : [...files.slice(i+1),...files.slice(0,i)]
+  return order.find(f => !f.reverted && !kept.includes(keptKey(f.run,f.path)))
+}
+
+export function samePart(a,b) {
+  return a.oldStart === b.oldStart && a.oldCount === b.oldCount && a.newStart === b.newStart && a.newCount === b.newCount
+}
+
+export function remarkText(notes) {
+  const lines = notes.map(n => n.path+' 第 '+n.line+' 行'+(n.sign === '-' ? '（已删）' : '')+'\n> '+n.code+'\n'+n.text) // 不翻
+  return '请按这些意见改：\n\n'+lines.join('\n\n') // 不翻
 }
 
 export function closeTab(keys,key,dirty,confirmed) {
@@ -907,11 +928,11 @@ export function sidePanel({ attachShot, $, el, api, NAME, markdown, undoRun, rea
   })
 
   // 同一会话同一地址只保留一个请求，旧一代的响应不能再写回界面。
-  function request(s, path, target, done, error) {
+  function request(s, path, target, done, error, fresh = false) {
     if (!opened || current !== s) return
     const version = epoch
     const pending = s.pending.get(path)
-    if (pending?.version === version) {
+    if (!fresh && pending?.version === version) {
       if (pending.target !== target) return pending.promise.then(() => {
         if (version === epoch && target?.isConnected) return request(s,path,target,done,error)
       })
@@ -922,9 +943,9 @@ export function sidePanel({ attachShot, $, el, api, NAME, markdown, undoRun, rea
       if (version === epoch && target && !target.childElementCount) target.append(loading)
     },200)
     const promise = api('/api/threads/'+s.id+'/'+path).then(data => {
-      if (version === epoch) done(data)
+      if (version === epoch && s.pending.get(path)?.promise === promise) done(data)
     }).catch(e => {
-      if (version !== epoch) return
+      if (version !== epoch || s.pending.get(path)?.promise !== promise) return
       if (error) error(e)
       else if (target) {
         target.dataset.failed = '1'
@@ -938,7 +959,7 @@ export function sidePanel({ attachShot, $, el, api, NAME, markdown, undoRun, rea
     s.pending.set(path,{version,promise,target})
     return promise
   }
-  function refresh(s) {
+  function refresh(s,fresh = false) {
     for (const name of ['changes','tasks','products']) {
       const box = name === 'changes' ? s.cards : name === 'products' ? s.gallery : s.tasksBox
       request(s,name,box,data => {
@@ -962,7 +983,7 @@ export function sidePanel({ attachShot, $, el, api, NAME, markdown, undoRun, rea
         }
         overviewPage(s)
         box.scrollTop = y
-      })
+      },undefined,fresh && name === 'changes')
     }
   }
   setInterval(() => {
@@ -1462,13 +1483,23 @@ export function sidePanel({ attachShot, $, el, api, NAME, markdown, undoRun, rea
     ask.style.top = Math.max(0,rect.top-36)+'px'
   }
 
+  function localList(key) {
+    try {
+      const list = JSON.parse(readLocal(key))
+      if (Array.isArray(list)) return list
+    } catch {}
+    return []
+  }
   function setupChanges(s) {
+    s.kept = localList('kept:'+s.id).filter(k => typeof k === 'string').slice(-300)
+    s.notes = localList('remarks:'+s.id).filter(n => n && typeof n.text === 'string' && n.text.length <= 2000).slice(-50)
+    s.notesBar = el('div','panel-notes')
     const latest = button(trr('这一轮'), () => filter(true)), all = button(trr('整个会话'), () => filter(false))
     const cards = s.cards = el('div'), rounds = row(latest,all)
     const turn = button(trr('按轮次看'),() => { s.rounds = !s.rounds; paintChanges(s) })
     s.changesBox = el('section')
     s.changed = el('small')
-    s.changesBox.append(head(trr('改过的文件'),s.changed,turn),rounds,cards)
+    s.changesBox.append(s.notesBar,head(trr('改过的文件'),s.changed,turn),rounds,cards)
     s.showRounds = () => { rounds.hidden = !s.rounds; turn.setAttribute('aria-pressed',!!s.rounds) }
     function filter(one) {
       s.one = one
@@ -1484,15 +1515,51 @@ export function sidePanel({ attachShot, $, el, api, NAME, markdown, undoRun, rea
     h.append(el('b','',text),...rest)
     return h
   }
+  function noteBar(s,bar) {
+    if (!bar) return
+    bar.replaceChildren()
+    if (!s.notes.length) return
+    bar.append(el('span','',trr('{0} 条意见',s.notes.length)),button(trr('放进打字框'),() => {
+      insert(remarkText(s.notes))
+      saveNotes(s,[])
+    }),button(trr('全部清掉'),() => saveNotes(s,[])))
+  }
+  function saveNotes(s,notes) {
+    s.notes = notes.slice(-50)
+    storeLocal('remarks:'+s.id,JSON.stringify(s.notes))
+    paintChanges(s)
+    for (const v of s.views.values()) {
+      if (!v.diff) continue
+      noteBar(s,v.box.querySelector('.panel-notes'))
+      for (const n of v.box.querySelectorAll('.panel-remark')) {
+        if (!n.querySelector('textarea')) n.paint()
+      }
+    }
+  }
+  function reviewFiles(s) {
+    if (!s.rounds) return changedFiles(s.runs)
+    const runs = s.one ? s.runs.slice(0,1) : s.runs
+    return runs.flatMap(r => r.files.map(f => ({...f,run:r.runId,reverted:r.undone || f.reverted})))
+  }
   function paintChanges(s) {
     const merged = changedFiles(s.runs)
+    const files = s.rounds ? reviewFiles(s) : merged
+    const kept = f => s.kept.includes(keptKey(f.run,f.path))
+    const seen = files.filter(f => f.reverted || kept(f)).length
+    function mark(item,f) {
+      if (f.reverted) item.append(el('span','',trr('已退回')))
+      else if (kept(f)) item.prepend(el('span','','✓'))
+      if (f.reverted || kept(f)) item.classList.add('panel-seen')
+      return item
+    }
+    noteBar(s,s.notesBar)
     s.showRounds()
-    s.changed.textContent = merged.length || ''
-    s.changesBox.hidden = !s.runs.some(r => r.files.length)
+    s.changed.textContent = seen ? trr('看过 {0}/{1}',seen,files.length) : files.length || ''
+    s.changesBox.hidden = !s.notes.length && !s.runs.some(r => r.files.length)
     if (!s.rounds) {
       const shown = s.expanded.has('files') ? merged : merged.slice(0,4)
-      s.cards.replaceChildren(...shown.map(f => row(fileButton(f.path,f.run),
-        el('span','panel-plus','+'+f.add),el('span','panel-minus','−'+f.del))))
+      s.cards.replaceChildren(...shown.map(f => mark(row(fileButton(f.path,f.run),
+        el('span','panel-plus','+'+f.add),el('span','panel-minus','−'+f.del)),f)))
       return more(s,'files',s.cards,merged.length)
     }
     const runs = s.one ? s.runs.slice(0,1) : s.runs
@@ -1508,7 +1575,10 @@ export function sidePanel({ attachShot, $, el, api, NAME, markdown, undoRun, rea
       if (r.canUndo) header.append(button(trr('撤回这一轮'),async e => {
         if (panelOnly) return send('undo',{id:s.id,run:r.runId})
         await undoRun(r.runId,e.currentTarget)
-        refresh(s)
+        for (const v of s.views.values()) {
+          if (v.diff?.run === r.runId) v.box.replaceChildren()
+        }
+        refresh(s,true)
       }))
       if (r.undone) header.append(trr('已撤回'))
       card.append(header,el('p','',r.summary || trr('这轮没有说明。')))
@@ -1517,7 +1587,7 @@ export function sidePanel({ attachShot, $, el, api, NAME, markdown, undoRun, rea
         const b = fileButton(f.path,r.runId)
         const item = row(el('small','',({new:trr('新'),gone:trr('删'),edit:trr('改')})[f.status]),b,
           el('span','panel-plus','+'+f.add),el('span','panel-minus','−'+f.del))
-        card.append(item)
+        card.append(mark(item,{...f,run:r.runId}))
       }
 
       return card
@@ -1532,18 +1602,79 @@ export function sidePanel({ attachShot, $, el, api, NAME, markdown, undoRun, rea
     if (!box) {
       box = el('div','panel-column')
       register(s,key,'diff',trr('改动')+' · '+path,box,() => {
-        if (!box.querySelector('.panel-area')?.childElementCount) readDiff(s,key,path,box)
+        if (!box.querySelector('.panel-area')?.childElementCount || box.querySelector('[data-failed]')) readDiff(s,key,path,box)
+        else s.views.get(key).sync?.()
       })
     }
     s.views.get(key).diff = {run,path}
     show(key)
   }
-  function readDiff(s,key,path,box) {
+  function readDiff(s,key,path,box,fresh = false) {
+    const view = s.views.get(key), {run} = view.diff
     const area = el('div','panel-area')
     area.dataset.path = path
-    box.replaceChildren(row(button(trr('回到清单'),() => show(null),'back'),button(path,() => go(path))),area)
+    const notes = el('div','panel-notes'), error = el('div','bad')
+    const keep = button(trr('收下'),() => {
+      const id = keptKey(run,path)
+      s.kept = toggleKept(s.kept,id)
+      storeLocal('kept:'+s.id,JSON.stringify(s.kept))
+      paintChanges(s)
+      view.sync()
+      if (!s.kept.includes(id)) return
+      const f = nextFile(reviewFiles(s),s.kept,run,path)
+      if (f) showDiff(s,f.run,f.path)
+      else show(null)
+      view.bar.lastElementChild.click() // 看完就关掉这个标签，不然一路收下去会堆一排
+    })
+    const bar = row(button(trr('回到清单'),() => show(null),'back'),button(path,() => go(path)),keep)
+    bar.classList.add('panel-review')
+    view.sync = () => {
+      keep.setAttribute('aria-pressed',s.kept.includes(keptKey(run,path)))
+      noteBar(s,notes)
+      for (const n of area.querySelectorAll('.panel-remark')) {
+        if (!n.querySelector('textarea')) n.paint()
+      }
+    }
+    view.sync()
+    box.replaceChildren(bar,notes,error,area)
+    const version = epoch
+    const active = () => current === s && epoch === version && s.views.get(key) === view && area.parentNode === box
+    async function revert(part,back) {
+      const controls = box.querySelectorAll('.panel-revert')
+      for (const b of controls) b.disabled = true
+      error.textContent = ''
+      const post = body => api('/api/runs/'+encode(run)+'/revert',body,'POST')
+      try {
+        try {
+          await post({path,...part && {part},...back && {back:true}})
+        } catch (e) {
+          if (part || back || e.status !== 409 || e.error !== 'changed_since') throw e
+          if (!active() || !opened || s.tab !== key) throw e
+          if (!confirm(e.message+'\n\n'+path)) return
+          await post({path,force:true})
+        }
+        for (const v of s.views.values()) {
+          if (v.diff?.path === path) v.box.replaceChildren()
+        }
+        if (current !== s || !opened) return
+        refresh(s,true)
+        if (s.views.get(key) === view) readDiff(s,key,path,box,true)
+      } catch (e) {
+        if (area.parentNode === box) error.textContent = e.message
+      } finally {
+        for (const b of controls) b.disabled = false
+      }
+    }
+    function action(label,part,back) {
+      const b = button(label,() => revert(part,back))
+      b.className = 'panel-revert'
+      return b
+    }
+    const line = (sign,num,parts) => diffLine(s,run,path,sign,num,parts)
     request(s,key,area,d => {
-      if (!box.isConnected) return
+      if (!active()) return
+      if (d.canRevert) bar.append(action(d.reverted ? trr('放回去#restore') : trr('退回这个文件'),null,d.reverted))
+      if (d.reverted) area.classList.add('panel-seen')
       if (d.before || d.after) {
         const pair = el('div','panel-pair'), range = field(trr('左右对比'),'range')
         for (const [label,url] of [[trr('改前'),d.before],[trr('改后'),d.after]]) {
@@ -1567,7 +1698,9 @@ export function sidePanel({ attachShot, $, el, api, NAME, markdown, undoRun, rea
               const fold = el('details')
               fold.append(el('summary','',trr('{0} 行没改', context.length)))
               for (const text of context) {
-                fold.append(diffLine(' ',old++,[[false,text]]))
+                const item = line(' ',old++,[[false,text]])
+                if (s.notes.length && item.querySelector('.panel-remark:not(:empty)')) fold.open = true
+                fold.append(item)
                 next++
               }
               block.append(fold)
@@ -1577,22 +1710,68 @@ export function sidePanel({ attachShot, $, el, api, NAME, markdown, undoRun, rea
             while (h.lines[i]?.[0] === '+') added.push(h.lines[i++][1])
             if (!removed.length && !added.length) { i++; continue }
             const pairs = Array.from({length:Math.min(removed.length,added.length)},(_,n) => changedWords(removed[n],added[n]))
-            removed.forEach((v,n) => block.append(diffLine('-',old++,pairs[n]?.[0] || [[false,v]])))
-            added.forEach((v,n) => block.append(diffLine('+',next++,pairs[n]?.[1] || [[false,v]])))
+            const group = el('div','panel-part')
+            const part = {oldStart:old,oldCount:removed.length,newStart:next,newCount:added.length}
+            if (d.canRevert && d.status === 'edit' && !d.reverted && !d.truncated) {
+              const back = d.parts.some(p => samePart(p,part))
+              group.classList.toggle('panel-back',back)
+              group.append(action(back ? trr('放回去#restore') : trr('退回这段'),part,back))
+            }
+            removed.forEach((v,n) => group.append(line('-',old++,pairs[n]?.[0] || [[false,v]])))
+            added.forEach((v,n) => group.append(line('+',next++,pairs[n]?.[1] || [[false,v]])))
+            block.append(group)
           }
           area.append(block)
         }
         if (!d.hunks.length) area.append(hint(trr('没有可以对比的文字。')))
       }
       if (d.truncated) area.append(hint(trr('只显示了部分改动。')))
-    })
+    },undefined,fresh)
   }
-  function diffLine(sign,num,parts) {
+  function diffLine(s,run,path,sign,num,parts) {
     const line = el('div','panel-diff '+(sign === '+' ? 'added' : sign === '-' ? 'removed' : ''))
     line.dataset.line = num
     line.dataset.sign = sign
+    const note = el('div','panel-remark')
+    const number = button(num+' '+sign,edit)
+    number.setAttribute('aria-label',trr('在这行写意见'))
+    line.append(number)
     for (const [change,text] of parts) line.append(change ? el('mark','',text) : text)
-    return line
+    const match = n => n.run === run && n.path === path && n.sign === sign && n.line === num
+    const rest = () => s.notes.filter(n => !match(n))
+    note.paint = () => {
+      const n = s.notes.find(match)
+      note.replaceChildren()
+      if (n) note.append(el('span','',n.text),button(trr('删除'),() => saveNotes(s,rest())))
+    }
+    function edit() {
+      const input = el('textarea')
+      input.maxLength = 2000
+      input.rows = 2
+      input.setAttribute('aria-label',trr('在这行写意见'))
+      input.value = s.notes.find(match)?.text || ''
+      const cancel = () => { note.paint(); number.focus() }
+      const save = () => {
+        const text = input.value.trim()
+        if (!text) return cancel()
+        const code = parts.map(p => p[1]).join('').slice(0,300)
+        note.replaceChildren()
+        saveNotes(s,[...rest(),{run,path,sign,line:num,code,text}])
+        number.focus()
+      }
+      input.onkeydown = e => {
+        e.stopPropagation()
+        if (e.isComposing) return
+        if (e.key === 'Escape') { e.preventDefault(); cancel() }
+        if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) { e.preventDefault(); save() }
+      }
+      note.replaceChildren(input,button(trr('记下'),save),button(trr('算了'),cancel))
+      input.focus()
+    }
+    if (s.notes.length) note.paint()
+    const wrap = el('div')
+    wrap.append(line,note)
+    return wrap
   }
 
   function setupProducts(s) {

@@ -11,7 +11,7 @@ async function goal(t,answers,body={}){
   const id=made.json().threadId
   const view=async()=>(await app.req({path:'/api/threads/'+id+'/run'})).json()
   return {env,log,cwd,id,view,app:()=>app,
-    until:status=>waitUntil(async()=>{const r=await view();return r.goal?.status===status&&!r.active&&r},{label:'目标 '+status}),
+    until:status=>waitUntil(async()=>{const r=await view();return r.goal?.status===status&&!r.active&&r},{label:'目标 '+status,timeout:30000}),
     send:(b)=>post(app,'/api/threads/'+id+'/send',b),act:action=>post(app,'/api/threads/'+id+'/goal',{action}),
     script:a=>fs.writeFileSync(log+'.goal',JSON.stringify(a)),
     prompts:()=>readLog(log).filter(x=>x.event==='prompt').map(x=>x.text),

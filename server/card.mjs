@@ -33,9 +33,31 @@ export function roleOff(){
 }
 // 用户撤回了几轮改动，而这家 AI 从那以后还没收到过话：告诉它一次，不然它以为改动还在
 export function undoneText(db,threadId,provider){
-  const rows=db.prepare(`SELECT changed_files f FROM runs WHERE thread_id=? AND undone_at>
-    max(coalesce((SELECT max(started_at) FROM runs WHERE thread_id=? AND provider=? AND sent=1),0),
-      coalesce((SELECT CAST(value AS INTEGER) FROM meta WHERE key=?),0)) ORDER BY started_at`).all(threadId,threadId,provider,'undone:'+threadId+':'+provider)
+  const {since}=db.prepare(`SELECT max(coalesce((SELECT max(started_at) FROM runs WHERE thread_id=? AND provider=? AND sent=1),0),
+    coalesce((SELECT CAST(value AS INTEGER) FROM meta WHERE key=?),0)) since`).get(threadId,provider,'undone:'+threadId+':'+provider)
+  const rows=db.prepare('SELECT changed_files f FROM runs WHERE thread_id=? AND undone_at>? ORDER BY started_at').all(threadId,since)
+  const changes=db.prepare(`SELECT path,part,back_at FROM reverts JOIN runs ON runs.id=run_id
+    WHERE thread_id=? AND undone_at IS NULL AND ((back_at IS NULL AND at>?) OR (at<=? AND back_at>?))
+    ORDER BY started_at,at`).all(threadId,since,since,since)
+  if(changes.length){
+    const removed=[],back=[]
+    for(const r of changes){
+      let name='- '+line(safe(r.path))
+      if(r.part){
+        const {newStart,newCount,oldStart,oldCount}=JSON.parse(r.part)
+        const start=newCount?newStart:oldStart
+        name+=` 第 ${start}–${start+(newCount||oldCount)-1} 行那一小段`
+      }
+      const list=r.back_at==null?removed:back
+      list.push(name)
+    }
+    const sections=['【已撤回 · 文件改动】']
+    const some=l=>[...l.slice(0,30),...l.length>30?[`还有 ${l.length-30} 处。`]:[]]
+    if(rows.length)sections.push(`用户撤回了前面 ${rows.length} 轮的改动：`,...some([...new Set(rows.flatMap(r=>JSON.parse(r.f)).map(f=>'- '+line(safe(typeof f==='string'?f:f.path))))]))
+    if(removed.length)sections.push('用户单独退回了这些改动：',...some(removed))
+    if(back.length)sections.push('之前告诉你退回的这些改动，用户又放回来了：',...some(back))
+    return sections.join('\n')+'\n要用到这些文件，先重新读。\n【已撤回到此】\n\n'
+  }
   if(!rows.length)return ''
   const files=[...new Set(rows.flatMap(r=>JSON.parse(r.f)).map(f=>line(safe(typeof f==='string'?f:f.path))))]
   return `【已撤回 · ${rows.length} 轮】\n用户把前面 ${rows.length} 轮对文件的改动撤回了，这些文件已经退回到改之前：\n${files.slice(0,30).map(f=>'- '+f).join('\n')}${files.length>30?`\n还有 ${files.length-30} 个。`:''}\n别当那些改动还在。要用到这些文件，先重新读。\n【已撤回到此】\n\n`

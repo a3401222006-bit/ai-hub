@@ -57,9 +57,23 @@ function inspect(dir,cutoff,files){
   return recent
 }
 
+function linkedParent(cwd,file){
+  for(let d=path.posix.dirname(file);d!=='.';d=path.posix.dirname(d))
+    if(stat(path.join(cwd,d))?.isSymbolicLink())return d
+}
+
+function offset(s,n){
+  let i=0
+  while(--n>0){
+    i=s.indexOf('\n',i)+1
+    if(!i)return s.length
+  }
+  return i
+}
+
 export class Snapshots{
   constructor(root,home=os.homedir()){this.root=root;this.home=home}
-  git(cwd,args,input='',index,dir=path.join(this.root,repoName(folderKey(cwd))),limit=Infinity){
+  git(cwd,args,input='',index,dir=path.join(this.root,repoName(folderKey(cwd))),limit=Infinity,encoding='utf8'){
     const env={...process.env}
     for(const k of Object.keys(env))if(/^(GIT_|TYPESAFE_API_KEY$)/i.test(k))delete env[k]
     Object.assign(env,{GIT_DIR:dir,GIT_WORK_TREE:cwd,GIT_LITERAL_PATHSPECS:'1',GIT_TERMINAL_PROMPT:'0',...index&&{GIT_INDEX_FILE:index}})
@@ -76,7 +90,7 @@ export class Snapshots{
       p.on('error',()=>{clearTimeout(timer);reject(noSnapshot('没找到 git'))})
       p.on('close',code=>{
         clearTimeout(timer)
-        code?reject(Object.assign(new Error(Buffer.concat(err).toString().slice(0,500)),{git:true})):resolve(Buffer.concat(out).toString())
+        code!==0?reject(Object.assign(new Error(Buffer.concat(err).toString().slice(0,500)),{git:true})):resolve(Buffer.concat(out).toString(encoding))
       })
       p.stdin.end(input)
     }).catch(e=>{throw e.git?noSnapshot(e.message.trim().split('\n').at(-1)):e})
@@ -218,10 +232,68 @@ export class Snapshots{
     for(let i=0;i+1<parts.length;i+=2)list.push({status:parts[i]==='T'?'M':parts[i],path:parts[i+1]})
     return list
   }
-  async undo(cwd,before,after,force){
+  async revertPart(cwd,before,after,file,part,back){
+    const limit=4*1024*1024,at=path.join(cwd,file)
+    const large=()=>new HubError(409,'cannot_undo','文件超过 4 MB，只能整个退回。')
+    const changed=()=>new HubError(409,'changed_since','刚刚又被改过，再试一次。',[file])
+    const check=()=>{
+      const s=linkedParent(cwd,file)?null:stat(at)
+      if(!s?.isFile())throw new HubError(409,'undo_failed','只能处理没有链接的普通文件。',[file])
+      if(s.size>limit)throw large()
+      return s
+    }
+    check()
+    const blob=async ref=>{
+      const name=treeOf(ref)+':'+file
+      if(Number(await this.git(cwd,['cat-file','-s',name]))>limit)throw large()
+      return this.git(cwd,['cat-file','blob',name],'',null,undefined,limit+1,'latin1')
+    }
+    const old=await blob(before),next=await blob(after)
+    const patch=await this.git(cwd,['diff-tree','-r','-p','-U0','--no-renames','--no-ext-diff','--no-textconv',treeOf(before),treeOf(after),'--',file],'',null,undefined,Infinity,'latin1')
+    const {oldStart,oldCount,newStart,newCount}=part
+    // 空区间在 Git 里指前一行，界面计数器已经走到了下一行。
+    const found=Array.from(patch.matchAll(/\n@@ -(\d+)(?:,(\d+))? \+(\d+)(?:,(\d+))? @@/g)).some(([,a,b='1',c,d='1'])=>
+      +b===oldCount&&+d===newCount&&+a+Number(!oldCount)===oldStart&&+c+Number(!newCount)===newStart)
+    if(!found)throw new HubError(404,'not_found','没有这一小段')
+    const without=next.slice(0,offset(next,newStart))+old.slice(offset(old,oldStart),offset(old,oldStart+oldCount))+next.slice(offset(next,newStart+newCount))
+    if(without.length>limit)throw large()
+    const {outside}=await this.scan(cwd)
+    if(outside.some(f=>fold(f)===fold(file)||f.endsWith('/')&&fold(file).startsWith(fold(f))))
+      throw new HubError(409,'undo_failed','这个文件受保护，无法撤回。',[file])
+    const dir=await this.init(cwd)
+    const read=()=>{
+      check()
+      const data=fs.readFileSync(at)
+      if(data.length>limit)throw large()
+      return data
+    }
+    const ours=read(),work=fs.mkdtempSync(path.join(dir,'merge-'))
+    let result
+    try{
+      const names=['ours','base','theirs'].map(n=>path.join(work,n))
+      const data=[ours,back?without:next,back?next:without]
+      names.forEach((n,i)=>fs.writeFileSync(n,data[i],'latin1'))
+      result=Buffer.from(await this.git(cwd,['merge-file','-p',...names],'',null,dir,limit+1,'latin1'),'latin1')
+    }catch(e){
+      if(e.code!=='no_snapshot')throw e
+      throw new HubError(409,'changed_since',`这一段后来又被改过，没法单独${back?'放回':'退回'}。`,[file])
+    }finally{fs.rmSync(work,{recursive:true,force:true})}
+    if(result.length>limit)throw large()
+    const mode=check().mode&0o7777
+    if(!read().equals(ours))throw changed()
+    if(result.equals(ours))return
+    const tmp=path.join(path.dirname(at),'.ai-hub-'+randomUUID())
+    const fd=fs.openSync(tmp,'wx',0o600)
+    try{
+      try{fs.writeFileSync(fd,result);fs.fchmodSync(fd,mode)}finally{fs.closeSync(fd)}
+      if(!read().equals(ours))throw changed()
+      fs.renameSync(tmp,at)
+    }finally{fs.rmSync(tmp,{force:true})}
+  }
+  async undo(cwd,before,after,force,only){
     const {ref:now,outside,hidden}=await this.scan(cwd) // 撤回前的状态也留底
     const dir=await this.init(cwd),at=f=>path.join(cwd,f)
-    const all=await this.diff(cwd,before,after)
+    const all=(await this.diff(cwd,before,after)).filter(f=>only===undefined||f.path===only)
     // 改动前就在的、现在被忽略的，都不删
     const safe=[...this.outside(dir,before),...outside].map(fold),files=new Set(safe),dirs=safe.filter(f=>f.endsWith('/'))
     const ignored=new Set(hidden.map(fold)),ignoredDirs=[...ignored].filter(f=>f.endsWith('/'))
@@ -234,13 +306,15 @@ export class Snapshots{
       return ignored.has(f)||ignoredDirs.some(d=>f.startsWith(d))||laterDirs.some(d=>f.startsWith(d))
     }
     const kept=all.filter(keep).map(f=>f.path),skip=new Set(kept)
-    const changes=all.filter(f=>!skip.has(f.path))
+    const pending=new Set((await this.diff(cwd,before,now)).map(f=>f.path))
+    const changes=all.filter(f=>!skip.has(f.path)&&(pending.has(f.path)||linkedParent(cwd,f.path)||stat(at(f.path))?.isFile()===false))
+    if(!changes.length)return {restored:0,kept}
     const added=new Set(changes.filter(f=>f.status==='A').map(f=>fold(f.path)))
     const later=new Set((await this.diff(cwd,after,now)).map(f=>f.path))
     const clash=changes.filter(f=>later.has(f.path)||f.status==='D'&&!added.has(fold(f.path))&&stat(at(f.path))?.isFile()).map(f=>f.path)
     if(clash.length&&!force)throw new HubError(409,'changed_since','这些文件在那一轮之后又被改过，撤回会把后来的改动也盖掉。',clash)
     const fail=(why,files)=>new HubError(409,'undo_failed','没撤回，文件都保持原样：'+why,files)
-    const linked=f=>{for(let d=path.posix.dirname(f);d!=='.';d=path.posix.dirname(d))if(stat(at(d))?.isSymbolicLink())return d}
+    const linked=f=>linkedParent(cwd,f)
     for(const {path:f} of changes)if(linked(f))throw fail(`「${linked(f)}」现在是指向别处的链接，撤回会改到这个文件夹外面。`,[f])
     const scanned=new Map((await this.git(cwd,['ls-tree','-r','-z',treeOf(now)])).split('\0').filter(Boolean).map(l=>[fold(l.slice(l.indexOf('\t')+1)),l.split(/[ \t]/)[2]]))
     // 先在暂存文件夹里写好要还原的，再把要删、要盖的挪进来，最后把还原的挪出去；中途失败就倒着挪回去

@@ -598,6 +598,8 @@ function history(db,chat,id,box,preview){
       }
       a.files=[...a.details.values()].map(stats)
     }
+    const reverted=new Set(P("SELECT path FROM reverts WHERE run_id=? AND part='' AND back_at IS NULL").all(a.runId).map(x=>x.path))
+    for(const f of a.files)if(reverted.has(f.path))f.reverted=true
     return a
   }
   async function changes(){
@@ -623,9 +625,10 @@ function history(db,chat,id,box,preview){
         left-=h.lines.length
       }
       d.hunks=d.hunks.filter(h=>h.lines.length)
-      return d
+      return {...d,reverted:!!change.reverted,parts:[],canRevert:false}
     }
-    const d={...delta(file),status:change.status}
+    const parts=P("SELECT part FROM reverts WHERE run_id=? AND path=? AND part!='' AND back_at IS NULL ORDER BY at").all(run,file).map(x=>JSON.parse(x.part))
+    const d={...delta(file),status:change.status,reverted:!!change.reverted,parts,canRevert:a.canUndo}
     const max=4*1024*1024
     const patch=await git([...diffArgs,'-p',...a.trees,'--',file],max)
     d.truncated=Buffer.byteLength(patch)>=max

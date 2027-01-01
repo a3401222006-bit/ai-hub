@@ -120,13 +120,32 @@ button.panel-link,#panel button.panel-link{font:inherit;color:inherit;padding:0;
 .panel-code{display:block;user-select:text;position:relative;background:var(--side);white-space:pre}
 .panel-sheet{position:relative;flex:none;min-width:100%}
 .panel-line{position:absolute;left:0;min-width:100%;height:23px;width:max-content;padding-right:16px}
-.panel-line::before,.panel-diff::before{content:attr(data-line) " " attr(data-sign);display:inline-block;text-align:right;color:var(--mu);min-width:5em;padding-right:1em;user-select:none}
+.panel-line::before{content:attr(data-line) " " attr(data-sign);display:inline-block;text-align:right;color:var(--mu);min-width:5em;padding-right:1em;user-select:none}
 .panel-line.here{background:color-mix(in srgb,var(--accent) 16%,var(--side));box-shadow:inset 3px 0 var(--accent)}
 .panel-line:hover{background:var(--card)}
 .panel-hunk{padding-bottom:10px}
 .panel-hunk summary,.panel-hunk small{display:block;padding:4px;color:var(--mu);background:var(--side)}
 .panel-hunk summary{cursor:pointer;text-align:center}
 .panel-diff{white-space:pre-wrap;overflow-wrap:anywhere}
+.panel-review,.panel-notes,.panel-remark{flex:none;display:flex;flex-wrap:wrap;align-items:center;gap:5px;overflow-wrap:anywhere}
+.panel-review>button:nth-child(2){flex:1 1 8rem;text-align:left;white-space:normal}
+#panel .panel-review button[aria-pressed=true]{background:var(--side);color:var(--accent)}
+.panel-notes:empty,.panel-remark:empty,.panel-review~.bad:empty{display:none}
+.panel-notes,.panel-remark{padding:4px;background:var(--side);font-size:.8667rem}
+.panel-remark span{white-space:pre-wrap;flex:1;min-width:0}
+.panel-remark textarea{flex:1 0 100%;min-width:0;resize:vertical;color:inherit;background:var(--bg);font:inherit}
+.panel-seen,.panel-back .panel-diff{opacity:.62}
+.panel-part{display:flow-root}
+#panel .panel-part>.panel-revert{float:right;position:relative;background:var(--card);color:var(--accent);font-size:.8rem}
+@media(hover:hover) and (pointer:fine){
+ .panel-part:not(:hover,:focus-within,.panel-back)>.panel-revert{opacity:0}
+}
+@media(any-pointer:coarse){
+ #panel .panel-part>.panel-revert{opacity:1;min-height:40px}
+ #panel :is(.panel-review,.panel-remark,.panel-notes,.panel-diff) button{min-height:40px}
+}
+#panel .panel-diff>button{font:inherit;text-align:right;color:var(--mu);width:6em;padding:0 1em 0 0;white-space:pre}
+.panel-diff>button:is(:hover,:focus-visible)::before{content:"＋";color:var(--accent)}
 .panel-diff.added{--change:var(--codex)}
 .panel-diff.removed{--change:var(--claude)}
 .panel-diff:is(.added,.removed){background:color-mix(in srgb,var(--change) 15%,var(--bg))}

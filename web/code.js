@@ -68,7 +68,8 @@ export function products(changes) {
   const seen = new Set(), paths = []
   for (const run of changes) {
     if (run.undone) continue
-    for (const {path,status} of run.files) {
+    for (const {path,status,reverted} of run.files) {
+      if (reverted) continue
       if (seen.has(path)) continue
       seen.add(path)
       if (status !== 'gone' && /\.(html?|png|jpe?g|gif|bmp|webp|avif|svg|ico|md|markdown|mdx|pdf|csv|mp4|webm|mov|ogv|m4v|mp3|wav|ogg|m4a|flac|aac)$/i.test(path)) paths.push(path)

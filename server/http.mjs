@@ -326,7 +326,7 @@ export function api(db,chat,home,{port,platform=process.platform,launch=spawn,re
         route==='reviews'&&action==='resolve'?'resolve':route==='threads'&&action==='seen'?'seen':
         route==='stop-all'&&!id?'stopAll':null
       const post=req.method==='POST'&&chat&&(comparePost||reviewPost||(
-        route==='approvals'&&id&&action==='resolve'&&extra===undefined?'approve':route==='threads'&&id==='batch'&&!action?'batch':route==='chats'&&!id?'create':route==='threads'&&['send','stop','hurry','branch','warm','guess','group','goal'].includes(action)?action:route==='runs'&&['undo','queue'].includes(action)?action:null))
+        route==='approvals'&&id&&action==='resolve'&&extra===undefined?'approve':route==='threads'&&id==='batch'&&!action?'batch':route==='chats'&&!id?'create':route==='threads'&&['send','stop','hurry','branch','warm','guess','group','goal'].includes(action)?action:route==='runs'&&['undo','revert','queue'].includes(action)?action:null))
       const treeWrite=chat?.trees&&req.method==='POST'&&route==='worktrees'&&!action&&['clean','restore'].includes(id)
       const agentWrite=chat&&req.method==='POST'&&route==='agents'&&(!id&&!action||id&&['allow','key','check','remove','draw','undraw','balance'].includes(action))
       const cardWrite=chat&&req.method==='POST'&&route==='quotas'&&id==='reset'&&!action
