@@ -16,6 +16,25 @@ export function changeProject(sidebar, key, change) {
   else delete projects[key];
   return { ...sidebar, projects };
 }
+// 新会话选文件夹：选定了一家就只列它用过的（最近的在前）；who 为空（群聊、对比）或它没用过，就列全部。
+// ChatGPT 项目的文件夹名是一串编号，不列
+export function foldersFor(folders = [], who) {
+  const all = folders.filter(f => !/[\\/]g-p-[0-9a-f]+$/.test(f.cwd));
+  const mine = who ? all.filter(f => f.used && Object.hasOwn(f.used, who)).sort((a, b) => b.used[who] - a.used[who]) : [];
+  return mine.length ? mine : all;
+}
+// 没手动选过时自动填哪个：这家最近用过的；没有就用上次发出去的那个
+export function autoFolder(folders, who, last) {
+  const first = who ? foldersFor(folders, who)[0] : null;
+  return first?.used && Object.hasOwn(first.used, who) ? first.cwd : last;
+}
+// 刚在这个文件夹开了新会话：不等重新读列表就记上
+export function usedFolder(folders, cwd, who, at) {
+  const key = p => p.replaceAll('\\', '/').replace(/\/+$/, '').toLowerCase();
+  const old = folders.find(f => key(f.cwd) === key(cwd));
+  const next = { ...old || { name: cwd.split(/[\\/]/).filter(Boolean).at(-1) || cwd, cwd }, used: { ...old?.used, [who]: at } };
+  return [next, ...folders.filter(f => f !== old)];
+}
 export function visibleThread(t, all, prefs) {
   if (prefs.scheduled !== undefined) return !t.archived && (t.origin === 'app' || prefs.scheduled);
   return all || t.origin === 'app' && (!t.archived || !!prefs.archived);

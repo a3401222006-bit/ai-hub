@@ -76,7 +76,7 @@
     <button id="back" class="ico" data-icon="back" title="回到会话列表" type="button">会话</button>
     <span id="head-face"></span>
     <h1 id="title"></h1>
-    <input id="rename-input" aria-label="会话名" hidden>
+    <input id="rename-input" class="name-edit" aria-label="会话名" hidden>
     <span id="meta"></span>
     <button id="members" type="button" hidden aria-haspopup="dialog"></button>
     <span class="gap"></span>
@@ -247,6 +247,7 @@
       <label class="pick-head" for="cwd">在哪个文件夹里干活</label>
       <input id="cwd" type="text" list="folders" placeholder="粘贴完整路径" autocomplete="off">
       <datalist id="folders"></datalist>
+      <datalist id="all-folders"></datalist>
       <button id="browse" data-icon="folder" type="button" hidden>浏览…</button>
       <div id="recent"></div>
     </div>
