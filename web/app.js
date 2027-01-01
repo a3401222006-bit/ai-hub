@@ -33,7 +33,7 @@ import * as desktop from '/desktop.js';
 import { devicesUi } from '/devices.js';
 import { hostsUi } from '/hosts.js';
 import { updateUi } from '/update.js';
-import { backGesture } from '/back.js';
+import { backGesture, edgeSwipe } from '/back.js';
 const $ = id => document.getElementById(id);
 const JEV = { pass: tr('Jev 放行'), check: tr('Jev 要人看'), fail: tr('Jev 判没交出结果'), none: tr('Jev 没跑') };
 const FROM = { review: tr('复核'), app: '', ask_gpt: tr('派活'), ask_gemini: tr('派活'), scheduled: tr('定时'), subagent: tr('子 agent'), hub: tr('总管') };
@@ -4235,20 +4235,31 @@ $('back').onclick = () => document.body.classList.remove('reading');
 // 手机边缘滑动、返回键：和左上角的返回一样
 if (!desktop.embedded) {
   const phone = matchMedia('(max-width:759px)'), cls = document.body.classList;
+  const boxes = () => [...document.querySelectorAll('dialog[open]')];
+  const memory = () => document.querySelector('#memory.m-reading')?.offsetParent && document.querySelector('.m-back-list');
+  const back = () => (S.cur || S.flowView || S.newChat) && !cls.contains('reading') && phone.matches && !boxes().length;
   const sync = backGesture({
-    reading: () => cls.contains('reading'), setReading: on => cls.toggle('reading', on), narrow: () => phone.matches,
-    closeTop() {
-      const pop = [...document.querySelectorAll(':popover-open')].at(-1), box = [...document.querySelectorAll('dialog[open]')].at(-1);
-      if (pop) pop.hidePopover();
-      else if (box) { if (box.dispatchEvent(new Event('cancel', { cancelable: true })) && box.open) box.close() }
-      else if (cls.contains('panel-open')) $('panel-toggle').click();
-      else if (document.querySelector('#memory.m-reading')?.offsetParent) document.querySelector('.m-back-list').click();
-      else return false;
-      return true;
+    layers: () => !phone.matches ? [] : [
+      ...cls.contains('reading') ? ['page', ...memory() ? ['memory'] : [], ...cls.contains('panel-open') ? ['panel'] : []] : [],
+      ...boxes().map(() => 'dialog')],
+    shut(layer) {
+      for (const pop of document.querySelectorAll(':popover-open')) pop.hidePopover();
+      const box = boxes().at(-1);
+      if (layer === 'dialog') { if (box.dispatchEvent(new Event('cancel', { cancelable: true })) && box.open) box.close() }
+      else if (layer === 'panel') $('panel-toggle').click();
+      else if (layer === 'memory') memory().click();
+      else cls.remove('reading');
+    },
+    reopen(layer) {
+      if (layer === 'page' && back()) cls.add('reading');
+      else if (layer === 'panel' && cls.contains('reading')) $('panel-toggle').click();
     }
   });
-  new MutationObserver(sync).observe(document.body, { attributeFilter: ['class'] });
+  const watch = new MutationObserver(() => { if (phone.matches) sync() });
+  watch.observe(document.documentElement, { subtree: true, attributeFilter: ['open'] });
+  for (const node of [document.body, $('memory')]) if (node) watch.observe(node, { attributeFilter: ['class'] });
   phone.addEventListener('change', sync);
+  edgeSwipe({ ready: back, go: () => cls.add('reading') });
 }
 function latest(changed = false) {
   const m = $('msgs'), button = $('latest');

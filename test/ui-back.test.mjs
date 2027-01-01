@@ -1,60 +1,75 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { backGesture } from '../web/back.js';
+import { backGesture, edgeSwipe } from '../web/back.js';
 
-function phone({ state = null, narrow = true } = {}) {
-  const p = { pages: [state], at: 0, reading: false, layers: 0, narrow };
-  let pop;
+function phone({ state = null } = {}) {
+  const p = { pages: [state], at: 0, open: [], narrow: true, stuck: false, log: [] };
+  let pop, queued = 0;
   const history = {
     get state() { return p.pages[p.at] },
     pushState(s) { p.pages.length = ++p.at; p.pages.push(s) },
-    replaceState(s) { p.pages[p.at] = s },
-    back() { p.queued = true } // 真浏览器里晚一点才到
+    go(n) { queued = n } // 真浏览器里晚一点才到
   };
-  p.land = () => { if (p.queued) { p.queued = false; p.at--; pop() } };
+  p.land = () => { if (queued) { p.at += queued; queued = 0; pop() } };
   p.swipe = () => { if (!p.at) return false; p.at--; pop(); return true };
   p.forward = () => { p.at++; pop() };
-  p.sync = backGesture({ history, listen: f => { pop = f }, narrow: () => p.narrow, reading: () => p.reading,
-    setReading: on => { p.reading = on; p.sync() }, closeTop: () => p.layers > 0 && !!p.layers-- });
-  p.open = () => { p.reading = true; p.sync() };
-  p.button = () => { p.reading = false; p.sync() };
+  p.sync = backGesture({ history, listen: f => { pop = f }, layers: () => p.narrow ? [...p.open] : [],
+    shut: () => { if (!p.stuck) p.open.pop() }, reopen: x => { if (x !== 'dialog') p.open.push(x) } });
+  p.show = (...list) => { p.open = list; p.sync() };
   return p;
 }
 
-test('滑一下回列表，往前滑又回到会话，列表上再滑没有上一页', () => {
+test('会话和右侧栏各占一页：滑一次只退一层，不用再补一页', () => {
   const p = phone();
-  p.open(); p.sync();
-  assert.equal(p.pages.length, 2, '同一次进会话只记一页');
-  assert.ok(p.swipe()); assert.equal(p.reading, false);
+  p.show('page'); p.sync(); p.show('page', 'panel');
+  assert.equal(p.pages.length, 3);
+  p.swipe();
+  assert.deepEqual([p.open, p.at, p.pages.length], [['page'], 1, 3]);
+  p.swipe();
+  assert.deepEqual([p.open, p.at], [[], 0]);
   assert.equal(p.swipe(), false);
-  p.forward(); assert.equal(p.reading, true);
-  p.swipe(); assert.equal(p.reading, false);
+  p.forward(); assert.deepEqual(p.open, ['page']);
+  p.forward(); assert.deepEqual(p.open, ['page', 'panel']);
 });
 
-test('先关叠在上面的层，再回列表', () => {
+test('点按钮关掉的也退掉那几页；马上又点开别的不会被弹出来', () => {
   const p = phone();
-  p.open(); p.layers = 2;
-  p.swipe(); assert.deepEqual([p.reading, p.layers], [true, 1]);
-  p.swipe(); assert.deepEqual([p.reading, p.layers], [true, 0]);
-  p.swipe(); assert.equal(p.reading, false);
-});
-
-test('点按钮返回不留空页；马上又点开别的也不会被弹出来', () => {
-  const p = phone();
-  p.open(); p.button(); p.land();
+  p.show('page', 'panel'); p.show(); p.land();
   assert.equal(p.at, 0);
-  p.open(); p.button(); p.open(); p.land();
-  assert.equal(p.reading, true);
-  assert.equal(p.at, 1);
-  p.swipe(); assert.equal(p.reading, false);
+  p.show('page'); p.show(); p.show('page'); p.land();
+  assert.deepEqual([p.open, p.at], [['page'], 1]);
+  p.show('page', 'dialog'); p.show('page'); p.land();
+  assert.deepEqual([p.open, p.at], [['page'], 1]);
 });
 
-test('刷新后和宽屏都不受影响', () => {
-  const p = phone({ state: { hubRead: true, other: 1 } });
-  assert.deepEqual(p.pages[0], { hubRead: false, other: 1 });
-  p.open(); assert.equal(p.pages.length, 2);
-  const wide = phone({ narrow: false });
-  wide.open(); assert.equal(wide.pages.length, 1);
-  p.narrow = false; p.sync(); p.land(); // 横过来变宽：记录收掉，会话留着
-  assert.deepEqual([p.at, p.reading], [0, true]);
+test('没关成就留在原地；弹窗关了不会往前滑又冒出来', () => {
+  const p = phone();
+  p.show('page', 'dialog'); p.stuck = true; p.swipe();
+  assert.deepEqual([p.open, p.at], [['page', 'dialog'], 2]);
+  p.stuck = false; p.swipe(); p.forward(); p.land();
+  assert.deepEqual([p.open, p.at], [['page'], 1]);
+});
+
+test('一次退两层、刷新前留下的记录、变宽都不乱', () => {
+  const p = phone({ state: { hubPage: '旧的', hubDepth: 2, other: 1 } });
+  p.show('page', 'panel');
+  assert.equal(p.pages[2].other, 1);
+  p.at = 1; p.swipe();
+  assert.deepEqual(p.open, []);
+  p.show('page'); p.narrow = false; p.sync(); p.land();
+  assert.deepEqual([p.at, p.open], [0, ['page']]);
+});
+
+test('右边缘往左滑才算；竖着滑、中间滑、系统接手了都不算', () => {
+  const on = {}, hits = [];
+  edgeSwipe({ ready: () => true, go: () => hits.push(1), width: () => 400, target: { addEventListener: (k, f) => { on[k] = f } } });
+  const drag = (x, y, x2, y2, cancel) => {
+    on.touchstart({ touches: [{ clientX: x, clientY: y }] });
+    if (cancel) on.touchcancel();
+    on.touchend({ changedTouches: [{ clientX: x2, clientY: y2 }] });
+  };
+  drag(200, 100, 50, 100); drag(390, 100, 330, 300); drag(390, 100, 370, 100); drag(390, 100, 200, 100, true);
+  assert.equal(hits.length, 0);
+  drag(390, 100, 200, 120);
+  assert.equal(hits.length, 1);
 });
