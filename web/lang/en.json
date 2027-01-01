@@ -2476,5 +2476,6 @@
  "这台设备只能看和只读聊。": "This device can only view or use read-only chat.",
  "电脑上这一轮能改文件，等它做完再从这里聊。": "This turn on your computer can edit files. Wait for it to finish before chatting here.",
  "群聊要在电脑上聊。": "Group chats are only available on your computer.",
- "这类文件里可能有密钥，只能在电脑上看。": "This kind of file may contain keys. View it on your computer."
+ "这类文件里可能有密钥，只能在电脑上看。": "This kind of file may contain keys. View it on your computer.",
+ "这个会话是只读的。想让它改，先在打字框下面换权限。": "This chat is read-only. To let it make changes, switch the permission below the message box first."
 }

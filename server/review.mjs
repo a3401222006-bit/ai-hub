@@ -302,6 +302,7 @@ export class Reviews{
       this.seen(r.thread_id)
     }else{
       if(!r.opinion)throw conflict('没有可以发回的意见。')
+      if(this.chat.permission(r.thread_id)==='read')throw conflict('这个会话是只读的。想让它改，先在打字框下面换权限。')
       // 之后换 AI 没启动成的那轮不能当依据，要取真正做过的那轮
       const did=this.sql("SELECT * FROM runs WHERE thread_id=? AND status='done' ORDER BY started_at DESC,rowid DESC LIMIT 1").get(r.thread_id)
       if(did.undone_at||this.last(r.thread_id).undone_at)throw conflict('这一轮已经撤回了。想接着改，就直接打字告诉它。')

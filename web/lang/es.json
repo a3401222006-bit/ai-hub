@@ -2490,5 +2490,6 @@
  "这台设备只能看和只读聊。": "Este dispositivo solo puede ver o usar el chat de solo lectura.",
  "电脑上这一轮能改文件，等它做完再从这里聊。": "Este turno en el ordenador puede editar archivos. Espera a que termine para chatear aquí.",
  "群聊要在电脑上聊。": "Los chats en grupo solo están disponibles en el ordenador.",
- "这类文件里可能有密钥，只能在电脑上看。": "Este tipo de archivo puede contener claves. Ábrelo en el ordenador."
+ "这类文件里可能有密钥，只能在电脑上看。": "Este tipo de archivo puede contener claves. Ábrelo en el ordenador.",
+ "这个会话是只读的。想让它改，先在打字框下面换权限。": "Este chat es de solo lectura. Para que pueda hacer cambios, cambia antes el permiso debajo del cuadro de texto."
 }

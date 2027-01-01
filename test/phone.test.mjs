@@ -181,3 +181,17 @@ test('只看和只读聊打不开密钥类文件，完全控制可以',async t=>
   }
   assert.equal((await r.full('threads/'+id+'/file?path=.env')).status,200)
 })
+
+test('复核等你决定时会话改成只读，点「改」会说明白，不假装改过',async t=>{
+  const r=await rig(t,{autoReview:true}),[id,first]=await begin(r,'full')
+  r.chat.changed=[{path:'a.txt',status:'edit'}];first.finish()
+  const look=await r.call(2)
+  r.chat.changed=[];look.finish('【主要】看情况\n【结论：请用户决定】')
+  const row=await waitUntil(()=>{const x=r.chat.db.prepare('SELECT * FROM reviews').get();return x?.status==='needs_you'&&x},{label:'等你决定'})
+  await r.idle(id)
+  r.chat.db.prepare("UPDATE threads SET permission='read' WHERE id=?").run(id)
+  const res=await r.pc('reviews/'+row.id+'/resolve',{action:'fix'})
+  assert.equal(res.status,409)
+  assert.match(res.text,/这个会话是只读的/)
+  assert.equal(r.calls.length,2)
+})

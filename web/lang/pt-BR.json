@@ -2496,5 +2496,6 @@
  "这台设备只能看和只读聊。": "Este dispositivo pode apenas visualizar ou usar conversa somente leitura.",
  "电脑上这一轮能改文件，等它做完再从这里聊。": "Este turno no computador pode editar arquivos. Espere terminar para conversar aqui.",
  "群聊要在电脑上聊。": "Conversas em grupo só funcionam no computador.",
- "这类文件里可能有密钥，只能在电脑上看。": "Este tipo de arquivo pode conter chaves. Abra-o no computador."
+ "这类文件里可能有密钥，只能在电脑上看。": "Este tipo de arquivo pode conter chaves. Abra-o no computador.",
+ "这个会话是只读的。想让它改，先在打字框下面换权限。": "Esta conversa é somente leitura. Para permitir alterações, mude antes a permissão abaixo da caixa de texto."
 }
