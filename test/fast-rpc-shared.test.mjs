@@ -75,7 +75,7 @@ for(const kind of ['codex']){
     const d=await ask(kind,c,{text:'three',nativeId:a.id});assert.equal((await finish(d)).status,'done')
     assert.equal(c.pids().length,2,'被改过就换新进程')
     assert.equal(c.count(kind==='codex'?'thread/resume':'session/load'),1)
-    assert.ok(!alive(c.pids()[0]),'旧进程已经退出')
+    await until(()=>!alive(c.pids()[0]),'旧进程退出')
   })
   test(kind+'：空闲的进程被外部杀了，下一句自动换新的，不报错',async()=>{
     const c=ctx()
@@ -245,7 +245,7 @@ for(const kind of ['agy']){
     const d=await ask(kind,c,{text:'three',nativeId:a.id});assert.equal((await finish(d)).status,'done')
     assert.equal(c.pids().length,2,'被改过就换新进程')
     assert.equal(c.count(kind==='codex'?'thread/resume':'session/load'),1)
-    assert.ok(!alive(c.pids()[0]),'旧进程已经退出')
+    await until(()=>!alive(c.pids()[0]),'旧进程退出')
   })
   test(kind+'：空闲的进程被外部杀了，下一句自动换新的，不报错',async()=>{
     const c=ctx()

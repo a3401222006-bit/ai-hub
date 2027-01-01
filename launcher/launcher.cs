@@ -580,7 +580,7 @@ class Shell : Form {
       case "update": BeginInvoke((Action)delegate { Quit(true); }); break;
       case "ready":
         hubPort = new Uri(url).Port;
-        if (parent == null) { ready = true; Updater.Shown(root); }
+        ready = true; if (parent == null) Updater.Shown(root);
         Tell();
         if (parent != null) Say(new { @event = "pair", channel });
         break;
