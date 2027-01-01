@@ -38,7 +38,7 @@ function mount(t, factory, api) {
 const base = { on: true, listening: ['100.64.1.2:4790'], devices: [], pending: [], pairingUntil: 0 };
 
 test('关闭和移除前先确认，添加设备可以提前结束', async t => {
-  const calls = [], state = { ...base, devices: [{ name: 'Mac', id: 'd1', kind: 'hub', lastAt: Date.now() }] };
+  const calls = [], state = { ...base, devices: [{ name: 'Mac', id: 'd1', kind: 'hub', level: 'view', lastAt: Date.now() }] };
   const { ui, section } = mount(t, devicesUi, async (...args) => { calls.push(args); return state });
   await ui.refresh();
   t.after(() => delete globalThis.confirm);
@@ -72,7 +72,7 @@ test('申请同时显示在设置和主界面，名字按文字显示，默认�
     }
     assert.equal(find(dialog, '拒绝').autofocus, true);
     await find(dialog, label).onclick();
-    assert.deepEqual(calls.at(-1), ['/api/devices/d2/' + action, {}, 'POST']);
+    assert.deepEqual(calls.at(-1), ['/api/devices/d2/' + action, action === 'approve' ? { level: 'chat' } : {}, 'POST']);
     assert.equal(dialog.open, false);
   }
   ui.update({ ...base, pending: [p] });

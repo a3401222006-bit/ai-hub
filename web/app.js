@@ -2622,11 +2622,12 @@ let draftPermission, approvals = [], approvalVersion = 0;
 const defaultMode = () => settings.defaultPermission || 'ask';
 const selectedMode = () => S.newChat ? draftPermission || defaultMode() : S.thread?.permission || 'ask';
 function renderPermission() {
-  const button = $('permission'), mode = selectedMode(), active = S.run?.active;
+  const button = $('permission'), mode = S.level === 'chat' ? 'read' : selectedMode(), active = S.run?.active;
   button.hidden = S.newChat ? comparing() || selected() === 'group' : !S.thread || !!S.thread.grp;
   button.textContent = permissionModes().find(([id]) => id === mode)[1];
   if (active?.permission && active.permission !== mode) button.textContent += ' · ' + tr('下一轮生效');
   button.dataset.mode = mode;
+  button.disabled = S.level === 'chat';
 }
 $('permission').onclick = () => popup($('permission'), permissionModes().map(([id, label, hint]) => [
   label, async () => {
@@ -2661,6 +2662,7 @@ function renderApprovals() {
     const actions = el('div', 'approval-actions');
     card.append(extra, actions);
     for (const [choice, label] of [['allow', tr('允许这次')], ['allow-session', tr('本会话都允许')], ['deny', tr('拒绝')]]) {
+      if (S.level && choice === 'allow-session') continue;
       const b = el('button', 'pill', label);
       b.type = 'button';
       b.onclick = async () => {
@@ -2739,11 +2741,11 @@ function renderComposer() {
   $('mentions').hidden = true;
   $('foot').hidden = !show;
   if (!show) { $('members').hidden = true; return }
-  const blocked = !S.newChat && S.run && S.run.canSend === false;
+  const look = S.level === 'view', blocked = look || !S.newChat && S.run && S.run.canSend === false;
   $('carry-decisions').hidden = !S.thread || blocked;
   decisions.renderCarry(draftKey());
   $('compose').hidden = blocked; $('nosend').hidden = !blocked;
-  if (blocked) $('nosend').textContent = ts(S.run.reason) || tr('这个会话不能继续发消息。');
+  if (blocked) $('nosend').textContent = look ? tr('这台设备只能看。') : ts(S.run.reason) || tr('这个会话不能继续发消息。');
   renderRunControls(); autoGrow(); // 藏着的时候量不出高度，露出来再量一次
 }
 function otherDraft(key) {
@@ -3528,7 +3530,7 @@ async function refreshFlow() {
 /* ---- 状态和额度 ---- */
 async function renderStatus() {
   try {
-    const [s, q] = await Promise.all([api('/api/state'), api('/api/quotas')]); S.scanning = s.scanning; if (setProjectNames(s.projectNames) && S.threads) { renderList(); if (S.thread?.project) $('meta').textContent = projectName(S.thread.project) } const f = $('status'); f.replaceChildren();
+    const [s, q] = await Promise.all([api('/api/state'), api('/api/quotas')]); S.scanning = s.scanning; if (S.level !== s.level) { S.level = s.level; renderComposer() } if (setProjectNames(s.projectNames) && S.threads) { renderList(); if (S.thread?.project) $('meta').textContent = projectName(S.thread.project) } const f = $('status'); f.replaceChildren();
     const line = (a, b, bad) => { const d = el('div', bad ? 'bad' : ''); d.append(el('span', '', a), el('span', '', b)); f.append(d) };
     if (s.scanning) line(tr('正在读取会话'), `${s.filesDone} / ${s.filesTotal}`);
     if (s.stuck) line(s.stuck === 'retry' ? tr('读会话出了问题，正在重试') : tr('读会话停了，重启 AI 总管可以恢复'), '', true);

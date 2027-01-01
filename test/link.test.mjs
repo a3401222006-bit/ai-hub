@@ -122,7 +122,7 @@ async function machines(t,options={}){
     const [p]=(await devices()).pending
     assert.equal(p.code,h.code)
     assert.equal(p.kind,'hub')
-    await device({},p.id,action)
+    await device({level:'full'},p.id,action)
     return p.id
   }
   return {...c,id,devices,device,pair,cwd}

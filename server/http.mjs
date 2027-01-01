@@ -46,7 +46,7 @@ import {canEmbed} from './embed.mjs'
 import {widgetText} from '../web/widget-markers.js'
 
 const web=fileURLToPath(new URL('../web/',import.meta.url))
-const types={'.json':'application/json','.html':'text/html','.js':'text/javascript','.mjs':'text/javascript','.css':'text/css','.svg':'image/svg+xml','.png':'image/png','.ico':'image/x-icon'}
+const types={'.webmanifest':'application/manifest+json','.json':'application/json','.html':'text/html','.js':'text/javascript','.mjs':'text/javascript','.css':'text/css','.svg':'image/svg+xml','.png':'image/png','.ico':'image/x-icon'}
 import {modes} from './approvals.mjs'
 const threadSQL=`SELECT t.id,t.permission,t.grp,t.title,t.project,v.cwd treeCwd,v.provider,v.origin,t.role,t.parent_thread_id parentId,
   (SELECT title FROM threads WHERE id=t.parent_thread_id) parentTitle,
@@ -140,8 +140,11 @@ function dirs(text){
 }
 // 从别的设备连进来只管看和聊。会一直留着的东西（定时任务、记忆、通知发到哪、角色和权限）只能在本机改，不然移除了设备，它留下的还在起作用
 const looks=['language','sidebar','style','fontSize','density','sendKey']
+// 权限「只读聊」的设备能发的就这几样，别的改动一律不收
+const chatOnly=(method,route,id,action,extra)=>method==='POST'&&extra===undefined&&
+  (route==='chats'&&!id||route==='attachments'||route==='threads'&&!!id&&['send','stop','seen'].includes(action))
 function localOnly(route,method,body){
-  if(route==='approvals'||route==='threads'&&Object.hasOwn(body??{},'permission')||body?.permission==='full')return true
+  if(route==='threads'&&Object.hasOwn(body??{},'permission')||body?.permission==='full')return true
   if(method==='GET')return false
   if(route==='settings')return !body||Object.keys(body).some(k=>!looks.includes(k))
   return ['schedules','memory','bark'].includes(route)
@@ -158,7 +161,7 @@ export function api(db,chat,home,{port,platform=process.platform,launch=spawn,re
   const emit=(type,data)=>{
     const msg='event: '+type+'\ndata: '+JSON.stringify(data,(_,v)=>mask(v))+'\n\n'
     for(const res of clients.keys()){
-      if(res.remoteHub&&(type==='devices'||type==='hosts'||type==='backup'))continue
+      if(res.remoteHub&&['devices','hosts','backup','panel'].includes(type))continue
       res.write(msg)
     }
   }
@@ -237,6 +240,9 @@ export function api(db,chat,home,{port,platform=process.platform,launch=spawn,re
     if(!get&&(req.headers['x-ai-hub']!=='1'||('origin' in req.headers&&req.headers.origin!=='http://'+host)))return send(403)
     const {pathname,searchParams:q}=new URL(req.url,'http://'+host)
     const [,prefix,route,id,action,extra]=pathname.split('/')
+    const level=res.remoteHub?['chat','full'].includes(req.headers['x-ai-hub-level'])?req.headers['x-ai-hub-level']:'view':null
+    if(level&&level!=='full'&&!get&&!(level==='chat'&&prefix==='api'&&chatOnly(req.method,route,id,action,extra)))
+      return send(403,{error:'device_level',message:level==='view'?'这台设备只能看。':'这台设备只能看和只读聊。'})
     const localTerminal=!socket&&!res.remoteHub&&['127.0.0.1','::1','::ffff:127.0.0.1'].includes(req.socket.remoteAddress)
     if(prefix==='api'&&route==='terminal'&&!localTerminal)return send(403)
     if(prefix==='api'&&route==='shells'){
@@ -285,7 +291,7 @@ export function api(db,chat,home,{port,platform=process.platform,launch=spawn,re
       return files.handle(id,action,q,body,send,hub)
     }
     if(route==='approvals'&&chat){
-      if(res.remoteHub)return send(403)
+      if(level&&level!=='full')return send(403)
       if(get&&!id)return send(200,{items:chat.approvals.list()})
     }
     if(panelAi&&route==='panel'&&req.method==='POST'&&id&&!action){ // 网页回话：右侧栏的事做成没有
@@ -313,7 +319,7 @@ export function api(db,chat,home,{port,platform=process.platform,launch=spawn,re
       const agentWrite=chat&&req.method==='POST'&&route==='agents'&&(!id&&!action||id&&['allow','key','check','remove','draw','undraw','balance'].includes(action))
       const cardWrite=chat&&req.method==='POST'&&route==='quotas'&&id==='reset'&&!action
       const hostWrite=remotes&&req.method==='POST'&&route==='hosts'&&(!id&&!action||id&&['connect','disconnect','stop','remove','poke'].includes(action))
-      const deviceWrite=gate&&req.method==='POST'&&route==='devices'&&(!id&&!action||id&&['approve','deny','remove'].includes(action))
+      const deviceWrite=gate&&req.method==='POST'&&route==='devices'&&(!id&&!action||id&&['approve','deny','remove','level'].includes(action))
       const updateWrite=update&&req.method==='POST'&&route==='update'&&['check','download','apply'].includes(id)&&!action
       const settings=route==='settings'&&!id&&chat
       if(!terminalPost&&!backupPost&&!updateWrite&&!treeWrite&&!agentWrite&&!cardWrite&&!hostWrite&&!deviceWrite&&!openPost&&!decisionWrite&&!scheduleWrite&&!memoryWrite&&!phone&&!post&&(req.method!=='PATCH'||!settings&&(route!=='threads'||!id||action)))return send(405)
@@ -331,7 +337,12 @@ export function api(db,chat,home,{port,platform=process.platform,launch=spawn,re
         throw e
       }
       if(res.remoteHub&&localOnly(route,req.method,body))return send(403,{error:'local_only',message:'这个只能在那台电脑上改'})
+      if(body&&typeof body==='object'){ // 外面写进来的不算，只有这里能定
+        delete body.limit
+        if(level==='chat')Object.assign(body,{limit:'read'},post==='create'?{permission:'read',tree:false}:{})
+      }
       if(post==='approve'){
+        if(level&&body?.choice==='allow-session')return send(403,{message:'这个只能在那台电脑上改'})
         if(!Object.hasOwn(body??{},'choice')||q.size)return send(400)
         if(!body||Object.keys(body).length!==1||!['allow','deny','allow-session'].includes(body.choice))return send(400)
         return chat.approvals.resolve(id,body.choice)?send(200,{ok:true}):send(409,{message:'这次请求已处理。'})
@@ -613,7 +624,7 @@ export function api(db,chat,home,{port,platform=process.platform,launch=spawn,re
         sum(coalesce(json_extract(cursor_state,'$.errors'),0)) errors,
         sum(coalesce(json_extract(cursor_state,'$.unknown'),0)) unknown
         FROM natives v WHERE state='active' GROUP BY provider,origin`).all()
-      return send(200,{version:1,seq:seq(),...progress,sources,projectNames:chat?.sourceHome?projects(chat.sourceHome):{}})
+      return send(200,{version:1,seq:seq(),...level&&{level},...progress,sources,projectNames:chat?.sourceHome?projects(chat.sourceHome):{}})
     }
     if(route==='threads'&&!id){
       const mine=q.get('mine')==='1',all=q.get('all')==='1'

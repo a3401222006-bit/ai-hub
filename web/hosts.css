@@ -42,3 +42,6 @@
 .agent-list .host-acts button{margin:0}
 .device-on{display:flex;align-items:center;justify-content:space-between;gap:1rem}
 .device-on p{margin:0}
+
+.device-level{display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin:6px 0}
+.device-level small{color:var(--mu)}

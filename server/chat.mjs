@@ -284,6 +284,7 @@ export class Chat{
   async create(b,cwd=this.dir(b.cwd),parent=null){
     check(b,this.attachDir)
     b={...this.forRole(b),decisions:decisionText(this.db,b.decisions)}
+    if(b.limit&&b.grp!=null)throw bad('这台设备只能看和只读聊。')
     if(b.grp!=null)b=route(this,validate(this,b.grp),b)
     if(!b.provider)throw bad('没有选 AI')
     if(!this.agents.known(b.provider))throw bad('没有这个 AI')
@@ -391,7 +392,7 @@ export class Chat{
   }
   pick(b){
     const automatic=b.auto===true&&!external(b.provider)
-    return {text:b.text,images:b.images,...(typeof b.decisions==='string'&&b.decisions&&{decisions:b.decisions}),auto:automatic,pick:null,model:automatic?null:b.model||null,effort:automatic?null:b.effort||null,force:b.force===true}
+    return {text:b.text,images:b.images,...(typeof b.decisions==='string'&&b.decisions&&{decisions:b.decisions}),auto:automatic,pick:null,model:automatic?null:b.model||null,effort:automatic?null:b.effort||null,force:b.force===true,limit:b.limit}
   }
 
   async send(id,b){
@@ -403,6 +404,7 @@ export class Chat{
     const activeRun=this.active.get(id)
     if(activeRun?.o.readOnly)throw new HubError(409,'read_only',activeRun.o.scheduleId?'定时任务正在只读运行，等它结束或先停止再接着聊。':'复核会话只能看。')
     const grp=this.current(id)?.grp
+    if(grp&&b.limit)throw new HubError(403,'device_level','群聊要在电脑上聊。')
     if(grp)b=route(this,JSON.parse(grp),b)
     else if(b.grp!=null)throw bad('普通会话不能改成群聊。')
     const mode=b.mode??'steer'
@@ -428,6 +430,7 @@ export class Chat{
     checkStop()
     const run=this.active.get(id)
     if(run&&external(run.o.provider))this.cmd(run.o.provider)
+    if(run&&b.limit&&run.o.permission!=='read')throw new HubError(409,'device_level','电脑上这一轮能改文件，等它做完再从这里聊。')
     if(run){
       if(b.grp){
         // 多人点名的第一家可能也还排着，留下原话，把后面的转发撤销。
@@ -450,7 +453,7 @@ export class Chat{
         if(!def||def.readOnly&&!run.roleReadOnly)mode='queue'
       }
       let steered=false
-      if(mode==='steer'&&!run.o.grp&&this.permission(id)!==run.o.permission)mode='queue'
+      if(mode==='steer'&&!run.o.grp&&(b.limit??this.permission(id))!==run.o.permission)mode='queue'
       if(mode==='steer'){
         // 已接收的插话仍要记下，停止只拦住没送到的那句。
         try{steered=await run.handle.steer((b.decisions||'')+b.text,b.images)}finally{if(!steered)checkStop()}
@@ -549,7 +552,7 @@ export class Chat{
     return this.db.prepare('SELECT permission FROM threads WHERE id=?').get(id)?.permission??'ask'
   }
   async launch(o,queue){
-    if(o.direct)o.permission=this.permission(o.threadId)
+    if(o.direct)o.permission=o.limit??this.permission(o.threadId)
     if(o.grp||o.compare||o.scheduleId||o.reviewId||o.job||o.help)o.permission=undefined
     if(this.closing)throw new HubError(503,'closing','总管正在关闭')
     if(this.active.has(o.threadId))throw new HubError(409,'thread_busy','这个会话刚刚已经开始跑了，稍等再发。')
@@ -930,7 +933,7 @@ export class Chat{
     this.emit('run',{threadId})
   }
   // 会话里的 AI 才给用右侧栏；对比、复核、定时任务跑的时候用户不在看
-  panelFor(o){return o.compare||o.reviewId||o.scheduleId?undefined:this.panelAi?.of(o.threadId)}
+  panelFor(o){return o.limit||o.compare||o.reviewId||o.scheduleId?undefined:this.panelAi?.of(o.threadId)}
   // 提前备好命令行（不发话、不花额度）；备不成也不影响正常发送
   warmUp(o,model,effort,readOnly,signal){
     if(this.closing)return

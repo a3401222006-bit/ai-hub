@@ -29,11 +29,11 @@ async function fixture(t,opts={},raw){
 }
 const pair=(port,kind='hub',name='我的电脑')=>post(port,'/gate/pair',{kind,name})
 const poll=(port,{id,secret})=>post(port,'/gate/pair/'+id,{secret})
-async function connect(port,act,kind='hub'){
+async function connect(port,act,kind='hub',level='full'){
   const p=await pair(port,kind)
   assert.equal(p.status,200,p.text)
   const data=p.json()
-  assert.equal((await act({},data.id,'approve'))[0],200)
+  assert.equal((await act({level},data.id,'approve'))[0],200)
   const r=await poll(port,data)
   assert.equal(r.status,200)
   const headers=kind==='hub'?{Authorization:'Bearer '+data.id+'.'+r.json().token}:{Cookie:r.headers['set-cookie'][0].split(';')[0]}

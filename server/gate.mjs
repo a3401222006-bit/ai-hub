@@ -17,6 +17,9 @@ const matches=(value,digest)=>typeof value==='string'&&timingSafeEqual(Buffer.fr
 const kindOK=k=>k==='hub'||k==='browser'
 const nameOK=s=>typeof s==='string'&&s.trim()&&s.length<=80&&!/[\p{Cc}\p{Cf}]/u.test(s)
 const minute=60000
+// 只看、只读聊、完全控制。名单里没写的按最小的算
+export const levels=['view','chat','full']
+const levelOf=d=>levels.includes(d.level)?d.level:'view'
 const allowed=['accept','content-type','content-length','range','last-event-id','x-ai-hub','if-none-match']
 
 // 后台还会用 URL 解析一次，不能让它把路径开头当成另一个主机。
@@ -47,18 +50,21 @@ async function body(req){
   }
   return JSON.parse(data)
 }
+export const phoneHead=`<link rel="manifest" href="/phone.webmanifest"><link rel="apple-touch-icon" href="/phone-180.png">
+<meta name="apple-mobile-web-app-capable" content="yes"><meta name="mobile-web-app-capable" content="yes"><meta name="theme-color" content="#262624">`
 function page(res,open,{lang,t}){
   const nonce=key()
   res.writeHead(200,{'Content-Type':'text/html; charset=utf-8',
-    'Content-Security-Policy':"default-src 'none'; connect-src 'self'; frame-ancestors 'none'; style-src 'nonce-"+nonce+"'; script-src 'nonce-"+nonce+"'"})
+    'Content-Security-Policy':"default-src 'none'; connect-src 'self'; img-src 'self'; manifest-src 'self'; frame-ancestors 'none'; style-src 'nonce-"+nonce+"'; script-src 'nonce-"+nonce+"'"})
   res.end(`<!doctype html><html lang="${lang}"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+${phoneHead}
 <title>${t('连接 AI 总管')}</title><style nonce="${nonce}">
 body{background:#16181c;color:#eee;font:17px/1.6 system-ui;margin:12vh auto;padding:24px;max-width:360px}
 h1{font-size:26px}input,button{box-sizing:border-box;width:100%;font:inherit;padding:12px;border:0;border-radius:10px;margin:8px 0}
 button{background:#95dccc;color:#10221e}strong{font:36px monospace;letter-spacing:.2em}</style>
 <h1>${t('连接 AI 总管')}</h1><p id="msg">${t(open?'请输入这台设备的名字。':'先在电脑上点「添加设备」，再刷新本页。')}</p>
 <form ${open?'':'hidden'}><input required maxlength="40" aria-label="${t('设备名')}" placeholder="${t('例如：我的手机')}"><button>${t('申请连接')}</button></form>
-<strong></strong><p>${t('手机浏览器暂不支持文件预览。')}</p>
+<strong></strong><p>${t('想像 app 一样用：先在浏览器里选「分享 → 添加到主屏幕」，再从桌面图标打开，在那里申请连接。')}</p><p>${t('手机浏览器暂不支持文件预览。')}</p>
 <script nonce="${nonce}">
 const form=document.querySelector('form'),msg=document.querySelector('#msg')
 async function post(url,data){
@@ -103,7 +109,7 @@ export class Gate{
         devices.some(d=>!/^d[a-f0-9]{24}$/.test(d.id)||!kindOK(d.kind)||!nameOK(d.name)||!Number.isSafeInteger(d.addedAt)||
           !Number.isSafeInteger(d.lastAt)||typeof d.hash!=='string'||!/^[a-f0-9]{64}$/.test(d.hash)))throw Error()
       this.on=on
-      this.devices=on?devices:[]
+      this.devices=on?devices.map(d=>({...d,level:levelOf(d)})):[]
     }catch(e){
       if(e.code!=='ENOENT')this.error=this.broken='设备名单读不出来，请检查 devices.json。'
     }
@@ -135,7 +141,7 @@ export class Gate{
     for(const [ip,server] of this.servers)if(server.listening)listening.push(ip+':'+server.address().port)
     return {on:this.on,pairingUntil:this.pairingUntil,listening,error:this.error,
       pending:Array.from(this.pending.values(),({id,name,kind,code,address,expiresAt,approved})=>({id,name,kind,code,address,expiresAt,approved})),
-      devices:this.devices.map(({id,name,kind,addedAt,lastAt})=>({id,name,kind,addedAt,lastAt}))}
+      devices:this.devices.map(({id,name,kind,level,addedAt,lastAt})=>({id,name,kind,level,addedAt,lastAt}))}
   }
   sync(){
     let ips=[]
@@ -193,16 +199,26 @@ export class Gate{
       if(!this.devices.some(d=>d.id===id))return [404,{}]
       if(!this.save(this.on,this.devices.filter(d=>d.id!==id)))return [500,{message:'设备名单保存失败。'}]
       this.saved.delete(id)
-      for(const [socket,ids] of this.active)if(ids.has(id))socket.destroy()
+      this.drop(id)
+    }else if(action==='level'){
+      if(!levels.includes(data?.level))return [400,{}]
+      if(!this.devices.some(d=>d.id===id))return [404,{}]
+      if(!this.save(this.on,this.devices.map(d=>d.id===id?{...d,level:data.level}:d)))return [500,{message:'设备名单保存失败。'}]
+      this.drop(id) // 已经连着的按旧权限开的，断开让它重连
     }else if(action==='approve'||action==='deny'){
       const p=this.pending.get(id)
       if(!p)return [404,{}]
       if(action==='deny')this.pending.delete(id)
-      else p.approved=true
+      else{
+        if(!levels.includes(data?.level))return [400,{}]
+        p.level=data.level
+        p.approved=true
+      }
     }else return [400,{}]
     this.changed()
     return [200,this.view()]
   }
+  drop(id){for(const [socket,ids] of this.active)if(ids.has(id))socket.destroy()}
   close(){
     clearInterval(this.timer)
     this.on=false
@@ -232,7 +248,7 @@ export class Gate{
     if(!p||address!==p.address||!matches(data?.secret,p.secretHash))return json(res,403)
     if(!p.approved)return json(res,200,{pending:true})
     const token=key(),now=this.now()
-    const device={id,name:p.name,kind:p.kind,addedAt:now,lastAt:now,hash:hash(token)}
+    const device={id,name:p.name,kind:p.kind,level:p.level,addedAt:now,lastAt:now,hash:hash(token)}
     if(!this.save(true,[...this.devices,device]))return json(res,500)
     this.pending.delete(id)
     this.changed()
@@ -258,6 +274,8 @@ export class Gate{
     const value=bearer?auth.match(/^Bearer (.+)$/i)?.[1]:cookie
     const [id,token,extra]=value?.split('.')??[]
     const d=this.devices.find(x=>x.id===id)
+    // 主屏幕图标：手机取它们时不带凭证，里面也没有内容
+    if(!bearer&&get&&/^\/(?:phone\.webmanifest|phone-(?:180|512)\.png)$/.test(pathname))return this.forward(req,res,pathname,'',false,'view')
     if(!d||extra!==undefined||d.kind!==(bearer?'hub':'browser')||!matches(token,d.hash)){
       if(!bearer&&get&&pathname==='/')return page(res,!!this.pairingUntil,words('auto',String(req.headers['accept-language']??'').split(',').map(s=>s.split(';')[0].trim())))
       return json(res,401,{error:'unpaired'})
@@ -282,9 +300,9 @@ export class Gate{
     if(get&&pathname==='/gate/hello')return json(res,200,{hub:true,version:this.version,ok:true})
     if(/^\/api\/(?:(?:quit|shells|hello|terminal|open|update|backup)(?:\/|$)|devices|hosts)/i.test(pathname)||!get&&/^\/api\/agents(?:\/|$)/i.test(pathname))
       return json(res,403,{message:'这个只能在那台电脑上改'})
-    this.forward(req,res,pathname,query,bearer)
+    this.forward(req,res,pathname,query,bearer,levelOf(d))
   }
-  forward(req,res,pathname,query,bearer){
+  forward(req,res,pathname,query,bearer,level){
     const {method,headers:h}=req
     const headers={}
     for(const name of allowed)if(name in h)headers[name]=h[name]
@@ -297,6 +315,7 @@ export class Gate{
     }else{
       port=this.hub()
       headers['x-ai-hub-gate']=this.token
+      headers['x-ai-hub-level']=level
       const base=h['x-ai-hub-base']
       if(bearer&&/^[1-9]\d{2,3}0$/.test(base)&&Number(base)>=4810&&Number(base)<=65520)headers['x-ai-hub-base']=base
     }
