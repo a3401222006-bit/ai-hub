@@ -2284,7 +2284,7 @@
  "启动失败，请检查文件夹和系统的 script 命令。": "Start fehlgeschlagen. Bitte überprüfen Sie den Ordner und den Systembefehl script.",
  "等待你批准…": "Wartet auf deine Genehmigung…",
  "仅查看文件，不做修改": "Nur Dateien lesen, keine Änderungen",
- "修改前确认": "Vorher fragen",
+ "需确认": "Vorher fragen",
  "修改文件或运行命令前先确认": "Vor Dateiänderungen oder Befehlen fragen",
  "完全权限": "Vollzugriff",
  "允许直接修改文件和运行命令": "Dateien direkt ändern und Befehle ausführen",

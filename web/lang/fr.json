@@ -2322,7 +2322,7 @@
  "启动失败，请检查文件夹和系统的 script 命令。": "Échec du démarrage. Veuillez vérifier le dossier et la commande script du système.",
  "等待你批准…": "En attente de votre approbation…",
  "仅查看文件，不做修改": "Lecture seule, aucune modification",
- "修改前确认": "Demander avant",
+ "需确认": "Demander avant",
  "修改文件或运行命令前先确认": "Confirmer avant de modifier des fichiers ou d'exécuter des commandes",
  "完全权限": "Accès complet",
  "允许直接修改文件和运行命令": "Autoriser les modifications et les commandes directement",

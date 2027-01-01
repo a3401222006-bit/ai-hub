@@ -48,6 +48,7 @@ function untitled(root){ // 命令行里一次性发的没有标题，自己在�
     for(const r of db.prepare("SELECT conversation_id id,title FROM conversation_summaries WHERE source LIKE '%SOURCE_CLI' OR coalesce(parent_conversation_id,'')!=''").all())
       r.title?named.add(r.id):ids.add(r.id)
   }catch{}finally{try{db?.close()}catch{}}}
+  if(!ids.size&&!named.size)return null // 没读到就别动
   for(const id of named)ids.delete(id)
   return ids
 }
@@ -66,7 +67,7 @@ export function place(db,root,home){
       AND NOT t.title_by_user AND NOT t.pinned AND NOT EXISTS(SELECT 1 FROM runs WHERE thread_id=t.id)`).all()){
     const exec=n.provider==='codex'?head(n.path,/"originator":"codex_exec"/)
       :n.provider==='claude'?n.said===1&&head(n.path,/"entrypoint":"sdk-cli"/) // 手机远程聊的也是这个标记，但不会每句都一样
-      :n.provider==='antigravity'&&cli.has(n.native_id)
+      :n.provider==='antigravity'&&(cli?cli.has(n.native_id):n.origin==='exec')
     if(exec!==(n.origin==='exec'))flips.push([n.id,n.thread_id,exec?'exec':'app'])
   }
   if(!moved.length&&!flips.length)return false

@@ -2331,7 +2331,7 @@
  "启动失败，请检查文件夹和系统的 script 命令。": "Falha ao iniciar. Verifique a pasta e o comando script do sistema.",
  "等待你批准…": "Aguardando sua aprovação…",
  "仅查看文件，不做修改": "Apenas visualizar arquivos, sem alterações",
- "修改前确认": "Perguntar antes",
+ "需确认": "Perguntar antes",
  "修改文件或运行命令前先确认": "Confirmar antes de editar arquivos ou executar comandos",
  "完全权限": "Acesso total",
  "允许直接修改文件和运行命令": "Permitir editar arquivos e executar comandos diretamente",

@@ -32,7 +32,7 @@ test('直播时说正在做的那件事', () => {
   assert.equal(doing('Bash：npm test'), '正在运行测试');
   assert.equal(doing('改文件：a/style.css'), '正在编辑 style.css');
   assert.equal(doing('mcp__gemini__ask_gemini'), '正在等待 Gemini 回复');
-  assert.equal(doing('工具'), '在做：工具');
+  assert.equal(doing('工具'), '正在执行：工具');
   assert.equal(summary([fromLive({ text: 'Edit：C:/a/style.css' })]).text, '修改了 style.css');
 });
 test('隔久了、换人了、换型号了才重新挂头', () => {

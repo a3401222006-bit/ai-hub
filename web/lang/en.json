@@ -2314,7 +2314,7 @@
  "启动失败，请检查文件夹和系统的 script 命令。": "Failed to start. Please check the folder and the system's script command.",
  "等待你批准…": "Waiting for your approval…",
  "仅查看文件，不做修改": "View files only, no changes",
- "修改前确认": "Ask first",
+ "需确认": "Ask first",
  "修改文件或运行命令前先确认": "Confirm before editing files or running commands",
  "完全权限": "Full access",
  "允许直接修改文件和运行命令": "Allow editing files and running commands directly",

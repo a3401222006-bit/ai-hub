@@ -253,7 +253,7 @@ test('查余额：先查成再存，密钥不外泄，只发给官方地址，�
   assert.deepEqual(calls[0],['https://api.deepseek.com/user/balance','Bearer k','error'])
   for(const bad of ['x',{},{balance_infos:[]},{balance_infos:[info('CNY','')]},{balance_infos:[info('XXX','1')]},{balance_infos:[null]}])await assert.rejects(readBalance('dsh','k',reply(200,bad)),/无法识别/)
   await assert.rejects(readBalance('dsh','k',reply(401,'')),/密钥无效/)
-  await assert.rejects(readBalance('dsh','k',async()=>{throw new Error('k')}),/连不上/)
+  await assert.rejects(readBalance('dsh','k',async()=>{throw new Error('k')}),/连接 DeepSeek 失败/)
 })
 
 test('GPT 重置卡：没卡不发请求，断网重试用同一个编号，用完换新编号',async t=>{
@@ -274,12 +274,12 @@ test('GPT 重置卡：没卡不发请求，断网重试用同一个编号，用�
   await assert.rejects(chat.useReset(undefined,use),/不可用/)
   assert.equal(calls.length,0)
   answer=async()=>{throw new Error('无响应')}
-  await assert.rejects(chat.useReset('a',use),/不确定/)
+  await assert.rejects(chat.useReset('a',use),/无法确认/)
   await assert.rejects(chat.useReset('b',use),/上一张/) // 结果不明时不许换一张
   let done
   answer=()=>new Promise(ok=>{done=ok})
   const slow=chat.useReset('a',use)
-  await assert.rejects(chat.useReset('b',use),/正在用卡/)
+  await assert.rejects(chat.useReset('b',use),/正在使用重置卡/)
   done('reset')
   assert.equal(await slow,'reset')
   assert.equal(calls[0][0],calls[1][0])
@@ -297,7 +297,7 @@ test('GPT 重置卡：没卡不发请求，断网重试用同一个编号，用�
   assert.equal(chat.resetCards.count,2)
   assert.notEqual(calls[1][0],calls[2][0])
   answer=async()=>{throw new Error('Method not found')}
-  await assert.rejects(chat.useReset('b',use),/版本太旧/)
+  await assert.rejects(chat.useReset('b',use),/版本过旧/)
   assert.equal(resetCards(null),null)
   assert.deepEqual(resetCards({availableCount:0}),{count:0,list:null})
 })

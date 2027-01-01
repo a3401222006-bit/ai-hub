@@ -2778,7 +2778,7 @@ let dismissedRun;
 const permissionModes = () => [
   ['read', tr('只读'), tr('仅查看文件，不做修改')],
   ['plan', tr('计划'), tr('先生成计划，经你确认后再执行')],
-  ['ask', tr('修改前确认'), tr('修改文件或运行命令前先确认')],
+  ['ask', tr('需确认'), tr('修改文件或运行命令前先确认')],
   ['full', tr('完全权限'), tr('允许直接修改文件和运行命令')]
 ];
 let draftPermission, approvals = [], approvalVersion = 0;
