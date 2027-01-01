@@ -2643,7 +2643,7 @@ function renderApprovals() {
     if (old.has(item.id)) continue;
     const card = el('section', 'approval'), name = NAME[item.provider] || item.provider;
     card.dataset.id = item.id;
-    const heading = item.command != null ? tr('{0} 想跑一条命令', name)
+    const heading = item.tool === 'panel_open' ? tr('{0} 想在右侧打开一个网页', name) : item.tool === 'panel_look' ? tr('{0} 想看右侧的网页', name) : item.command != null ? tr('{0} 想跑一条命令', name)
       : item.diff || /Write|Edit|fileChange/.test(item.tool) ? tr('{0} 想改 {1}', name, item.title) : tr('{0} 想使用 {1}', name, item.title);
     card.append(el('strong', '', heading), el('small', '', item.cwd));
     if (item.command != null) card.append(el('pre', '', item.command));
@@ -3553,6 +3553,7 @@ function connect() {
       location.reload();
     } catch { }
   });
+  es.addEventListener('panel', e => panel.assist(JSON.parse(e.data)));
   es.addEventListener('approvals', syncApprovals);
   es.addEventListener('open', syncApprovals);
   es.addEventListener('agents', () => {

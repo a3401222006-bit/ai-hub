@@ -2463,5 +2463,8 @@
  "备份中的设置无法读取。": "No se pudieron leer los ajustes de la copia de seguridad.",
  "无法存档或替换数据库，请检查磁盘空间和文件权限。": "No se pudo archivar ni sustituir la base de datos. Comprueba el espacio en disco y los permisos de archivo.",
  "无法打开恢复后的数据库。": "No se pudo abrir la base de datos restaurada.",
- "备份版本太新，请先更新软件。": "La versión de la copia es demasiado reciente. Actualiza la app primero."
+ "备份版本太新，请先更新软件。": "La versión de la copia es demasiado reciente. Actualiza la app primero.",
+ "{0} 想在右侧打开一个网页": "{0} quiere abrir una página web a la derecha",
+ "{0} 想看右侧的网页": "{0} quiere ver la página web de la derecha",
+ "用右侧栏": "Usar el panel lateral"
 }

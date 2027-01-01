@@ -2419,5 +2419,8 @@
  "备份中的设置无法读取。": "Einstellungen im Backup konnten nicht gelesen werden.",
  "无法存档或替换数据库，请检查磁盘空间和文件权限。": "Datenbank konnte nicht archiviert oder ersetzt werden. Bitte Speicherplatz und Dateiberechtigungen prüfen.",
  "无法打开恢复后的数据库。": "Wiederhergestellte Datenbank konnte nicht geöffnet werden.",
- "备份版本太新，请先更新软件。": "Die Backup-Version ist zu neu. Bitte aktualisiere zuerst die App."
+ "备份版本太新，请先更新软件。": "Die Backup-Version ist zu neu. Bitte aktualisiere zuerst die App.",
+ "{0} 想在右侧打开一个网页": "{0} möchte rechts eine Webseite öffnen",
+ "{0} 想看右侧的网页": "{0} möchte die Webseite rechts ansehen",
+ "用右侧栏": "Seitenleiste nutzen"
 }

@@ -417,6 +417,7 @@ export function sidePanel({ attachShot, $, el, api, NAME, markdown, undoRun, rea
         if (m.action === 'product' && typeof m.p?.kind === 'string') openProduct(current,m.p)
         if (m.action === 'terminal') openTerminal(current)
       }
+      if (panelOnly && m.type === 'assist' && current && !pending) assist(m.m)
       if (!panelOnly && remote && m.type === 'shot' && m.id === current?.id && m.generation === latest.generation && validShot(m.blob)) attachShot(m.blob)
       if (!panelOnly && remote && m.type === 'insert' && typeof m.text === 'string') insert(m.text)
       if (!panelOnly && remote && m.type === 'jump' && Number.isSafeInteger(Number(m.ord))) jump(m.id,Number(m.ord))
@@ -556,17 +557,18 @@ export function sidePanel({ attachShot, $, el, api, NAME, markdown, undoRun, rea
     const request = shot
     shot = null
     request.button.disabled = false
-    if (request.generation !== generation || request.s !== current) return
+    if (request.generation !== generation || request.s !== current) return request.done?.(null)
     if (typeof m.png === 'string' && m.png.length <= 13981016 && m.png.startsWith('iVBORw0KGgo')) {
       const bytes = Uint8Array.from(atob(m.png), c => c.charCodeAt(0))
       m.blob = new Blob([bytes],{type:'image/png'})
     }
+    if (request.done) return request.done(validShot(m.blob) ? m.blob : null)
     if (!validShot(m.blob)) return alert(trr('截图失败或超过 10 MB。'))
     if (panelOnly) send('shot',{id:current.id,generation:request.remoteGeneration,blob:m.blob})
     else attachShot(m.blob)
   })
-  function capture(s,target,b) {
-    if (shot || current !== s || !target?.getClientRects().length) return
+  function capture(s,target,b,done) {
+    if (shot || current !== s || !target?.getClientRects().length) return done?.(null)
     const token = crypto.randomUUID()
     const r = target.getBoundingClientRect()
     let x = Math.max(0,r.left), y = Math.max(0,r.top)
@@ -583,7 +585,7 @@ export function sidePanel({ attachShot, $, el, api, NAME, markdown, undoRun, rea
       }
     }
     b.disabled = true
-    shot = {token,s,generation,button:b,remoteGeneration:latest?.generation}
+    shot = {token,s,generation,button:b,done,remoteGeneration:latest?.generation}
     const page = [...browsers.values()].find(p => p.frame === target)
     desktopAsk('shot',{token,id:page?.id || '',x,y,w:right-x,h:bottom-y,dpr:devicePixelRatio})
   }
@@ -1695,6 +1697,7 @@ export function sidePanel({ attachShot, $, el, api, NAME, markdown, undoRun, rea
         tab.tab.setAttribute('aria-label',tab.tab.title)
         back.disabled = !e.canBack
         forward.disabled = !e.canForward
+        this.loading = e.loading
         refresh.dataset.icon = e.loading ? 'stop' : 'refresh'
         refresh.title = e.loading ? trr('停止') : trr('刷新')
         refresh.setAttribute('aria-label',refresh.title)
@@ -1967,8 +1970,68 @@ export function sidePanel({ attachShot, $, el, api, NAME, markdown, undoRun, rea
     insert(trr('{0} 中的 <{1}> {2}\n选择器：{3}', path, tag, text, selector))
   })
   layout()
+  // AI 用右侧栏：每个窗口都会收到，只有开着这个会话的才动手
+  let touched = 0
+  for (const type of ['pointerdown','keydown','wheel']) root.addEventListener(type,() => { touched = Date.now() },{capture:true,passive:true})
+  const readers = new Map()
+  on('page-text',m => { readers.get(m.token)?.(m); readers.delete(m.token) })
+  const sleep = ms => new Promise(ok => setTimeout(ok,ms))
+  async function assist(m) {
+    const s = current
+    if (remote && !panelOnly && s?.id === m.threadId) return send('assist',{id:s.id,m}) // 拆出去的那个窗口来回话
+    let r
+    try { r = s?.id === m.threadId && !pending && !staging ? await assisted(s,m) : {away:true} }
+    catch { r = {error:'failed'} }
+    await api('/api/panel/'+m.id,r,'POST').catch(() => {})
+  }
+  async function assisted(s,m) {
+    const view = s.views.get(s.tab), page = s.opened.get(s.tab)
+    if (m.action === 'list') return {open:opened,tabs:[...s.views].map(([key,v]) => {
+      const t = s.opened.get(key)
+      return {id:key,kind:v.kind,title:v.tab.title,current:opened && key === s.tab,
+        path:v.kind === 'file' ? key.slice(4) : t?.p.path,url:t && !t.p.path ? t.page?.url || t.p.url : undefined}
+    })}
+    if (m.action === 'open') {
+      const before = s.tab, had = new Set(s.views.keys())
+      const behind = opened && before !== null && Date.now()-touched < 15000 // 用户正翻着别的，别替他切走
+      if (m.url) {
+        if (!canVisit(m.url)) return {error:'address'}
+        await visit(m.url,() => { if (current === s) addProduct(s,{kind:'link',key:'url:'+m.url,url:m.url,title:new URL(m.url).host}) })
+        if (current !== s || ![...s.opened.values()].some(t => t.p.url === m.url)) return {error:'address'}
+      } else openFile(s,m.path,m.line)
+      if (behind && s.tab !== before && s.views.has(before)) { show(before); s.views.get(before).tab.focus({preventScroll:true}) }
+      return {behind:behind && s.tab === before && !(had.has(before) && before === (m.url ? 'url:'+m.url : 'doc:'+m.path))}
+    }
+    if (!opened || s.tab !== m.tab || m.origin && new URL(page?.page?.url || page?.p.url).origin !== m.origin) return {error:'changed'}
+    if (document.hidden) return {error:'hidden'}
+    if (page?.page) for (let i = 0; i < 40 && (visiblePage !== page.page || page.page.loading !== false); i++) await sleep(200)
+    if (m.action === 'text') {
+      if (!page?.page) return {error:'app'}
+      const token = crypto.randomUUID()
+      const got = await new Promise(ok => {
+        readers.set(token,ok)
+        setTimeout(() => { readers.delete(token); ok(null) },6000)
+        desktopAsk('page-text',{id:page.page.id,token})
+      })
+      if (!got || typeof got.text !== 'string') return {error:'text'}
+      return new URL(got.url).origin === m.origin ? {text:got.text} : {error:'changed'}
+    }
+    if (m.action === 'shot') {
+      if (!screenshot) return {error:'app'}
+      const target = view.box.querySelector('.panel-page,iframe,.panel-canvas img') || view.box
+      const blob = await new Promise(ok => capture(s,target,el('button'),ok))
+      if (!blob) return {error:'shot'}
+      const picture = await createImageBitmap(blob), scale = Math.min(1,1280/Math.max(picture.width,picture.height))
+      const canvas = el('canvas')
+      canvas.width = picture.width*scale
+      canvas.height = picture.height*scale
+      canvas.getContext('2d').drawImage(picture,0,0,canvas.width,canvas.height)
+      return {image:canvas.toDataURL('image/jpeg',.8)}
+    }
+    return {error:'failed'}
+  }
   function openWidget(p) {
     if (current) openProduct(current,{...p,kind:'widget',key:p.item+':'+p.n})
   }
-  return { session, terminal:() => openTerminal(current), keydown, finished, link, fileButton, openWidget }
+  return { session, terminal:() => openTerminal(current), keydown, finished, link, fileButton, openWidget, assist }
 }

@@ -666,7 +666,8 @@ export class Chat{
         try{run.tail={offset:fs.statSync(o.nativePath).size}}catch{}
       }
       const approve=!readOnly&&o.permission==='ask'?data=>this.approvals.ask(run,data):undefined
-      run.handle=await runner.run({...o,approve,text:intro+(o.card??'')+undone+(o.decisions??'')+(o.scheduleIntro??'')+o.text,readOnly,live,onProc,onNative:id=>{if(o.provider==='claude')run.sessionId=id;o.fresh(id);if(!saved)save()},
+      const panel=this.panelFor(o)
+      run.handle=await runner.run({...o,approve,panel,text:intro+(o.card??'')+undone+(o.decisions??'')+(o.scheduleIntro??'')+o.text,readOnly,live,onProc,onNative:id=>{if(o.provider==='claude')run.sessionId=id;o.fresh(id);if(!saved)save()},
         ...this.canSuggest(o)&&{suggest:true,onSuggest:t=>this.suggested(o.threadId,run.id,t)}})
       tx(this.db,()=>{
         this.remember(run)
@@ -927,14 +928,16 @@ export class Chat{
     if(this.suggestions.size>50)this.suggestions.delete(this.suggestions.keys().next().value)
     this.emit('run',{threadId})
   }
+  // 会话里的 AI 才给用右侧栏；对比、复核、定时任务跑的时候用户不在看
+  panelFor(o){return o.compare||o.reviewId||o.scheduleId?undefined:this.panelAi?.of(o.threadId)}
   // 提前备好命令行（不发话、不花额度）；备不成也不影响正常发送
   warmUp(o,model,effort,readOnly,signal){
     if(this.closing)return
     try{
       if(external(o.provider))return this.runner(o.provider).then(r=>{
-        if(!signal?.aborted)return r.warm?.({permission:o.permission,...this.connection(o.provider,readOnly),cwd:o.cwd,nativeId:o.nativeId,readOnly:!!readOnly,model,effort,signal})
+        if(!signal?.aborted)return r.warm?.({permission:o.permission,panel:this.panelFor(o),...this.connection(o.provider,readOnly),cwd:o.cwd,nativeId:o.nativeId,readOnly:!!readOnly,model,effort,signal})
       }).catch(()=>{})
-      return Promise.resolve(this.runners[o.provider].warm?.({permission:o.permission,cmd:o.cmd,cwd:o.cwd,nativeId:o.nativeId,desktop:o.desktop,readOnly:!!readOnly,model:model??null,effort:effort??null,signal,suggest:this.canSuggest(o)})).catch(()=>{})
+      return Promise.resolve(this.runners[o.provider].warm?.({permission:o.permission,panel:this.panelFor(o),cmd:o.cmd,cwd:o.cwd,nativeId:o.nativeId,desktop:o.desktop,readOnly:!!readOnly,model:model??null,effort:effort??null,signal,suggest:this.canSuggest(o)})).catch(()=>{})
     }catch{}
   }
   // 用户点开会话时，界面先叫一声；总是回 202，备不备得成都不报错
@@ -951,7 +954,7 @@ export class Chat{
       const role=b.role===undefined?now.role:b.role,def=roleOf(this.settings.values,role)
       const ok=x=>typeof x==='string'&&/^[\w.:[\]/@-]{1,80}$/.test(x)?x:null
       const permission=now.grp||this.compares.idOf(id)||now.origin==='scheduled'? undefined:this.permission(id)
-      this.warmUp({permission,provider,cwd:await this.cwdOf(from),cmd:this.cmd(provider),nativeId:n?.native_id,desktop:n?this.desktop(n):false,grp:now.grp,compare:this.compares.idOf(id),scheduleId:now.origin==='scheduled'},ok(b.model),ok(b.effort),permission==='read'||def?.readOnly||external(provider)&&needsRead(role,def))
+      this.warmUp({threadId:id,permission,provider,cwd:await this.cwdOf(from),cmd:this.cmd(provider),nativeId:n?.native_id,desktop:n?this.desktop(n):false,grp:now.grp,compare:this.compares.idOf(id),scheduleId:now.origin==='scheduled'},ok(b.model),ok(b.effort),permission==='read'||def?.readOnly||external(provider)&&needsRead(role,def))
     }catch{}
     return [202,{}]
   }

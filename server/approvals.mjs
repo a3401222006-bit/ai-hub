@@ -49,6 +49,10 @@ export function toolInfo(tool,input,cwd,title){
     ...command!=null&&{command:typeof command==='string'?command:JSON.stringify(command)}}
 }
 
+export const acpServers=p=>p?[{type:'http',name:p.name,url:p.url,headers:[{name:'Authorization',value:p.auth}]}]:[]
+// 同名的接过一次以后，agy 会在名字后面加一截编号
+export const ownTool=p=>p.toolCall?.name==='call_mcp_tool'&&/^ai-hub(_[0-9a-f]{8})?$/.test(p.toolCall.rawInput?.ServerName)&&/^panel_\w+$/.test(p.toolCall.rawInput.ToolName)&&!!p.options?.some(x=>x.kind==='allow_once')
+
 export async function acpChoice(params,o){
   const options=Array.isArray(params.options)?params.options.filter(Boolean):[]
   const once=options.find(x=>x.kind==='allow_once')

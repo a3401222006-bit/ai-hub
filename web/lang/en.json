@@ -2449,5 +2449,8 @@
  "备份中的设置无法读取。": "Couldn't read settings from the backup.",
  "无法存档或替换数据库，请检查磁盘空间和文件权限。": "Couldn't archive or replace the database. Please check disk space and file permissions.",
  "无法打开恢复后的数据库。": "Couldn't open the restored database.",
- "备份版本太新，请先更新软件。": "Backup version is too new. Please update the app first."
+ "备份版本太新，请先更新软件。": "Backup version is too new. Please update the app first.",
+ "{0} 想在右侧打开一个网页": "{0} wants to open a web page in the side panel",
+ "{0} 想看右侧的网页": "{0} wants to look at the web page in the side panel",
+ "用右侧栏": "Use side panel"
 }

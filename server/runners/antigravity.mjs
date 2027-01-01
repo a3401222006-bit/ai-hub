@@ -1,4 +1,4 @@
-import {acpChoice} from '../approvals.mjs'
+import {acpChoice,acpServers,ownTool} from '../approvals.mjs'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
@@ -10,7 +10,15 @@ const args=desktop=>['acp','--dangerously-skip-permissions',...desktop?['--app-d
 const IDLE=300000
 const keyOf=(cmd,a,cwd)=>JSON.stringify([cmd,a,cwd])
 // 冷启动（约 3.5 秒）发生在第一次 session/list、load 或 new；握手后先 list 一次，后面的 load/new 就是几十毫秒（2026-12-25 实测）
-const open=(cmd,a,cwd,warmUp,then)=>pool.open('agy',{cmd,args:a,cwd,idleMs:IDLE,init:async e=>{await e.c.call('initialize',init);if(warmUp)await e.c.call('session/list',{});await then?.(e)}})
+// agy 每接一次总管的工具就在自己的文件夹里留一份说明，钥匙每次不同，越攒越多；一天前的清掉
+function tidy(){
+  for(const app of ['antigravity-cli','antigravity']){
+    const dir=path.join(os.homedir(),'.gemini',app,'mcp')
+    try{for(const n of fs.readdirSync(dir))if(/^ai-hub_[0-9a-f]{8}$/.test(n)&&Date.now()-fs.statSync(path.join(dir,n)).mtimeMs>86400000)fs.rmSync(path.join(dir,n),{recursive:true,force:true})}catch{}
+  }
+}
+let tidied
+const open=(cmd,a,cwd,warmUp,then)=>pool.open('agy',{cmd,args:a,cwd,idleMs:IDLE,init:async e=>{if(!process.env.AI_HUB_SOURCE_HOME&&!tidied)tidied=setTimeout(tidy,5000).unref();await e.c.call('initialize',init);if(warmUp)await e.c.call('session/list',{});await then?.(e)}})
 // 会话文件：用来看我们上一轮之后有没有被别处写过
 const fileOf=(id,desktop)=>{
   const dirs=(desktop?['antigravity','antigravity-cli']:['antigravity-cli','antigravity']).map(d=>path.join(os.homedir(),'.gemini',d,'brain',id,'.system_generated','logs','transcript_full.jsonl'))
@@ -33,12 +41,12 @@ async function grab(key,id,model){
     e.kill();await e.p.exited
   }
 }
-export async function warm({cmd,cwd,nativeId,desktop,readOnly,permission,signal}){
+export async function warm({cmd,cwd,nativeId,desktop,readOnly,permission,panel,signal}){
   try{
     const a=readOnly||permission==='ask'?args(desktop).filter(x=>x!=='--dangerously-skip-permissions'):args(desktop),key=keyOf(cmd,a,cwd)
     if(pool.has('agy',x=>x.key===key&&(!nativeId||x.sessions.has(nativeId))))return
     await pool.prewarm('agy',key,()=>open(cmd,a,cwd,true,async e=>{
-      if(nativeId)try{await e.c.call('session/load',{sessionId:nativeId,cwd,mcpServers:[]});e.sessions.set(nativeId,{});note(e,nativeId,desktop)}catch{}
+      if(nativeId)try{await e.c.call('session/load',{sessionId:nativeId,cwd,mcpServers:acpServers(panel)});e.sessions.set(nativeId,{});note(e,nativeId,desktop)}catch{}
     }),signal)
   }catch{}
 }
@@ -48,14 +56,14 @@ export const close=()=>pool.closeAll('agy')
 function prompt(text,images=[]){
   return images.length?[text,'【图片】',...images.map(p=>p.path),'【图片到此】'].filter(Boolean).join('\n'):text
 }
-export async function run({cmd,cwd,readOnly,approve,reviewId,help,nativeId,desktop,text,images,model,onNative,onProc,live}){
+export async function run({cmd,cwd,readOnly,approve,reviewId,help,nativeId,desktop,text,images,model,panel,onNative,onProc,live}){
   const a=readOnly||approve?args(desktop).filter(x=>x!=='--dangerously-skip-permissions'):args(desktop),key=keyOf(cmd,a,cwd)
   let e=await grab(key,nativeId,model),reused=!!e
   for(;;){
     e??=await open(cmd,a,cwd)
     const t=pool.mkTurn(e,{stopped:false})
     onProc(t.proxy)
-    try{await e.ready;return await begin(e,t,{cwd,readOnly,approve,reviewId,help,nativeId,desktop,text,images,model,onNative,live})}
+    try{await e.ready;return await begin(e,t,{cwd,readOnly,approve,reviewId,help,nativeId,desktop,text,images,model,panel,onNative,live})}
     catch(err){
       t.end()
       if(reused&&e.dead&&!t.killed&&!t.sent){e=null;reused=false;continue} // 复用的进程在发话前就死了：换新的重来
@@ -64,11 +72,12 @@ export async function run({cmd,cwd,readOnly,approve,reviewId,help,nativeId,deskt
     }
   }
 }
-async function begin(e,t,{cwd,readOnly,approve,reviewId,help,nativeId,desktop,text,images,model,onNative,live}){
+async function begin(e,t,{cwd,readOnly,approve,reviewId,help,nativeId,desktop,text,images,model,panel,onNative,live}){
   let ready=false,denied=false,spoke=false,id=nativeId
   t.request=async m=>{
     if(m.method!=='session/request_permission')return {error:{code:-32601,message:'not supported'}}
     if(m.params.sessionId&&m.params.sessionId!==id)return {result:{outcome:{outcome:'cancelled'}}} // 别的会话迟到的请求，一律不批
+    if(panel&&ownTool(m.params))return {result:{outcome:{outcome:'selected',optionId:m.params.options.find(x=>x.kind==='allow_once').optionId}}} // 总管自己的工具，该不该问由总管定
     denied=true
     const o=m.params.options,yes=approve?await acpChoice(m.params,{approve,cwd}):readOnly?o.find(x=>/^reject/.test(x.kind)):o.find(x=>x.kind==='allow_once')??o.find(x=>/^allow/.test(x.kind))
     return {result:{outcome:yes?{outcome:'selected',optionId:yes.optionId}:{outcome:'cancelled'}}}
@@ -80,9 +89,9 @@ async function begin(e,t,{cwd,readOnly,approve,reviewId,help,nativeId,desktop,te
     if(u.sessionUpdate==='tool_call')live.tool(u.title??'工具','')
   }
   if(!(id&&e.sessions.has(id))){
-    if(id)await e.c.call('session/load',{sessionId:id,cwd,mcpServers:[]})
+    if(id)await e.c.call('session/load',{sessionId:id,cwd,mcpServers:acpServers(panel)})
     else{
-      id=(await e.c.call('session/new',{cwd,mcpServers:[]})).sessionId
+      id=(await e.c.call('session/new',{cwd,mcpServers:acpServers(panel)})).sessionId
       t.sent=true;onNative(id) // 会话已经建了，再出错就不重来
     }
     e.sessions.set(id,{})

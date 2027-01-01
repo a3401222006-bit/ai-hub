@@ -358,6 +358,7 @@ class Shell : Form {
     if (p == null) return;
     if (cmd == "page-hide") { p.View.Hide(); return; }
     if (cmd == "page-close") { ClosePage(p); return; }
+    if (cmd == "page-text") { ReadPage(p, Str(m,"token")); return; }
     var c = p.View.CoreWebView2;
     if (m.ContainsKey("url")) {
       if (!PageUrl(dest, hubPort)) return;
@@ -373,12 +374,25 @@ class Shell : Form {
   }
   // 用户刚刚真点过网页吗？带 download 的链接不算跳转，只能问浏览器；在隔离环境里问，网页改不了答案
   static async Task<bool> Clicked(CoreWebView2 c) {
+    try { return Regex.IsMatch(await Isolated(c, "navigator.userActivation.isActive"), "\"value\":\\s*true"); } catch { return false; }
+  }
+  static async Task<string> Isolated(CoreWebView2 c, string code) {
+    var frame = Regex.Match(await c.CallDevToolsProtocolMethodAsync("Page.getFrameTree", "{}"), "\"id\":\\s*\"(\\w+)\"").Groups[1].Value;
+    var world = Regex.Match(await c.CallDevToolsProtocolMethodAsync("Page.createIsolatedWorld", "{\"frameId\":\"" + frame + "\"}"), "\\d+").Value;
+    return await c.CallDevToolsProtocolMethodAsync("Runtime.evaluate", "{\"returnByValue\":true,\"expression\":\"" + code + "\",\"contextId\":" + world + "}");
+  }
+  // 读网页上看得见的文字给 AI 用。只跑这一句固定的，界面不能让外壳执行别的
+  async void ReadPage(Page p, string token) {
+    string text = null, url = p.Url;
     try {
-      var frame = Regex.Match(await c.CallDevToolsProtocolMethodAsync("Page.getFrameTree", "{}"), "\"id\":\\s*\"(\\w+)\"").Groups[1].Value;
-      var world = Regex.Match(await c.CallDevToolsProtocolMethodAsync("Page.createIsolatedWorld", "{\"frameId\":\"" + frame + "\"}"), "\\d+").Value;
-      var r = await c.CallDevToolsProtocolMethodAsync("Runtime.evaluate", "{\"expression\":\"navigator.userActivation.isActive\",\"contextId\":" + world + "}");
-      return Regex.IsMatch(r, "\"value\":\\s*true");
-    } catch { return false; }
+      var c = p.View.CoreWebView2;
+      if (c != null) {
+        url = c.Source;
+        var r = json.Deserialize<Dictionary<string, object>>(await Isolated(c, "(document.body?document.body.innerText:'').slice(0,20000)"));
+        text = Str((Dictionary<string, object>)r["result"], "value");
+      }
+    } catch { }
+    Say(new { @event = "page-text", token, url, text });
   }
   async void StartPage(Page p) {
     var w = p.View;
@@ -533,7 +547,7 @@ class Shell : Form {
         Tell();
         if (parent != null) Say(new { @event = "pair", channel });
         break;
-      case "page": case "page-hide": case "page-close": case "page-go": PageCommand(m); break;
+      case "page": case "page-hide": case "page-close": case "page-go": case "page-text": PageCommand(m); break;
       case "shot": CaptureShot(m); break;
       case "theme": Theme(Str(m, "bg")); break;
       case "folder": var at = Str(m, "path"); BeginInvoke((Action)delegate { Pick(at); }); break;

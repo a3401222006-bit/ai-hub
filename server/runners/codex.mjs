@@ -209,7 +209,8 @@ async function begin(e,t,o){
     if(method==='turn/completed')finish(m.turn.status==='completed'?{status:'done'}:m.turn.status==='interrupted'?{status:'interrupted'}:{status:'error',error:m.turn.error?.message??'GPT 这一轮失败了'})
   }
   if(!(want&&e.thread===want)){ // 进程里还没有这个会话：接旧的或新建
-    const opts={cwd,approvalPolicy:o.approve?'on-request':'never',sandbox:readOnly||o.approve?'read-only':'danger-full-access',...model&&{model}}
+    const opts={cwd,approvalPolicy:o.approve?'on-request':'never',sandbox:readOnly||o.approve?'read-only':'danger-full-access',...model&&{model},
+      ...o.panel&&{config:{mcp_servers:{[o.panel.name]:{url:o.panel.url,http_headers:{Authorization:o.panel.auth},tool_timeout_sec:600}}}}}
     const r=nativeId?await e.c.call('thread/resume',{threadId:want,...opts}).catch(err=>{
       if(!/active writer/i.test(err.message))throw err
       if(o.approve)throw elsewhere('这个会话正开在 ChatGPT 应用里，改之前没法先问你。先在那边关掉它，或把权限换成「全放行」。')

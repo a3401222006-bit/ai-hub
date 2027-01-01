@@ -83,7 +83,7 @@ const SOURCE = {
   Claude_Browser: t('用浏览器'), 'claude-in-chrome': t('用浏览器'), 'computer-use': t('操作电脑'), terminal: t('用终端'),
   gpt: t('请 GPT 帮忙'), gemini: t('请 Gemini 帮忙'), jev: t('问 Jev'), 'claude-artifacts': t('做网页'), visualize: t('画图'),
   '1a59c906-04da-521d-bda7-7f71b9f9e01c': t('写文档'), claude_ai_Claude_Docs: t('写文档'), 'scheduled-tasks': t('定时任务'),
-  ccd_turn: t('更新进度'), ccd_view: t('切换面板'), ccd_session: t('管理会话'), ccd_session_mgmt: t('管理会话'), ccd_pr: t('看合并请求')
+  'ai-hub': t('用右侧栏'), ccd_turn: t('更新进度'), ccd_view: t('切换面板'), ccd_session: t('管理会话'), ccd_session_mgmt: t('管理会话'), ccd_pr: t('看合并请求')
 };
 function knownTool(name) {
   if (Object.hasOwn(TOOL, name)) return TOOL[name];

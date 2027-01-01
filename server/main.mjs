@@ -38,7 +38,7 @@ export async function start({
   const remotes=socket?null:new Remotes({home,ssh,...link,root,port:()=>server.address()?.port})
   const gate=socket?null:new Gate({home,hub:()=>server.address()?.port,version,...options})
   const update=socket?null:new Update({root,home,auto:()=>chat.settings.values.autoUpdate,...updating})
-  const app=api(db,chat,home,{restored,restoreError,backupNow:()=>stopBackup.now(),remotes,gate,socket,parents,update,version})
+  const app=api(db,chat,home,{port:()=>server.address()?.port,restored,restoreError,backupNow:()=>stopBackup.now(),remotes,gate,socket,parents,update,version})
   server=createServer(app.handle)
   if(socket){
     if(process.platform!=='win32')fs.rmSync(socket,{force:true}) // 上次没退干净留下的；锁在手里，不会删到别人的

@@ -11,7 +11,7 @@ const quote = s => "'" + JSON.stringify(s).slice(1,-1).replace(/'/g,"\\'") + "'"
 // 只在简中才走到的日期写法
 const ZH_ONLY = /^(\{\d\}[年月日万]| [亿万]$|周\{0\}|日一二三四五六)|^\{0\}\{1\}月/
 // 后台里不给界面看的：发给 AI 的、写进导出文件和日志的、画稿检查（只回给画图的 AI）
-const NOT_UI = /^server\/(art|card|db|export|main|lang|suggest)\.mjs$/
+const NOT_UI = /^server\/(art|card|db|export|main|lang|panelai|suggest)\.mjs$/
 const NOT_UI_TEXT = new RegExp(['^请从 1 到 5000','^第一句话让你','^请按接入指南','^只读复核','^这是改过之后','^(用户原话|执行者回答|改动清单|改动 diff|提问方回答|问题)\\n','^请以\\{0\\}的身份',
   '^用户看过了，要你','^(\\n)?这次只是问答','^\\n(这里不能|本次为|这是最后)','^之前互相请教','^你负责','^你是军师','^set -e','^<!doctype','^(CREATE|ALTER|INSERT|UPDATE|SELECT)\\b','^\\s+(CREATE|ALTER)','已遮住','已截断）$','^用 `','^群规$','^读会话出错$','^后台线程出错$','^单独开的那份没能改回原名'].join('|'))
 // 藏在 SQL 里、存进库后界面会显示的

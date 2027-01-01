@@ -2457,5 +2457,8 @@
  "备份中的设置无法读取。": "Impossible de lire les paramètres de la sauvegarde.",
  "无法存档或替换数据库，请检查磁盘空间和文件权限。": "Impossible d'archiver ou de remplacer la base de données. Vérifiez l'espace disque et les permissions de fichiers.",
  "无法打开恢复后的数据库。": "Impossible d'ouvrir la base de données restaurée.",
- "备份版本太新，请先更新软件。": "Cette sauvegarde provient d'une version plus récente. Mettez d'abord l'application à jour."
+ "备份版本太新，请先更新软件。": "Cette sauvegarde provient d'une version plus récente. Mettez d'abord l'application à jour.",
+ "{0} 想在右侧打开一个网页": "{0} veut ouvrir une page web à droite",
+ "{0} 想看右侧的网页": "{0} veut consulter la page web à droite",
+ "用右侧栏": "Utiliser le panneau latéral"
 }

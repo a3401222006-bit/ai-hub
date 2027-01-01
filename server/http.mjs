@@ -1,4 +1,5 @@
 import {shells} from './shells.mjs'
+import {PanelAi} from './panelai.mjs'
 import {cancelRestore,marker,requestRestore} from './restore.mjs'
 import {directory,summary} from './backup.mjs'
 import {searchTerm} from './changed.mjs'
@@ -145,7 +146,7 @@ function localOnly(route,method,body){
   if(route==='settings')return !body||Object.keys(body).some(k=>!looks.includes(k))
   return ['schedules','memory','bark'].includes(route)
 }
-export function api(db,chat,home,{platform=process.platform,launch=spawn,restored,restoreError,backupNow,remotes,gate,socket,update,parents:parentFile=socket&&path.join(path.dirname(socket),'parents'),version}={}){
+export function api(db,chat,home,{port,platform=process.platform,launch=spawn,restored,restoreError,backupNow,remotes,gate,socket,update,parents:parentFile=socket&&path.join(path.dirname(socket),'parents'),version}={}){
   const usage=usageApi(db)
   const files=chat&&panel(db,chat,home,socket&&(process.platform==='win32'?socket+'-p':path.dirname(socket)),full)
   const claims=new Map() // 哪个窗口领走了哪批没发出的话
@@ -212,6 +213,8 @@ export function api(db,chat,home,{platform=process.platform,launch=spawn,restore
     }
   }
   chat?.listen(emit,()=>clients.size>0)
+  const panelAi=chat&&port&&!socket?chat.panelAi=new PanelAi({port,emit:(type,data)=>{for(const res of windows)res.write('event: '+type+'\ndata: '+JSON.stringify(data)+'\n\n')},
+    windows:()=>windows.size,active:id=>chat.active.get(id),approvals:chat.approvals,folder:id=>threadFolder(id)?.cwd}):null
   if(update)update.emit=view=>emit('update',view)
   if(remotes)remotes.emit=view=>emit('hosts',view)
   if(gate){
@@ -227,6 +230,7 @@ export function api(db,chat,home,{platform=process.platform,launch=spawn,restore
     const host=req.headers.host,port=req.socket.localPort
     // 经 SSH 接过来时没有端口号可对，只认本机地址，照样挡得住别的网站冒名
     if(socket?!/^(?:127\.0\.0\.1|localhost):\d{1,5}$/.test(host):!['127.0.0.1:'+port,'localhost:'+port].includes(host))return send(403)
+    if(panelAi&&req.url==='/mcp')return panelAi.handle(req,res)
     const get=req.method==='GET'
     res.remoteHub=!!gate&&req.headers['x-ai-hub-gate']===gate.token
     const hub=socket?Number(host.split(':')[1]):res.remoteHub?Number(req.headers['x-ai-hub-base']):undefined
@@ -283,6 +287,13 @@ export function api(db,chat,home,{platform=process.platform,launch=spawn,restore
     if(route==='approvals'&&chat){
       if(res.remoteHub)return send(403)
       if(get&&!id)return send(200,{items:chat.approvals.list()})
+    }
+    if(panelAi&&route==='panel'&&req.method==='POST'&&id&&!action){ // 网页回话：右侧栏的事做成没有
+      if(res.remoteHub)return send(403)
+      const chunks=[]
+      let size=0
+      for await(const c of req){if((size+=c.length)>4*1024*1024)return send(413);chunks.push(c)}
+      return send(panelAi.reply(id,JSON.parse(Buffer.concat(chunks).toString()))?200:404)
     }
     if(!get){
       const backupPost=backupNow&&req.method==='POST'&&/^\/api\/backup(?:\/(?:now|folder|restore|cancel))?$/.test(pathname)

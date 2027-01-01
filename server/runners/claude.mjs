@@ -31,11 +31,12 @@ function sig(e){
   try{const s=fs.statSync(f);return e.turned?s.size+':'+s.mtimeMs:String(s.size)}catch{return ''}
 }
 const spawnArgs=(o,id,resume)=>['-p','--input-format','stream-json','--output-format','stream-json','--include-partial-messages','--verbose',
-  ...o.readOnly?['--tools','Read,Grep,Glob','--strict-mcp-config']:o.permission==='ask'?['--permission-mode','default','--permission-prompt-tool','stdio']:['--permission-mode','bypassPermissions'],...!resume&&o.forkFrom?['--resume',o.forkFrom.parent,'--fork-session','--resume-session-at',o.forkFrom.uuid,'--session-id',id]:[resume?'--resume':'--session-id',id],...o.model?['--model',o.model]:[],...o.effort?['--effort',o.effort]:[]]
+  ...o.readOnly?['--tools','Read,Grep,Glob','--strict-mcp-config']:o.permission==='ask'?['--permission-mode','default','--permission-prompt-tool','stdio']:['--permission-mode','bypassPermissions'],...!resume&&o.forkFrom?['--resume',o.forkFrom.parent,'--fork-session','--resume-session-at',o.forkFrom.uuid,'--session-id',id]:[resume?'--resume':'--session-id',id],...o.model?['--model',o.model]:[],...o.effort?['--effort',o.effort]:[],
+  ...o.panel?['--mcp-config',JSON.stringify({mcpServers:{[o.panel.name]:{type:'http',url:o.panel.url,headers:{Authorization:o.panel.auth}}}}),'--allowedTools','mcp__'+o.panel.name]:[]]
 
 async function spawnEntry(o,id,resume){
   const p=await launch(o.cmd,spawnArgs(o,id,resume).concat(o.inspectOnly?['--no-session-persistence']:[]),o.cwd)
-  const e={p,cmd:JSON.stringify(o.cmd),cwd:o.cwd,ask:o.permission==='ask',readOnly:!!o.readOnly,suggest:!!o.suggest,model:o.model,effort:o.effort,nativeId:id,turned:false,turn:null,sig:'',timer:null,dead:false,pending:new Map()}
+  const e={p,cmd:JSON.stringify(o.cmd),cwd:o.cwd,ask:o.permission==='ask',readOnly:!!o.readOnly,panel:o.panel?.auth,suggest:!!o.suggest,model:o.model,effort:o.effort,nativeId:id,turned:false,turn:null,sig:'',timer:null,dead:false,pending:new Map()}
   all.add(e)
   p.exited.then(()=>{e.dead=true;all.delete(e);idle.delete(e);clearTimeout(e.timer)})
   p.onMessage(m=>{
@@ -63,7 +64,7 @@ function park(e){ // 放进空闲池
   e.timer=setTimeout(()=>e.p.kill(),LIMITS.idleMs);e.timer.unref()
   while(idle.size>LIMITS.max)for(const old of idle){old.p.kill();idle.delete(old);break}
 }
-const same=(e,o,id)=>!e.dead&&e.nativeId===id&&e.cmd===JSON.stringify(o.cmd)&&e.cwd===o.cwd&&e.ask===(o.permission==='ask')&&e.readOnly===!!o.readOnly&&e.effort===o.effort&&e.suggest===!!o.suggest
+const same=(e,o,id)=>!e.dead&&e.nativeId===id&&e.cmd===JSON.stringify(o.cmd)&&e.cwd===o.cwd&&e.ask===(o.permission==='ask')&&e.readOnly===!!o.readOnly&&e.panel===o.panel?.auth&&e.effort===o.effort&&e.suggest===!!o.suggest
 // 取一个能用的空闲进程；同一会话有但不能用的，关掉（免得两个进程写同一个文件）
 async function claim(o,id){
   await spawning.get(id) // 正在备的那个等它备好，别再开第二个
