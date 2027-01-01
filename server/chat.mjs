@@ -556,7 +556,7 @@ export class Chat{
   }
   async launch(o,queue){
     if(o.direct)o.permission=o.limit??this.permission(o.threadId)
-    if(o.grp||o.compare||o.scheduleId||o.reviewId||o.job||o.help)o.permission=o.reviewId&&!o.readOnly&&this.permission(o.threadId)==='read'?'read':undefined // 会话只许读，意见发回来那轮也只读
+    if(o.grp||o.compare||o.scheduleId||o.reviewId||o.job||o.help)o.permission=o.reviewId&&!o.readOnly?this.permission(o.threadId):undefined // 意见发回来那轮照会话自己的权限走
     if(this.closing)throw new HubError(503,'closing','总管正在关闭')
     if(this.active.has(o.threadId))throw new HubError(409,'thread_busy','这个会话刚刚已经开始跑了，稍等再发。')
     if(!roleOf(this.settings.values,o.role))o.role=null

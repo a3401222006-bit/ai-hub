@@ -195,3 +195,32 @@ test('复核等你决定时会话改成只读，点「改」会说明白，不�
   assert.match(res.text,/这个会话是只读的/)
   assert.equal(r.calls.length,2)
 })
+
+test('改前先问的会话：帮忙和复核的意见发回来那轮也先问，全放行不问',async t=>{
+  for(const [permission,asks] of [['ask',true],['full',false]]){
+    const r=await rig(t,{delegate:true}),[id,first]=await begin(r,permission)
+    first.finish('好\n【请帮忙：军师】怎么改')
+    const helper=await r.call(2)
+    assert.equal(helper.o.readOnly,true)
+    assert.equal(helper.o.approve,undefined)
+    helper.finish('删掉')
+    const back=await r.call(3)
+    assert.equal(back.o.threadId,id)
+    assert.equal(back.o.readOnly,false)
+    assert.equal(!!back.o.approve,asks)
+    if(asks){
+      const answer=back.o.approve({tool:'Bash',command:'rm a.txt'}),[item]=(await r.pc('approvals')).json().items
+      assert.equal(item.threadId,id)
+      assert.equal((await r.pc('approvals/'+item.id+'/resolve',{choice:'deny'})).status,200)
+      assert.equal(await answer,'deny')
+    }
+    back.finish();await r.idle(id)
+  }
+  const r=await rig(t,{autoReview:true}),[id,first]=await begin(r,'ask')
+  r.chat.changed=[{path:'a.txt',status:'edit'}];first.finish()
+  const look=await r.call(2)
+  r.chat.changed=[];look.finish('【主要】坏了\n【结论：要改】')
+  const fix=await r.call(3)
+  assert.ok(fix.o.approve)
+  assert.equal((await r.pc('threads/'+id+'/stop',{})).status,200)
+})
