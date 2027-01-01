@@ -36,11 +36,12 @@ if (!navigator.clipboard) Object.defineProperty(navigator, 'clipboard', { value:
     setTimeout(() => { document.documentElement.style.visibility = '' }, 5000);
   }
   try {
-    root.style = localStorage.getItem('style') || (localStorage.theme === 'light' ? 'claude-light' : 'claude-dark');
+    root.look = localStorage.getItem('style') || (localStorage.theme === 'light' ? 'claude-light' : 'claude-dark');
+    root.style = root.look !== 'auto' ? root.look : matchMedia('(prefers-color-scheme: light)').matches ? 'claude-light' : 'claude-dark';
     root.fontSize = localStorage.fontSize || 'normal';
     root.density = localStorage.density || 'comfy';
     addEventListener('storage', e => { if (e.key === 'fontSize') root.fontSize = e.newValue || 'normal' }); // 别的窗口改了
-    localStorage.style = root.style;
+    localStorage.style = root.look;
     localStorage.removeItem('theme');
   } catch { }
 })();

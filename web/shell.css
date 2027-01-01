@@ -8,8 +8,8 @@
 --float:color-mix(in srgb,var(--card) 95%,var(--tx));
 --lift:0 10px 32px rgb(0 0 0/.42)}
 /* 浅色和直角的风格，次要按钮留一条淡边，不然看不出能点 */
-:root:is([data-style=claude-light],[data-style=day],[data-style=terminal],[data-style=chart]){--btn-bd:var(--line)}
-:root:is([data-style=claude-light],[data-style=day]){--float:var(--card);--lift:0 8px 28px rgb(0 0 0/.16)}
+:root:is([data-style=claude-light],[data-style=day],[data-style=dawn],[data-style=latte],[data-style=celadon],[data-style=terminal],[data-style=chart]){--btn-bd:var(--line)}
+:root:is([data-style=claude-light],[data-style=day],[data-style=dawn],[data-style=latte],[data-style=celadon]){--float:var(--card);--lift:0 8px 28px rgb(0 0 0/.16)}
 @media(pointer:fine){
 *::-webkit-scrollbar{width:10px;height:10px}
 *::-webkit-scrollbar-track,*::-webkit-scrollbar-corner{background:transparent}

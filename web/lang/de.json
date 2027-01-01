@@ -1171,8 +1171,6 @@
  "一次性任务的时间必须是将来的时间。": "Einmalige Aufgaben müssen in der Zukunft liegen.",
  "限时要填 1 到 120 分钟之间的整数。": "Das Zeitlimit muss eine ganze Zahl zwischen 1 und 120 Minuten sein.",
  "定时任务已建好": "Geplante Aufgabe erstellt",
- "Claude 深色": "Claude Dunkel",
- "Claude 浅色": "Claude Hell",
  "神奈川": "Kanagawa",
  "猫布奇诺": "Catppuccin",
  "玫瑰松": "Rosé Pine",
@@ -2574,5 +2572,12 @@
  "{0} 的额度用完了，大约 {1} 恢复。": "Das Kontingent von {0} ist bis etwa {1} aufgebraucht.",
  "{0} 先替 {1} 答着，大约 {2} 恢复后自动换回。": "{0} vertritt {1}. Etwa um {2} wird automatisch zurückgewechselt.",
  "{0} 的额度恢复了，下一句起换回它，会带上中间聊的。": "{0} hat wieder Kontingent. Ihre nächste Nachricht geht dorthin zurück, samt dem Gespräch dazwischen.",
- "下一句起由 {0} 先接着答，{1} 大约 {2} 恢复后自动换回。": "Ab Ihrer nächsten Nachricht übernimmt {0}. {1} kommt etwa um {2} automatisch zurück."
+ "下一句起由 {0} 先接着答，{1} 大约 {2} 恢复后自动换回。": "Ab Ihrer nächsten Nachricht übernimmt {0}. {1} kommt etwa um {2} automatisch zurück.",
+ "深色": "Dunkel",
+ "浅色": "Hell",
+ "北境": "Nord",
+ "暖木": "Warmes Holz",
+ "晨曦": "Morgenröte",
+ "拿铁": "Latte",
+ "青瓷": "Seladon"
 }

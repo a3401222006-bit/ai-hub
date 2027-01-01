@@ -1207,8 +1207,6 @@
  "一次性任务的时间必须是将来的时间。": "Tarefas únicas devem ser agendadas no futuro.",
  "限时要填 1 到 120 分钟之间的整数。": "O limite deve ser um número inteiro entre 1 e 120 minutos.",
  "定时任务已建好": "Tarefa agendada criada",
- "Claude 深色": "Claude escuro",
- "Claude 浅色": "Claude claro",
  "神奈川": "Kanagawa",
  "猫布奇诺": "Catppuccin",
  "玫瑰松": "Rosé Pine",
@@ -2624,5 +2622,12 @@
  "{0} 的额度用完了，大约 {1} 恢复。": "A cota de {0} acabou e volta por volta de {1}.",
  "{0} 先替 {1} 答着，大约 {2} 恢复后自动换回。": "{0} está no lugar de {1}. A troca de volta é automática por volta de {2}.",
  "{0} 的额度恢复了，下一句起换回它，会带上中间聊的。": "{0} tem cota de novo. Sua próxima mensagem volta para lá, com o que foi dito nesse meio-tempo.",
- "下一句起由 {0} 先接着答，{1} 大约 {2} 恢复后自动换回。": "{0} assume a partir da sua próxima mensagem. {1} volta automaticamente por volta de {2}."
+ "下一句起由 {0} 先接着答，{1} 大约 {2} 恢复后自动换回。": "{0} assume a partir da sua próxima mensagem. {1} volta automaticamente por volta de {2}.",
+ "深色": "Escuro",
+ "浅色": "Claro",
+ "北境": "Nord",
+ "暖木": "Madeira quente",
+ "晨曦": "Alvorada",
+ "拿铁": "Latte",
+ "青瓷": "Celadon"
 }

@@ -1192,8 +1192,6 @@
  "一次性任务的时间必须是将来的时间。": "One-time tasks must be scheduled in the future.",
  "限时要填 1 到 120 分钟之间的整数。": "Time limit must be a whole number between 1 and 120 minutes.",
  "定时任务已建好": "Scheduled task created",
- "Claude 深色": "Claude Dark",
- "Claude 浅色": "Claude Light",
  "神奈川": "Kanagawa",
  "猫布奇诺": "Catppuccin",
  "玫瑰松": "Rosé Pine",
@@ -2604,5 +2602,12 @@
  "{0} 的额度用完了，大约 {1} 恢复。": "{0} is out of quota until about {1}.",
  "{0} 先替 {1} 答着，大约 {2} 恢复后自动换回。": "{0} is standing in for {1}. It switches back automatically at about {2}.",
  "{0} 的额度恢复了，下一句起换回它，会带上中间聊的。": "{0} has quota again. Your next message goes back to it, along with what was said in between.",
- "下一句起由 {0} 先接着答，{1} 大约 {2} 恢复后自动换回。": "{0} takes over from your next message. {1} comes back automatically at about {2}."
+ "下一句起由 {0} 先接着答，{1} 大约 {2} 恢复后自动换回。": "{0} takes over from your next message. {1} comes back automatically at about {2}.",
+ "深色": "Dark",
+ "浅色": "Light",
+ "北境": "Nord",
+ "暖木": "Gruvbox",
+ "晨曦": "Dawn",
+ "拿铁": "Latte",
+ "青瓷": "Celadon"
 }

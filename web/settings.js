@@ -3,10 +3,13 @@ import { relang } from './relang.js';
 import { NAME, BUILTINS, PROVIDERS, canRead } from './roster.js';
 import { agentPanel } from './agents.js';
 export const styles = {
-  'claude-dark': t('Claude 深色'), 'claude-light': t('Claude 浅色'), kanagawa: t('神奈川'),
+  auto: t('跟随系统'), 'claude-dark': t('深色'), 'claude-light': t('浅色'), kanagawa: t('神奈川'),
   catppuccin: t('猫布奇诺'), 'rose-pine': t('玫瑰松'), tokyonight: t('东京夜'),
-  terminal: t('终端'), rack: t('机架'), chart: t('夜图'), day: t('白昼')
+  terminal: t('终端'), rack: t('机架'), chart: t('夜图'), nord: t('北境'), gruvbox: t('暖木'),
+  day: t('白昼'), dawn: t('晨曦'), latte: t('拿铁'), celadon: t('青瓷')
 };
+const light = globalThis.matchMedia?.('(prefers-color-scheme: light)');
+const styleNow = style => style === 'auto' ? light?.matches ? 'claude-light' : 'claude-dark' : style;
 const root = globalThis.document?.documentElement.dataset || {};
 import { inApp, mac, ask, on } from './desktop.js';
 let appPrefs;
@@ -20,7 +23,7 @@ const defaults = {
 };
 export const settings = {
   language: 'auto',
-  style: Object.hasOwn(styles, root.style) ? root.style : 'claude-dark',
+  style: Object.hasOwn(styles, root.look) ? root.look : 'claude-dark',
   fontSize: root.fontSize || 'normal', density: root.density || 'comfy',
   defaultPermission: 'ask', sendKey: 'enter', busyMode: 'steer', claudePick: 'fixed', autoPick: false, // 没读到设置前不自动选：自动选会把话发给 Jev
   lowQuota: 70, snapshotDays: 30, decisionHint: true, suggest: true, autoUpdate: true, desktopSync: true, roles: defaults, customRoles: []
@@ -682,13 +685,14 @@ export function initSettings(api, $, el, changed, show, providers, openMemory, s
     for (const draw of editors) draw();
     $('auto-review').checked = !!settings.autoReview;
     for (const key of ['style', 'fontSize', 'density']) {
-      root[key] = settings[key];
+      root[key] = key === 'style' ? styleNow(settings.style) : settings[key];
       try { localStorage[key] = settings[key] } catch { }
     }
     for (const draw of controls) draw();
     filter();
     changed();
   }
+  light?.addEventListener('change', () => { root.style = styleNow(settings.style) });
   async function reload() {
     const version = ++revision;
     try {

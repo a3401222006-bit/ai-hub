@@ -43,7 +43,7 @@ export function updateRoster(list) {
     agents.set(id, a);
     NAME[id] = a.name;
     rules.push(`.p-${id}{--who:${tone(a.color)}}
-      :is([data-style=claude-light],[data-style=day]) .p-${id}{--who:${tone(a.color, false)}}`);
+      :is([data-style=claude-light],[data-style=day],[data-style=dawn],[data-style=latte],[data-style=celadon]) .p-${id}{--who:${tone(a.color, false)}}`);
   }
   PROVIDERS.splice(BUILTINS.length, Infinity, ...agents.keys());
   TARGETS.splice(0, Infinity, ...PROVIDERS, 'group', 'compare');

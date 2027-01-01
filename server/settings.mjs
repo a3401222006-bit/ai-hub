@@ -91,7 +91,7 @@ const choices={
   sidebar:[{projects:{},sections:[]}],
   bark:[false,true],barkWhen:['away','always'],barkEvents:['all','wait'],quietFrom:[''],quietTo:[''],
   roles:[roles],customRoles:[[]],
-  style:['claude-dark','claude-light','kanagawa','catppuccin','rose-pine','tokyonight','terminal','rack','chart','day'],
+  style:['claude-dark','claude-light','kanagawa','catppuccin','rose-pine','tokyonight','terminal','rack','chart','day','auto','nord','gruvbox','dawn','latte','celadon'],
   fontSize:['normal','small','large','xlarge'],density:['comfy','compact'],sendKey:['enter','ctrl-enter'],
   busyMode:['steer','queue','interrupt'],autoPick:[true,false],claudePick:['fixed','auto'],lowQuota:[70],snapshotDays:[30],
   notify:[false,true],delegate:[false,true],autoReview:[false,true],reviewer:['auto'],
