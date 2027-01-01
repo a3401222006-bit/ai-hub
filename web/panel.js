@@ -1673,7 +1673,8 @@ export function sidePanel({ attachShot, $, el, api, NAME, markdown, undoRun, rea
     const version = epoch
     const r = await api('/api/embed?url='+encode(url)).catch(() => null)
     if (version !== epoch) return
-    if (r?.ok === false) window.open(url,'_blank','noopener,noreferrer')
+    // 手机上等太久就不算「刚点过」，浏览器会悄悄拦下：那就先打开，上面有「在浏览器里开」
+    if (r?.ok === false && navigator.userActivation?.isActive !== false) window.open(url,'_blank','noopener,noreferrer')
     else show()
   }
   const blankPage = s => openProduct(s,{kind:'link',key:'new:'+ ++blank,url:'',title:trr('新标签页')})
@@ -1854,7 +1855,8 @@ export function sidePanel({ attachShot, $, el, api, NAME, markdown, undoRun, rea
     form.append(address,external)
     frame.title = p.title
     frame.referrerPolicy = 'no-referrer'
-    frame.setAttribute('sandbox','allow-scripts allow-forms allow-same-origin')
+    // 搜索结果多半要开新窗口：不放行的话点了没反应。开出去的是浏览器里的普通网页，动不了总管
+    frame.setAttribute('sandbox','allow-scripts allow-forms allow-same-origin allow-popups allow-popups-to-escape-sandbox')
     frame.src = p.url
     const help = button(trr('有些网站不许放进来，空白就点这里在浏览器里开'),external.onclick)
     help.className = 'product-help'

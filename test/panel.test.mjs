@@ -317,3 +317,12 @@ test('放大时那行最新的话：取最后一条有字的消息的最后一�
   assert.deepEqual(lastSaid(box(claude,msg('msg user p-user',node('好')))),{mine:true,who:'user',text:'好'})
   assert.equal(lastSaid(box()),null)
 })
+
+test('嵌进来的网站能开新窗口（搜索结果点得动），但不能带走总管；自己的网页照旧不许弹窗', async () => {
+  const text = await (await import('node:fs/promises')).readFile(new URL('../web/panel.js',import.meta.url),'utf8')
+  const boxes = [...text.matchAll(/setAttribute\('sandbox',([^\n]+)/g)].map(m => m[1])
+  const site = boxes.filter(x => x.includes('allow-popups'))
+  assert.equal(site.length,1)
+  assert.match(site[0],/allow-popups allow-popups-to-escape-sandbox/)
+  assert.ok(boxes.every(x => !x.includes('allow-top-navigation')))
+})
