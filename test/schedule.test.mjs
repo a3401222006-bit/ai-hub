@@ -213,6 +213,26 @@ test('strip 认得定时任务说明块，导入后保留 origin 与标题，接
   assert.equal((await app.req({ path: '/api/threads?mine=1&all=0' })).json().threads.some(x => x.id === threadId), true)
 })
 
+test('旧的一次性任务可以原样编辑，清理时保留运行中的记录',async t=>{
+  const {chat,cwd,db,getClock,advance,calls}=mockRig(t),s=chat.schedules
+  const rule={type:'once',at:getClock()+60000}
+  const {id}=s.create({name:'甲',text:'做甲',provider:'claude',cwd,rule})[1]
+  advance(61000)
+  s.tick()
+  await waitUntil(()=>calls.length===1,{timeoutMs:30000})
+  const insert=db.prepare("INSERT INTO schedule_runs(id,schedule_id,due_at,at,status) VALUES(?,?,?,?,'skipped')")
+  for(let i=1;i<=101;i++)insert.run(uid(),id,getClock()+i,getClock()+i)
+  s.prune(id)
+  assert.equal(db.prepare("SELECT count(*) n FROM schedule_runs WHERE schedule_id=? AND status='running'").get(id).n,1)
+  calls[0].finish()
+  await s.idle()
+  s.patch(id,{name:'乙',rule})
+  assert.throws(()=>s.patch(id,{rule:{...rule,at:rule.at-1}}),/将来/)
+  s.tick()
+  assert.equal(s.one(id).nextAt,null)
+  assert.equal(calls.length,1)
+})
+
 test('完成通知发出时已经可以再次运行', async t => {
   const { chat, cwd, calls } = mockRig(t)
   const s = chat.schedules.create({ name: '检查', text: '检查', provider: 'claude', cwd, rule: { type: 'every', hours: 1 } })[1]

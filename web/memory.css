@@ -136,7 +136,6 @@
   .m-history{width:100%;min-width:0;max-height:48%;border-left:0;border-top:1px solid var(--bd)}
 }
 @media(max-width:760px){
-  .m-top{padding:10px 12px}
   .m-head,.m-bar,.m-banner,.m-foot{padding-inline:12px}
   .m-editor,.m-preview{padding-inline:12px}
 }

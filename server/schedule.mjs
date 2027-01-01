@@ -1,4 +1,5 @@
 import path from 'node:path'
+import {latestQuota} from './auto.mjs'
 import {uid,tx} from './db.mjs'
 import {HubError} from './snapshot.mjs'
 import {mask} from './mask.mjs'
@@ -137,11 +138,9 @@ function dateLabel(ms){
 }
 
 function quotaUsed(db,provider,now){
-  const prefix=provider==='antigravity'?'gemini':provider
   let max=0
   for(const w of ['300m','10080m']){
-    const q=db.prepare('SELECT used_pct,resets_at FROM quotas WHERE provider=? AND pool=? ORDER BY taken_at DESC,rowid DESC LIMIT 1')
-      .get(provider,prefix+'/'+w)
+    const q=latestQuota(db,provider,w)
     if(q&&q.used_pct!=null&&(!q.resets_at||q.resets_at>now))max=Math.max(max,q.used_pct)
   }
   return max
@@ -190,7 +189,7 @@ export class Schedules{
     return this.current?.scheduleId===id||this.queue.some(q=>q.scheduleId===id)
   }
   prune(scheduleId){
-    this.sql(`DELETE FROM schedule_runs WHERE schedule_id=? AND id NOT IN (
+    this.sql(`DELETE FROM schedule_runs WHERE schedule_id=? AND status!='running' AND id NOT IN (
       SELECT id FROM schedule_runs WHERE schedule_id=? ORDER BY at DESC,due_at DESC,rowid DESC LIMIT ?)`)
       .run(scheduleId,scheduleId,MAX_RUNS)
   }
@@ -307,7 +306,8 @@ export class Schedules{
       }
       const now=this.now()
       if('rule' in body){
-        const rule=validateRule(body.rule,now)
+        const old=JSON.parse(row.rule)
+        const rule=validateRule(body.rule,now,{allowPastOnce:old.type==='once'&&body.rule?.at===old.at})
         sets.push('rule=?');vals.push(JSON.stringify(rule))
         if(row.state==='on'&&row.rule!==JSON.stringify(rule)){sets.push('next_at=?');vals.push(nextAt(rule,now))}
       }

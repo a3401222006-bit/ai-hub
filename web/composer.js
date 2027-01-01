@@ -3,7 +3,7 @@ import { t } from './i18n.js';
 // 真正的选择仍存在藏起来的下拉框里，这里只负责显示和点选，免得两边各记一份。
 import { face } from './faces.js';
 
-const EFFORT = { off: t('关#effort'), minimal: t('最低#effort'), low: t('低#effort'), medium: t('中#effort'), high: t('高#effort'), xhigh: t('很高#effort'), max: t('最高#effort') };
+import { EFFORT } from './steps.js';
 const MODES = { steer: t('加进它正在做的这一轮'), queue: t('等这一轮做完再发'), interrupt: t('停下这一轮，马上做新的') };
 const MODEL_NOTE = { auto: t('看问题难不难，自己挑'), '': t('用它平时用的那个') };
 export const GOOD_AT = { claude: t('想清楚，拿主意'), codex: t('照着做，查得严'), antigravity: t('出点子，看得广') };

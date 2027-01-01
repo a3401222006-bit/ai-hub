@@ -14,6 +14,21 @@ function localPage(run={o:{}}){
   return {sent,call:(name,args)=>panel.call('a',name,args)}
 }
 
+test('打开、查看和操作右侧栏时所有请求都能随本轮停止',async()=>{
+  const run={o:{}},panel=new PanelAi({active:()=>run,port:()=>1})
+  panel.of('a')
+  const actions=[]
+  panel.request=async(id,action,data,current)=>{
+    assert.equal(current,run)
+    actions.push(action)
+    return {open:true,tabs:[{id:'1',url:'http://localhost/',current:true}],text:'ok'}
+  }
+  await panel.open('a',run,{target:'http://localhost/'})
+  await panel.look('a',run,{what:'text'})
+  await panel.act('a',run,{do:'reload'})
+  assert.deepEqual(actions,['open','list','text','list','act'])
+})
+
 test('网页正文保留前 12000 字',async()=>{
   const {call}=localPage()
   const r=await call('panel_look',{what:'text'})

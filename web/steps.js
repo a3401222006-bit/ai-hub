@@ -1,6 +1,8 @@
 import { t, ts, sep } from './i18n.js';
 import { tool, toolId } from './ui.js';
 
+export const EFFORT = { off: t('关#effort'), minimal: t('最低#effort'), low: t('低#effort'), medium: t('中#effort'), high: t('高#effort'), xhigh: t('很高#effort'), max: t('最高#effort') };
+
 // 把一串工具记录说成人话。界面上：一段过程一条胶囊，点开是时间轴。
 // 用户自己打断的不算没成
 // 计划交出来时总管会让它停下等人，原厂记成「没成」

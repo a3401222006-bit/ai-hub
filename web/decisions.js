@@ -319,7 +319,7 @@ export function decisionsFeature({
 
   let modalCtx = null, repReq = 0;
 
-  async function fillReplaceOptions(project, presetId) {
+  async function fillReplaceOptions(project) {
     const token = ++repReq;
     mRep.replaceChildren(new Option(t('不替代（新记一条）'), ''));
     const q = new URLSearchParams({ project: project || '__none__' });
@@ -329,7 +329,6 @@ export function decisionsFeature({
       for (const item of items) {
         mRep.add(new Option(clip(item.text, 55), item.id));
       }
-      if (presetId) mRep.value = presetId;
     } catch { }
   }
 
@@ -345,7 +344,7 @@ export function decisionsFeature({
   }
 
   mProj.onchange = () => {
-    if (!modalCtx?.edit) fillReplaceOptions(mProj.value || null, '');
+    if (!modalCtx?.edit) fillReplaceOptions(mProj.value || null);
   };
 
   for (const ta of [mText, mWhy]) {
@@ -383,7 +382,7 @@ export function decisionsFeature({
       mRepWrap.hidden = false;
       mProjWrap.hidden = !!threadId;
       if (!threadId) fillModalProjects(project);
-      fillReplaceOptions(project, '');
+      fillReplaceOptions(project);
     }
     if (!modal.open) modal.showModal();
     mText.focus();
@@ -555,10 +554,14 @@ export function decisionsFeature({
 
   const isAskTool = i => i.kind === 'tool' && (i.toolName === 'AskUserQuestion' || i.toolName === 'ask_question');
 
-  function onThreadOpen(thread, items) {
+  function rememberAnswers(items) {
     for (const i of items || []) {
       if (isAskTool(i) && i.toolStatus === 'done' && i.toolOutput) seenAnswers.add(i.id);
     }
+  }
+
+  function onThreadOpen(thread, items) {
+    rememberAnswers(items);
     renderCarry(draftKey());
   }
 
@@ -807,7 +810,7 @@ export function decisionsFeature({
 
   return {
     show, leave, onUpdate, recordFromMessage, hint, clearHint,
-    onThreadOpen, onItemsRefresh, checkPendingAsk,
+    onThreadOpen, rememberAnswers, onItemsRefresh, checkPendingAsk,
     onNewChatCwd, pickForThread, getCarried, clearCarried, renderCarry,
     dismissFloat, closeDialogs
   };

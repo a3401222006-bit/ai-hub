@@ -5,7 +5,7 @@ const KEEP = 300, NEW = '__new__';
 export const awayId = (host, id) => host + '~' + id;
 export const wire = (host, threads) => threads.map(t => ({ ...t, id: awayId(host, t.id), realId: t.id, host, tags: t.tags || [], ...t.nestId && { nestId: awayId(host, t.nestId) } }));
 
-export function awayUi({ api, el, $, readLocal, storeLocal, cleanTitle, enter, leave, changed }) {
+export function awayUi({ api, el, $, readLocal, storeLocal, cleanTitle, enter, leave, highlight, changed }) {
   const kept = new Map(); // 那台的编号 → {threads,running,items}
   let hosts = [], current = null, frame = null, start = {};
   const box = el('section'); box.id = 'away'; box.hidden = true; box.setAttribute('aria-label', tr('别的机器上的会话'));
@@ -96,7 +96,7 @@ export function awayUi({ api, el, $, readLocal, storeLocal, cleanTitle, enter, l
   function open(id) {
     if (current === id && !box.hidden) return frame?.focus();
     if (!enter(id, top)) return;
-    current = id; box.hidden = false; draw();
+    current = id; box.hidden = false; draw(); highlight();
   }
   function close() { current = null; box.hidden = true; frame?.remove(); frame = null }
   // 里面那页要去别的会话（比如点了派活的那条）：只认自己开的那一页

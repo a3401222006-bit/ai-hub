@@ -67,6 +67,63 @@ test('普通会话插话成功后，后台中断也能找回插话', async () =>
   } finally { db.close() }
 })
 
+test('写库失败时打断不会顶掉原队列，也不会多出排队的话',()=>{
+  const c=Object.assign(Object.create(Chat.prototype),{db:{prepare(){throw Error('写库失败')}},push(){}})
+  const run={id:'a',o:{provider:'claude'},saved:true,queue:[{jump:true,text:'原话'}]}
+  for(const first of [false,true]){
+    assert.throws(()=>c.enqueue(run,{text:'新话'},first),/写库失败/)
+    assert.deepEqual(run.queue,[{jump:true,text:'原话'}])
+    assert.equal(run.dropped,undefined)
+  }
+})
+
+test('拒绝命令不留下忙标记，排队、取回和停止时不提前替换目标',async()=>{
+  const run={id:'r',o:{provider:'claude'},status:'starting',queue:[]}
+  const c=Object.assign(Object.create(Chat.prototype),{
+    active:new Map([['t',run]]),current:()=>({provider:'claude'}),available(){},writable(){},sideOf:()=>false,
+    permission:()=> 'ask',push(){},pushNow(){},goals:{row:()=>({status:'on'}),begin(){assert.fail('目标尚未开跑')}}
+  })
+  await assert.rejects(c.send('t',{text:'/clear'}),{status:400})
+  assert.equal(c.sending.has('t'),false)
+  await c.send('t',{text:'目标甲',goal:true})
+  assert.equal(run.queue[0].goal,true)
+  c.queue('r',{id:run.queue[0].id})
+  await c.send('t',{text:'目标乙',mode:'interrupt',goal:true})
+  await c.send('t',{text:'普通话',mode:'interrupt'})
+  assert.deepEqual(run.dropped,['目标乙'])
+  assert.equal(run.queue[0].goal,undefined)
+})
+
+test('等待发送时停止，失败回调不会把旧目标改回进行中',async()=>{
+  let state='on'
+  const c=Object.assign(Object.create(Chat.prototype),{
+    current:()=>({provider:'claude'}),active:new Map(),available(){},writable(){},sideOf:()=>false,
+    permission:()=> 'ask',goals:{row:()=>({status:state}),begin(){},pause:()=>state='paused',put:(_,row)=>state=row.status},
+    reviews:{stop(){},user(){}},
+    async deliver(id,b,mode,checkStop){await this.stop(id);checkStop()}
+  })
+  await assert.rejects(c.send('t',{text:'换一件事',goal:true}),{code:'stopped'})
+  assert.equal(state,'paused')
+})
+
+for(const status of ['done','error'])test('快照期间普通会话保留接力原话，旧队列按结果退回 '+status,async()=>{
+  const c=Object.create(Chat.prototype),calls=[]
+  let resumed
+  const run={threadId:'t',id:'a',o:{},before:'ref',live:[],queue:[{text:'早'}],handle:{done:Promise.resolve({status})}}
+  Object.assign(c,{goals:{after(){}},approvals:{end(){}},active:new Map([['t',run]]),starts:new Set(),emit(){},push(){},
+    snaps:{take(){assert.equal(run.status,'finishing');c.enqueue(run,{text:'晚'})},diff:()=>[]},
+    db:{exec(){},prepare:()=>({run:(...args)=>calls.push(args)})},native:()=>({native_id:'n'}),desktop:()=>false,
+    launch:async(o,queue)=>{resumed={o,queue}}})
+  await c.finish(run,()=>{})
+  const {o,queue}=resumed
+  assert.deepEqual(JSON.parse(calls[0][8]),status==='error'?['早']:['早','晚'])
+  if(status==='error')assert.deepEqual(calls[1],['handoff:a',JSON.stringify(['晚'])])
+  assert.equal(o.text,status==='error'?'晚':'早')
+  assert.deepEqual(JSON.parse(o.previous.words??'[]'),status==='error'?['早']:[])
+  assert.deepEqual(queue.map(x=>x.text),status==='error'?[]:['晚'])
+  assert.equal(calls.length,status==='error'?2:1)
+})
+
 test('普通会话排队后后台中断，能找回没发出的原话', () => {
   const db = new DatabaseSync(':memory:')
   try {

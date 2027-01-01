@@ -82,7 +82,7 @@ function askReset(cards, quotas) {
       over = true; form.replaceChildren(el('h2', '', b.outcome === 'reset' || b.outcome === 'alreadyRedeemed' ? t('好了') : t('没有用成')), el('p', '', DONE[b.outcome]), foot);
       go.remove(); cancel.textContent = t('知道了');
     } catch (err) { said.textContent = err instanceof TypeError ? t('没连上总管，不确定用掉没有。可以再点一次，同一张卡不会扣两回。') : err.message; go.textContent = t('再试一次') }
-    busy = false; go.disabled = cancel.disabled = false; if (over) cancel.focus();
+    busy = false; pick.inert = false; go.disabled = cancel.disabled = false; if (over) cancel.focus();
   };
   foot.append(cancel, go);
   form.append(el('h2', '', t('用一张 GPT 重置卡？')), el('p', '', t('{0}用掉就没了，不能撤回。{1}', lefts.length ? t('现在 {0}。', lefts.join(sep.comma)) : '', list.length < cards.count ? t('另有 {0} 张官方没给明细，这里看不到。', cards.count - list.length) : '')), pick, said, foot);

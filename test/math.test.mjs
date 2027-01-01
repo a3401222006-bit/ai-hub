@@ -1,15 +1,13 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import katex from '../web/katex/katex.mjs'
-import { cells, mathBlock, texOf, inlineMath, links } from '../web/md.js'
+import { cells, mathBlock, texOf, links } from '../web/md.js'
 
 const raw = String.raw
 test('表格末尾转义的竖线属于最后一格', () => {
   assert.deepEqual(cells(raw`| a | b\|`), ['a', 'b|'])
 })
 test('行内公式：三种写法都认，钱数、变量名、代码不误伤', () => {
-  assert.deepEqual(inlineMath(raw`角度是 \(45^\circ\)，\(1+i\) 朝右；$x^2$ 和 $n$`), [raw`\(45^\circ\)`, raw`\(1+i\)`, '$x^2$', '$n$'])
-  for (const s of ['花了 $5 和 $10', '$HOME_DIR 和 $PATH', '价格 $5，另一个 $6_000', raw`\$x^2\$`, 'US$x^2$', '`$x^2$`']) assert.deepEqual(inlineMath(s), [], s)
   assert.deepEqual(texOf(raw`\[x\]`), { tex: 'x', block: true })
   assert.deepEqual(texOf('$x$'), { tex: 'x', block: false })
 })

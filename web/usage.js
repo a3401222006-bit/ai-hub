@@ -65,6 +65,7 @@ export function usagePage({ $, el, api, NAME, PROVIDERS, shown = () => PROVIDERS
   toggle.setAttribute('aria-expanded', 'false');
   toggle.onclick = () => {
     const open = table.classList.toggle('expanded');
+    if (open && data) paint();
     toggle.textContent = open ? t('收起表格') : t('看表格');
     toggle.setAttribute('aria-expanded', String(open));
   };
@@ -202,6 +203,9 @@ export function usagePage({ $, el, api, NAME, PROVIDERS, shown = () => PROVIDERS
     if (data.first > data.days[0].at && ['week', 'year'].includes(unit)) summary.append(' ', el('small', '', t('{0} 才开始有记录', new Date(data.first).toLocaleDateString(lang, { month: 'long', day: 'numeric' }))));
     heading.textContent = { hour: t('每小时'), day: t('每天'), week: t('每周'), year: t('每天') }[unit];
     const sums = drawPlot({ el, bars, scale, note, foot, data, visible, value, NAME });
+    inspect(index ?? Math.max(sums.findLastIndex(Boolean), 0));
+    ranks.replaceChildren(rank(t('项目'), data.projects), rank(t('模型'), data.models));
+    if (!table.classList.contains('expanded')) return;
     const rows = [], header = el('tr');
     for (const title of [unit === 'year' ? t('每月') : heading.textContent, t('哪家'), t('新读'), t('写出'), t('重看前文'), t('步数')]) header.append(el('th', '', title));
     rows.push(header);
@@ -210,8 +214,6 @@ export function usagePage({ $, el, api, NAME, PROVIDERS, shown = () => PROVIDERS
       const of = (p, k) => monthSums(data.days, data.days.map(d => d[p]?.[k] ?? 0)), all = visible.map(p => ['new', 'out', 'cache', 'replies'].map(k => of(p, k)));
       for (let m = 0; m < 12; m++) visible.forEach((p, i) => { const [a, b, c, d] = all[i].map(list => list[m]); line(spanName('month', a.at), p, { new: a.sum, out: b.sum, cache: c.sum, replies: d.sum }) });
     } else data.days.forEach((d, i) => { for (const p of visible) line(spanName(unit, d.at, endOf(i)), p, d[p] || emptyDay) });
-    inspect(index ?? Math.max(sums.findLastIndex(Boolean), 0));
-    ranks.replaceChildren(rank(t('项目'), data.projects), rank(t('模型'), data.models));
     const gridTable = el('table'); gridTable.append(...rows); table.replaceChildren(gridTable);
   }
   const query = () => '/api/usage?days=' + days.value + '&who=' + who.value + (days.value === '365' && year.value ? '&year=' + year.value : '');
@@ -238,6 +240,7 @@ export function usagePage({ $, el, api, NAME, PROVIDERS, shown = () => PROVIDERS
     } catch { if (token === request) status.textContent = data ? t('没读到新的，下面还是之前的数字。') : t('没读到用量，稍后再试。') }
   }
   function update() {
+    if (document.hidden || root.hidden) return;
     last = Date.now();
     refresh();
     const token = ++quotaRequest;
@@ -245,9 +248,14 @@ export function usagePage({ $, el, api, NAME, PROVIDERS, shown = () => PROVIDERS
       .then(([current, history]) => { if (token === quotaRequest) quota(current.quotas, history.quotas, current.meters) }).catch(() => { if (token === quotaRequest && !cards.children.length) cards.textContent = t('没读到额度，稍后再试。') });
     timer = setTimeout(update, 30000);
   }
+  document.addEventListener('visibilitychange', () => {
+    clearTimeout(timer);
+    if (!document.hidden && !root.hidden) update();
+  });
   function show() {
     if (enter() === false) return; storeLocal('thread', '__usage__');
     root.hidden = false; document.title = t('用量统计 · AI 总管'); title.focus({ preventScroll: true });
+    if (document.hidden) return;
     if (loadedUrl !== query() || Date.now() - last >= 30000) update();
     else timer = setTimeout(update, 30000 - (Date.now() - last));
   }

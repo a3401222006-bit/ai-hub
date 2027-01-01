@@ -12,7 +12,7 @@ import {busy,missing,ours,desktopTail} from './both.mjs'
 import {Settings,roleOf,roleName,roleNames,needsRead,effectiveRole} from './settings.mjs'
 import {card,repair,undoneText,rolePrefix,roleOff,roleKey,sinceFor} from './card.mjs'
 import {validate,route,rules,relay} from './group.mjs'
-import {auto} from './auto.mjs'
+import {auto,latestQuota} from './auto.mjs'
 import {Goals} from './goals.mjs'
 import {health} from './health.mjs'
 import fs from 'node:fs'
@@ -30,6 +30,7 @@ import {pictures,recover,cleanPictures} from './attach.mjs'
 import {decisionText} from './decisions.mjs'
 import {commandLists,local,refuse,slashName,squeeze,withCommand} from './commands.mjs'
 
+const readsOnly=(provider,permission,role,def)=>permission==='read'||permission==='plan'&&provider!=='claude'||def?.readOnly||external(provider)&&needsRead(role,def)
 const runners=Object.fromEntries(Object.entries(BUILTIN).map(([id,x])=>[id,x.runner]))
 const SECRETISH=/(?<![\w-])(?:sk-|gh[pousr]_|github_pat_|AKIA|AIza|xox[a-z]-|eyJ|Bearer)/
 const bad=m=>new HubError(400,'bad_request',m)
@@ -78,6 +79,15 @@ export class Chat{
     this.compares=new Compares(this,check)
     this.schedules=new Schedules(this,{now,minuteMs})
     this.goals=new Goals(this)
+    const handoffs=db.prepare("SELECT key,value FROM meta WHERE key GLOB 'handoff:*'").all()
+    if(handoffs.length)tx(db,()=>{
+      for(const {key,value} of handoffs){
+        const id=key.slice('handoff:'.length)
+        const old=db.prepare('SELECT unsent FROM runs WHERE id=?').get(id)
+        if(old)db.prepare('UPDATE runs SET unsent=? WHERE id=?').run(JSON.stringify([...JSON.parse(old.unsent??'[]'),...JSON.parse(value)]),id)
+      }
+      db.prepare("DELETE FROM meta WHERE key GLOB 'handoff:*'").run()
+    })
     this.health=health(db,cli)
     this.snaps=new Snapshots(path.join(home,'snapshots'),sourceHome)
     db.prepare("UPDATE runs SET status='error',error='总管中途退出了，这一轮没跑完',ended_at=? WHERE status='running'").run(Date.now())
@@ -422,10 +432,10 @@ export class Chat{
     if(!['steer','queue','interrupt'].includes(mode))throw bad('不认识的发送方式')
     this.sending??=new Map()
     const pending=this.sending.get(id)??new Set()
-    this.sending.set(id,pending)
     refuse(b.provider??this.current(id)?.provider,b.text)
     if(mode==='steer'&&slashName(b.text)&&((b.provider??this.current(id)?.provider)!=='codex'||squeeze(b.text)))b={...b,mode:'queue'} // 命令要在一轮的开头才认
     const token={images:b.images}
+    this.sending.set(id,pending)
     pending.add(token)
     const checkStop=()=>{
       if(token.cancel)throw new HubError(409,'stopped','已停止，这句没有发出。')
@@ -435,11 +445,7 @@ export class Chat{
       if(b.limit&&this.reviews?.jobs.has(id))throw new HubError(409,'device_level','电脑上这一轮能改文件，等它做完再从这里聊。')
       const w=this.reviews?.user(id)
       const send=()=>this.deliver(id,b,b.mode==='queue'?'queue':mode,checkStop)
-      const goal=this.goals.row(id)
-      if(b.goal===true)this.goals.begin(id,b.text)
-      else if(goal?.status==='ask'&&!b.limit)this.goals.set(id,'on') // 它问的事，用户答了就接着做
-      try{return await (w?this.reviews.after(id,w,send):send())}
-      catch(e){if(b.goal===true||goal?.status==='ask')this.goals.put(id,goal);throw e}
+      return await (w?this.reviews.after(id,w,send):send())
     }finally{
       pending.delete(token)
       if(!pending.size)this.sending.delete(id)
@@ -464,7 +470,7 @@ export class Chat{
       if(run.cancel&&!run.handle)throw new HubError(409,'stopping','上一句正在停，稍等一下再发。')
       run.skipReview=true
       if(run.status==='finishing')return this.enqueue(run,b,mode==='interrupt') // 答完了、改动后快照还在存，话先排着，存完接着跑
-      if(run.status==='starting'&&mode==='interrupt'){run.replaced=true;return this.enqueue(run,b,true)} // 还没启动好，一启动就打断
+      if(run.status==='starting'&&mode==='interrupt')return this.enqueue(run,b,true)
       if(run.status==='stopping'&&mode==='steer'||run.status==='starting')return this.enqueue(run,b)
       if(mode==='interrupt'){this.enqueue(run,b,true);this.halt(run);return [202,{runId:run.id,queued:true}]}
       if(run.o.role&&mode==='steer'){
@@ -516,11 +522,15 @@ export class Chat{
   }
   enqueue(run,b,first){
     const item={id:uid(),direct:true,...this.pick({...b,provider:b.provider??run.o.provider}),...this.turn(b)}
-    if(first){ // 连着打断两次，只做最后那句
-      if(run.queue[0]?.jump)(run.dropped??=[]).push(recover(run.queue.shift()))
-      run.queue.unshift({...item,jump:true})
-    }else run.queue.push(item)
-    this.remember(run)
+    const queue=run.queue.slice(),dropped=run.dropped?.slice()??[]
+    if(first){
+      if(queue[0]?.jump)dropped.push(recover(queue.shift()))
+      queue.unshift({...item,jump:true})
+    }else queue.push(item)
+    this.remember({...run,dropped},queue)
+    run.queue=queue
+    if(dropped.length)run.dropped=dropped
+    if(first&&run.status==='starting')run.replaced=true
     this.push(run)
     return [202,{runId:run.id,queued:true}]
   }
@@ -611,12 +621,15 @@ export class Chat{
       clearTimeout(timer)
       if(run.status==='starting')timer=setTimeout(()=>{slow=true;p.kill()},START_MS) // 常驻进程中途死了会重开再叫一次，已经在答就不计时
     }
-    run.goal=this.goals.brief(o)
+    let priorGoal,changedGoal=false
     const save=()=>{
-      if(!o.grp)return insert()
+      if(!o.grp&&!o.previous)return insert()
       tx(this.db,()=>{
         insert()
-        if(o.previous)this.db.prepare('UPDATE runs SET unsent=? WHERE id=?').run(o.previous.words,o.previous.id)
+        if(o.previous){
+          if(o.previous.words)this.db.prepare('DELETE FROM meta WHERE key=?').run('handoff:'+o.previous.id)
+          else this.db.prepare('UPDATE runs SET unsent=NULL WHERE id=?').run(o.previous.id)
+        }
       })
     }
     const insert=()=>{
@@ -641,11 +654,18 @@ export class Chat{
       tool:(name,text)=>{run.block=null;run.live.push({kind:'tool',text:text?name+'：'+text:name});this.push(run)}
     }
     try{
+      if(o.direct&&(o.goal||!o.limit&&this.goals.row(o.threadId)?.status==='ask')){
+        priorGoal=this.goals.row(o.threadId)
+        changedGoal=true
+        if(o.goal)this.goals.begin(o.threadId,o.text)
+        else this.goals.set(o.threadId,'on')
+      }
+      run.goal=this.goals.brief(o)
       if(o.grp&&(o.chained||!o.fresh))save()
       this.emit('run',{threadId:o.threadId});this.push(run)
       const role=o.role&&this.role(o.role)
       const planning=o.permission==='plan' // Claude 用自带的计划模式，别家都按只读跑
-      let readOnly=o.permission==='read'||planning&&o.provider!=='claude'||o.readOnly||role?.readOnly||external(o.provider)&&needsRead(o.role,role)
+      let readOnly=o.readOnly||readsOnly(o.provider,o.permission,o.role,role)
       run.roleReadOnly=!!readOnly
       if(!o.auto)run.warm=this.warmUp(o,o.model,o.effort,readOnly,run.quit.signal) // 自动选档要等选完才知道模型；手选的现在就能备
       // 选档、发送前快照、备命令行并行。快照必须在命令行动文件之前存好（撤回靠它），下面 await 完才往下走
@@ -723,7 +743,8 @@ export class Chat{
       const given=!!run.handle,rest=waitingWords(run.queue) // 有 handle 就是已经送到了，只是登记没成，不能叫人重发
       const own=saved&&o.chained&&!given?waitingWords([o]):[]
       const lost=missed(run,e.message,[...own,...rest]) // 排队接着跑的这句没人在等回音，它自己没发成也要能找回
-      if(run.goal)this.goals.pause(o.threadId,run.cancel?'stopped':'error')
+      if(changedGoal&&!given&&!run.cancel)this.goals.put(o.threadId,priorGoal)
+      else if(run.goal)this.goals.pause(o.threadId,run.cancel?'stopped':'error')
       this.active.delete(o.threadId);unlock() // 先放开，后面写库就算出错也不会一直锁着
       let kept=false // 记下了才算数，没记下就交给等着的人（网页或上一轮）
       if(saved)try{P("UPDATE runs SET status=?,error=?,unsent=?,ended_at=?,sent=? WHERE id=?").run(run.cancel?'interrupted':'error',lost.error,lost.json,Date.now(),+given,run.id);kept=true}catch(x){console.error('启动失败没记下 '+(x.code??''))}
@@ -756,6 +777,10 @@ export class Chat{
     const said=run.said=r.sent??(r.status==='done'||run.live.some(b=>b.kind!=='user'))
     // 答完了：先告诉界面 status='finishing'（答案都在了，可以当完成显示），不等改动后快照。
     // active 仍在、文件夹仍锁着，直到快照存完；这期间发来的话一律排队。「能否撤回」和改动清单也要等快照存完才写
+    if(r.status==='error'){
+      run.cleared=[...run.cleared??[],...waitingWords(run.queue)]
+      run.queue=[]
+    }
     run.status='finishing'
     clearTimeout(run.timer);run.timer=null;clearTimeout(run.dtimer);run.dtimer=null
     this.emitLive(run)
@@ -769,9 +794,16 @@ export class Chat{
     }
     const initial=missed(run,note,[])
     // 新一轮登记成功之前，重开后台仍能从这一轮找回原话。
-    const holding=o.grp&&run.queue.length?missed(run,note).json:initial.json
+    const holding=run.queue.length?missed(run,note).json:initial.json
+    // 已退回的话可以单独被领取，不能让领取接口顺带把正在接力的话也拿走。
+    const split=initial.json&&run.queue.length
     const status=run.stopped&&!run.handle.desktop?'interrupted':r.status
-    this.db.prepare('UPDATE runs SET status=?,error=?,after_ref=?,changed_files=?,ended_at=?,text=?,answer=?,sent=?,unsent=?,relay=? WHERE id=?').run(status,initial.error,after,JSON.stringify(files),Date.now(),mask(o.text||'[图片]'),answer,+said,holding,o.relay?JSON.stringify(o.relay):null,run.id)
+    const persist=()=>this.db.prepare('UPDATE runs SET status=?,error=?,after_ref=?,changed_files=?,ended_at=?,text=?,answer=?,sent=?,unsent=?,relay=? WHERE id=?').run(status,initial.error,after,JSON.stringify(files),Date.now(),mask(o.text||'[图片]'),answer,+said,split?initial.json:holding,o.relay?JSON.stringify(o.relay):null,run.id)
+    if(split)tx(this.db,()=>{
+      persist()
+      this.db.prepare('INSERT INTO meta VALUES(?,?)').run('handoff:'+run.id,JSON.stringify(waitingWords(run.queue).map(mask)))
+    })
+    else persist()
     if(run.told&&!said&&(r.status==='error'||r.sent===false))this.db.prepare('DELETE FROM meta WHERE key=?').run(run.told) // 其实没送到，下一句再说
     if(!said&&o.back&&(o.grp||r.status==='error'||!run.queue.length))this.back({...o,joined:o.joined??o.prior?.joined})
     if(o.readOnly&&o.job)this.reviews.changed(run,after,files)
@@ -783,7 +815,7 @@ export class Chat{
     else if(!o.scheduleId)this.reviews?.finished(run,r,files)
     clearTimeout(run.timer);run.timer=null
     this.emit('live',{threadId:run.threadId,active:null})
-    this.emit('run',{threadId:run.threadId,ended:!run.o.compare&&!run.stopped&&!more&&(!run.queue.length||r.status==='error')&&run.id})
+    this.emit('run',{threadId:run.threadId,ended:!run.o.compare&&!run.stopped&&!more&&!run.queue.length&&run.id})
     if(more)return void this.goals.next(run.threadId).catch(()=>{})
     if(this.quotaTimer)this.quotas([o.provider])
     const [next,...rest]=run.queue // 先不取出：下面要是写库失败，兜底那里还找得到
@@ -794,16 +826,21 @@ export class Chat{
       if(prior&&r.status!=='error'&&!given)this.back(prior)
       if(!this.db.prepare('SELECT unsent FROM runs WHERE id=?').get(run.id)?.unsent)run.dropped=run.cleared=null // 等接力的工夫已经被领走了，别再记一遍
       const pending=missed(run,[note,why].filter(Boolean).join('\n'),[...given?[]:waitingWords([next]),...remaining])
-      this.db.prepare('UPDATE runs SET error=?,unsent=? WHERE id=?').run(pending.error,pending.json,run.id)
+      const restore=()=>this.db.prepare('UPDATE runs SET error=?,unsent=? WHERE id=?').run(pending.error,pending.json,run.id)
+      if(split)tx(this.db,()=>{
+        restore()
+        this.db.prepare('DELETE FROM meta WHERE key=?').run('handoff:'+run.id)
+      })
+      else restore()
       this.emit('run',{threadId:run.threadId,ended:!run.o.compare&&!run.stopped&&run.id})
     }
     // 出错就不接着跑排队的话，免得一连串失败；打断后要接着跑
-    if(this.closing||r.status==='error'||o.grp&&r.status!=='done'&&!run.stopped)return lost()
+    if(this.closing||o.grp&&r.status!=='done'&&!run.stopped)return lost()
     const n=this.native(run.threadId)
     if(!n)return lost('会话文件不在了')
     run.queue=[]
     const resume=()=>{
-      if(!o.grp)return this.start({threadId:o.threadId,provider:o.provider,cwd:o.cwd,cmd:o.cmd,chained:true,role:o.role,card:said?null:o.card,prior,nativeId:n.native_id,desktop:this.desktop(n),...next},rest)
+      if(!o.grp)return this.start({threadId:o.threadId,provider:o.provider,cwd:o.cwd,cmd:o.cmd,chained:true,previous:{id:run.id,words:initial.json},role:o.role,card:said?null:o.card,prior,nativeId:n.native_id,desktop:this.desktop(n),...next},rest)
       const provider=next.to,target=this.other(o.threadId,provider)
       const turn={threadId:o.threadId,provider,cwd:o.cwd,cmd:this.cmd(provider),chained:true,grp:o.grp,previous:{id:run.id,words:initial.json},...next}
       if(provider!==n.provider||!said)turn.card=card(this.db,o.threadId,{names:this.agents.names(),to:provider,since:target?sinceFor(this.db,o.threadId,target.id):0,repeat:next.relay.first})
@@ -926,9 +963,8 @@ export class Chat{
     // 老轮次也要能找回，直到用户把话放回草稿。
     const runs=this.db.prepare('SELECT * FROM runs WHERE thread_id=? AND (unsent IS NOT NULL OR rowid IN (SELECT rowid FROM runs WHERE thread_id=? ORDER BY started_at DESC,rowid DESC LIMIT 20)) ORDER BY started_at DESC,rowid DESC').all(id,id).map(r=>{
       const changedFiles=JSON.parse(r.changed_files)
-      const pool=(r.provider==='antigravity'?'gemini':r.provider)+'/'
-      const q=r.status==='error'&&['300m','10080m'].map(w=>this.db.prepare('SELECT used_pct,resets_at FROM quotas WHERE provider=? AND pool=? ORDER BY taken_at DESC,rowid DESC LIMIT 1')
-        .get(r.provider,pool+w)).filter(q=>q?.used_pct>=99&&q.resets_at>Date.now()).sort((a,b)=>b.resets_at-a.resets_at)[0] // 两个都满了，要等晚的那个
+      if(run?.o.previous?.id===r.id&&!run.o.previous.words)r.unsent=null
+      const q=r.status==='error'&&['300m','10080m'].map(w=>latestQuota(this.db,r.provider,w)).filter(q=>q?.used_pct>=99&&q.resets_at>Date.now()).sort((a,b)=>b.resets_at-a.resets_at)[0] // 两个都满了，要等晚的那个
       return {...r.relay&&{relay:JSON.parse(r.relay)},...r.unsent&&{unsent:JSON.parse(r.unsent)},...q&&{quota:{resetsAt:q.resets_at}},id:r.id,provider:r.provider,role:r.role,status:r.status,model:r.model,effort:r.effort,pick:JSON.parse(r.pick),error:r.error,startedAt:r.started_at,endedAt:r.ended_at,changedFiles,undone:!!r.undone_at,
         canUndo:!!(r.after_ref&&!r.undone_at&&changedFiles.length)}
     }).filter(r=>r.status!=='running')
@@ -1015,7 +1051,7 @@ export class Chat{
       const role=b.role===undefined?now.role:b.role,def=roleOf(this.settings.values,role)
       const ok=x=>typeof x==='string'&&/^[\w.:[\]/@-]{1,80}$/.test(x)?x:null
       const permission=now.grp||this.compares.idOf(id)||now.origin==='scheduled'? undefined:this.permission(id)
-      this.warmUp({threadId:id,permission,provider,cwd:await this.cwdOf(from),cmd:this.cmd(provider),nativeId:n?.native_id,desktop:n?this.desktop(n):false,grp:now.grp,compare:this.compares.idOf(id),scheduleId:now.origin==='scheduled'},ok(b.model),ok(b.effort),permission==='read'||def?.readOnly||external(provider)&&needsRead(role,def))
+      this.warmUp({threadId:id,permission,provider,cwd:await this.cwdOf(from),cmd:this.cmd(provider),nativeId:n?.native_id,desktop:n?this.desktop(n):false,grp:now.grp,compare:this.compares.idOf(id),scheduleId:now.origin==='scheduled'},ok(b.model),ok(b.effort),readsOnly(provider,permission,role,def))
     }catch{}
     return [202,{}]
   }

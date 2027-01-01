@@ -64,20 +64,6 @@ export function references(text, cwd) {
   return found
 }
 
-export function products(changes) {
-  const seen = new Set(), paths = []
-  for (const run of changes) {
-    if (run.undone) continue
-    for (const {path,status,reverted} of run.files) {
-      if (reverted) continue
-      if (seen.has(path)) continue
-      seen.add(path)
-      if (status !== 'gone' && /\.(html?|png|jpe?g|gif|bmp|webp|avif|svg|ico|md|markdown|mdx|pdf|csv|mp4|webm|mov|ogv|m4v|mp3|wav|ogg|m4a|flac|aac)$/i.test(path)) paths.push(path)
-    }
-  }
-  return paths
-}
-
 // 两行中保留相同的词，限制矩阵大小，长行退回到整行标记。
 export function changedWords(a, b) {
   const split = s => s.match(/[a-zA-Z0-9_]+|\s+|./gu) || []

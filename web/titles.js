@@ -39,10 +39,7 @@ export function dateBucket(ms, now) {
   const ago = daysAgo(ms, now);
   return ago <= 0 ? 'today' : ago < 7 ? 'week' : ago < 30 ? 'month' : 'older';
 }
-export function timeGroup(ms, now) {
-  return dateLabels[dateBucket(ms, now)];
-}
-export function groupMode(provider, saved) {
+export function groupMode(saved) {
   if (saved === 'time' || saved === 'project') return saved;
   return 'project';
 }

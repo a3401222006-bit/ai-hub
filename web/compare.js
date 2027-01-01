@@ -2,8 +2,8 @@ import { t as tr, sep } from './i18n.js';
 import { widgetText } from './widget-markers.js';
 import { canRead } from './roster.js';
 import { face, setMood } from './faces.js';
-import { modelName, plainError } from './steps.js';
-const EFFORT = { off: tr('关#effort'), minimal: tr('最低#effort'), low: tr('低#effort'), medium: tr('中#effort'), high: tr('高#effort'), xhigh: tr('很高#effort'), max: tr('最高#effort') };
+import { EFFORT, modelName, plainError } from './steps.js';
+import { setMd } from './md.js';
 export const quietMinutes = at => Math.max(10, Math.floor((Date.now() - at) / 60000));
 export const busy = m => ['starting', 'running'].includes(m.status);
 export const answerOf = m => widgetText(m.answer || (m.live?.live || []).filter(b => b.kind === 'text').map(b => b.text).join('\n\n'), tr('互动演示'));
@@ -55,7 +55,7 @@ export function comparePage({ $, el, api, NAME, markdown, copyButton, enter, ope
     return { node };
   }
   function leave() {
-    clearInterval(timer); clearTimeout(refreshTimer); clearTimeout(painting);
+    clearInterval(timer); timer = null; clearTimeout(refreshTimer); clearTimeout(painting);
     page = data = loading = refreshTimer = painting = null;
     again = false;
     columns.clear(); box.hidden = true; box.replaceChildren();
@@ -67,7 +67,6 @@ export function comparePage({ $, el, api, NAME, markdown, copyButton, enter, ope
     storeLocal('thread', 'compare.' + id);
     box.hidden = false;
     box.textContent = tr('正在读对比…');
-    timer = setInterval(tick, 1000);
     refresh();
   }
   // 边答边长的字直接接上，不为几个字把三家的全文重取一遍；对不上才重取。
@@ -108,6 +107,8 @@ export function comparePage({ $, el, api, NAME, markdown, copyButton, enter, ope
       const result = await api('/api/compares/' + current.id);
       if (current !== page) return;
       data = result;
+      if (data.members.some(busy)) timer ??= setInterval(tick, 1000);
+      else { clearInterval(timer); timer = null }
       if (!columns.size) build();
       $('compare-error').textContent = '';
       draw();
@@ -179,7 +180,7 @@ export function comparePage({ $, el, api, NAME, markdown, copyButton, enter, ope
       const line = el('div', 'compare-who'); const f = face(p, 'think', { size: 32, key: p });
       line.append(f, meta, clock);
       col.append(line, tools, body, foot); grid.append(col);
-      columns.set(p, { tab, col, meta, clock, tools, body, foot, f });
+      columns.set(p, { segs: [], tab, col, meta, clock, tools, body, foot, f });
     });
     select(0);
   }
@@ -243,10 +244,14 @@ export function comparePage({ $, el, api, NAME, markdown, copyButton, enter, ope
       c.tools.textContent = blocks.at(-1)?.kind === 'tool' ? tr('正在看文件…') : '';
       const text = [answer, plainError(m.error) || (!busy(m) && !answer ? tr('没有收到回答。') : '')];
       // 不跟着往下滚：对比要从头看起，停在哪就留在哪
-      if (c.text !== JSON.stringify(text)) {
-        c.body.replaceChildren(markdown(answer));
-        if (text[1]) c.body.append(el('p', 'bad', text[1]));
-        c.text = JSON.stringify(text);
+      if (c.answer !== answer || c.message !== text[1]) {
+        c.error?.remove();
+        setMd(c, answer, null, markdown);
+        if (text[1]) {
+          c.error = el('p', 'bad', text[1]);
+          c.body.append(c.error);
+        }
+        c.answer = answer; c.message = text[1];
       }
       const key = [m.threadId, m.status, m.picked, !!answer].join();
       if (key !== c.key) { footer(m, c.foot); c.key = key }

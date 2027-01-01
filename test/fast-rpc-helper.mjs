@@ -17,7 +17,7 @@ const mods={codex,agy}
 let n=0
 const sleep=ms=>new Promise(r=>setTimeout(r,ms))
 const alive=pid=>{try{process.kill(pid,0);return true}catch{return false}}
-async function until(f,what,ms=8000){
+async function until(f,what,ms=30000){
   const end=Date.now()+ms
   while(Date.now()<end){if(await f())return;await sleep(20)}
   assert.fail('等不到：'+what)

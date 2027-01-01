@@ -41,7 +41,13 @@ export class Goals{
   // 一轮收尾时问一声，返回要不要接着发下一轮
   after(run,status,answer){
     const id=run.threadId,g=this.row(id)
-    if(!run.goal||g?.status!=='on'||this.chat.closing)return false
+    if(g?.status!=='on'||this.chat.closing)return false
+    if(!run.goal){
+      const o=run.o
+      if(!run.queue.length&&!o.compare&&!o.reviewId&&!o.scheduleId&&!o.grp)
+        this.pause(id,o.permission==='plan'||this.chat.permission(id)==='plan'?'plan':'stopped')
+      return false
+    }
     if(status==='error'){this.pause(id,'error');return false}
     if(run.queue.length)return false // 用户还有话排着，先做那句，做完再看
     if(run.stopped||status!=='done'){this.pause(id,'stopped');return false}

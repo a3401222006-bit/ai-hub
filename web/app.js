@@ -13,7 +13,7 @@ import { NAME, PROVIDERS, BUILTINS, updateRoster, canRead } from '/roster.js';
 import { settings, initSettings, roleConfig, roleTitles, styles, visibleRole } from '/settings.js';
 import { whereAmI, comeBack, uncover } from '/relang.js';
 import { comparePage, quietMinutes } from '/compare.js';
-import { markdown, copyButton, codeBlock, closesFence } from '/md.js';
+import { markdown, copyButton, setMd } from '/md.js';
 import { drawQuota, reading as quotaReading, meterOf, spent } from '/quota.js';
 import { usagePage } from '/usage.js';
 import { compact } from '/usage-fmt.js';
@@ -137,9 +137,12 @@ function saveView() {
   endWatch?.abort();
   if (!S.cur || S.newChat) return;
   views.delete(S.cur);
-  if (S.newer || !S.thread || !S.items.length) return;
+  if (!S.thread || !S.items.length) return;
   view.box.querySelector('.hit')?.classList.remove('hit');
-  views.set(S.cur, { view, thread: S.thread, items: S.items, older: S.older, y: $('msgs').scrollTop, end: atEnd() });
+  const m = $('msgs'), top = m.getBoundingClientRect().top, end = !S.newer && atEnd();
+  const anchor = !end && [...m.querySelectorAll('[data-ord]')].find(n => n.getBoundingClientRect().bottom > top);
+  views.set(S.cur, { view, thread: S.thread, items: S.items, older: S.older, newer: S.newer, y: m.scrollTop, end,
+    ord: anchor ? +anchor.dataset.ord : null, offset: anchor && anchor.getBoundingClientRect().top - top });
   if (views.size > 10) views.delete(views.keys().next().value);
 }
 
@@ -260,10 +263,10 @@ function updateRow(row) {
   dot.setAttribute('aria-label', dot.title);
   dot.textContent = { needs_you: '!', error: '×' }[kind] || '';
 }
-function updateMarks() {
+function updateMarks(draw = true) {
   const next = currentMarks();
   const previous = marks;
-  marks = next; renderList(); renderRail(); lensMarks();
+  marks = next; if (draw) renderList(); renderRail(); lensMarks();
   for (const { node } of listCache.values()) {
     const id = node.dataset.id || node.dataset.away;
     if (id && previous.get(id) !== next.get(id)) updateRow(node);
@@ -315,7 +318,7 @@ const listCache = new Map(), folded = foldedGroups(readLocal('folded'));
 const oldDates = { 今天: 'today', '近 7 天': 'week', '近 30 天': 'month', 更早: 'older' }; // 不翻
 const dates = new Set([...foldedGroups(readLocal('foldedDates') || '["month","older"]')].map(k => oldDates[k] || k));
 if (folded.delete('置顶')) folded.add('pinned'); // 不翻
-const mode = () => groupMode(S.filter, readLocal('groupBy:' + S.filter));
+const mode = () => groupMode(readLocal('groupBy:' + S.filter));
 $('group-by').onclick = () => {
   storeLocal('groupBy:' + S.filter, mode() === 'time' ? 'project' : 'time'); renderList();
 };
@@ -323,13 +326,14 @@ let sidebarSnapshot = '';
 function syncSidebar() {
   const value = JSON.stringify(settings.sidebar);
   if (value === sidebarSnapshot) return;
+  const first = !sidebarSnapshot;
   sidebarSnapshot = value;
   filterNow(); renderList();
   if (S.thread && !S.newChat) {
     $('meta').textContent = projectName(S.thread.project);
     $('meta').title = [NAME[S.thread.provider], FROM[S.thread.origin], projectName(S.thread.project)].filter(Boolean).join(' · ');
   }
-  if (S.loaded || listVersion) loadThreads().catch(lazyThreads);
+  if (first ? S.loaded && viewPrefs().scheduled : S.loaded || listVersion) loadThreads().catch(lazyThreads);
 }
 function editProject(key, change) {
   const focused = document.activeElement;
@@ -357,10 +361,6 @@ const sections = () => settings.sidebar?.sections || [];
 const sectionFolds = foldedGroups(readLocal('foldedSections'));
 function editSections(sidebarChange) {
   saveSetting({ sidebarChange, failed: () => notify(tr('没保存成功，已恢复原值。')) });
-}
-function moveTo(id, target) {
-  if (sections().find(s => s.id === target)?.threads.length >= 1000) return notify(tr('这个分区已满，最多放 1000 条。'));
-  editSections(sidebar => moveThread(sidebar, id, target));
 }
 let sectionInput;
 function nameSection(section, thread) {
@@ -481,7 +481,7 @@ $('filter-btn').onclick = () => {
     ...displayOptions(),
     ...tagsAvailable.length ? [[tr('标签'), ['', ...tagsAvailable].map(tag => [tag || tr('全部'), () => { S.tag = tag; filterNow(); renderList() }, S.tag === tag ? '✓' : '']), S.tag || tr('全部')]] : [],
     null, [tr('新建分区'), () => nameSection()], null,
-    [tr('恢复默认'), () => resetList(true), '', !S.tag && !Object.keys(viewPrefs()).length && mode() === groupMode(S.filter, '')],
+    [tr('恢复默认'), () => resetList(true), '', !S.tag && !Object.keys(viewPrefs()).length && mode() === groupMode()],
     [tr('查看全部'), () => resetList(false)], [tr('查看已归档'), () => switchList('archive')], [tr('最近删除'), () => switchList('trash')],
     ...special === 'trash' ? [[tr('全部恢复'), () => batch(S.threads.map(t => t.id), 'restore'), '', !S.threads.length]] : []
   ]);
@@ -490,7 +490,7 @@ function placeProject(key, target, after) {
   editSections(sidebar => reorder(sidebar, arrange(sidebar, [...new Set([...S.threads.map(t => t.project || ''), ...projectKeys])]), key, target, after));
 }
 function groupMenu(trigger, key, section, record, e) {
-  const { ids, rows } = record;
+  const { rows } = record, ids = record.ids();
   const entries = [], project = !section && key !== null;
   // 挂在这里但属于别的项目的子会话，不跟着这个项目一起归档、删除
   const targets = rows.flatMap(t => [t, ...t.kids]).filter(t => (!project || (t.project || '') === key) && !t.members && !t.archived && inLens(t)).map(t => t.id);
@@ -582,7 +582,7 @@ function renderList() {
     const key = section ? section.id : project ? 'p:' + k : 'h:' + (k ?? 'pinned');
     const foldKey = section ? section.id : k ?? 'pinned';
     const bucket = section ? sectionFolds : project ? rawFolds : dated ? dates : folded, closed = bucket.has(foldKey);
-    headers.set(key, { rows, bucket, foldKey, ids: projectRows(rows, prefs, now, true, important, foldedKids).visible.filter(t => !t.host).map(t => t.id),
+    headers.set(key, { rows, bucket, foldKey, ids: () => projectRows(rows, prefs, now, true, important, foldedKids).visible.filter(t => !t.host).map(t => t.id),
       storage: section ? 'foldedSections' : project ? 'foldedRaw' : dated ? 'foldedDates' : 'folded',
       expand: () => { bucket.delete(foldKey); if (project) expandedProjects.add(k); renderList() } });
     const update = c => {
@@ -632,6 +632,9 @@ function renderList() {
   }
   if (focus?.isConnected && focus !== document.activeElement) focus.focus({ preventScroll: true });
   groupDots();
+  highlightCurrent();
+}
+function highlightCurrent() {
   // 当前项和运行中的标记不进 sig（它们变得勤），这里单独对一遍：只碰有变化的行
   for (const { node } of listCache.values()) {
     if (!node.dataset.id && !node.dataset.away) continue;
@@ -767,7 +770,7 @@ async function loadThreads() {
   if (version !== listVersion) return;
   if (!special && S.cur && S.threads.some(t => t.id === S.cur) && !fetched.some(t => t.id === S.cur)) welcomeAfterDelete();
   const threads = fetched.filter(t => special === 'trash' || (special === 'archive' ? t.archived : visibleThread(t, false, { scheduled: !!viewPrefs().scheduled })));
-  comparisons = special ? [] : compares; S.threads = threads; updateMarks();
+  comparisons = special ? [] : compares; S.threads = threads; updateMarks(false);
   renderFilters(); S.loaded = true; renderWelcome();
   if (!special && !threads.length && !readLocal('arrived') && !document.querySelector('dialog[open]')) arrive.show(); // 头一回打开
   const counts = new Map();
@@ -1127,6 +1130,9 @@ async function resend(i, text) {
       prev = r.items.findLast(x => x.kind === 'message');
     }
     if (prev) return startBranch(prev.id, false, text);
+    if (!S.options) await loadOptions();
+    if (token !== S.token) return;
+    if (!S.options) return setErr(S.optErr);
     const folders = S.options.folders.filter(f => f.name === S.thread.project);
     S.newCwd = folders.length === 1 ? folders[0].cwd : '';
     openNewChat();
@@ -1182,7 +1188,7 @@ function togglePin(i) {
   else list.splice(index, 1);
   storeLocal('pins:' + S.cur, JSON.stringify(list));
   renderPins();
-  updateTools();
+  updateTools(true);
 }
 function renderPins() {
   const list = S.thread ? pins() : [], box = $('pin-list');
@@ -1237,8 +1243,12 @@ function updateTimes() {
 }
 setInterval(updateTimes, 60000);
 document.addEventListener('visibilitychange', updateTimes);
-function updateTools() {
+let toolsState;
+function updateTools(force = false) {
   if (!view.box.childElementCount) return;
+  const state = [view.box, S.items, S.items.length, S.run?.runs, S.run?.runs?.length, S.older, reading?.id];
+  if (!force && toolsState && state.every((value, i) => toolsState[i] === value)) return;
+  toolsState = state;
   const saved = new Set(pins().map(p => p.id));
   const users = S.items.filter(i => i.kind === 'message' && i.author === 'user');
   let last;
@@ -1474,7 +1484,7 @@ function renderItems() {
     if (n.dataset.ord !== String(e.ord)) for (const x of [n, ...n.querySelectorAll('.widget')]) x.dataset.ord = e.ord;
   }
   headMoods(S.run?.active);
-  updateTools();
+  updateTools(true);
 }
 // 只有正在答的那张脸会动，别的都静着
 function headMoods(act) {
@@ -1487,65 +1497,18 @@ function headMoods(act) {
   f.classList.toggle('live', !!act);
   const from = act || (run?.provider === who ? run : null);
   if (from) { // 型号、想多深写在名字旁边；为什么选这一档，悬停看
-    const effort = EFFORT[from.effort] || from.effort, text = [from.model && modelName(from.model), effort].filter(Boolean).join(' · ');
+    const effort = steps.EFFORT[from.effort] || from.effort, text = [from.model && modelName(from.model), effort].filter(Boolean).join(' · ');
     let tag = last.querySelector('small');
     if (!tag && text) last.append(tag = el('small'));
     if (tag && text) { if (tag.textContent !== text) tag.textContent = text; tag.title = ts(from.pick?.reason) || '' }
   }
   setMood(f, who, mood, act?.runId || '');
 }
-const EFFORT = { off: tr('关#effort'), low: tr('低#effort'), medium: tr('中#effort'), high: tr('高#effort'), xhigh: tr('很高#effort'), max: tr('最高#effort') };
 function modelNote(run) {
-  const name = [run.model ? modelName(run.model) : tr('默认模型'), EFFORT[run.effort] || run.effort].filter(Boolean).join(' · ');
+  const name = [run.model ? modelName(run.model) : tr('默认模型'), steps.EFFORT[run.effort] || run.effort].filter(Boolean).join(' · ');
   const show = S.thread?.providers?.length > 1 || run.role || S.thread?.role || S.run?.runs?.some(r => r.role);
   const prefix = show ? [NAME[run.provider], roleTitles(true)[run.role]].filter(Boolean).join(' · ') : '';
   return el('p', 'run-note', (prefix ? prefix + ' · ' : '') + name + (run.pick?.reason ? ' · ' + ts(run.pick.reason) : ''));
-}
-/* ---- 直播：只更新变的那一块 ---- */
-// 按空行（围栏外）把 markdown 切成段：写完的段内容不再变，渲染一次就留着；切法不影响渲染结果（空行本来就会断开段落和列表）
-function splitMd(text) {
-  const segs = []; let start = 0, pos = 0, fence = null, blank = false;
-  while (pos < text.length) {
-    let end = text.indexOf('\n', pos); if (end < 0) end = text.length;
-    const line = text.slice(pos, end), t = line.trim();
-    if (!fence && blank && t) { segs.push(text.slice(start, pos)); start = pos }
-    if (fence) {
-      if (closesFence(t, fence)) {
-        fence = null;
-        // 围栏合上后就固定这一段，后续文字不再替换代码块。
-        if (end < text.length) { segs.push(text.slice(start, end + 1)); start = end + 1 }
-      }
-    }
-    else {
-      const f = /^\s*(`{3,}|~{3,})/.exec(line);
-      if (f) {
-        if (pos > start) { segs.push(text.slice(start, pos)); start = pos }
-        fence = f[1];
-      }
-    }
-    blank = !fence && !t;
-    pos = end + 1;
-  }
-  segs.push(text.slice(start));
-  return segs;
-}
-function setMd(rec, text) {
-  const segs = splitMd(text), old = rec.segs; let i = 0;
-  while (i < segs.length - 1 && i < old.length && old[i].text === segs[i]) i++;
-  // 代码还在往下写时保留原来的文本节点和选区。
-  const box = old[i]?.nodes[0];
-  if (box?.classList.contains('code-box') && segs[i]?.startsWith(old[i].text)) {
-    const code = box.querySelector('code'), lines = segs[i].split('\n');
-    const next = codeBlock(lines).text;
-    if (next.startsWith(code.textContent)) {
-      if (code.firstChild) code.firstChild.appendData(next.slice(code.textContent.length));
-      else code.textContent = next;
-      old[i].text = segs[i]; i++;
-    }
-  }
-  for (let j = i; j < old.length; j++) for (const n of old[j].nodes) n.remove();
-  rec.segs = old.slice(0, i);
-  for (let j = i; j < segs.length; j++) { const f = markdown(segs[j]); panel.link(f); const nodes = [...f.childNodes]; rec.body.append(f); rec.segs.push({ text: segs[j], nodes }) }
 }
 function userBlock(text, carried, hint) {
   const clean = userMessage(text), a = el('article', reviewAuthor(clean) ? 'msg feedback' : 'msg user p-user'), w = el('div', 'who'), bd = el('div', 'body');
@@ -1557,21 +1520,44 @@ function userBlock(text, carried, hint) {
   messageTools(a, null, clean, true);
   return a;
 }
-let lv = { run: null, cache: new Map() }, shownUsers = new Map(), seenFor = null, seenN = 0, seenSet = null, liveFrame = 0;
-// 最近 60 条已落库消息，用来给直播去重
-function seenOf() {
-  if (seenFor !== S.items || seenN !== S.items.length) {
-    seenSet = new Set();
+let lv = { run: null, cache: new Map() }, shownUsers = new Map(), seenFor = null, seenN = 0, seenAt = 0, seenCount = null, liveFrame = 0;
+// 这一轮已落库的消息，每句出现几次，用来给直播去重。只看这一轮：以前也说过「继续」，不能把刚发的这句当成已经显示了。
+// 各家记的时间有的只到秒，往前放宽 2 秒
+function seenOf(act) {
+  const from = (act?.startedAt || 0) - 2000;
+  if (seenFor !== S.items || seenN !== S.items.length || seenAt !== from) {
+    seenCount = new Map();
     for (const i of S.items.slice(-60)) {
-      if (i.kind !== 'message') continue;
-      const t = (i.author === 'user' ? userMessage(i.text) : (i.text || '')).trim();
-      if (t) seenSet.add(i.author + '\0' + t);
+      if (i.kind !== 'message' || i.createdAt != null && i.createdAt < from) continue;
+      const t = (i.author === 'user' ? userMessage(i.text) : (i.text || '')).trim(), key = i.author + '\0' + t;
+      if (t) seenCount.set(key, (seenCount.get(key) || 0) + 1);
     }
-    seenFor = S.items; seenN = S.items.length;
+    seenFor = S.items; seenN = S.items.length; seenAt = from;
   }
-  return seenSet;
+  return seenCount;
 }
-const scheduleLive = () => { if (!liveFrame) liveFrame = requestAnimationFrame(() => { liveFrame = 0; renderLive(); latest() }) };
+let liveDirty = false, liveDelta = null;
+function scheduleLive(delta) {
+  if (!delta || (liveDelta && liveDelta.block !== delta.block)) liveDirty = true;
+  liveDelta = delta;
+  if (liveFrame) return;
+  liveFrame = requestAnimationFrame(() => {
+    liveFrame = 0;
+    const change = liveDelta, full = liveDirty;
+    liveDelta = null; liveDirty = false;
+    const rec = change && lv.cache.get('t' + change.index);
+    if (full || !rec || S.run?.active?.live[change.index] !== change.block || S.newer ||
+        seenOf(S.run.active).has(change.provider + '\0' + change.block.text.trim())) {
+      renderLive(); latest(!!change);
+    } else {
+      const end = followEnd();
+      setMd(rec, readable(change.block.text), f => panel.link(f));
+      rec.sig = change.block.text;
+      if (end) $('msgs').scrollTop = $('msgs').scrollHeight;
+      else if (!S.fresh) latest(true);
+    }
+  });
+}
 // 这一轮刚结束：先把直播内容留着，等落库的内容到了（去重后直播块自然消失）再撤，中间不空、不重复
 function holdLive(id, act) {
   clearTimeout(S.hold?.timer);
@@ -1604,7 +1590,7 @@ function renderLive() {
   if (!act && S.hold && S.hold.id === S.cur && !S.newChat && !S.newer) { act = S.hold.act; held = true }
   if (!act) { headMoods(null); liveEl.replaceChildren(); lv = { run: null, cache: new Map() }; shownUsers = new Map(); renderPending(); return }
   if (lv.run !== act.runId) lv = { run: act.runId, cache: new Map() };
-  const prov = act.provider || S.thread?.provider || '', seen = seenOf(), entries = [];
+  const prov = act.provider || S.thread?.provider || '', seen = seenOf(act), told = new Map(), entries = [];
   const past = S.items.findLast(i => i.kind === 'message' || i.kind === 'tool'); // 前半截已经落库、头也挂过了，就接着写
   let headed = !!past && past.author === prov && past.createdAt >= act.startedAt, hasText = false, group = null; shownUsers = new Map();
   const head = () => { if (headed) return; headed = true; entries.push({ key: 'h', sig: prov + (act.model || ''), make: () => ({ node: headNode(prov, act.model, 'think', act.runId) }) }) };
@@ -1623,7 +1609,8 @@ function renderLive() {
       const norm = stripReq(b.text).trim();
       const hint = !held && steerPending(act.live, i) ? steerHint(act.live, i) : '';
       if (!norm) return;
-      if (seen.has('user\0' + norm)) {
+      const times = (told.get(norm) || 0) + 1; told.set(norm, times); // 一轮里插了两句一样的话，存了一句就只收一句
+      if ((seen.get('user\0' + norm) || 0) >= times) {
         if (hint) {
           const saved = S.items.findLast(item => item.kind === 'message' && item.author === 'user' &&
             item.createdAt >= act.startedAt && userMessage(item.text).trim() === norm);
@@ -1641,10 +1628,10 @@ function renderLive() {
       if (seen.has(prov + '\0' + norm)) { for (let k = entries.length; k--;) if (entries[k].key[0] === 'l') entries.splice(k, 1); return } // 这句已经进了记录，它前面的步骤也在记录里
       head();
       const liveText = readable(b.text);
-      entries.push({ key: 't' + i, sig: b.text, update: r => setMd(r, liveText), make: () => {
+      entries.push({ key: 't' + i, sig: b.text, update: r => setMd(r, liveText, f => panel.link(f)), make: () => {
         const a = el('article', `msg ${prov} p-${prov}`), bd = el('div', 'body');
         a.append(bd);
-        const r = { node: a, body: bd, segs: [] }; setMd(r, liveText); return r;
+        const r = { node: a, body: bd, segs: [] }; setMd(r, liveText, f => panel.link(f)); return r;
       } });
     } else if (b.kind === 'tool') (group ??= { at: i, list: [] }).list.push(b);
   });
@@ -2130,9 +2117,13 @@ function headFace() {
 }
 // 屏幕外的消息先按估计的高度占位，滚过去才排出真高度，一次滚不到底：跟着补几帧，用户一动就松手
 let endWatch, openingWatch;
-const followEnd = () => !openingWatch?.signal.aborted && atEnd();
+const followEnd = () => !S.newer && (itemsReady === S.token || !!openingWatch) && atEnd();
 function watchEnd() {
   const stop = openingWatch = endWatch = new AbortController();
+  stop.signal.addEventListener('abort', () => {
+    if (openingWatch === stop) openingWatch = null;
+    if (endWatch === stop) endWatch = null;
+  });
   for (const t of ['wheel', 'touchstart', 'pointerdown', 'keydown']) window.addEventListener(t, () => stop.abort(), { signal: stop.signal, passive: true, capture: true });
   return stop;
 }
@@ -2183,7 +2174,7 @@ async function open(id, ord, fromFlow = null, initial = null, fromTalk = null) {
   if (desktop.only && id !== desktop.only) return desktop.openInMain(id);
   if (!memory.confirmLeave()) return;
 
-  if (split?.id === id) split.close(); // 从别处打开了右边那个，就挪到左边
+  if (split?.id === id && !split.close()) return; // 从别处打开了右边那个，就挪到左边
   setUnread(id, false);
   if (!desktop.only) storeLocal('thread', id);
   $('branch').close(); $('card').close();
@@ -2191,13 +2182,14 @@ async function open(id, ord, fromFlow = null, initial = null, fromTalk = null) {
   $('download').close();
   decisions.closeDialogs(); decisions.clearHint(); decisions.dismissFloat(); schedules.closeDialogs();
   saveDraft(); saveView();
-  leaveFlows(); dropHold();
+  leaveFlows(true); dropHold();
   silence();
   const token = ++S.token, cached = ord == null && views.get(id);
   const watch = watchEnd();
+  pendingRefresh = null;
   views.delete(id);
   view = cached?.view || newView(); shownUsers = new Map();
-  Object.assign(S, { cur: id, fresh: false, newChat: false, run: null, items: cached?.items || [], older: cached?.older || false, newer: false, fromFlow: fromFlow || null, fromTalk, thread: cached?.thread || S.threads.find(t => t.id === id) || null });
+  Object.assign(S, { cur: id, fresh: false, newChat: false, run: null, items: cached?.items || [], older: cached?.older || false, newer: cached?.newer || false, fromFlow: fromFlow || null, fromTalk, thread: cached?.thread || S.threads.find(t => t.id === id) || null });
   document.body.classList.add('reading');
   $('newbox').hidden = true; $('stage').hidden = false; $('latest').hidden = true;
   liveEl.replaceChildren(); lv = { run: null, cache: new Map() }; runFootEl.replaceChildren(); reviewEl.replaceChildren(); clearNext();
@@ -2205,20 +2197,30 @@ async function open(id, ord, fromFlow = null, initial = null, fromTalk = null) {
   setErr(''); renderList(); renderHead(); restoreDraft(); renderComposer(); renderPending();
   if (cached) { const m = $('msgs'); m.scrollTop = cached.end ? m.scrollHeight : cached.y } // 先用上次画好的，下面再更新
   todo.open(id);
-  const loading = loadRun(id, token);
+  void loadRun(id, token);
   try {
-    const r = initial || await api(`/api/threads/${id}/items?limit=100${ord != null ? '&around=' + ord : ''}`); if (token !== S.token) return watch.abort(); // 期间又点了别的会话
+    let r = initial || await api(`/api/threads/${id}/items?limit=100${ord != null ? '&around=' + ord : ''}`); if (token !== S.token) return watch.abort(); // 期间又点了别的会话
+    const anchor = cached && !cached.end ? cached.ord : null;
+    if (anchor != null && !r.items.some(i => i.ord === anchor) && !watch.signal.aborted) {
+      const around = await api(`/api/threads/${id}/items?limit=100&around=${anchor}`).catch(() => null);
+      if (token !== S.token) return watch.abort();
+      if (!watch.signal.aborted && around?.items.some(i => i.ord === anchor)) r = around;
+    }
     Object.assign(S, { thread: r.thread, items: r.items, older: r.hasOlder, newer: r.hasNewer });
     itemsReady = token;
     decisions.onThreadOpen(r.thread, r.items);
     renderHead(); renderItems(); renderModels(); renderComposer(); renderLive(); renderRunFoot();
     markSeen();
     const m = $('msgs'), hit = ord != null && m.querySelector(`[data-ord="${ord}"]`);
+    const saved = anchor != null && m.querySelector(`[data-ord="${anchor}"]`);
     if (hit) { watch.abort(); hit.classList.add('hit'); hit.scrollIntoView({ block: 'center' }) }
-    else if ((!cached || cached.end) && !watch.signal.aborted) stickEnd(watch);
-    else watch.abort();
-    loading.finally(() => { if (openingWatch === watch) openingWatch = null });
+    else if (saved && !watch.signal.aborted) {
+      m.scrollTop += saved.getBoundingClientRect().top - m.getBoundingClientRect().top - cached.offset;
+      watch.abort();
+    } else if (!watch.signal.aborted) stickEnd(watch);
+    if (openingWatch === watch) openingWatch = null;
     latest();
+    if (pendingRefresh === token) { pendingRefresh = null; refresh().catch(() => { }) }
   } catch { watch.abort(); if (token === S.token) { S.thread = null; S.run = null; clearNext(); renderHead(); renderComposer(); view = newView(); mount(); view.box.append(el('p', 'empty', tr('没读到这个会话，再点一次试试。'))) } }
 }
 const pageFailures = new Set();
@@ -2258,7 +2260,7 @@ async function more(dir) {
   try {
     const r = await api(`/api/threads/${S.cur}/items?limit=100&${dir === 'older' ? 'before=' + S.items[0].ord : 'after=' + S.items.at(-1).ord}`); if (token !== S.token || version !== itemsVersion) return;
     const h = m.scrollHeight, y = m.scrollTop, stay = dir === 'older' && keepPlace(m);
-    if (dir === 'older') { S.items = [...r.items, ...S.items]; S.older = r.hasOlder } else { S.items.push(...r.items); S.newer = r.hasNewer }
+    if (dir === 'older') { decisions.rememberAnswers(r.items); S.items = [...r.items, ...S.items]; S.older = r.hasOlder } else { S.items.push(...r.items); S.newer = r.hasNewer }
     S.thread = r.thread; renderHead(); renderModels(); renderComposer();
     renderItems(); renderLive(); renderRunFoot(); latest();
     if (!stay || !stay()) m.scrollTop = stay ? y + m.scrollHeight - h : y;
@@ -2293,15 +2295,18 @@ async function reloadItems() {
   latest();
 }
 // 正在看的会话有新内容：在底部就跟着走，往上翻着就只提示
-let refreshSeq = 0, appliedRefresh = 0;
+let refreshSeq = 0, appliedRefresh = 0, pendingRefresh = null;
 async function refresh() {
-  if (!S.cur || S.newChat || S.newer) { latest(); return }
+  if (!S.cur || S.newChat) { latest(); return }
+  if (itemsReady !== S.token) { pendingRefresh = S.token; return }
+  if (S.newer) { latest(); return }
   const seq = ++refreshSeq;
-  const token = S.token, version = itemsVersion, end = atEnd(), y = $('msgs').scrollTop, opened = $('msgs').querySelector('details[open]');
+  const token = S.token, version = itemsVersion;
   const from = S.items.length ? S.items[Math.max(0, S.items.length - 60)].ord - 1 : -1; // 最近几条的工具结果可能刚补上，一起重取
   const r = await api(`/api/threads/${S.cur}/items?limit=300&after=${from}`); if (token !== S.token || version !== itemsVersion) return;
   if (seq < appliedRefresh) return;
   appliedRefresh = seq;
+  const end = followEnd(), y = $('msgs').scrollTop, opened = $('msgs').querySelector('details[open]');
   const before = S.items.at(-1)?.ord ?? -1, grew = r.items.some(i => i.ord > before);
   const hasNewTool = r.items.some(i => i.ord > before && i.kind === 'tool');
   S.items = [...S.items.filter(i => i.ord <= from), ...r.items]; S.newer = r.hasNewer; setThread(r.thread);
@@ -2429,10 +2434,10 @@ function slashMenu() {
   if (q === undefined) { if (was) menu.hidden = true; return false }
   const provider = curProvider(), where = S.newChat ? 'cwd=' + encodeURIComponent($('cwd').value.trim()) : 'thread=' + encodeURIComponent(S.cur), key = provider + '?' + where;
   let e = commandsOf.get(key);
-  if (!e || Date.now() - e.at > 60000) {
+  if (!e || Date.now() - e.at > (e.error ? 5000 : 60000)) {
     e = { at: Date.now(), list: e?.list };
     commandsOf.set(key, e); if (commandsOf.size > 30) commandsOf.delete(commandsOf.keys().next().value);
-    api('/api/commands?provider=' + encodeURIComponent(provider) + '&' + where).then(r => { e.list = r.commands }, err => { e.at = 0; e.error = err.message })
+    api('/api/commands?provider=' + encodeURIComponent(provider) + '&' + where).then(r => { e.list = r.commands }, err => { e.at = Date.now(); e.error = err.message })
       .finally(() => { if (commandsOf.get(key) === e && document.activeElement === ta) slashMenu() });
   }
   mentionIndex = 0;
@@ -2450,7 +2455,7 @@ function slashMenu() {
     return b;
   }));
   menu.scrollTop = 0;
-  if (!found.length && !q) menu.append(el('p', '', e.error && !e.at ? e.error : e.list ? tr('{0} 没有可用的命令。', NAME[provider] || provider) : tr('正在问 {0} 有哪些命令…', NAME[provider] || provider)));
+  if (!found.length && !q) menu.append(el('p', '', e.error ? e.error : e.list ? tr('{0} 没有可用的命令。', NAME[provider] || provider) : tr('正在问 {0} 有哪些命令…', NAME[provider] || provider)));
   menu.hidden = !menu.childElementCount;
   return true;
 }
@@ -2675,6 +2680,12 @@ function saveDraft() {
 }
 function restoreDraft() {
   const k = draftKey(), gone = lost.get(k);
+  if (desktop.framed && desktop.only === k) {
+    try {
+      const pics = window.parent.hubTakePics?.(k);
+      if (pics?.length) S.drafts.set(k, { ...S.drafts.get(k), pics });
+    } catch { }
+  }
   if (gone) {
     lost.delete(k);
     gone.sort((a, b) => (a.savedAt || 0) - (b.savedAt || 0));
@@ -3297,7 +3308,7 @@ const decisions = decisionsFeature({ $, el, api, NAME, PROVIDERS, settings, ente
   currentProject, getFolders: () => S.options?.folders || [], isNewChat: () => S.newChat, isComparing: comparing, draftKey });
 const board = boardPage({ shown, $, el, api, reconcile, NAME, PROVIDERS, settings, reading: quotaReading,
   enter: () => enterFlows('board', null), open, openCompare: id => compare.show(id), openSchedule: id => schedules.show(id),
-  openUsage: () => usage.show(), openNewChat, notify, storeLocal, relativeTime, reloadInbox: () => lazyInbox(),
+  openUsage: () => usage.show(), notify, storeLocal, relativeTime, reloadInbox: () => lazyInbox(),
   startWith, enabled: availableMembers, recent: () => S.threads[0] });
 const schedules = schedulesFeature({ shown, $, el, api, NAME, PROVIDERS, enter: () => enterFlows('schedules', null),
   open, notify, storeLocal, readLocal, currentProject, getOptions: () => S.options, loadOptions });
@@ -3337,10 +3348,10 @@ function pageHead(node) {
   $('page-head').hidden = !node;
   $('page-head').replaceChildren(...node ? [node] : []);
 }
-function leaveFlows() {
+function leaveFlows(openingThread = false) {
   if (S.flowView === 'list') { flowScroll = $('flows').scrollTop; scopeMenu.hidePopover(); composingFlow = false }
   pageHead();
-  panel.session(null);
+  if (!openingThread) panel.session(null);
   usage.leave();
   board.leave();
   decisions.leave();
@@ -3644,9 +3655,10 @@ function renderFlow(msg) {
 }
 let flowSeq = 0, appliedFlow = 0; // 旧响应不能覆盖已显示的新进度
 async function openFlow(id, stepId = null) {
+  const previous = S.flowId;
   if (!enterFlows('detail', id)) return;
   const token = ++S.token, seq = ++flowSeq;
-  if (S.flowId !== id) S.flowExpanded.clear();
+  if (previous !== id) S.flowExpanded.clear();
   if (stepId) {
     S.flowExpanded.add('all'); S.flowExpanded.add(stepId + ':a'); S.flowExpanded.add(stepId + ':r');
   }
@@ -3707,6 +3719,7 @@ const lazyThreads = later(loadThreads, 800), lazyRefresh = later(refresh, 250), 
 let resuming = null;
 function connect() {
   const es = desktop.stream();
+  let connected = false;
   es.addEventListener('backup', e => {
     try {
       flushDrafts();
@@ -3735,7 +3748,7 @@ function connect() {
   es.addEventListener('decisions', () => decisions.onUpdate());
   es.addEventListener('memory', () => memory.onUpdate());
   es.addEventListener('schedules', () => { schedules.onUpdate(); board.schedule(); lazyInbox(); lazyThreads() });
-  es.addEventListener('thread.updated', e => { lazyThreads(); lazyStatus(); board.schedule(); const id = JSON.parse(e.data).threadId; if (resuming?.id === id) resuming.changed = true; if (id === S.cur) { lazyRefresh(); if (S.run?.goal) lazyGoal() } if (S.flowId) scheduleFlowRefresh() });
+  es.addEventListener('thread.updated', e => { lazyThreads(); board.schedule(); const id = JSON.parse(e.data).threadId; if (resuming?.id === id) resuming.changed = true; if (id === S.cur) { lazyRefresh(); if (S.run?.goal) lazyGoal() } if (S.flowId) scheduleFlowRefresh() });
   es.addEventListener('progress', () => { lazyStatus(); lazyThreads(); board.schedule() });
   es.addEventListener('resync', () => { updates?.refresh(); machines?.refresh(); away?.refresh(); devices?.refresh(); compare.schedule(); board.schedule(); schedules.onUpdate(); reloadItems(); reloadSettings(); lazyThreads(); lazyStatus(); lazyRefresh(); if (S.cur) loadRun(S.cur, S.token); if (S.flowId) scheduleFlowRefresh() });
   es.addEventListener('settings', reloadSettings);
@@ -3764,16 +3777,21 @@ function connect() {
     else renderNext();
   });
   // 增量：给 live[i].text 从 at 处接上 text；对不上就重取整份
-  let resyncing = false;
+  let resyncing = null;
   es.addEventListener('delta', e => {
     const d = JSON.parse(e.data);
     if (compare.id) compare.delta(d);
     if (d.threadId !== S.cur || S.newChat) return;
     const act = S.run?.active, b = act?.live?.[d.i];
-    if (act && act.runId === d.runId && b && b.text.length === d.at) { b.text += d.text; latest(true); scheduleLive(); return }
-    if (resyncing) return;
-    resyncing = true;
-    loadRun(S.cur, S.token).finally(() => { resyncing = false });
+    if (act && act.runId === d.runId && b && b.text.length === d.at) {
+      b.text += d.text;
+      scheduleLive({ index: d.i, block: b, provider: act.provider || S.thread?.provider || '' });
+      return;
+    }
+    const token = S.token;
+    if (resyncing === token) return;
+    resyncing = token;
+    loadRun(S.cur, token).finally(() => { if (resyncing === token) resyncing = null });
   });
   // EventSource 原生连接成功没有 data；后台推来的 open 带着要打开的会话编号
   es.addEventListener('open', e => {
@@ -3784,7 +3802,9 @@ function connect() {
       } catch { }
       return;
     }
-    machines?.refresh(); away?.refresh(); devices?.refresh(); compare.schedule(); board.schedule(); schedules.onUpdate(); lazyThreads(); syncInbox(); reloadSettings(); if (S.cur) loadRun(S.cur, S.token);
+    if (connected) lazyThreads();
+    connected = true;
+    machines?.refresh(); away?.refresh(); devices?.refresh(); compare.schedule(); board.schedule(); schedules.onUpdate(); syncInbox(); reloadSettings(); if (S.cur) loadRun(S.cur, S.token);
   });
   es.addEventListener('run', e => {
     lazyInbox();
@@ -3818,7 +3838,7 @@ const syncContext = bindContext({ api, el, tr, tool: steps.toolUse, squeeze: {
     if (!t || S.newChat || !S.run?.canSend || groupInfo() || t.tree?.gone || t.provider !== who || !['claude', 'codex'].includes(who)) return;
     return !S.run.active && !reviewBusy(S.run.review) && !S.inflight.has(draftKey());
   },
-  run: () => send(new Event('submit'), { key: draftKey(), line: { value: '/compact' }, draft: {} })
+  run: () => send(new Event('submit'), { key: draftKey(), line: { value: '/compact' }, draft: { pics: [] } })
 } });
 
 
@@ -4262,7 +4282,9 @@ function toggleRow(id, range) {
 }
 function moveMany(ids, target) {
   const dest = sections().find(s => s.id === target);
-  if (dest && new Set([...dest.threads, ...ids]).size > 1000) return notify(tr('这个分区最多放 1000 条。'));
+  if (dest && new Set([...dest.threads, ...ids]).size > 1000) {
+    return notify(dest.threads.length >= 1000 ? tr('这个分区已满，最多放 1000 条。') : tr('这个分区最多放 1000 条。'));
+  }
   editSections(sidebar => ids.reduce((s, id) => moveThread(s, id, target), sidebar));
   selectRows([]);
 }
@@ -4558,11 +4580,17 @@ async function syncInbox() {
     updateBusy();
   } catch { }
 }
+const seenTimes = new Map();
 function markSeen() {
   const id = S.cur;
   if (!id || !S.thread || !S.run || S.run.active || reviewBusy(S.run.review) ||
     document.hidden || machines?.away() || !desktop.focused() || $('stage').hidden || !$('stage').getClientRects().length) return;
-  api('/api/threads/' + id + '/seen', { at: S.run.seenAt }, 'POST').then(lazyInbox).catch(() => {});
+  const at = S.run.seenAt;
+  if (seenTimes.has(id) && seenTimes.get(id) === at) return;
+  seenTimes.set(id, at);
+  api('/api/threads/' + id + '/seen', { at }, 'POST').then(lazyInbox).catch(() => {
+    if (seenTimes.get(id) === at) seenTimes.delete(id);
+  });
 }
 let armed = 0;
 $('stop-all').onclick = async () => {
@@ -4580,11 +4608,12 @@ $('stop-all').onclick = async () => {
 window.addEventListener('focus', markSeen);
 document.addEventListener('visibilitychange', markSeen);
 document.addEventListener('visibilitychange', () => { if (!document.hidden) askGuess() });
-const devices = desktop.embedded ? null : devicesUi({ api, el });
-const updates = desktop.embedded ? null : updateUi({ api, el, $ });
-if (!desktop.embedded && !desktop.panelOnly) away = awayUi({ api, el, $, readLocal, storeLocal, cleanTitle, changed: () => { if (S.loaded) { updateMarks(); renderFilters() } if (S.newChat) renderPlaces() }, leave: () => openNewChat(),
+const standalone = !desktop.embedded && !desktop.panelOnly;
+const devices = !standalone ? null : devicesUi({ api, el });
+const updates = !standalone ? null : updateUi({ api, el, $ });
+if (standalone) away = awayUi({ api, el, $, readLocal, storeLocal, cleanTitle, highlight: highlightCurrent, changed: () => { if (S.loaded) { updateMarks(); renderFilters() } if (S.newChat) renderPlaces() }, leave: () => openNewChat(),
   enter(id, top) { if (!enterFlows('away', id)) return false; pageHead(top); renderHead(); return true } });
-const machines = desktop.embedded ? null : hostsUi({ api, el, $, changed: list => away?.update(list), picked: id => { S.host = id; $('list').classList.toggle('one-host', !!id); renderList() } });
+const machines = !standalone ? null : hostsUi({ api, el, $, changed: list => away?.update(list), picked: id => { S.host = id; $('list').classList.toggle('one-host', !!id); renderList() } });
 const { openRoles, openAgents, refreshAgents, reload: reloadSettings, optionsChanged, save: saveSetting, open: openSettingsPage, place: settingsPlace, restore: restoreSettings } = initSettings(api, $, el, () => {
   renderPermission();
   renderSuggestion(); askGuess();
@@ -4697,16 +4726,29 @@ if (desktop.inApp) {
   });
   desktop.on('new', () => { machines?.home(); openNewChat() });
 }
-if (desktop.only) window.hubFlush = () => { saveDraft(); flushDrafts() };
+if (desktop.only) window.hubFlush = () => {
+  saveDraft(); flushDrafts();
+  return S.drafts.get(desktop.only)?.pics || [];
+};
+else if (!desktop.panelOnly) window.hubTakePics = key => {
+  if (split?.id !== key) return;
+  const draft = S.drafts.get(key);
+  if (!draft?.pics?.length) return;
+  const pics = draft.pics;
+  draft.pics = [];
+  return pics.filter(p => p.id || p.error).map(({ id, error }) => ({ id, error }));
+};
 // 右边那页刚存下的草稿，拿过来
-function rereadDraft(key) {
+function rereadDraft(key, pics) {
   const raw = readLocal('draft:' + key);
-  if (dirty.has(key) || raw === (written.get(key) || '')) return;
-  let d; try { d = raw && clean(key, JSON.parse(raw)) } catch { }
-  written.set(key, raw || '');
-  if (d) { disk.set(key, raw); S.drafts.set(key, d) } else { disk.delete(key); S.drafts.delete(key) }
+  if (!dirty.has(key) && raw !== (written.get(key) || '')) {
+    let d; try { d = raw && clean(key, JSON.parse(raw)) } catch { }
+    written.set(key, raw || '');
+    if (d) { disk.set(key, raw); S.drafts.set(key, d) } else { disk.delete(key); S.drafts.delete(key) }
+  }
+  if (pics) S.drafts.set(key, { ...S.drafts.get(key), pics });
 }
-split = desktop.only || desktop.panelOnly ? null : splitUi({ $, el, cleanTitle, thread: id => S.threads.find(t => t.id === id), current: () => S.newChat ? null : S.cur, open, flush: () => { saveDraft(); flushDrafts() }, reread: rereadDraft,
+split = desktop.only || desktop.panelOnly ? null : splitUi({ $, el, cleanTitle, thread: id => S.threads.find(t => t.id === id), current: () => S.newChat ? null : S.cur, open, flush: key => { saveDraft(); flushDrafts(); return S.drafts.get(key)?.pics }, reread: rereadDraft,
   readLocal, storeLocal, changed: () => renderList(), hidePanel: () => panel.hide(), notify });
 whereAmI(() => ({ view: S.flowView, id: S.flowId, side: $('side-scroll').scrollTop, main: $('flows').scrollTop, ...S.flowView === 'settings' && { settings: settingsPlace() } }));
 async function resume(back) {

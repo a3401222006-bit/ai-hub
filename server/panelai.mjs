@@ -96,12 +96,12 @@ export class PanelAi{
       if(!fs.statSync(path.join(fs.realpathSync(cwd),file)).isFile())throw new Refused('这是文件夹，不是文件。')
       Object.assign(data,{path:file.split(path.sep).join('/'),line})
     }
-    const r=await this.request(id,'open',data)
+    const r=await this.request(id,'open',data,run)
     failed(r)
     return r.behind?'已在右侧栏加了标签。用户正在看别的，没有替他切过去。':'已在右侧栏打开，用户能看到。'
   }
   async look(id,run,{what='list'}){
-    const r=await this.request(id,'list')
+    const r=await this.request(id,'list',{},run)
     failed(r)
     const all=Array.isArray(r.tabs)?r.tabs:[],now=all.find(t=>t.current),tabs=all.filter((t,i)=>i<40||t===now)
     if(what==='list'){
@@ -113,7 +113,7 @@ export class PanelAi{
     if(now.kind==='terminal')throw new Refused('右侧正显示用户自己的终端，这里看不到它的内容。')
     if(now.url)await this.allow(id,run,'panel_look',what==='shot'?'看右侧网页的截图':'读右侧网页的文字',now.url)
     else if(what==='text')throw new Refused('右侧是文件 '+now.path+'，直接读这个文件就行。')
-    const got=await this.request(id,what,{tab:now.id,origin:now.url?origin(now.url):undefined})
+    const got=await this.request(id,what,{tab:now.id,origin:now.url?origin(now.url):undefined},run)
     failed(got)
     if(what==='shot'){
       const m=/^data:(image\/(?:png|jpeg));base64,([A-Za-z0-9+/=]+)$/.exec(got.image??'')
@@ -129,7 +129,7 @@ export class PanelAi{
     if(!['click','type','scroll','back','reload'].includes(op))throw new Refused('do 不对。')
     if(typeof words!=='string'||words.length>5000)throw new Refused('要填的字不对，最多 5000 字。')
     if(run.o.permission==='read'||run.o.readOnly||run.roleReadOnly)throw new Refused('这个会话是只读的，不能操作网页。用户可以在打字框下面改权限。')
-    const r=await this.request(id,'list')
+    const r=await this.request(id,'list',{},run)
     failed(r)
     const now=(Array.isArray(r.tabs)?r.tabs:[]).find(x=>x.current)
     if(!r.open||!now?.url)throw new Refused('右侧栏现在没有显示网页。')

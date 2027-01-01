@@ -27,7 +27,7 @@ test('会话先打开，找回未确认发送的话时也恢复模型和强度',
   const src = fs.readFileSync(new URL('../web/app.js', import.meta.url), 'utf8')
   const noop = () => {}
   ctx.localStorage = {'hub:sending:a:win#1': JSON.stringify({text: '原话', picked: true, model: 'auto', effort: 'high'})}
-  Object.assign(ctx, {navigator: {}, renderModels: noop, setErr: noop})
+  Object.assign(ctx, {navigator: {}, desktop: {}, renderModels: noop, setErr: noop})
   vm.runInNewContext(src.slice(src.indexOf('async function findLost('), src.indexOf('S.newGroup = S.drafts')) +
     src.slice(src.indexOf('function restoreDraft('), src.indexOf('function renderModels(')), ctx)
   ctx.restoreDraft()
@@ -141,11 +141,11 @@ test('流程图首次读取晚到，不能覆盖自动刷新的进度', async ()
 
 test('同一会话的旧刷新晚到，不能抹掉新消息', async () => {
   const src = fs.readFileSync(new URL('../web/app.js', import.meta.url), 'utf8')
-  const S = {cur: 'a', items: [{ord: 0}]}
+  const S = {cur: 'a', token: 1, items: [{ord: 0}]}
   const requests = [], noop = () => {}
   const ctx = {
     S, api: () => new Promise(resolve => requests.push(resolve)),
-    $: () => ({querySelector: noop}), atEnd: () => true,
+    $: () => ({querySelector: noop}), followEnd: () => true, itemsReady: S.token,
     decisions: {onItemsRefresh: noop}, renderHead: noop, renderPermission: noop, renderItems: noop,
     renderLive: noop, renderRunFoot: noop,
   }

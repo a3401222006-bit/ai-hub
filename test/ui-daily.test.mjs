@@ -32,7 +32,22 @@ test('截图排在长文字前，截断也能数', () => {
   assert.ok(toolText(odd).startsWith('留着'));
 });
 
-import { encodeDrafts, decodeDrafts, states, canStop, tool } from '../web/ui.js';
+import { setMd, splitMd } from '../web/md.js';
+
+test('streaming markdown preserves settled nodes and handles rewrites', () => {
+  const rec = { body: { append() {} }, segs: [] };
+  const render = () => ({ childNodes: [{ classList: { contains: () => false }, remove() {} }] });
+  const parts = ['a\n\nb', 'a\n\nb\n\n~~~js\nx', 'a\n\nb\n\n~~~js\nx\n~~~\nend', 'changed'];
+  let first;
+  for (const part of parts) {
+    setMd(rec, part, null, render);
+    assert.deepEqual(rec.segs.map(s => s.text), splitMd(part));
+    if (first && part.startsWith('a')) assert.equal(rec.segs[0].nodes[0], first);
+    first = rec.segs[0].nodes[0];
+  }
+});
+
+import { decodeDrafts, states, canStop, tool } from '../web/ui.js';
 import { afterSend, mergeDraft, mergeRunning, rowIndex, canResume, recent } from '../web/ui.js';
 import { codeBlock, closesFence } from '../web/md.js';
 
@@ -81,22 +96,10 @@ test('围栏必须同符号、足够长，末尾只能有空白', () => {
   assert.deepEqual(codeBlock(['~~~~js', '~~~', '~~~~x', '~~~~~', '之后']), { text: '~~~\n~~~~x', end: 4 });
 });
 
-test('草稿只留文字和选择，图片、报错和空条目不落盘', () => {
-  const draft = { text: '原话', picked: true, model: 'm', effort: 'high', who: 'r:do' };
-  const pics = [];
-  pics.push(pics);
-  const saved = encodeDrafts(new Map([
-    ['a', { ...draft, pics, err: '错误' }], ['b', { text: '', picked: false, model: '旧模型' }],
-    ['c', { text: '', who: 'p:codex' }], ['d', { text: '', picked: true }]
-  ]));
-  assert.deepEqual(JSON.parse(saved).a, draft);
-  assert.deepEqual([...decodeDrafts(saved).keys()], ['a', 'c', 'd']);
-});
-
 test('最近 50 条，坏数据不影响其他草稿', () => {
   for (const raw of ['{', 'null', '[]', '123', undefined]) assert.equal(decodeDrafts(raw).size, 0);
   const map = new Map(Array.from({ length: 55 }, (_, i) => ['t' + i, { text: '字' }]));
-  const result = decodeDrafts(encodeDrafts(map));
+  const result = decodeDrafts(JSON.stringify(Object.fromEntries(recent(map))));
   assert.equal(result.size, 50);
   assert.equal(result.keys().next().value, 't5');
   const broken = decodeDrafts('{"a":null,"b":{"text":33},"c":{"text":"留着","who":"r:bad","pics":[1]}}');
@@ -105,7 +108,7 @@ test('最近 50 条，坏数据不影响其他草稿', () => {
 
 test('新会话的群成员和主持人能恢复', () => {
   const d = { text: '', who: 'group', group: { members: ['claude', 'codex'], host: 'codex' } };
-  assert.deepEqual(decodeDrafts(encodeDrafts(new Map([['__new__', d]]))).get('__new__'), d);
+  assert.deepEqual(decodeDrafts(JSON.stringify({ __new__: d })).get('__new__'), d);
 });
 
 test('左栏按优先级只给一个状态', () => {

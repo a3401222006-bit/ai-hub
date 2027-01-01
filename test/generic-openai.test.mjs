@@ -29,6 +29,23 @@ async function fixture(t,respond){
 }
 const data=x=>'data: '+JSON.stringify(x)+'\r\n\r\n'
 const say=text=>data({choices:[{delta:{content:text}}]})
+for(const finish_reason of ['length','content_filter'])test('保留部分回答并说明 '+finish_reason,async t=>{
+  const o=await fixture(t,(_,res)=>res.end(say('开头')+data({choices:[{finish_reason}]})+'data: [DONE]\n\n'))
+  const result=await (await api.run(o)).done
+  assert.equal(result.status,'error')
+  assert.match(result.error,finish_reason==='length'?/truncated \(length\)/:/blocked \(content_filter\)/)
+  assert.equal(read(o.home,o.agent.id,o.nativeId).rows[1].text,'开头')
+})
+
+test('列模型不依赖组合信号，结束后解除取消监听',async t=>{
+  const o=await fixture(t,()=>{}),control=new AbortController()
+  const {getEventListeners}=await import('node:events')
+  t.mock.method(AbortSignal,'timeout',()=>{throw Error()})
+  t.mock.method(AbortSignal,'any',()=>{throw Error()})
+  assert.equal((await api.models({...o,signal:control.signal}))[0].id,'one')
+  assert.equal(getEventListeners(control.signal,'abort').length,0)
+})
+
 test('模型、流式分片、历史、图片和用量',async t=>{
   const o=await fixture(t,(b,res)=>{
     if(b.stream_options){res.writeHead(400);return res.end('unknown stream_options')}

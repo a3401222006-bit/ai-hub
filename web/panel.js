@@ -56,7 +56,7 @@ export function productTime(at,now = new Date(),locale = lang) {
 
 export function focusTarget(buttons,key,icon) {
   const title = buttons.find(b => b.dataset.key === key)
-  return icon === 'back' ? title?.nextElementSibling : title
+  return icon === 'target' ? title?.nextElementSibling : title
 }
 
 export function autoRefresh(kind,busy) {
@@ -138,6 +138,8 @@ const uuid = /^[\da-f]{8}-[\da-f]{4}-[\da-f]{4}-[\da-f]{4}-[\da-f]{12}$/
 const threadId = id => typeof id === 'string' && /^[\w.-]+$/.test(id)
 function validTab(t, origin) {
   if (!t || typeof t.key !== 'string') return false
+  if (t.kind === 'side') return /^side:(?:new\d+|[\w.-]+)$/.test(t.key) && !!t.side &&
+    (t.side.id === undefined || threadId(t.side.id)) && (t.side.title === undefined || typeof t.side.title === 'string')
   if (t.kind === 'file') return typeof t.path === 'string' && t.key === 'doc:'+t.path
   if (t.kind === 'diff') return typeof t.path === 'string' && threadId(t.run) &&
     t.key === 'diff?run='+encodeURIComponent(t.run)+'&path='+encodeURIComponent(t.path)
@@ -285,7 +287,10 @@ export function sidePanel({ attachShot, $, el, api, NAME, markdown, undoRun, rea
   function discard() {
     hide()
     for (const s of sessions.values()) {
-      for (const v of s.views.values()) v.shell?.dispose(true)
+      for (const v of s.views.values()) {
+        v.cleanup?.()
+        v.shell?.dispose(true)
+      }
       for (const t of s.opened.values()) t.page?.close()
       s.box.remove()
     }
@@ -454,7 +459,7 @@ export function sidePanel({ attachShot, $, el, api, NAME, markdown, undoRun, rea
         if (!panelOnly) { desktopAsk('panel-close'); channel.close() }
         return
       }
-      if (!active || m.id !== undefined && m.id !== current?.id) return
+      if ((!active && !remote) || m.id !== undefined && m.id !== current?.id) return
       if (panelOnly && m.type === 'session') return follow(m.context)
       if (panelOnly && m.type === 'urls' && current && Array.isArray(m.urls)) {
         for (const url of m.urls) if (typeof url === 'string') current.urls.add(url)
@@ -707,6 +712,7 @@ export function sidePanel({ attachShot, $, el, api, NAME, markdown, undoRun, rea
       if (shell?.running && !confirm(trr('终端还在运行，关闭会结束进程。继续吗？'))) return
       s.recent = next
       shell?.dispose()
+      s.views.get(key)?.cleanup?.()
       s.views.delete(key)
       if (doc) s.docs.delete(title)
       if (kind === 'product') s.opened.delete(key)
@@ -718,6 +724,7 @@ export function sidePanel({ attachShot, $, el, api, NAME, markdown, undoRun, rea
       if (selectedShell) selectedShell.focus()
       else tabs.querySelector('[aria-selected=true]')?.focus()
     },'close'))
+    let cleanup
     if (kind === 'product' || kind === 'file') {
       const b = button(trr('截图问 AI'), () => capture(s,target(),b))
       const target = () => box.querySelector('.panel-page,iframe,.panel-canvas img')
@@ -727,10 +734,15 @@ export function sidePanel({ attachShot, $, el, api, NAME, markdown, undoRun, rea
           if (b.parentNode !== tools) tools.append(b)
         } else if (b.parentNode) b.remove()
       }
-      new MutationObserver(update).observe(box,{childList:true,subtree:true})
+      const observer = new MutationObserver(update)
+      observer.observe(box,{childList:true,subtree:true})
       window.addEventListener('panelcapability',update,{once:true})
+      cleanup = () => {
+        observer.disconnect()
+        window.removeEventListener('panelcapability',update)
+      }
     }
-    s.views.set(key,{kind,tab,bar,box,load})
+    s.views.set(key,{kind,tab,bar,box,load,cleanup})
     if (current === s) strip.append(bar)
     s.box.append(box)
     return tab
@@ -788,6 +800,9 @@ export function sidePanel({ attachShot, $, el, api, NAME, markdown, undoRun, rea
   // 侧边会话：带着这个会话的内容另问一句，只读，不打断它。没问之前只是个空的打字框
   function openSide(s,side = {},key = side.id ? 'side:'+side.id : 'side:new'+ ++blank) {
     if (!s || window.self !== window.top || route('side',{side})) return
+    if (side.id) {
+      for (const [existing,v] of s.views) if (v.side?.id === side.id) return show(existing)
+    }
     if (s.views.has(key)) return show(key)
     const box = el('div','panel-column panel-side')
     const tab = register(s,key,'side',side.title || trr('侧边会话'),box)
@@ -872,7 +887,6 @@ export function sidePanel({ attachShot, $, el, api, NAME, markdown, undoRun, rea
   }
   function keydown(e) {
     if (pending || panelOnly && !current) return false
-    if (panelOnly && !current) return false
     if (remote && e.ctrlKey && e.code === 'KeyB') {
       e.preventDefault()
       if (!e.repeat) route('focus')
@@ -981,7 +995,10 @@ export function sidePanel({ attachShot, $, el, api, NAME, markdown, undoRun, rea
         } else {
           s.tasksList = data.items
         }
-        overviewPage(s)
+        if (!s.painting) s.painting = requestAnimationFrame(() => {
+          s.painting = null
+          if (opened && current === s) overviewPage(s)
+        })
         box.scrollTop = y
       },undefined,fresh && name === 'changes')
     }
@@ -991,10 +1008,12 @@ export function sidePanel({ attachShot, $, el, api, NAME, markdown, undoRun, rea
     if (panelOnly ? current.wasRunning : running()) {
       current.wasRunning = true
       refresh(current)
-    }
-    checkActiveFile()
+      checkActiveFile()
+    } else if (Date.now() - (current.lastCheck || 0) >= 15000) checkActiveFile()
   },2000)
+  window.addEventListener('focus',() => { if (opened && current) checkActiveFile() })
   function checkActiveFile() {
+    current.lastCheck = Date.now()
     if (current.views.get(current.tab)?.kind === 'file') checkFile(current,current.docs.get(current.active))
   }
   function finished(runId, changed) {
@@ -1002,11 +1021,13 @@ export function sidePanel({ attachShot, $, el, api, NAME, markdown, undoRun, rea
     if (!current || current.lastRun === runId) return
     const initial = !current.lastRun
     current.lastRun = runId
+    const wasRunning = current.wasRunning
+    current.wasRunning = false
     if (opened) {
       refresh(current)
       checkActiveFile()
     }
-    if (changed && (!initial || current.wasRunning)) { current.news = true; badge() }
+    if (changed && (!initial || wasRunning)) { current.news = true; badge() }
   }
 
   function insert(text) {
@@ -1882,7 +1903,7 @@ export function sidePanel({ attachShot, $, el, api, NAME, markdown, undoRun, rea
       t.tab.textContent = t.tab.title = p.title
       t.tab.setAttribute('aria-label',p.title)
     }
-    t.tools.querySelector('[data-icon=back]')?.remove()
+    t.tools.querySelector('[data-icon=target]')?.remove()
     if (p.ord != null) t.tools.prepend(back(s,p))
 
     if (!changed) return
@@ -1987,7 +2008,7 @@ export function sidePanel({ attachShot, $, el, api, NAME, markdown, undoRun, rea
     visiblePage = null
   }
   function placePage() {
-    if (!pages || pendingFrame) return
+    if (!opened || !pages || pendingFrame) return
     pendingFrame = requestAnimationFrame(() => {
       pendingFrame = null
       const page = current?.opened.get(current.tab)?.page

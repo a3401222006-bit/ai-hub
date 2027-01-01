@@ -15,9 +15,9 @@ export function splitUi({ $, el, cleanTitle, thread, current, open, flush, rerea
   box.setAttribute('aria-label', tr('右边的会话'));
   grip.tabIndex = 0; grip.setAttribute('role', 'separator'); grip.setAttribute('aria-orientation', 'vertical'); grip.setAttribute('aria-label', tr('调整左右宽窄'));
   const button = (label, icon, run) => { const b = el('button', 'ico', label); b.type = 'button'; b.title = label; b.dataset.icon = icon; b.onclick = run; return b };
-  const shut = button(tr('关掉左边'), 'close', () => { const keep = id; close(); open(keep) });
+  const shut = button(tr('关掉左边'), 'close', () => { const keep = id; if (close()) open(keep) });
   shut.id = 'split-close';
-  head.append(who, name, el('span', 'gap'), button(tr('左右对调'), 'compare', swap), button(tr('在新窗口打开'), 'outside', () => { const was = id; close(); popOut(was) }), button(tr('关掉右边'), 'close', () => close()));
+  head.append(who, name, el('span', 'gap'), button(tr('左右对调'), 'compare', swap), button(tr('在新窗口打开'), 'outside', () => { const was = id; if (close()) popOut(was) }), button(tr('关掉右边'), 'close', () => close()));
   box.append(grip, head);
   $('main').after(box); $('head').append(shut); body.append(zones);
   zones.hidden = true;
@@ -40,15 +40,23 @@ export function splitUi({ $, el, cleanTitle, thread, current, open, flush, rerea
     who.replaceChildren(...members.filter(p => p !== 'jev').map(p => face(p, 'idle', { size: 26, key: t.id })));
   }
   function use(r) { if (right !== r) { right = r; paint() } }
+  function confirmUploadLoss(pics) {
+    return !pics?.some(p => !p.id && !p.error) ||
+      confirm(tr('正在上传…') + '\n' + tr('还有没保存的改动，确定离开吗？'));
+  }
   function drop() {
-    if (!frame) return;
-    try { frame.contentWindow.hubFlush?.() } catch { } // 没发的字先存好
-    frame.remove(); frame = null; reread(id);
+    if (!frame) return true;
+    let pics;
+    try { pics = frame.contentWindow.hubFlush?.() } catch { return false }
+    if (!confirmUploadLoss(pics)) return false;
+    frame.remove(); frame = null;
+    reread(id, pics?.filter(p => p.id || p.error).map(({ id, error }) => ({ id, error })));
+    return true;
   }
   function put(next) {
     if (!next || next === id) return focus();
     if (next === current()) return id ? swap() : notify(tr('这个会话已经在左边了，先在左边打开另一个。'));
-    flush(); drop();
+    if (!confirmUploadLoss(flush(next)) || !drop()) return;
     id = next; storeLocal('right', id); delete head.dataset.sig; name.textContent = '';
     frame = el('iframe'); frame.title = tr('右边的会话'); frame.src = '/?only=' + encodeURIComponent(id);
     frame.onload = () => { try { frame.contentWindow.addEventListener('pointerdown', () => use(true), true); frame.contentWindow.addEventListener('focus', () => use(true)) } catch { } };
@@ -56,13 +64,16 @@ export function splitUi({ $, el, cleanTitle, thread, current, open, flush, rerea
     right = true; title(); paint(); changed();
   }
   function close() {
-    if (!id) return;
-    drop(); id = ''; right = false; storeLocal('right', ''); paint(); changed();
+    if (!id) return true;
+    if (!drop()) return false;
+    id = ''; right = false; storeLocal('right', ''); paint(); changed();
+    return true;
   }
   function swap() {
     const a = current(), b = id;
-    if (!a) { close(); return open(b) }
-    flush(); drop(); id = '';
+    if (!a) { if (close()) return open(b); return }
+    if (!confirmUploadLoss(flush(a)) || !drop()) return;
+    id = '';
     Promise.resolve(open(b)).then(() => { if (current() === b) put(a) });
   }
   function focus() { use(true); frame?.contentWindow.focus() }

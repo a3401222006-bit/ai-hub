@@ -21,7 +21,7 @@ export function formatElapsed(since, now = Date.now()) {
 
 export function boardPage({
   $, el, api, reconcile, NAME, PROVIDERS, shown = () => PROVIDERS, settings, reading,
-  enter, open, openCompare, startWith, recent, enabled, openSchedule, openUsage, openNewChat,
+  enter, open, openCompare, startWith, recent, enabled, openSchedule, openUsage,
   notify, storeLocal, relativeTime, reloadInbox
 }) {
   const root = $('board'), btn = $('board-btn');
@@ -702,5 +702,5 @@ export function boardPage({
   }
 
   membersChanged();
-  return { membersChanged, show, leave, schedule, updateButton, setQuotas, onSettings, lanesChanged: () => { if (isOpen) loadLanes(true) }, get isOpen() { return isOpen } };
+  return { membersChanged, show, leave, schedule, updateButton, setQuotas, onSettings, lanesChanged: () => { if (isOpen) loadLanes(true) } };
 }

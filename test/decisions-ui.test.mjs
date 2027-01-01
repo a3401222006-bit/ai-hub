@@ -199,3 +199,11 @@ test('清空决定后重新勾选再取消，勾选状态和发送一致', async
   assert.equal(cb.checked, false)
   assert.deepEqual(feature.getCarried('__new__'), [])
 })
+test('翻出的旧提问不再提示，新提问仍能识别', t => {
+  const {feature} = setup(t)
+  const old = {id:'old', kind:'tool', toolName:'AskUserQuestion', toolStatus:'done', toolOutput:'yes'}
+  feature.rememberAnswers([old])
+  assert.equal(feature.checkPendingAsk([old]), null)
+  const next = {...old, id:'new', toolStatus:'running'}
+  assert.equal(feature.checkPendingAsk([old, next]), next)
+})

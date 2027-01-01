@@ -36,7 +36,6 @@ export const localPath = to => {
   return /^(?!file:|[a-z]:[\\/])[a-z][\w+.-]*:/i.test(s) ? '' : s.replace(/^file:\/+/i, '').replace(/^\/+(?=[a-z]:)/i, '');
 };
 export const links = s => [...s.matchAll(new RegExp(INLINE, 'g'))].filter(m => m[4]).map(m => [m[3], localPath(m[4])]);
-export const inlineMath = s => [...s.matchAll(new RegExp(INLINE, 'g'))].map(m => m[6]).filter(Boolean);
 function inline(parent, s) {
   const re = new RegExp(INLINE, 'g');
   let last = 0, m;
@@ -69,12 +68,72 @@ export function copyButton(text) {
   let timer;
   b.onclick = async e => {
     e.stopPropagation();
-    try { await navigator.clipboard.writeText(typeof text === 'function' ? text() : text); label(tr('已复制')) }
-    catch { label(tr('没复制成')) }
+    try { await navigator.clipboard.writeText(typeof text === 'function' ? text() : text); b.dataset.copied = ''; label(tr('已复制')) }
+    catch { delete b.dataset.copied; label(tr('没复制成')) }
     clearTimeout(timer);
-    timer = setTimeout(() => label(tr('复制')), 1500);
+    timer = setTimeout(() => { delete b.dataset.copied; label(tr('复制')) }, 1500);
   };
   return b;
+}
+
+// 按空行（围栏外）把 markdown 切成段：写完的段内容不再变，渲染一次就留着；切法不影响渲染结果（空行本来就会断开段落和列表）
+export function splitMd(text) {
+  const segs = []; let start = 0, pos = 0, fence = null, blank = false;
+  while (pos < text.length) {
+    let end = text.indexOf('\n', pos); if (end < 0) end = text.length;
+    const line = text.slice(pos, end), t = line.trim();
+    if (!fence && blank && t) { segs.push(text.slice(start, pos)); start = pos }
+    if (fence) {
+      if (closesFence(t, fence)) {
+        fence = null;
+        // 围栏合上后就固定这一段，后续文字不再替换代码块。
+        if (end < text.length) { segs.push(text.slice(start, end + 1)); start = end + 1 }
+      }
+    }
+    else {
+      const f = /^\s*(`{3,}|~{3,})/.exec(line);
+      if (f) {
+        if (pos > start) { segs.push(text.slice(start, pos)); start = pos }
+        fence = f[1];
+      }
+    }
+    blank = !fence && !t;
+    pos = end + 1;
+  }
+  segs.push(text.slice(start));
+  return segs;
+}
+export function setMd(rec, text, link, render = markdown) {
+  const old = rec.segs || [];
+  if (text === rec.source) return;
+  let i = rec.source != null && text.startsWith(rec.source) ? Math.max(0, old.length - 1) : 0;
+  const segs = splitMd(text.slice(old[i]?.offset || 0));
+  rec.source = text;
+  let j = 0;
+  while (j < segs.length - 1 && i < old.length && old[i].text === segs[j]) { i++; j++ }
+  // 代码还在往下写时保留原来的文本节点和选区。
+  const box = old[i]?.nodes[0];
+  if (box?.classList.contains('code-box') && segs[j]?.startsWith(old[i].text)) {
+    const code = box.querySelector('code'), lines = segs[j].split('\n');
+    const next = codeBlock(lines).text;
+    if (next.startsWith(code.textContent)) {
+      if (code.firstChild) code.firstChild.appendData(next.slice(code.textContent.length));
+      else code.textContent = next;
+      old[i].text = segs[j]; i++; j++;
+    }
+  }
+  for (let k = i; k < old.length; k++) for (const n of old[k].nodes) n.remove();
+  old.length = i;
+  rec.segs = old;
+  let offset = i ? old[i - 1].offset + old[i - 1].text.length : 0;
+  for (; j < segs.length; j++) {
+    const f = render(segs[j]);
+    link?.(f);
+    const nodes = [...f.childNodes];
+    rec.body.append(f);
+    rec.segs.push({ text: segs[j], nodes, offset });
+    offset += segs[j].length;
+  }
 }
 
 const fencePattern = /^\s*(`{3,}|~{3,})/;

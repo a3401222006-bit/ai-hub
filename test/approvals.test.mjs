@@ -6,6 +6,30 @@ import {rawRequest} from './helper.mjs'
 import {Approvals} from '../server/approvals.mjs'
 import {open} from '../server/db.mjs'
 
+import {toolInfo,acpChoice} from '../server/approvals.mjs'
+
+test('会话授权按改动路径、完整参数和 ACP 原始参数记',async()=>{
+  const a=new Approvals(()=>{}),run={threadId:'t',id:'r',o:{provider:'claude'}}
+  async function ask(data,expected){
+    const p=a.ask(run,data)
+    assert.equal(a.list().length,+expected)
+    if(expected){
+      assert.ok(!('scope' in a.list()[0]))
+      a.resolve(a.list()[0].id,'allow-session')
+    }
+    await p
+  }
+  await ask(toolInfo('Edit',{file_path:'a',content:'1'}),true)
+  await ask(toolInfo('Edit',{file_path:'a',content:'2'}),false)
+  await ask(toolInfo('Edit',{file_path:'b',content:'2'}),true)
+  await ask(toolInfo('Search',{path:'a',query:'x'}),true)
+  await ask(toolInfo('Search',{path:'a',query:'y'}),true)
+  const call=(id,q,expected)=>acpChoice({options:[{kind:'allow_once'}],toolCall:{id,kind:'search',rawInput:{q}}},{approve:data=>ask(data,expected)})
+  await call(1,'x',true)
+  await call(2,'x',false)
+  await call(3,'y',true)
+})
+
 test('旧库和未记录的会话默认 ask',()=>{
   const env=makeEnv('hub-old-')
   try{

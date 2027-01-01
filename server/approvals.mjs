@@ -10,8 +10,9 @@ export class Approvals {
   ask(run,data){
     if(run.stopped||run.closed||run.exited||run.cancel)return 'deny'
     const {threadId,id:runId,o:{provider}}=run
-    const item={...data,id:uid(),threadId,runId,provider,at:Date.now()}
-    const key=JSON.stringify([provider,item.tool,item.command??item.request??null])
+    const {scope,...visible}=data
+    const item={...visible,id:uid(),threadId,runId,provider,at:Date.now()}
+    const key=JSON.stringify([provider,item.tool,item.command!=null?['command',item.command]:item.request!=null?['request',item.request]:scope??['input',item.detail]])
     if(this.grants.get(threadId)?.has(key))return 'allow'
     return new Promise(resolve=>{
       this.pending.set(item.id,{item,key,run,resolve})
@@ -46,6 +47,7 @@ export function toolInfo(tool,input,cwd,title){
   const path=input.file_path??input.path
   const diff=input.old_string!=null||input.content!=null?{before:input.old_string??'',after:input.new_string??input.content}:undefined
   return {tool,title:title||path||tool,cwd,detail:JSON.stringify(input,null,2),diff,
+    scope:path&&/^(Edit|Write|MultiEdit|NotebookEdit)$/.test(tool)?['file',path]:['input',input],
     ...command!=null&&{command:typeof command==='string'?command:JSON.stringify(command)}}
 }
 
@@ -61,6 +63,5 @@ export async function acpChoice(params,o){
   if(!once||!call.title&&!call.rawInput)return reject
   const info=toolInfo(call.kind||call.title||'ACP',call.rawInput??{},o.cwd,call.title)
   info.detail=JSON.stringify(call,null,2)
-  if(call.kind==='execute'&&!info.command)info.command=info.detail
   return await o.approve(info)==='deny'?reject:once
 }

@@ -31,6 +31,16 @@ async function preview(t,level){
   return {app,u,view,get,put,html,close:async()=>{await app.close();app=null}}
 }
 
+import {Preview} from '../server/preview.mjs'
+
+test('端口分配失败后同一文件夹可以重试',async()=>{
+  const preview=new Preview(null,()=>false),box={root:'a'}
+  let calls=0
+  preview.place=async()=>{throw Error(String(++calls))}
+  await assert.rejects(preview.url(box,'a'),/1/)
+  await assert.rejects(preview.url(box,'a'),/2/)
+})
+
 test('网页保留开头和编码，注入选取脚本，安全头、令牌、Host 和关服',async t=>{
   const {app,u,html,close}=await preview(t)
   const request=opts=>rawRequest(+u.port,{path:u.pathname,...opts})

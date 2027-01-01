@@ -77,7 +77,7 @@ test('演示代号换空格，时间按今天、今年、往年显示', () => {
 test('列表重排后焦点回到同一个按钮', () => {
   const back = {}, title = {dataset:{key:'b'},nextElementSibling:back}
   const buttons = [{dataset:{key:'a'}},title]
-  assert.equal(focusTarget(buttons,'b','back'),back)
+  assert.equal(focusTarget(buttons,'b','target'),back)
   assert.equal(focusTarget(buttons,'b'),title)
-  assert.equal(focusTarget(buttons,'gone','back'),undefined)
+  assert.equal(focusTarget(buttons,'gone','target'),undefined)
 })

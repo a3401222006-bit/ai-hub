@@ -1,6 +1,18 @@
 import {test,assert,makeEnv,startApp,makeCli,path,fs,readLog,post,waitUntil} from './chat-helper.mjs'
 import {open} from '../server/db.mjs'
 
+import {Goals} from '../server/goals.mjs'
+
+test('没有带目标的只读轮、计划轮暂停，后台轮与有排队的不动',()=>{
+  const pauses=[],goals=Object.assign(Object.create(Goals.prototype),{
+    chat:{permission:()=> 'ask'},row:()=>({status:'on'}),pause:(_,why)=>pauses.push(why)
+  })
+  for(const o of [{limit:'read'},{permission:'plan'},{reviewId:'r'},{scheduleId:'s'},{compare:true},{grp:{}}])
+    goals.after({o,queue:[]},'done','')
+  goals.after({o:{limit:'read'},queue:[{}]},'done','')
+  assert.deepEqual(pauses,['stopped','plan'])
+})
+
 async function goal(t,answers,body={}){
   const env=makeEnv('hub-goal-'),log=path.join(env.root,'log'),cwd=path.join(env.root,'p')
   fs.mkdirSync(cwd);fs.writeFileSync(log+'.goal',JSON.stringify(answers))
@@ -17,6 +29,20 @@ async function goal(t,answers,body={}){
     prompts:()=>readLog(log).filter(x=>x.event==='prompt').map(x=>x.text),
     restart:async between=>{await app.close();between();app=await startApp(env,{cli:makeCli(log)})}}
 }
+test('排着的新目标到接力才替换，上一轮的达成标记不结束新目标',async t=>{
+  const flag=path.join(process.env.TEMP??process.env.TMP??'/tmp','goal-next-'+process.pid+'-'+Date.now())
+  const g=await goal(t,['【目标达成】','【目标达成】'],{text:'WAIT:'+flag})
+  await waitUntil(async()=>(await g.view()).active?.status==='running',{label:'旧目标开始',timeoutMs:30000,intervalMs:30})
+  assert.equal((await g.send({goal:true,text:'新目标'})).status,202)
+  assert.equal((await g.view()).goal.text,'WAIT:'+flag)
+  fs.writeFileSync(flag,'ok')
+  t.after(()=>fs.rmSync(flag,{force:true}))
+  const r=await g.until('done')
+  assert.equal(r.goal.text,'新目标')
+  assert.equal(r.goal.rounds,1)
+  assert.ok(g.prompts().at(-1).includes('新目标'))
+})
+
 for(const provider of ['claude','codex','antigravity'])test(provider+' 一轮接一轮，说达成就停；每轮都带着目标',async t=>{
   const g=await goal(t,['改了一半','又改了一些','跑过测试，全过\n\n**【目标达成】**'],{provider})
   const r=await g.until('done'),p=g.prompts()

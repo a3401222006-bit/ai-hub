@@ -253,11 +253,6 @@ export function initSettings(api, $, el, changed, show, providers, openMemory, s
       desc.textContent = note || hint(key, settings[key]);
       reset.hidden = !Object.hasOwn(original, key) || !modified(settings[key], original[key]);
     });
-    if (key === 'roles') {
-      right.setAttribute('role', 'group');
-      describe(right);
-      return right;
-    }
     if (choices && (key === 'style' || Object.keys(choices).length <= 3)) {
       const group = el('div', key === 'style' ? 'styles' : 'segments');
       group.setAttribute('role', 'radiogroup');

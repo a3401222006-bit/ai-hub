@@ -60,8 +60,6 @@
 /* 3. 正在干 */
 .b-idle{background:var(--card);border:1px solid var(--bd);border-radius:var(--radius);padding:26px 16px;text-align:center;color:var(--mu);display:flex;flex-direction:column;align-items:center;gap:10px}
 .b-idle p{margin:0;font-size:.9667rem}
-.b-new{background:var(--accent);color:var(--bg);border-color:transparent;font-size:.9rem;font-weight:500}
-.b-new:hover:not(:disabled){opacity:.9;background:var(--accent)}
 
 .b-run-list{display:flex;flex-direction:column;gap:8px}
 .b-run{background:var(--card);border:1px solid var(--bd);border-left:3px solid var(--who,var(--focus));border-radius:var(--radius);padding:10px 12px;display:flex;flex-direction:column;gap:8px;min-width:0}

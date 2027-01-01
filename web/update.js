@@ -60,5 +60,5 @@ export function updateUi({ api, el, $ }) {
   }
   function update(next) { v = next; draw() }
   refresh();
-  return { box, update, refresh, get mode() { return v?.mode } };
+  return { box, update, refresh };
 }

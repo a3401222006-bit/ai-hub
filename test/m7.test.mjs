@@ -62,6 +62,28 @@ async function start(t){
   }
   return {...ctx,id,send,finish}
 }
+test('普通接力快照写完前，数据库能恢复，当前界面不显示退回',async t=>{
+  const {db,chat,send,id,finish}=await start(t)
+  const gate=Promise.withResolvers(),waiting=Promise.withResolvers()
+  chat.snaps.take=()=>{waiting.resolve();return gate.promise}
+  const old=chat.active.get(id)
+  await send('二')
+  await send('三')
+  const handoff=finish('done')
+  try{
+    await waiting.promise
+    const prev=db.prepare('SELECT unsent FROM runs WHERE id=?')
+    assert.deepEqual(JSON.parse(prev.get(old.id).unsent),['二','三'])
+    assert.equal(chat.view(id).runs.find(r=>r.id===old.id).unsent,undefined)
+    gate.resolve(null)
+    await handoff
+    assert.equal(prev.get(old.id).unsent,null)
+    assert.deepEqual(chat.active.get(id).queue.map(q=>q.text),['三'])
+    await finish('done')
+    await finish('done')
+  }finally{gate.resolve(null)}
+})
+
 test('停止保留队列、遮住密钥，清空检查请求头',async t=>{
   const {req,id,send,finish}=await start(t)
   await send('sk-abcdefghijklmnopqr')

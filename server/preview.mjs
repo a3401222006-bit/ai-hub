@@ -150,7 +150,10 @@ export class Preview{
         if(res.headersSent)return res.destroy()
         res.writeHead(e.status===403?403:404).end()
       }))
-      entry.ready=this.place(entry)
+      entry.ready=this.place(entry).catch(e=>{
+        if(this.folders.get(box.root)===entry)this.folders.delete(box.root)
+        throw e
+      })
       this.folders.set(box.root,entry)
     }
     // 每个文件夹占一个端口，只留最近用的 8 个；看过的旧图也只留最近 60 张

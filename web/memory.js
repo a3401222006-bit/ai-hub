@@ -416,7 +416,7 @@ export function memoryPage({ $, el, api, NAME, markdown, enter, notify, storeLoc
   }
 
   function updateDirtyUI() {
-    if (restoreBtn) restoreBtn.disabled = saving || !!doc?.readOnly;
+    if (restoreBtn) restoreBtn.disabled = histSelected?.text == null || saving || !!doc?.readOnly;
     if (dirtyTag) dirtyTag.hidden = !dirty;
     if (saveBtn) saveBtn.disabled = saving || !dirty || !!doc?.readOnly;
     if (undoBtn) undoBtn.disabled = saving || !dirty;
@@ -467,6 +467,8 @@ export function memoryPage({ $, el, api, NAME, markdown, enter, notify, storeLoc
 
   function drawEditor(jumpLine = 0) {
     if (!doc) { drawEmpty(); return }
+    const previous = editorEl;
+    const focused = previous && document.activeElement === previous;
     const byId = new Map(files.map(f => [f.id, f]));
     main.replaceChildren();
 
@@ -708,6 +710,12 @@ export function memoryPage({ $, el, api, NAME, markdown, enter, notify, storeLoc
     updateStats();
     updateDirtyUI();
 
+    if (focused && !jumpLine && !editorEl.hidden) {
+      editorEl.focus({ preventScroll: true });
+      editorEl.setSelectionRange(previous.selectionStart, previous.selectionEnd, previous.selectionDirection);
+      editorEl.scrollTop = previous.scrollTop;
+      editorEl.scrollLeft = previous.scrollLeft;
+    }
     if (jumpLine > 0 && viewMode === 'edit' && editorEl) {
       const lines = editorEl.value.split(/\r\n?|\n/);
       let offset = 0;
@@ -728,10 +736,10 @@ export function memoryPage({ $, el, api, NAME, markdown, enter, notify, storeLoc
       files = data.files || [];
       projects = data.projects || [];
       drawList();
-      if (opening && (dirty || selection !== fileReq)) return;
-      if (selectId && files.some(f => f.id === selectId)) {
+      if (selection !== fileReq || dirty && (opening || selectId === activeId)) return;
+      if (selectId && files.some(f => f.id === selectId) && (opening || selectId !== activeId)) {
         await selectFile(selectId, 0, true);
-      } else if (activeId && !files.some(f => f.id === activeId) && !dirty) {
+      } else if (activeId && !files.some(f => f.id === activeId) && !dirty && doc?.hash != null) {
         activeId = null; doc = null; drawEmpty();
       } else if (!activeId && !doc) {
         drawEmpty();
@@ -831,19 +839,21 @@ export function memoryPage({ $, el, api, NAME, markdown, enter, notify, storeLoc
   }
 
   async function pickHistory(item) {
+    const token = ++histReq;
     histSelected = item;
     drawEditor();
     if (item.text == null && doc) {
       try {
         const full = await api('/api/memory/' + doc.id + '/history?at=' + item.at);
+        if (token !== histReq || !opened || histSelected !== item) return;
         item.text = full.text;
-        if (histSelected === item) drawEditor();
-      } catch (e) { notify(e.message || tr('没读到这一版。')) }
+        drawEditor();
+      } catch (e) { if (token === histReq && opened && histSelected === item) notify(e.message || tr('没读到这一版。')) }
     }
   }
 
   async function restoreHistory(at) {
-    if (!doc || saving) return;
+    if (!doc || saving || histSelected?.text == null) return;
     if (dirty && !confirm(tr('当前有未保存的改动，恢复后会被替换掉，确定恢复吗？'))) return;
     const token = fileReq, text = currentText();
     saving = true;
@@ -1005,6 +1015,7 @@ export function memoryPage({ $, el, api, NAME, markdown, enter, notify, storeLoc
 
   function leave() {
     opened = false;
+    clearTimeout(searchTimer);
     ++listReq; ++fileReq; ++histReq; ++searchReq;
     root.hidden = true;
     if (dialog.open) dialog.close();
@@ -1015,5 +1026,5 @@ export function memoryPage({ $, el, api, NAME, markdown, enter, notify, storeLoc
     loadList();
   }
 
-  return { show, leave, onUpdate, confirmLeave, isOpen: () => opened };
+  return { show, leave, onUpdate, confirmLeave };
 }

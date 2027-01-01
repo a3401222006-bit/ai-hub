@@ -68,7 +68,7 @@ html[data-font-size=xlarge]{font-size:19px}
 .health-row{padding:10px 0;overflow-wrap:anywhere}
 .health-row div,.run-note{color:var(--mu)}
 .run-note{font-size:.9rem;overflow-wrap:anywhere}
-#input::placeholder,#q::placeholder{color:var(--mu);opacity:1}
+#input::placeholder{color:var(--mu);opacity:1}
 
 #settings .health-row code{white-space:pre-wrap;overflow-wrap:anywhere}
 .run-history summary{cursor:pointer}
@@ -93,7 +93,7 @@ html[data-font-size=xlarge]{font-size:19px}
 .agent-list summary{cursor:pointer}
 .agent-card input{font:inherit}
 .agent-list [inert]{opacity:.65}
-.agent-steps .bad{color:var(--bad)}
+.agent-steps .bad{color:var(--err)}
 .agent-row{display:flex;gap:1rem;align-items:center;justify-content:space-between}
 .agent-row>div{min-width:0}
 .agent-row p{margin:.2rem 0 0;color:var(--mu);overflow-wrap:anywhere;user-select:text}

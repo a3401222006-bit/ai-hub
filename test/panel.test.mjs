@@ -4,7 +4,7 @@ import vm from 'node:vm'
 import assert from 'node:assert/strict'
 import { makeEnv, startApp } from './helper.mjs'
 import { lastSaid, keptKey, toggleKept, nextFile, samePart, remarkText } from '../web/panel.js'
-import { tokens, csv, locationOf, references, changedWords, products } from '../web/code.js'
+import { tokens, csv, locationOf, references, changedWords } from '../web/code.js'
 
 test('首次按行号打开 Markdown，点一次就能切回预览', () => {
   const src = fs.readFileSync(new URL('../web/panel.js', import.meta.url),'utf8')
@@ -202,15 +202,6 @@ test('只标出改过的词，拼起来还是原文', () => {
   assert.equal(right.map(p => p[1]).join(''),'let name = "小林"')
 })
 
-test('成品按最近改动去重，排除已删、已撤回和源码', () => {
-  const files = (...paths) => paths.map(path => ({path,status:'edit'}))
-  assert.deepEqual(products([
-    {files:[...files('新.HTML','a.csv','b.js'),{path:'已删.png',status:'gone'}]},
-    {undone:true,files:files('撤回.mp4')},
-    {files:files('a.csv','说明.md','已删.png','图.png','声音.wav','图纸.pdf')}
-  ]),['新.HTML','a.csv','说明.md','图.png','声音.wav','图纸.pdf'])
-})
-
 test('面板脚本和样式可从临时服务读取', async t => {
   const env = makeEnv()
   let app
@@ -250,7 +241,6 @@ test('合并只取最新有效轮的退回标记，产物跳过已退回的轮�
     {runId:'a',files:[{path:'a.md',status:'edit'},{path:'b.md',status:'edit',reverted:true}]}
   ]
   assert.deepEqual(changedFiles(runs).map(f => !!f.reverted),[true,false])
-  assert.deepEqual(products(runs),['b.md','a.md'])
 })
 
 test('小段两侧的位置和行数都要相同，允许纯新增', () => {
@@ -321,6 +311,14 @@ test('交接只接收同源、同一轮、内容完整的终端', () => {
   const tab = {kind:'terminal',key:'terminal:1',handle}
   const data = {type:'offer',token,thread:'t',sessions:[{id:'t',recent:[],tab:tab.key,tabs:[tab]}]}
   assert.equal(validTransfer({origin,data},origin,token),true)
+  for (const side of [{}, {id:'a',title:'chat'}]) {
+    const extra = {kind:'side',key:'side:new1',side}
+    data.sessions[0].tabs.push(extra)
+    assert.equal(validTransfer({origin,data},origin,token),true)
+    extra.side = {id:'../bad'}
+    assert.equal(validTransfer({origin,data},origin,token),false)
+    data.sessions[0].tabs.pop()
+  }
   assert.equal(validTransfer({origin:'https://example.org',data},origin,token),false)
   assert.equal(validTransfer({origin,data},origin,crypto.randomUUID()),false)
   for (const patch of [{id:'../x'},{key:'bad'},{resize:'yes'}]) {

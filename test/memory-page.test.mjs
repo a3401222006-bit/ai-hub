@@ -4,12 +4,14 @@ import { memoryPage, diffLines } from '../web/memory.js'
 
 const tick = () => new Promise(resolve => setImmediate(resolve))
 
-async function setup(t, group = 'global', history, initial = 'a') {
+async function setup(t, group = 'global', history, initial = 'a', version = { at: 1, text: 'old' }) {
   const nodes = []
   const noop = () => {}
   function el(tag, cls, textContent) {
     const node = { tag, cls, textContent, dataset: {}, classList: { add: noop, remove: noop, toggle: noop },
-      append: noop, replaceChildren: noop, setAttribute: noop, setSelectionRange: noop, focus: noop, addEventListener: noop }
+      append: noop, replaceChildren: noop, setAttribute: noop, 
+      setSelectionRange(start,end,direction) { Object.assign(node,{selectionStart:start,selectionEnd:end,selectionDirection:direction}) },
+      focus() { document.activeElement=node }, addEventListener: noop }
     nodes.push(node)
     return node
   }
@@ -26,7 +28,7 @@ async function setup(t, group = 'global', history, initial = 'a') {
   files[0].text = initial
   let finish
   function api(url, body) {
-    if (url.endsWith('/history?at=1')) return { at: 1, text: 'old' }
+    if (url.endsWith('/history?at=1')) return version
     if (url.endsWith('/history')) return history || { items: [{ at: Date.now(), text: 'old' }] }
     if (url.endsWith('/restore') || url.endsWith('/delete')) return new Promise((resolve, reject) => {
       finish = err => err ? reject(err) : resolve({ ...files[0], text: 'old', backupAt: Date.now() })
@@ -51,6 +53,33 @@ async function setup(t, group = 'global', history, initial = 'a') {
   const saved = nodes.findLast(n => n.textContent === '保存').onclick()
   return { nodes, select, editor, type, page, undo: () => undo(), finish: async err => { finish(err); await saved; await tick() } }
 }
+
+test('save preserves editor selection, focus and scroll', async t => {
+  const ui = await setup(t)
+  const old = ui.editor()
+  old.focus()
+  old.setSelectionRange(1, 4, 'backward')
+  old.scrollTop = 77
+  old.scrollLeft = 11
+  await ui.finish()
+  const next = ui.editor()
+  assert.equal(document.activeElement, next)
+  assert.deepEqual([next.selectionStart, next.selectionEnd, next.selectionDirection, next.scrollTop, next.scrollLeft], [1, 4, 'backward', 77, 11])
+})
+
+test('history needs text before restore and ignores a late reply after leave', async t => {
+  const version = Promise.withResolvers()
+  const ui = await setup(t, 'global', { items: [{ at: 1 }] }, 'a', version.promise)
+  await ui.finish()
+  ui.nodes.findLast(n => n.textContent === '历史').onclick()
+  await tick()
+  assert.equal(ui.nodes.findLast(n => n.textContent === '恢复到这一版').disabled, true)
+  const before = ui.editor()
+  ui.page.leave()
+  version.resolve({ text: 'old' })
+  await tick()
+  assert.equal(ui.editor(), before)
+})
 
 test('历史列表省略首版正文时自动补读并显示对比', async t => {
   const ui = await setup(t, 'global', { items: [{ at: 1, text: null }] })

@@ -38,8 +38,8 @@ export function readOnlyArgs(cmd,cwd){
   return p
 }
 const IDLE=15000 // 空闲时尽快把写入权还给桌面版
-const open=(cmd,args,cwd)=>pool.open('codex',{cmd,args,cwd,idleMs:IDLE,init:async e=>{await e.c.call('initialize',{...hello,capabilities:{experimentalApi:true}});e.c.notify('initialized')}})
-const keyOf=(cmd,args,cwd)=>JSON.stringify([cmd,args,cwd])
+const open=(cmd,args,cwd,key)=>pool.open('codex',{cmd,args,cwd,key,idleMs:IDLE,init:async e=>{await e.c.call('initialize',{...hello,capabilities:{experimentalApi:true}});e.c.notify('initialized')}})
+const keyOf=(cmd,args,cwd,panel)=>JSON.stringify([cmd,args,cwd,!!panel])
 const argsOf=async(cmd,cwd,readOnly,permission)=>['app-server',...readOnly||permission==='ask'?await readOnlyArgs(cmd,cwd):[],...!readOnly&&permission==='ask'?['-c','approval_policy="on-request"']:[]]
 // 取空闲进程：已经载入这个会话的最好，其次是还没载入会话的；会话文件被别处改过的进程不能用
 async function grab(key,want,o){
@@ -54,11 +54,11 @@ async function grab(key,want,o){
   }
 }
 // 提前备好进程（只握手，不碰会话，不花额度）；失败静默
-export async function warm({cmd,cwd,nativeId,readOnly,permission,signal}){
+export async function warm({cmd,cwd,nativeId,readOnly,permission,panel,signal}){
   try{
-    const args=await argsOf(cmd,cwd,readOnly,permission),key=keyOf(cmd,args,cwd),want=nativeId?.slice(-36)
+    const args=await argsOf(cmd,cwd,readOnly,permission),key=keyOf(cmd,args,cwd,panel),want=nativeId?.slice(-36)
     if(pool.has('codex',x=>x.key===key&&(!x.thread||x.thread===want)))return
-    await pool.prewarm('codex',key,()=>open(cmd,args,cwd),signal)
+    await pool.prewarm('codex',key,()=>open(cmd,args,cwd,key),signal)
   }catch{}
 }
 export const release=({nativeId,cwd})=>pool.drop('codex',e=>e.thread&&e.thread===nativeId?.slice(-36)||e.cwd===cwd)
@@ -152,11 +152,11 @@ async function queued(e,t,{want:threadId,nativePath,text,images,live,queueMs=900
 
 export async function run(o){
   const {cmd,cwd,readOnly,nativeId,model,effort,onProc}=o
-  const args=await argsOf(cmd,cwd,readOnly,o.permission),key=keyOf(cmd,args,cwd),want=nativeId?.slice(-36)
+  const args=await argsOf(cmd,cwd,readOnly,o.permission),key=keyOf(cmd,args,cwd,o.panel),want=nativeId?.slice(-36)
   if(want)await pool.drop('codex',x=>x.key!==key&&x.thread===want) // 只读换可写时，空闲的旧进程还占着写入权
   let e=await grab(key,want,{model,effort}),reused=!!e
   for(;;){
-    e??=await open(cmd,args,cwd)
+    e??=await open(cmd,args,cwd,key)
     const t=pool.mkTurn(e,{thread:e.thread,stopped:false})
     onProc(t.proxy)
     try{await e.ready;return await begin(e,t,{...o,want})}
@@ -187,6 +187,7 @@ async function begin(e,t,o){
       cwd:p.cwd??cwd,detail:JSON.stringify({request:p,item},null,2)}
     if(permissions)info.request=p
     if(command)info.command=p.command??item?.command
+    if(file&&item?.changes?.length)info.scope=['files',item.changes.map(x=>x.path).sort()]
     const valid=o.approve&&!t.stopped&&p.threadId===t.thread&&(!turn||p.turnId===turn)&&(!command||info.command)
     const yes=valid&&await o.approve(info)!=='deny'&&!t.stopped
     if(permissions)return {result:{permissions:yes?p.permissions:{},scope:'turn'}}

@@ -12,12 +12,18 @@ async function column(t,member){
   t.after(()=>{delete globalThis.window; delete globalThis.document})
   const $=id=>nodes[id]??=el()
   const api=async()=>({title:'问',question:'问',images:[],members:[{provider:'codex',threadId:'a',startedAt:1,status:'running',answer:'',...member}]})
-  const page=comparePage({$,el,api,NAME:{codex:'GPT'},enter:noop,renderList:noop,storeLocal:noop,pageHead:noop,markdown:noop,readLocal:noop,copyButton:noop})
+  const page=comparePage({$,el,api,NAME:{codex:'GPT'},enter:noop,renderList:noop,storeLocal:noop,pageHead:noop,markdown:()=>({childNodes:[]}),readLocal:noop,copyButton:noop})
   t.after(page.leave)
   page.show('a')
   await new Promise(resolve=>setImmediate(resolve))
   return $('compare').children[3].children[0].children[0].children[1]
 }
+
+test('finished columns stop ticking',async t=>{
+  const timer=t.mock.method(globalThis,'setInterval')
+  await column(t,{status:'done',answer:'ok'})
+  assert.equal(timer.mock.callCount(),0)
+})
 
 test('列头显示模型和强度',async t=>{
   const meta=await column(t,{model:'gpt-5',effort:'high'})

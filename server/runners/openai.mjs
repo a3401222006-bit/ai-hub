@@ -31,16 +31,23 @@ export async function models(o){
   const {agent,signal}=o
   signal?.throwIfAborted()
   let ids=agent.models
-  if(!ids?.length)try{
-    const request=await client(o),timeout=AbortSignal.timeout(60000)
-    const r=await request('/models',signal?AbortSignal.any([signal,timeout]):timeout)
-    if(r.ok)ids=(await r.json()).data.map(x=>x.id).filter(x=>typeof x==='string'&&x)
-    else await r.body?.cancel()
-  }catch{signal?.throwIfAborted()}
+  if(!ids?.length){
+    const control=new AbortController(),cancel=()=>control.abort(signal.reason)
+    const timer=setTimeout(()=>control.abort(),60000)
+    signal?.addEventListener('abort',cancel,{once:true})
+    try{
+      const request=await client(o)
+      control.signal.throwIfAborted()
+      const r=await request('/models',control.signal)
+      if(r.ok)ids=(await r.json()).data.map(x=>x.id).filter(x=>typeof x==='string'&&x)
+      else await r.body?.cancel()
+    }catch{signal?.throwIfAborted()}
+    finally{clearTimeout(timer);signal?.removeEventListener('abort',cancel)}
+  }
   return [...new Set(ids?.length?ids:[agent.model])].map(id=>({id,name:id,efforts:[]}))
 }
 const errors={401:'密钥不对或过期了',403:'密钥不对或过期了',402:'余额不够',429:'太频繁或额度用完'}
-async function stream(request,body,signal,pulse,turn,images){
+async function stream(request,body,agent,signal,pulse,turn,images){
   let r=await request('/chat/completions',signal,{...body,stream_options:{include_usage:true}})
   if(r.status===400){
     await r.body?.cancel()
@@ -51,6 +58,11 @@ async function stream(request,body,signal,pulse,turn,images){
     return {status:'error',error:errors[r.status]??('请求失败（HTTP '+r.status+'）'+(images?'，这个模型可能看不了图':''))}
   }
   let pending='',finished=false
+  function result(){
+    const reason=finished==='length'?'Response truncated (length)':
+      finished==='content_filter'?'Response blocked (content_filter)':null
+    return reason?{status:'error',error:(agent.name||agent.id)+' 提前停了：'+reason}:{status:'done'}
+  }
   function event(line){
     if(!line.startsWith('data:'))return
     const data=line.slice(5).trim()
@@ -61,7 +73,7 @@ async function stream(request,body,signal,pulse,turn,images){
     const choice=x.choices?.[0],d=choice?.delta
     if(d?.reasoning_content)turn.chunk('thinking',d.reasoning_content)
     if(d?.content)turn.chunk('text',d.content)
-    if(choice?.finish_reason)finished=true
+    if(choice?.finish_reason)finished=choice.finish_reason
     if(x.usage){
       turn.flush()
       const u=x.usage,cache=u.prompt_tokens_details?.cached_tokens??u.prompt_cache_hit_tokens??0
@@ -73,9 +85,9 @@ async function stream(request,body,signal,pulse,turn,images){
     pending=lines.pop()
     if(pending.length>8e6)throw new Error()
     if(lines.some(l=>l.startsWith('data:')))pulse() // 只发空行、注释不算有进展
-    for(const line of lines)if(event(line))return {status:'done'}
+    for(const line of lines)if(event(line))return result()
   }
-  if(event(pending)||finished)return {status:'done'}
+  if(event(pending)||finished)return result()
   throw new Error()
 }
 export async function run(o){
@@ -100,7 +112,7 @@ export async function run(o){
       messages.push({role:'user',content})
       turn=writer(o)
       turn.put({type:'user',id:turn.id,text})
-      const result=await stream(request,{model:model||agent.model,messages,stream:true},signal,pulse,turn,images.length)
+      const result=await stream(request,{model:model||agent.model,messages,stream:true},agent,signal,pulse,turn,images.length)
       return turn.finish(stopped?{status:'interrupted'}:result)
     }catch(err){
       error=timeout?'2 分钟没有收到数据，请检查网络':err instanceof ClientError?err.message:

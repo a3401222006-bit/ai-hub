@@ -1,11 +1,11 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 
-async function page(t, sample, saved = {}) {
+async function page(t, sample, saved = {}, expanded = true) {
   const nodes = {}, fields = []
   function el(tag, cls, textContent) {
     const node = {
-      dataset: {}, style: { setProperty() {} }, classList: { add() {}, remove() {} },
+      dataset: {}, style: { setProperty() {} }, classList: { add() {}, remove() {}, contains: () => expanded },
       setAttribute() {}, focus() {}, querySelectorAll: () => [], contains: () => true,
       add(option) { this.value ??= option.value },
       replaceChildren(...items) { this.value = items[0]?.value; this.lastChild = items.at(-1) },
@@ -39,7 +39,7 @@ async function page(t, sample, saved = {}) {
   t.after(view.leave)
   view.show()
   await new Promise(resolve => setImmediate(resolve))
-  assert.ok(nodes['u-table'].lastChild)
+  assert.equal(!!nodes['u-table'].lastChild, expanded)
   return { nodes, fields, view }
 }
 
@@ -96,4 +96,9 @@ for (const action of ['方向键换栏', '离开页面']) test(action + '后收�
   if (action === '离开页面') view.leave()
   else bars.onkeydown({ key: 'ArrowRight', preventDefault() {} })
   assert.equal(tip.isConnected, false)
+})
+
+test('表格收着时不建，数字照常出来', async t => {
+  const { nodes } = await page(t, undefined, {}, false)
+  assert.equal(nodes['u-table'].lastChild, undefined)
 })

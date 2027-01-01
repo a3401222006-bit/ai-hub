@@ -29,9 +29,14 @@ export function tier(id,f,r){
   return claude[stakes>=1.6?Math.max(3,i):i]
 }
 
+export function latestQuota(db,provider,window){
+  const prefix=provider==='antigravity'?'gemini':provider
+  return db.prepare('SELECT used_pct,resets_at FROM quotas WHERE provider=? AND pool=? ORDER BY taken_at DESC,rowid DESC LIMIT 1').get(provider,prefix+'/'+window)
+}
+
 export function used(chat,id){ // 5 小时额度用了多少；过了重置时间的不算
   if(!builtin(id))return 0
-  const q=chat.db.prepare('SELECT used_pct,resets_at FROM quotas WHERE provider=? AND pool=? ORDER BY taken_at DESC LIMIT 1').get(id,(id==='antigravity'?'gemini':id)+'/300m')
+  const q=latestQuota(chat.db,id,'300m')
   return q&&(!q.resets_at||q.resets_at>Date.now())?q.used_pct:0
 }
 const JEV_S=1.2 // 实测 Jev 回 451 要 0.25–0.8 秒；通了的话一般更快。超时就用本地规则，不拖发送
@@ -63,7 +68,7 @@ async function judge(chat,r,task){
   const mine=local(task)
   if(chat.classify)return [await chat.classify(task)]
   if(key()&&!(chat.jevOff>Date.now()))try{
-    const f=await Promise.race([r.classifyWithJev(task,{key:key(),timeout:JEV_S}),new Promise((_,no)=>setTimeout(()=>no(Error('Jev TimeoutError')),JEV_S*1000+300).unref())]) // 自己也掐一道，免得它不认超时
+    const f=await Promise.race([(r??await router()).classifyWithJev(task,{key:key(),timeout:JEV_S}),new Promise((_,no)=>setTimeout(()=>no(Error('Jev TimeoutError')),JEV_S*1000+300).unref())]) // 自己也掐一道，免得它不认超时
     return [{...f,stakes:Math.max(f.stakes,mine.stakes)}] // 高风险词本地也认，取高的
   }catch(e){chat.jevOff=Date.now()+(/Timeout|Abort/.test(e?.message)?60000:600000)} // 超时只歇一分钟；451 之类歇十分钟
   return [mine,'，本地规则估的']
@@ -77,7 +82,7 @@ async function choose(chat,{provider:id,text,threadId},last){
   if(id==='claude'&&chat.settings.values.claudePick==='fixed')
     return await offers(chat,id,fixed.model)?{...fixed,pick:{reason:'Claude 固定用 Opus 中档，设置里可以改成按难度选'}}:missing()
   const {model:native,effort}=!last&&chat.db.prepare('SELECT u.model,u.effort FROM usage u JOIN natives n ON n.id=u.native_ref WHERE n.thread_id=? AND n.provider=? ORDER BY u.at DESC LIMIT 1').get(threadId,id)||{}
-  const r=id==='claude'&&chat.classify?null:await router()
+  const r=id==='claude'?null:await router()
   const table=(id==='claude'?claude:id==='codex'?r.ROUTES:r.GEMINI_ROUTES)??[]
   const rank=x=>!x?-1:table.findIndex(t=>t.model===x.model&&(t.effort??null)===x.effort)
   // 在原应用里聊开的会话，总管没派过活：看它原来用什么模型，别接过来就换成便宜的，还要重读一遍上文

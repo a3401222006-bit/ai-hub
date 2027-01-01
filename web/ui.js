@@ -182,10 +182,6 @@ export function mergeRunning(ids, changes) {
   return result;
 }
 
-export function encodeDrafts(map) {
-  return JSON.stringify(Object.fromEntries(recent(map)));
-}
-
 // 草稿只留在本浏览器，随备份轮换。同一轮恢复只写一次。
 export function backupDrafts(storage, { file, files }) {
   const drafts = {};

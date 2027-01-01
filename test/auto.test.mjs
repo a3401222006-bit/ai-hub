@@ -4,9 +4,20 @@ import fs from 'node:fs'
 import path from 'node:path'
 import {makeEnv,writeFile,waitUntil} from './helper.mjs'
 import {start} from '../server/main.mjs'
-import {auto,tier} from '../server/auto.mjs'
+import {auto,tier,latestQuota,used} from '../server/auto.mjs'
 import {Chat} from '../server/chat.mjs'
 import {open} from '../server/db.mjs'
+
+
+test('同一时间采到的额度取后写的那笔，Antigravity 按 Gemini 窗口读',t=>{
+  const env=makeEnv(),db=open(env.home)
+  t.after(()=>{db.close();env.cleanup()})
+  const add=db.prepare("INSERT INTO quotas VALUES(?,'antigravity','gemini/300m',?,0,1,?)")
+  add.run('a',10,'a')
+  add.run('b',20,'b')
+  assert.equal(latestQuota(db,'antigravity','300m').used_pct,20)
+  assert.equal(used({db},'antigravity'),20)
+})
 
 const features={difficulty:2.1,stakes:1,kindConfidence:1,difficultyConfidence:1}
 const secret='sk-abcdefghijklmnopqrstuv1234567890'
@@ -23,6 +34,16 @@ function isolate(t){
   })
   return env
 }
+
+test('Claude 缺少路由文件仍能按本地规则选档',async t=>{
+  const env=isolate(t),db=open(env.home)
+  delete process.env.TYPESAFE_API_KEY
+  t.after(()=>{db.close();env.cleanup()})
+  const chat={db,list:async()=>[{id:'sonnet'},{id:'opus'}],settings:{values:{lowQuota:80}}}
+  const pick=await auto(chat,{provider:'claude',threadId:'x',text:'翻译'})
+  assert.equal(pick.model,'sonnet')
+  assert.match(pick.pick.reason,/本地/)
+})
 
 test('分类前遮住 JSON 密码里转义引号后的内容',async t=>{
   const env=isolate(t),db=open(env.home)
