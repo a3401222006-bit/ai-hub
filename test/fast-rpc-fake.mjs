@@ -69,6 +69,10 @@ if(kind==='codex'){
       log({ev:'prompt',text,thread,model:params.model})
       reply(id,{turn:{id:tid}})
       note('turn/started',{threadId:thread,turn:{id:tid}})
+      if(text.includes('LATE_START')){
+        note('turn/started',{threadId:thread,turn:{id:'old'}})
+        note('turn/completed',{threadId:thread,turn:{id:'old',status:'interrupted'}})
+      }
       const say=(s,extra={})=>note('item/agentMessage/delta',{threadId:thread,turnId:tid,itemId:'m1',delta:s,...extra})
       if(text.includes('CRASH')){setTimeout(()=>{fs.writeSync(2,'fake crash\n');process.exit(1)},20);return}
       if(text.includes('DEAF'))return say('deaf') // 不理 interrupt，也不结束
@@ -76,6 +80,7 @@ if(kind==='codex'){
       if(text.includes('LEAK')){note('item/agentMessage/delta',{threadId:'other-thread',itemId:'x',delta:'LEAKED'})}
       if(text.includes('FAIL'))return setTimeout(()=>done('failed','fake fail'),10)
       say(`codex[${thread.slice(0,4)}]:${text}`)
+      if(text.includes('LATE_START'))return setTimeout(()=>{done('completed');rl.close()},10)
       return setTimeout(()=>done('completed'),10)
     }
     if(method==='turn/steer'){

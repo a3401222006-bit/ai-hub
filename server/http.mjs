@@ -1,4 +1,5 @@
 import {shells} from './shells.mjs'
+import {cancelRestore,marker,requestRestore} from './restore.mjs'
 import {directory,summary} from './backup.mjs'
 import {searchTerm} from './changed.mjs'
 import {kept} from './db.mjs'
@@ -144,7 +145,7 @@ function localOnly(route,method,body){
   if(route==='settings')return !body||Object.keys(body).some(k=>!looks.includes(k))
   return ['schedules','memory','bark'].includes(route)
 }
-export function api(db,chat,home,{platform=process.platform,launch=spawn,backupNow,remotes,gate,socket,update,parents:parentFile=socket&&path.join(path.dirname(socket),'parents'),version}={}){
+export function api(db,chat,home,{platform=process.platform,launch=spawn,restored,restoreError,backupNow,remotes,gate,socket,update,parents:parentFile=socket&&path.join(path.dirname(socket),'parents'),version}={}){
   const usage=usageApi(db)
   const files=chat&&panel(db,chat,home,socket&&(process.platform==='win32'?socket+'-p':path.dirname(socket)),full)
   const claims=new Map() // 哪个窗口领走了哪批没发出的话
@@ -156,7 +157,7 @@ export function api(db,chat,home,{platform=process.platform,launch=spawn,backupN
   const emit=(type,data)=>{
     const msg='event: '+type+'\ndata: '+JSON.stringify(data,(_,v)=>mask(v))+'\n\n'
     for(const res of clients.keys()){
-      if(res.remoteHub&&(type==='devices'||type==='hosts'))continue
+      if(res.remoteHub&&(type==='devices'||type==='hosts'||type==='backup'))continue
       res.write(msg)
     }
   }
@@ -284,7 +285,7 @@ export function api(db,chat,home,{platform=process.platform,launch=spawn,backupN
       if(get&&!id)return send(200,{items:chat.approvals.list()})
     }
     if(!get){
-      const backupPost=backupNow&&req.method==='POST'&&route==='backup'&&!action&&(!id||id==='now'||id==='folder')
+      const backupPost=backupNow&&req.method==='POST'&&/^\/api\/backup(?:\/(?:now|folder|restore|cancel))?$/.test(pathname)
       const terminalPost=req.method==='POST'&&pathname==='/api/terminal'&&platform==='linux'
       const openPost=req.method==='POST'&&route==='open'&&!id&&!action
       const decisionWrite=route==='decisions'&&(req.method==='POST'&&(!id&&!action||id&&action==='delete')||req.method==='PATCH'&&id&&!action)
@@ -334,15 +335,24 @@ export function api(db,chat,home,{platform=process.platform,launch=spawn,backupN
         }catch{return send(500,{message:'打不开终端，请检查会话文件夹。'})}
       }
       if(backupPost){
-        if(res.remoteHub)return send(403)
+        if(!localTerminal)return send(403)
+        if(id==='restore'){
+          if(!body||typeof body.file!=='string'||Object.keys(body).length!==1||q.size)return send(400)
+          if(chat.schedules.current||chat.schedules.queue.length)return send(409,{message:'还有定时任务没做完，请等它结束再恢复。'})
+          if(chat.active.size||chat.starts.size||chat.asking.size||chat.sending?.size||chat.reviews.jobs.size||chat.reviews.waiting.size)return send(409,{message:'AI 正在工作，请等它结束再恢复。'})
+          if(terminals.count)return send(409,{message:'还有终端开着，请先关闭再恢复。'})
+          if(!requestRestore(home,body.file))return send(400,{message:'找不到这份备份，请重新选择。'})
+          return send(200,{...summary(home),pending:true})
+        }
         if(!body||typeof body!=='object'||Array.isArray(body)||Object.keys(body).length)return send(400)
+        if(id==='cancel')cancelRestore(home)
         if(id==='folder'){
           const folder=directory(home)
           fs.mkdirSync(folder,{recursive:true})
           return send(200,{folder})
         }
         if(id==='now'&&!await backupNow())return send(500,{error:'backup_failed',message:'备份失败，请检查磁盘空间。'})
-        return send(200,summary(home))
+        return send(200,{...summary(home),restoreError,pending:fs.existsSync(marker(home))})
       }
       if(treeWrite){
         if(!body||typeof body!=='object')return send(400)
@@ -571,6 +581,7 @@ export function api(db,chat,home,{platform=process.platform,launch=spawn,backupN
       res.flushHeaders()
       const ui=!res.remoteHub&&q.get('ui')==='1'
       clients.set(res,Number(req.headers['last-event-id']??seq())||0)
+      if(restored&&localTerminal)res.write('event: restored\ndata: '+JSON.stringify(restored)+'\n\n')
       if(ui)windows.add(res)
       res.on('close',()=>{clients.delete(res);windows.delete(res)})
       flush(res)
@@ -748,6 +759,7 @@ export function api(db,chat,home,{platform=process.platform,launch=spawn,backupN
       if(e instanceof SyntaxError||e instanceof URIError){res.writeHead(400);res.end('{}')}
       else{console.error(e.code);res.writeHead(500);res.end('{}')}
     })},
+    backedUp(files){emit('backup',files)},
     update(p){
       progress=p
       for(const res of clients.keys())res.write('event: progress\ndata: '+JSON.stringify(p)+'\n\n')

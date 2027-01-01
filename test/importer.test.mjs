@@ -1,3 +1,25 @@
+test('首行不变，第二行等长改写后重开也能读到', () => {
+  const env = makeEnv()
+  let db = open(env.home)
+  try {
+    const file = claudePath(env.sourceHome, 'p', 'same.jsonl')
+    const write = text => writeLines(file, ['{}', {type:'user', uuid:'u', message:{role:'user', content:text}}])
+    write('旧')
+    scan(db, env.sourceHome)
+    const {size,mtimeMs} = fs.statSync(file)
+    db.close()
+    db = open(env.home)
+    write('新')
+    fs.utimesSync(file, new Date(), new Date(mtimeMs + 2000))
+    assert.equal(fs.statSync(file).size, size)
+    scan(db, env.sourceHome)
+    assert.equal(db.prepare("SELECT text FROM items WHERE author='user'").get().text, '新')
+  } finally {
+    db.close()
+    env.cleanup()
+  }
+})
+
 import fs from 'node:fs'
 import test from 'node:test'
 import assert from 'node:assert/strict'

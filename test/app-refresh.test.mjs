@@ -3,6 +3,35 @@ import assert from 'node:assert/strict'
 import fs from 'node:fs'
 import vm from 'node:vm'
 
+test('放回输入框时小结重画，同一批话只追加一次', async () => {
+  const src = fs.readFileSync(new URL('../web/app.js', import.meta.url), 'utf8')
+  const input = {value: '草稿'}, buttons = [], claims = new Set()
+  const noop = () => {}, S = {cur: 'a'}
+  const ctx = {
+    S, tr: s => s, draftKey: () => S.cur, loadRun: noop, setErr: assert.fail,
+    $: () => input, saveDraft: noop, autoGrow: noop, renderSuggestion: noop,
+    el(tag) {
+      const node = {append: noop}
+      if (tag === 'button') buttons.push(node)
+      return node
+    },
+    api: async (_, {key}) => {
+      // 同一窗口重试会拿到同一批话
+      if (!claims.size) claims.add(key)
+      return {unsent: claims.has(key) ? ['没发的话'] : []}
+    },
+  }
+  input.focus = noop
+  vm.runInNewContext(src.slice(src.indexOf('const claims ='), src.indexOf('const isMac =')) +
+    src.slice(src.indexOf('function putBack('), src.indexOf('const dropPending =')), ctx)
+  const draw = () => ctx.recovery({append: noop}, {id: 'r', unsent: ['没发的话']})
+  draw()
+  const first = buttons[0].onclick()
+  draw()
+  await Promise.all([first, buttons[1]?.onclick()])
+  assert.equal(input.value, '草稿\n\n没发的话')
+})
+
 test('流程图首次读取晚到，不能覆盖自动刷新的进度', async () => {
   const src = fs.readFileSync(new URL('../web/app.js', import.meta.url), 'utf8')
   const S = {token: 0, flowId: 'a', flowView: 'detail'}, requests = []

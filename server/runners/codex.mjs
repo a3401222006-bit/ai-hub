@@ -195,7 +195,7 @@ async function begin(e,t,o){
     if(/^(turn|item)\//.test(method))t.heard=true
     if(early&&method==='turn/completed'&&!turn)return early.push(m) // 还不知道这一轮的编号，先记着，免得把上一轮的结束当成这一轮的
     if(m.threadId&&t.thread&&m.threadId!==t.thread)return // 子 agent 的事件
-    if(method==='turn/completed'?turn&&m.turn.id!==turn:m.turnId&&turn&&m.turnId!==turn)return // 上一轮的尾巴
+    if(method==='turn/completed'||method==='turn/started'?turn&&m.turn.id!==turn:m.turnId&&turn&&m.turnId!==turn)return // 上一轮的尾巴
     if(method==='turn/started'){turn=m.turn.id;if(t.stopped)halt()}
     if(method==='item/agentMessage/delta')live.text(m.delta,m.itemId)
     if(method==='item/started'){

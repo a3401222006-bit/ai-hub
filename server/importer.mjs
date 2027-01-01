@@ -56,12 +56,13 @@ function reorder(db,id){
   rows.forEach((r,i)=>set.run(i+1,r.n))
   db.prepare("INSERT INTO events(at,type,thread_id) VALUES(?,'resync',?)").run(Date.now(),id)
 }
-function ingest(db,{file,provider,origin,size},fd,name,home){
+// 按行接续，追加时不用回读旧行
+function digest(previous,line){
+  return createHash('sha256').update(previous??'').update(line).digest('hex')
+}
+
+function ingest(db,{file,provider,origin,size,mtimeMs},name,home){
   const P=sql=>db.prepare(sql),VERSION=Object.hasOwn(VERSIONS,provider)?VERSIONS[provider]:1
-  const head=Buffer.alloc(Math.min(4096,size))
-  fs.readSync(fd,head,0,head.length,0)
-  const lf=head.indexOf(10)
-  const hash=createHash('sha256').update(lf<0?head:head.subarray(0,lf)).digest('hex')
   let nid=path.basename(file,'.jsonl'),parent=null
   if(provider==='antigravity')nid=path.basename(path.dirname(path.dirname(path.dirname(file))))
   if(provider==='claude'&&file.includes(path.sep+'subagents'+path.sep)){
@@ -70,12 +71,35 @@ function ingest(db,{file,provider,origin,size},fd,name,home){
     origin='subagent'
   }
   let n=P('SELECT * FROM natives WHERE provider=? AND native_id=? AND machine=?').get(provider,nid,machine)
-  if(n?.read_offset===size&&n.head_hash===hash&&n.state==='active'&&n.path===file&&n.adapter_version===VERSION)return false
+  const same=n?.read_offset===size&&n.adapter_version===VERSION
+  const cursor=JSON.parse(n?.cursor_state??'{}')
+  const active=same&&n.state==='active'&&n.path===file
+  if(active&&cursor.mtimeMs===mtimeMs)return false
+  const fd=fs.openSync(file,'r')
+  try{return read(fd)}finally{fs.closeSync(fd)}
+
+  function read(fd){
+  const head=Buffer.alloc(Math.min(4096,size))
+  fs.readSync(fd,head,0,head.length,0)
+  const lf=head.indexOf(10)
+  const hash=createHash('sha256').update(lf<0?head:head.subarray(0,lf)).digest('hex')
+  let rewrite=false
+  if(same&&hash===n.head_hash){
+    if(cursor.mtimeMs!==mtimeMs){
+      let sum
+      if(cursor.sum)for(const rows of chunks(fd,0,size))for(const [line] of rows)sum=digest(sum,line)
+      rewrite=size>0&&sum!==cursor.sum
+      if(!rewrite)P("UPDATE natives SET cursor_state=json_set(cursor_state,'$.mtimeMs',?) WHERE id=?").run(mtimeMs,n.id)
+    }
+    if(active&&!rewrite)return false
+  }
   const fresh=!n
   if(fresh)n={provider,id:uid(),thread_id:uid(),read_offset:0,cursor_state:'{}'}
-  const reset=!fresh&&(size<n.read_offset||hash!==n.head_hash||n.adapter_version!==VERSION)
+  const reset=!fresh&&(rewrite||size<n.read_offset||hash!==n.head_hash||n.adapter_version!==VERSION)
   if(reset){n.read_offset=0;n.cursor_state='{}'}
-  let S=JSON.parse(n.cursor_state),ord=0,ids=new Map() // 重导时同一条沿用旧编号，收藏的决策才找得到原文
+  let S=reset?{}:cursor,ord=0,ids=new Map() // 重导时同一条沿用旧编号，收藏的决策才找得到原文
+  S.mtimeMs=mtimeMs
+  const track=!n.read_offset||!!S.sum // 旧库缺摘要，等长复查时再重建
   const has=P('SELECT 1 FROM items WHERE native_ref=? AND native_key=?'),
     ins=P('INSERT INTO items(id,thread_id,native_ref,native_key,turn_id,kind,author,text,tool_name,tool_status,tool_input,truncated,raw_offset,created_at,ord) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)'),
     upd=P('UPDATE items SET tool_output=?,tool_status=?,output_offset=?,truncated=max(truncated,?) WHERE native_ref=? AND native_key=?'),
@@ -123,6 +147,7 @@ function ingest(db,{file,provider,origin,size},fd,name,home){
       const before=ord
       untimed=false
       for(const [line,next] of rows){
+        if(track)S.sum=digest(S.sum,line)
         try{if(line.length)(Object.hasOwn(adapters,provider)?adapters[provider]:generic)(JSON.parse(line.toString()),offset,api)}
         catch(e){if(e.code==='ERR_SQLITE_ERROR')throw e;S.errors++}
         S.line++
@@ -146,6 +171,7 @@ function ingest(db,{file,provider,origin,size},fd,name,home){
   for(const rows of chunks(fd,offset,size))save(rows)
   if(first&&(fresh||reset||n.state==='missing'||file!==n.path))save([])
   return !first
+  }
 }
 
 export function scan(db,root,progress=()=>{},quiet=false,home=workerData?.home??root){
@@ -176,8 +202,7 @@ export function scan(db,root,progress=()=>{},quiet=false,home=workerData?.home??
   const report=scanning=>progress({scanning,filesDone,filesTotal:files.length})
   for(const f of files.sort((a,b)=>b.mtimeMs-a.mtimeMs)){
     try{
-      const fd=fs.openSync(f.file,'r')
-      try{if(ingest(db,f,fd,name,home)){changed=true;report(true)}}finally{fs.closeSync(fd)}
+      if(ingest(db,f,name,home)){changed=true;report(true)}
     }catch(e){console.error('导入失败',e.code)}
     filesDone++
   }

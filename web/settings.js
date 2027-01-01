@@ -602,16 +602,52 @@ export function initSettings(api, $, el, changed, show, providers, openMemory, s
   const backupNow = el('button', '', t('现在备份一份')), backupFolder = el('button', '', t('打开备份文件夹'));
   backupActions.append(backupNow, backupFolder);
   backups.append(backupInfo, backupActions);
-  undo.append(backups);
-  async function backup(action = '') {
+  const backupList = el('div'), restoreStatus = el('p', 'explain');
+  restoreStatus.setAttribute('role', 'status');
+  undo.append(backups, restoreStatus, backupList);
+  function drawBackups(data) {
+    backupList.replaceChildren();
+    restoreStatus.textContent = data.pending ? t('请从托盘全部退出总管，再打开就会恢复。') :
+      data.restoreError ? t('上次恢复失败：{0}', ts(data.restoreError)) : '';
+    if (data.pending) {
+      const undoRestore = el('button', '', t('取消恢复'));
+      undoRestore.onclick = () => backup('/cancel');
+      backupList.append(undoRestore);
+    }
+    for (const item of data.files) {
+      const row = el('div', 'preference'), restore = el('button', '', t('恢复到这一份'));
+      const time = new Date(item.at).toLocaleString(lang);
+      const kind = item.upgrade ? t('升级前备份') : t('日常备份');
+      row.append(el('div', '', t('{0} · {1} · {2} MB', kind, time, (item.size / 1048576).toFixed(2))), restore);
+      restore.disabled = data.pending;
+      restore.onclick = () => {
+        const dialog = el('dialog'), form = el('form'), cancel = el('button', '', t('取消')), ok = el('button', '', t('确定恢复'));
+        form.method = 'dialog';
+        cancel.autofocus = true;
+        ok.value = 'restore';
+        form.append(cancel, ok);
+        dialog.append(el('p', '', t('恢复到 {0}？全部退出总管再打开后生效，索引、设置和草稿会回到当时。AI 自己的原始会话文件不受影响，之后会重新读进来。', time)),
+          el('p', '', t('只有这份备份里保存的设置和本浏览器当时留存的草稿能恢复。')), form);
+        dialog.onclose = () => {
+          dialog.remove();
+          if (dialog.returnValue === 'restore') backup('/restore', { file: item.file });
+        };
+        document.body.append(dialog);
+        dialog.showModal();
+      };
+      backupList.append(row);
+    }
+  }
+  async function backup(action = '', body = {}) {
     if (backupNow.disabled) return;
     backupNow.disabled = backupFolder.disabled = true;
     try {
-      const data = await api('/api/backup' + action, {}, 'POST');
+      const data = await api('/api/backup' + action, body, 'POST');
       if (data.folder) {
         if (inApp) ask('reveal', { path: data.folder });
         else backupInfo.textContent = t('在资源管理器地址栏粘贴这个路径：') + data.folder;
       } else {
+        drawBackups(data);
         backupInfo.textContent = data.count ? t('上次备份 {0} · 共 {1} 份 · {2} MB', new Date(data.at).toLocaleString(lang), data.count, (data.bytes / 1048576).toFixed(2)) : t('还没备份过');
       }
     } catch (e) { backupInfo.textContent = ts(e.message) }

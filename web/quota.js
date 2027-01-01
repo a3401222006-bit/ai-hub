@@ -13,7 +13,8 @@ export function when(ms) {
   return t('{0}月{1}日 {2} 重置', d.getMonth() + 1, d.getDate(), at);
 }
 export function reading(quotas, id, w) {
-  const q = quotas.find(q => q.provider === id && q.pool.endsWith('/' + w));
+  const pool = (id === 'antigravity' ? 'gemini' : id) + '/' + w;
+  const q = quotas.find(q => q.provider === id && q.pool === pool);
   return q && { ...q, used: q.resetsAt && q.resetsAt <= Date.now() ? 0 : Math.round(q.usedPct), resetsAt: q.resetsAt > Date.now() ? q.resetsAt : null };
 }
 // 按量计费的没有额度，看花了多少；没有价格的只报 token

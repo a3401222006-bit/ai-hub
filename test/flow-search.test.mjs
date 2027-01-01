@@ -116,6 +116,7 @@ test('项目按最近动静排序，分段随范围变化，标记按原文切�
   assert.deepEqual(flowSections(rows,'甲','甲',[]).map(s=>s[0]),['标题'])
   assert.deepEqual(flowSections(rows,'甲','',[]),[])
   assert.deepEqual(flowHighlights('<a>A%a%','a%').map(p=>[p.text,p.hit]),[['<a>',false],['A%',true],['a%',true]])
+  assert.deepEqual(flowHighlights('İstanbul 文档','文').filter(p=>p.hit).map(p=>p.text),['文'])
 })
 
 test('回答很长、密钥正好被截断时，搜不出它的开头',t=>{

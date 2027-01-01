@@ -8,9 +8,11 @@ const before=/^before-v[1-9]\d*\.db$/
 const owned=file=>daily.test(file)||before.test(file)
 export function summary(home){
   const files=list(directory(home),owned)
-  return {at:files[0]?.at??null,count:files.length,bytes:files.reduce((sum,f)=>sum+f.size,0)}
+  return {at:files[0]?.at??null,count:files.length,bytes:files.reduce((sum,f)=>sum+f.size,0),
+    files:files.map(f=>({...f,upgrade:before.test(f.file)}))}
 }
 export const directory=home=>path.join(home,'backups')
+export const settingsCopy=(home,file)=>path.join(home,'backup-settings',file+'.json')
 const report=e=>console.error('backup',e.code??e.name)
 
 function list(dir,pattern){
@@ -44,9 +46,16 @@ function publish({dir,target,tmp},pattern,keep){
     const rows=db.prepare('PRAGMA quick_check').all()
     if(rows.length!==1||rows[0].quick_check!=='ok')throw Object.assign(new Error(),{code:'quick_check'})
   }finally{db.close()}
+  const home=path.dirname(dir),settings=settingsCopy(home,path.basename(target))
+  fs.mkdirSync(path.dirname(settings),{recursive:true})
+  const source=path.join(home,'settings.json')
+  fs.writeFileSync(settings+'.tmp',fs.existsSync(source)?fs.readFileSync(source):'{}')
+  fs.renameSync(settings+'.tmp',settings)
   fs.renameSync(tmp,target)
-  for(const {file} of list(dir,file=>pattern.test(file)&&path.join(dir,file)!==target).slice(keep-1))
+  for(const {file} of list(dir,file=>pattern.test(file)&&path.join(dir,file)!==target).slice(keep-1)){
     fs.unlinkSync(path.join(dir,file))
+    fs.rmSync(settingsCopy(home,file),{force:true})
+  }
 }
 export function beforeUpgrade(home,v){
   let job
@@ -76,20 +85,22 @@ export async function check(home,stopped=()=>false,statfs=fs.statfsSync,manual=f
     }finally{db.close()}
     if(stopped())return
     publish(job,daily,3)
-    return true
+    return path.basename(job.target)
   }catch(e){if(e.code!=='stopped')report(e)}
   finally{if(job)discard(job)}
 }
 
-export function schedule(home,delay=180000,interval=3600000){
+export function schedule(home,delay=180000,interval=3600000,onBackup){
   let worker
   try{
     worker=new Worker(new URL('./backup.mjs',import.meta.url),{workerData:{backupHome:home,delay,interval}})
     worker.on('error',report)
   }catch(e){report(e)}
   let pending
-  worker?.on('message',ok=>{
-    pending?.resolve(ok)
+  worker?.on('message',({manual,file})=>{
+    if(file)onBackup?.(file)
+    if(!manual)return
+    pending?.resolve(!!file)
     pending=null
   })
   worker?.once('exit',()=>pending?.resolve(false))
@@ -135,8 +146,8 @@ if(parentPort&&workerData?.backupHome){
     do{
       const manual=requested
       requested=false
-      const ok=await check(home,()=>stopped,fs.statfsSync,manual)
-      if(manual)parentPort.postMessage(!!ok)
+      const file=await check(home,()=>stopped,fs.statfsSync,manual)
+      if(manual||file)parentPort.postMessage({manual,file})
     }while(requested&&!stopped)
     running=false
     if(!stopped)timer=setTimeout(run,interval)

@@ -56,6 +56,17 @@ test('启动时取回打断的话，原轮次应继续', async () => {
   assert.ok(!run.replaced)
 })
 
+test('普通会话插话成功后，后台中断也能找回插话', async () => {
+  const db = new DatabaseSync(':memory:')
+  try {
+    db.exec("CREATE TABLE runs(id TEXT,text TEXT,relay TEXT); INSERT INTO runs VALUES('A','开场',NULL)")
+    const run = { id:'A', status:'running', o:{ provider:'codex', text:'开场', permission:'ask' }, live:[], handle:{ steer:async () => true } }
+    const chat = Object.assign(Object.create(Chat.prototype), { db, active:new Map([['t',run]]), permission:() => 'ask', push() {} })
+    await chat.deliver('t', { text:'继续', images:[] }, 'steer', () => {})
+    assert.equal(db.prepare('SELECT text FROM runs').get().text, '开场\n继续')
+  } finally { db.close() }
+})
+
 test('普通会话排队后后台中断，能找回没发出的原话', () => {
   const db = new DatabaseSync(':memory:')
   try {

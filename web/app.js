@@ -7,7 +7,7 @@ import { folderProbe } from './trees.js';
 import { popup, closeMenu } from '/menu.js';
 import { families, mergedPrefs, projectOrder, reorder, rangeIds, groupSections, moveThread, deleteSection, restoreSection, shiftSection, projectRows, visibleThread, changeProject } from '/sidebar.js';
 import { projectName as originalName, legacyProjectName, setProjectNames, flowProjects, flowSections, flowHighlights, foldedGroups, flowGroups, hiddenSteps, noticeDelay } from '/ui.js';
-import { otherTool, states, canStop, clean, decodeDrafts, mergeDraft, mergeRunning, afterSend, recent, canResume, rowIndex } from '/ui.js';
+import { backupDrafts, restoreDrafts, otherTool, states, canStop, clean, decodeDrafts, mergeDraft, mergeRunning, afterSend, recent, canResume, rowIndex } from '/ui.js';
 import { nextCanSend, pageDirection, steerPending, toolPics, toolText, relativeTime, speechText, quoteText, undoMatch } from '/ui.js';
 import { NAME, PROVIDERS, BUILTINS, updateRoster, canRead } from '/roster.js';
 import { settings, initSettings, roleConfig, roleTitles, styles, visibleRole } from '/settings.js';
@@ -1698,18 +1698,21 @@ function renderReview() {
   if (!S.run.active && r?.status === 'done' && !reviewBusy(v) && v?.status !== 'needs_you')
     post(reviewEl, tr('请别的 AI 复核'), 'runs/' + r.id + '/review');
 }
-const claim = Math.random().toString(36).slice(2); // 这个窗口的记号，回信丢了能再领同一批
+const claims = new Map(); // 回信丢了能再领同一批
 function recovery(box, run) {
   if (run.unsent?.length) {
     const row = el('div', 'run-row'), btn = el('button', '', tr('放回输入框'));
     row.append(tr('有 {0} 句话没发出去', run.unsent.length), btn);
     box.append(row);
     btn.onclick = async () => {
-      const key = draftKey();
+      const key = draftKey(), claim = claims.get(run.id) || Math.random().toString(36).slice(2);
+      claims.set(run.id, claim);
       btn.disabled = true;
       try {
         const { unsent } = await api('/api/runs/' + run.id + '/unsent/clear', { key: claim }, 'POST');
+        if (claims.get(run.id) !== claim) return; // 重画后又点了一次，已经放回了
         if (unsent.length) putBack(key, unsent.join('\n\n'));
+        claims.delete(run.id);
         delete run.unsent;
         if (S.cur) await loadRun(S.cur, S.token);
       } catch { btn.disabled = false; setErr(tr('没能放回，请再点一次。')) }
@@ -2542,7 +2545,8 @@ function finishDraft(key) {
   flushDrafts();
   if (readLocal('draft:' + key) === (disk.get(key) || '')) remember(key, true);
 }
-window.addEventListener('pagehide', () => { saveDraft(); flushDrafts() });
+let restoringDrafts = false;
+window.addEventListener('pagehide', () => { if (!restoringDrafts) { saveDraft(); flushDrafts() } });
 
 function saveDraft() {
   const k = draftKey(); if (!k) return;
@@ -3536,6 +3540,19 @@ const lazyThreads = later(loadThreads, 800), lazyRefresh = later(refresh, 250), 
 let resuming = null;
 function connect() {
   const es = new EventSource('/api/events?ui=1');
+  es.addEventListener('backup', e => {
+    try {
+      flushDrafts();
+      backupDrafts(localStorage, JSON.parse(e.data));
+    } catch { }
+  });
+  es.addEventListener('restored', e => {
+    try {
+      if (!restoreDrafts(localStorage, JSON.parse(e.data))) return;
+      restoringDrafts = true;
+      location.reload();
+    } catch { }
+  });
   es.addEventListener('approvals', syncApprovals);
   es.addEventListener('open', syncApprovals);
   es.addEventListener('agents', () => {

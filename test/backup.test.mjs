@@ -10,6 +10,8 @@ import {makeEnv,waitUntil} from './helper.mjs'
 import {open,VERSION} from '../server/db.mjs'
 import {start} from '../server/main.mjs'
 import {check,latest} from '../server/backup.mjs'
+import {requestRestore,openRestored} from '../server/restore.mjs'
+import {Chat} from '../server/chat.mjs'
 
 function setup(t){
   const env=makeEnv("hub 中文 ' ")
@@ -224,13 +226,150 @@ test('手动备份和目录只接受本机同源请求',async t=>{
     assert.equal((await post('/folder',{}, {'x-ai-hub':'1',origin:'http://other'})).status,403)
     assert.equal((await post('/folder',{path:'other'})).status,400)
     assert.deepEqual(await (await post('/folder')).json(),{folder:env.dir})
-    assert.deepEqual(await (await post('')).json(),{at:null,count:0,bytes:0})
+    assert.deepEqual(await (await post('')).json(),{at:null,count:0,bytes:0,files:[],pending:false})
     fs.writeFileSync(path.join(env.dir,'other.db'),'x')
     for(const count of [1,2]){
       const data=await (await post('/now')).json()
       assert.equal(data.count,count)
       assert.equal(data.at,latest(env.home).at)
       assert.ok(data.bytes>0)
+      assert.equal(data.files.length,count)
     }
   }finally{await app.close()}
+})
+
+async function fixture(t){
+  const env=setup(t),db=open(env.home)
+  db.exec('CREATE TABLE sample(n); INSERT INTO sample VALUES(1)')
+  fs.writeFileSync(path.join(env.home,'settings.json'),'{"snapshotDays":2}')
+  assert.ok(await check(env.home))
+  db.exec('UPDATE sample SET n=2')
+  db.close()
+  fs.writeFileSync(path.join(env.home,'settings.json'),'{"snapshotDays":5}')
+  const {file}=latest(env.home)
+  return {...env,file,copy:path.join(env.dir,file)}
+}
+
+test('启动恢复数据库和设置，保留原库，标记只用一次',async t=>{
+  const env=await fixture(t)
+  const app=await start(env)
+  const post=(file,headers={'x-ai-hub':'1'})=>fetch(app.url+'/api/backup/restore',{
+    method:'POST',headers,body:JSON.stringify({file})
+  })
+  try{
+    assert.equal((await post(env.file,{})).status,403)
+    assert.equal((await post(env.file,{'x-ai-hub':'1',origin:'http://other'})).status,403)
+    for(const name of ['../'+env.file,env.copy,'hub-2000-01-01.db','other.db',[]])
+      assert.equal((await post(name)).status,400)
+    assert.equal((await post(env.file)).status,200)
+    assert.equal(read(env.dbFile,'SELECT n FROM sample'),2)
+  }finally{await app.close()}
+  const next=await start(env)
+  try{
+    assert.equal(read(env.dbFile,'SELECT n FROM sample'),1)
+    assert.equal(read(path.join(env.home,'before-restore','hub.db'),'SELECT n FROM sample'),2)
+    assert.equal(JSON.parse(fs.readFileSync(path.join(env.home,'settings.json'))).snapshotDays,2)
+  }finally{await next.close()}
+  const db=open(env.home)
+  db.exec('UPDATE sample SET n=3')
+  db.close()
+  openRestored(env.home).db.close()
+  assert.equal(read(env.dbFile,'SELECT n FROM sample'),3)
+})
+
+for(const mode of ['损坏','版本太新','替换失败'])test('恢复失败回退：'+mode,async t=>{
+  const {home,file,copy,dbFile}=await fixture(t)
+  if(mode==='损坏')fs.writeFileSync(copy,'broken')
+  if(mode==='版本太新'){
+    const newer=new DatabaseSync(copy)
+    newer.exec('PRAGMA user_version='+(VERSION+1))
+    newer.close()
+  }
+  assert.ok(requestRestore(home,file))
+  let attempted=false
+  const result=openRestored(home,()=>{attempted=true;throw new Error('替换失败')})
+  try{
+    assert.equal(attempted,mode==='替换失败')
+    assert.match(result.restoreError,mode==='损坏'?/损坏/:mode==='版本太新'?/版本太新/:/替换/)
+    assert.equal(result.db.prepare('SELECT n FROM sample').get().n,2)
+    assert.equal(JSON.parse(fs.readFileSync(path.join(home,'settings.json'))).snapshotDays,5)
+  }finally{result.db.close()}
+  assert.equal(fs.existsSync(path.join(home,'restore.json')),false)
+  assert.equal(read(dbFile,'SELECT n FROM sample'),2)
+})
+
+test('替换时整组移走，失败后 WAL 中的新数据和上次存档都还在',async t=>{
+  const {home,file,dbFile}=await fixture(t)
+  const old=path.join(home,'before-restore')
+  fs.mkdirSync(old)
+  fs.writeFileSync(path.join(old,'hub.db'),'previous')
+  const db=open(home)
+  db.exec('UPDATE sample SET n=4')
+  const group=['hub.db','hub.db-wal','hub.db-shm']
+  const bytes=group.map(name=>fs.readFileSync(path.join(home,name)))
+  db.close()
+  group.forEach((name,i)=>fs.writeFileSync(path.join(home,name),bytes[i]))
+  assert.ok(requestRestore(home,file))
+  let archived
+  const result=openRestored(home,()=>{
+    archived=group.map(name=>fs.readFileSync(path.join(old,name)))
+    throw new Error('替换失败')
+  })
+  try{
+    assert.deepEqual(archived,bytes)
+    assert.equal(result.db.prepare('SELECT n FROM sample').get().n,4)
+    assert.equal(fs.readFileSync(path.join(old,'hub.db'),'utf8'),'previous')
+  }finally{result.db.close()}
+  assert.equal(read(dbFile,'SELECT n FROM sample'),4)
+})
+
+test('AI 在运行或定时任务还在排队时拒绝登记恢复',async t=>{
+  const env=await fixture(t)
+  let chat
+  const listen=Chat.prototype.listen
+  t.mock.method(Chat.prototype,'listen',function(...args){chat=this;return listen.apply(this,args)})
+  const app=await start(env)
+  try{
+    const post=()=>fetch(app.url+'/api/backup/restore',{method:'POST',headers:{'x-ai-hub':'1'},body:JSON.stringify({file:env.file})})
+    chat.active.set('busy',{})
+    const res=await post()
+    assert.equal(res.status,409)
+    assert.match((await res.json()).message,/AI/)
+    chat.active.delete('busy')
+    chat.schedules.queue.push({scheduleId:'busy'})
+    const queued=await post()
+    assert.equal(queued.status,409)
+    assert.match((await queued.json()).message,/定时/)
+    assert.equal(fs.existsSync(path.join(env.home,'restore.json')),false)
+  }finally{chat.active.delete('busy');chat.schedules.queue.length=0;await app.close()}
+})
+
+test('登记后能取消，重开时不恢复',async t=>{
+  const env=await fixture(t),app=await start(env)
+  const post=(action,body)=>fetch(app.url+'/api/backup/'+action,{method:'POST',headers:{'x-ai-hub':'1'},body:JSON.stringify(body)}).then(r=>r.json())
+  try{
+    const asked=await post('restore',{file:env.file})
+    assert.equal(asked.pending,true)
+    assert.ok(asked.files.length)
+    assert.equal((await post('cancel',{})).pending,false)
+  }finally{await app.close()}
+  openRestored(env.home).db.close()
+  assert.equal(read(env.dbFile,'SELECT n FROM sample'),2)
+})
+
+test('换到一半断电，下次启动放回原库；平时删掉主库不会翻出旧存档',async t=>{
+  const {home,dbFile}=await fixture(t),saved=path.join(home,'before-restore')
+  fs.mkdirSync(saved)
+  for(const name of ['hub.db','hub.db-wal','hub.db-shm','settings.json'])
+    if(fs.existsSync(path.join(home,name)))fs.renameSync(path.join(home,name),path.join(saved,name))
+  fs.writeFileSync(path.join(home,'restore.json.used'),'{}')
+  fs.mkdirSync(path.join(home,'restore-abc123'))
+  openRestored(home).db.close()
+  assert.equal(read(dbFile,'SELECT n FROM sample'),2)
+  assert.equal(JSON.parse(fs.readFileSync(path.join(home,'settings.json'))).snapshotDays,5)
+  assert.equal(fs.existsSync(path.join(home,'restore-abc123')),false)
+  assert.equal(fs.existsSync(path.join(home,'restore.json.used')),false)
+  fs.renameSync(dbFile,path.join(saved,'hub.db'))
+  openRestored(home).db.close()
+  assert.ok(fs.existsSync(path.join(saved,'hub.db')))
 })

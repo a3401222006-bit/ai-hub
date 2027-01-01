@@ -43,6 +43,12 @@ test('codex：只读问完接着可写，先放开占着这个会话的只读进
   assert.equal(alive(old),false)
   await finish(b)
 })
+test('codex：同一会话迟到的旧轮开始和结束不能打断本轮',async()=>{
+  const a=await ask('codex',ctx(),{text:'LATE_START'})
+  assert.equal((await finish(a)).status,'done')
+  assert.match(a.live.out,/LATE_START/)
+})
+
 test('codex：插话 steer 走当前这一轮',async()=>{
   const c=ctx()
   const a=await ask('codex',c,{text:'SLOW'})

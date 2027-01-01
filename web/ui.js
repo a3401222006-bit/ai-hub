@@ -186,6 +186,25 @@ export function encodeDrafts(map) {
   return JSON.stringify(Object.fromEntries(recent(map)));
 }
 
+// 草稿只留在本浏览器，随备份轮换。同一轮恢复只写一次。
+export function backupDrafts(storage, { file, files }) {
+  const drafts = {};
+  for (const key of Object.keys(storage)) {
+    if (key.startsWith('hub:draft:')) drafts[key] = storage.getItem(key);
+    if (key.startsWith('hub:backup:') && !files.includes(key.slice(11))) storage.removeItem(key);
+  }
+  storage.setItem('hub:backup:' + file, JSON.stringify(drafts));
+}
+export function restoreDrafts(storage, { file, id }) {
+  const raw = storage.getItem('hub:backup:' + file);
+  if (!raw || storage.getItem('hub:restored') === id) return false;
+  const drafts = JSON.parse(raw);
+  for (const [key, value] of Object.entries(drafts)) if (key.startsWith('hub:draft:')) storage.setItem(key, value);
+  for (const key of Object.keys(storage)) if (key.startsWith('hub:draft:') && !Object.hasOwn(drafts, key)) storage.removeItem(key);
+  storage.setItem('hub:restored', id);
+  return true;
+}
+
 export function decodeDrafts(raw) {
   try {
     const data = JSON.parse(raw);
@@ -222,7 +241,7 @@ export function relativeTime(at, now = Date.now()) {
   return t('{0}月{1}日 {2}', (d.getFullYear() === today.getFullYear() ? '' : t('{0}年', d.getFullYear())) + (d.getMonth() + 1), d.getDate(), clock);
 }
 export function speechText(text) {
-  return text.replace(/^ *(?=([\x60~]))(\x60{3,}|~{3,})[^\n]*\n[\s\S]*?(?:^ *\2\1*[ \t]*$|(?![\s\S]))/gm, '')
+  return text.replace(/^[^\S\r\n]*(?=([\x60~]))(\x60{3,}|~{3,})[^\n]*\n[\s\S]*?(?:^[^\S\r\n]*\2\1*[^\S\r\n]*$|(?![\s\S]))/gm, '')
     .replace(/!?\[([^\]]*)\]\([^)]*\)/g, '$1').replace(/(?:https?|file):\/\/[^\s，。]+/g, '')
     .replace(/^ *[-+>] +|[*#_\x60~|]/gm, '').trim();
 }
@@ -309,11 +328,21 @@ export function flowSections(rows, query, project, chats) {
 
 export function flowHighlights(text, term) {
   const parts = [], lower = text.toLowerCase(), needle = term.toLowerCase();
-  let start = 0, at;
-  while (needle && (at = lower.indexOf(needle, start)) >= 0) {
-    if (at > start) parts.push({ text: text.slice(start, at), hit: false });
-    start = at + needle.length;
-    parts.push({ text: text.slice(at, start), hit: true });
+  // İ 等字符转小写后变长，切片要用原文位置。
+  const offsets = [];
+  if (lower.length !== text.length) {
+    for (let i = 0; i < text.length; i++) {
+      offsets.push(i);
+      if (text[i] === 'İ') offsets.push(i);
+    }
+  }
+  let start = 0, at, pos = 0;
+  while (needle && (at = lower.indexOf(needle, pos)) >= 0) {
+    pos = at + needle.length;
+    const begin = offsets[at] ?? at;
+    if (begin > start) parts.push({ text: text.slice(start, begin), hit: false });
+    start = offsets.length ? offsets[pos - 1] + 1 : pos;
+    parts.push({ text: text.slice(begin, start), hit: true });
   }
   if (start < text.length) parts.push({ text: text.slice(start), hit: false });
   return parts;

@@ -1123,6 +1123,7 @@ export function sidePanel({ attachShot, $, el, api, NAME, markdown, undoRun, rea
         }
       }
     }, e => {
+      if (s.docs.get(d.path) !== d || d.saving || d.data?.hash !== hash) return
       d.failed = true
       if (d.note) d.note.textContent = e.message
       else d.box.replaceChildren(hint(e.message))
@@ -1214,6 +1215,7 @@ export function sidePanel({ attachShot, $, el, api, NAME, markdown, undoRun, rea
       }
       showCode()
       if (!f.readOnly && !f.truncated && !f.mixed) tools.append(button(trr('编辑'), e => {
+        swap.hidden = true
         const editor = d.editor = el('textarea','panel-editor')
         editor.value = f.text
         editor.wrap = 'off'

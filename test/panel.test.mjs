@@ -20,6 +20,25 @@ test('首次按行号打开 Markdown，点一次就能切回预览', () => {
   assert.equal(rendered,true)
 })
 
+test('Markdown 编辑时不能切预览丢掉草稿', () => {
+  const src = fs.readFileSync(new URL('../web/panel.js', import.meta.url),'utf8')
+  const el = () => ({
+    dataset:{},setAttribute(){},focus(){},paint(){},querySelector:()=>null,
+    append(){},replaceChildren(first){ this.firstChild = first }
+  })
+  const d = {box:el(),path:'a.md',raw:true,data:{kind:'markdown',text:'标题'}}
+  const buttons = {}
+  const ctx = {el,trr:t=>t,codeView:el,preview:()=>{},titles:()=>{},
+    button:(label,click)=>buttons[label] = {click}}
+  vm.runInNewContext(src.slice(src.indexOf('  function drawFile('),src.indexOf('  function codeView(')),ctx)
+  ctx.drawFile({},d)
+  buttons['编辑'].click()
+  d.editor.value = '草稿'
+  d.editor.oninput()
+  if (!buttons['看预览'].hidden) buttons['看预览'].click()
+  assert.equal(d.editor?.value,'草稿')
+})
+
 test('文件正在显示且没有编辑时自动换成磁盘新版', () => {
   const src = fs.readFileSync(new URL('../web/panel.js', import.meta.url),'utf8')
   const d = {path:'a.txt',box:{hidden:false},data:{hash:'旧'}}
@@ -61,6 +80,21 @@ test('保存前发出的磁盘检查晚到，不能把刚保存的内容报成�
   await ctx.save(current,d)
   reply({hash:'旧'})
   assert.equal(d.latest,undefined)
+})
+
+test('保存前的读取失败晚到，不能盖掉已保存提示', async () => {
+  const src = fs.readFileSync(new URL('../web/panel.js', import.meta.url),'utf8')
+  const d = {path:'a.txt',box:{querySelector:()=>null},data:{hash:'旧'},dirty:true,
+    editor:{value:'修改'},save:{},note:{}}
+  const current = {docs:new Map([[d.path,d]])}
+  let fail
+  const ctx = {current,opened:true,encode:encodeURIComponent,api:async()=>({hash:'新'}),
+    request:(s,path,box,done,error)=>{ fail = error },titles:()=>{},trr:t=>t}
+  vm.runInNewContext(src.slice(src.indexOf('  function checkFile('),src.indexOf('  function drawFile(')),ctx)
+  ctx.checkFile(current,d)
+  await ctx.save(current,d)
+  fail(Error('读取失败'))
+  assert.equal(d.note.textContent,'已保存')
 })
 
 test('着色只分文字，保留原字符和空白', () => {

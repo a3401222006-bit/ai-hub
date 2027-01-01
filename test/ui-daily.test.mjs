@@ -1,6 +1,28 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { toolPics, toolText } from '../web/ui.js';
+import { toolPics, toolText, backupDrafts, restoreDrafts } from '../web/ui.js';
+
+test('草稿跟随备份轮换，重连不会再次覆盖，旧备份没有快照就保留原稿', () => {
+  const storage = {
+    getItem(key) { return this[key] ?? null },
+    setItem(key, value) { this[key] = value },
+    removeItem(key) { delete this[key] },
+    'hub:draft:a': 'old', 'hub:backup:gone': '{}', 'hub:cwd': 'project'
+  };
+  backupDrafts(storage, { file: 'one', files: ['one'] });
+  assert.equal(storage['hub:backup:gone'], undefined);
+  storage['hub:draft:a'] = 'new';
+  storage['hub:draft:b'] = 'added';
+  assert.equal(restoreDrafts(storage, { file: 'missing', id: 'x' }), false);
+  assert.equal(storage['hub:draft:a'], 'new');
+  assert.equal(restoreDrafts(storage, { file: 'one', id: 'y' }), true);
+  assert.equal(storage['hub:draft:a'], 'old');
+  assert.equal(storage['hub:draft:b'], undefined);
+  assert.equal(storage['hub:cwd'], 'project');
+  storage['hub:draft:a'] = 'edited';
+  assert.equal(restoreDrafts(storage, { file: 'one', id: 'y' }), false);
+  assert.equal(storage['hub:draft:a'], 'edited');
+});
 test('截图排在长文字前，截断也能数', () => {
   const s = JSON.stringify([{type:'image'}, {type:'image'}, {text:'x'.repeat(5000)}]);
   assert.equal(toolPics(s.slice(0, 4000)), 2);

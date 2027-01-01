@@ -108,8 +108,12 @@ test('缺 x-ai-hub 或跨源 Origin 的 POST 得 403 且不启动命令行；非
 
 test('插话带的决定也要在当前轮显示', async () => {
   const { Chat } = await import('../server/chat.mjs')
+  const { DatabaseSync } = await import('node:sqlite')
   const run = { o: { provider: 'claude', text: '开场' }, status: 'running', live: [], queue: [], handle: { steer: async () => true } }
   const chat = Object.create(Chat.prototype)
+  chat.db = new DatabaseSync(':memory:')
+  chat.db.exec('CREATE TABLE runs(id TEXT,text TEXT,relay TEXT)')
+  run.id = 'A'
   chat.permission = () => 'ask'
   run.o.permission = 'ask'
   chat.active = new Map([['t', run]])
@@ -117,6 +121,7 @@ test('插话带的决定也要在当前轮显示', async () => {
   const decisions = '【已定下的事 · 1 条】\n只用原生模块\n【已定下的事到此】\n\n'
   await chat.deliver('t', { text: '继续', images: [], decisions }, 'steer', () => {})
   const [extra] = chat.shape(run).live
+  chat.db.close()
   assert.equal(extra.text, '继续')
   assert.equal(extra.decisions, decisions)
 })

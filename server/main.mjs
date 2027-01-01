@@ -6,14 +6,14 @@ import {once} from 'node:events'
 import os from 'node:os'
 import path from 'node:path'
 import {DatabaseSync} from 'node:sqlite'
-import {open} from './db.mjs'
+import {openRestored} from './restore.mjs'
 import {api} from './http.mjs'
 import {Chat} from './chat.mjs'
 import {mask} from './mask.mjs'
 import {Remotes} from './remote.mjs'
 import {Gate} from './gate.mjs'
 import {keep} from './keep.mjs'
-import {schedule} from './backup.mjs'
+import {schedule,summary} from './backup.mjs'
 import {refreshPath} from './cli.mjs'
 import {Update,versionOf} from './update.mjs'
 
@@ -30,15 +30,15 @@ export async function start({
   const lock=new DatabaseSync(path.join(home,'lock.db'))
   try{lock.exec('PRAGMA busy_timeout='+lockMs+'; BEGIN EXCLUSIVE')}catch{lock.close();throw Object.assign(new Error('已经有一个后台在用这份数据了。'),{code:'already_running'})}
   await cleanupChildren(home,label=>logEvent(home,label))
-  let db
-  try{db=open(home)}catch(e){lock.close();throw e}
+  let db,restoreError,restored
+  try{({db,restoreError,restored}=openRestored(home))}catch(e){lock.close();throw e}
   const chat=new Chat(db,{home,sourceHome,cli,classify,now,minuteMs})
   let server
   const root=path.dirname(import.meta.dirname),version=socket?process.env.AI_HUB_VERSION:versionOf(root)
   const remotes=socket?null:new Remotes({home,ssh,...link,root,port:()=>server.address()?.port})
   const gate=socket?null:new Gate({home,hub:()=>server.address()?.port,version,...options})
   const update=socket?null:new Update({root,home,auto:()=>chat.settings.values.autoUpdate,...updating})
-  const app=api(db,chat,home,{backupNow:()=>stopBackup.now(),remotes,gate,socket,parents,update,version})
+  const app=api(db,chat,home,{restored,restoreError,backupNow:()=>stopBackup.now(),remotes,gate,socket,parents,update,version})
   server=createServer(app.handle)
   if(socket){
     if(process.platform!=='win32')fs.rmSync(socket,{force:true}) // 上次没退干净留下的；锁在手里，不会删到别人的
@@ -49,7 +49,9 @@ export async function start({
     onMessage:data=>data.claudeFile?chat.checkDesktop(data.claudeFile):app.update(data),
     onLost:again=>app.update({scanning:false,filesDone:0,filesTotal:0,stuck:again?'retry':'stopped'})
   })
-  const stopBackup=schedule(home,backupDelayMs,backupIntervalMs)
+  const stopBackup=schedule(home,backupDelayMs,backupIntervalMs,file=>{
+    try{app.backedUp({file,files:summary(home).files.map(f=>f.file)})}catch(e){logEvent(home,e.code)}
+  })
   return {
     url:socket??'http://127.0.0.1:'+server.address().port,
     async close(){
