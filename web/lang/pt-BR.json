@@ -2441,5 +2441,11 @@
  "，这个模型可能看不了图": ", este modelo pode não suportar imagens",
  "截图问 AI": "Capturar p/ IA",
  "截图失败或超过 10 MB。": "Falha na captura ou excede 10 MB.",
- "请选择时间。": "Selecione um horário."
+ "请选择时间。": "Selecione um horário.",
+ "会带一份摘要过去。": "Um resumo será levado.",
+ "会把到这里为止的内容完整带过去。": "Tudo até este ponto será levado por completo.",
+ "原会话太长、压缩过或还没读全，这次只能带摘要。": "A conversa original é longa demais, foi compactada ou ainda não foi lida por inteiro; desta vez só dá para levar um resumo.",
+ "原会话还没答完，这次只能带摘要。": "A conversa original ainda está respondendo; desta vez só dá para levar um resumo.",
+ "完整带过去，不用摘要。文件还是现在的样子，不会退回到当时。": "Tudo é levado, sem resumo. Os arquivos ficam como estão agora e não voltam ao estado anterior.",
+ "这里只能带摘要。想完整带过去，请从一轮回答的末尾另开。": "Daqui só dá para levar um resumo. Para levar tudo, abra a partir do fim de uma resposta."
 }

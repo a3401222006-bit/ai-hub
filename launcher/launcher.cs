@@ -1,6 +1,7 @@
 // 「AI 总管」的窗口：拉起后台，用系统自带的 WebView2 显示界面，管托盘、标题栏颜色、通知和几件网页做不到的事。
 // 后台（node）是独立的：关窗口、窗口崩了都不影响正在干的活和定时任务；托盘里点「退出」才一起停。
 using System;
+using System.Text.RegularExpressions;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.Drawing;
@@ -370,6 +371,15 @@ class Shell : Form {
       if (action == "stop") c.Stop();
     }
   }
+  // 用户刚刚真点过网页吗？带 download 的链接不算跳转，只能问浏览器；在隔离环境里问，网页改不了答案
+  static async Task<bool> Clicked(CoreWebView2 c) {
+    try {
+      var frame = Regex.Match(await c.CallDevToolsProtocolMethodAsync("Page.getFrameTree", "{}"), "\"id\":\\s*\"(\\w+)\"").Groups[1].Value;
+      var world = Regex.Match(await c.CallDevToolsProtocolMethodAsync("Page.createIsolatedWorld", "{\"frameId\":\"" + frame + "\"}"), "\\d+").Value;
+      var r = await c.CallDevToolsProtocolMethodAsync("Runtime.evaluate", "{\"expression\":\"navigator.userActivation.isActive\",\"contextId\":" + world + "}");
+      return Regex.IsMatch(r, "\"value\":\\s*true");
+    } catch { return false; }
+  }
   async void StartPage(Page p) {
     var w = p.View;
     try {
@@ -393,11 +403,13 @@ class Shell : Form {
       c.FrameCreated += (o,e) => {
         e.Frame.PermissionRequested += (sender,request) => { request.State = CoreWebView2PermissionState.Deny; request.Handled = true; };
       };
-      c.DownloadStarting += (o,e) => {
+      c.DownloadStarting += async (o,e) => {
         e.Cancel = true;
+        // 下载交给默认浏览器。网页自己生成的文件别处打不开，就在那边打开这一页，让用户再点一次
+        string u = PageUrl(e.DownloadOperation.Uri, hubPort) ? e.DownloadOperation.Uri : p.Url;
+        if (elapsed.ElapsedMilliseconds - click > 3000 && !await Clicked(c)) return;
         long now = elapsed.ElapsedMilliseconds;
-        string u = e.DownloadOperation.Uri;
-        if (now - click > 3000 || now - opened < 10000 || !PageUrl(u, hubPort)) return;
+        if (w.IsDisposed || now - opened < 10000 || !PageUrl(u, hubPort)) return;
         opened = now;
         Outside(u);
       };

@@ -6,11 +6,18 @@ import {makeEnv,writeFile,startApp,waitUntil} from './helper.mjs'
 import {open} from '../server/db.mjs'
 import {strip} from '../server/card.mjs'
 
-async function setup(t){
+async function setup(t,{once=false}={}){
   const env=makeEnv('hub-m6-'),log=path.join(env.root,'cli'),cwd=path.join(env.root,'project'),cli={}
   for(const p of ['claude','codex','antigravity'])cli[p]=[process.execPath,path.join(import.meta.dirname,'fake-cli.mjs'),p,'--log',log]
+  if(once)cli.claude.push("--once")
   writeFile(path.join(cwd,'a.txt'),'initial')
-  const app=await startApp(env,{cli}),db=open(env.home)
+  let app=await startApp(env,{cli}),db=open(env.home)
+  async function restart(){
+    await app.close()
+    db.close()
+    app=await startApp(env,{cli})
+    db=open(env.home)
+  }
   t.after(async()=>{await app.close();db.close();env.cleanup()})
   const raw=(p,body,method=body?'POST':'GET')=>app.req({path:'/api/'+p,method,headers:{'x-ai-hub':'1'},body})
   const api=async(...a)=>{
@@ -26,7 +33,7 @@ async function setup(t){
   const natives=id=>db.prepare('SELECT provider,native_id,role_key FROM natives WHERE thread_id=? ORDER BY rowid').all(id)
   const {threadId:id}=await api('chats',{cwd,provider:'claude',text:'WRITE 第一句'})
   await idle(id)
-  return {cli,env,api,raw,idle,say,prompts,starts,row,natives,db,id,cwd}
+  return {restart,cli,env,api,raw,idle,say,prompts,starts,row,natives,db,id,cwd}
 }
 
 export { test, assert, path, fs, makeEnv, writeFile, startApp, waitUntil, open, strip, setup }

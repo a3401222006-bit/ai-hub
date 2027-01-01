@@ -2956,9 +2956,20 @@ async function showCard(node, provider, source) {
   const version = ++cardVersion;
   node.textContent = tr('正在读摘要…');
   try {
-    const { text } = await api('/api/threads/' + (source?.id || S.cur) + '/card?' + query);
-    if (version === cardVersion) node.textContent = text || tr('没有需要带上的内容。');
+    const { text, version: stamp, native, reason } = await api('/api/threads/' + (source?.id || S.cur) + '/card?' + query);
+    if (version !== cardVersion) return;
+    if (source && source === branch) {
+      source.version = stamp;
+      $('branch-info').textContent = native ? tr('会把到这里为止的内容完整带过去。')
+        : reason === 'boundary' ? tr('这里只能带摘要。想完整带过去，请从一轮回答的末尾另开。')
+        : reason === 'busy' ? tr('原会话还没答完，这次只能带摘要。')
+        : reason === 'source' ? tr('原会话太长、压缩过或还没读全，这次只能带摘要。') : tr('会带一份摘要过去。');
+      $('create').disabled = false;
+    }
+    if (native) return node.textContent = tr('完整带过去，不用摘要。文件还是现在的样子，不会退回到当时。');
+    node.textContent = text || tr('没有需要带上的内容。');
   } catch (e) {
+    if (version === cardVersion && source && source === branch) $('branch-info').textContent = e.message;
     if (version === cardVersion) node.textContent = e.message || tr('没读到摘要。');
   }
 }
@@ -2972,13 +2983,22 @@ function previewBranch() {
   if (branch?.saving) return;
   $('create').disabled = !sel.value || sel.selectedOptions[0].disabled;
   if ($('create').disabled) { $('preview-text').textContent = tr('请先选一个能用的 AI。'); return }
-  if ($('preview').open && branch) showCard($('preview-text'), target(sel.value).provider, branch);
+  ++cardVersion;
+  if (branch && target(sel.value).provider === 'claude') {
+    branch.version = null;
+    $('create').disabled = true;
+    $('branch-info').textContent = tr('正在读摘要…');
+  } else if (branch) {
+    branch.version = undefined;
+    $('branch-info').textContent = '';
+  }
+  if (branch && ($('preview').open || target(sel.value).provider === 'claude')) showCard($('preview-text'), target(sel.value).provider, branch);
 }
 function startBranch(upto, carry = false, edited) {
   $('branch-title').textContent = edited == null ? tr('另开会话') : tr('改了重发');
   $('edit-note').hidden = edited == null;
   if (!S.thread) return;
-  branch = { id: S.cur, upto, carry, text: edited ?? (carry ? $('input').value : '') };
+  branch = { id: S.cur, upto: upto ?? S.items.at(-1)?.id, carry, text: edited ?? (carry ? $('input').value : '') };
   branch.pics = carry ? [...(S.drafts.get(S.cur)?.pics || [])] : [];
   showPics(branch.pics, $('branch-pics'));
   const sel = $('branch-who');
@@ -2999,7 +3019,7 @@ $('branch').oncancel = e => { if (branch?.saving) e.preventDefault() };
 $('branch-form').onsubmit = async e => {
   e.preventDefault();
   const source = branch, sel = $('branch-who'), text = $('first').value, token = S.token;
-  if (source.saving || !sel.value || sel.selectedOptions[0].disabled) return;
+  if (source.saving || source.version === null || !sel.value || sel.selectedOptions[0].disabled) return;
   if (source.pics.some(p => p.error)) return $('branch-error').textContent = tr('请先删掉没传上去的图。');
   if (source.pics.some(p => !p.id)) {
     $('branch-error').textContent = tr('图片传好后就发送。');
@@ -3017,7 +3037,7 @@ $('branch-form').onsubmit = async e => {
     $('branch-error').textContent = tr('这家不支持只读，请换一家。');
     return;
   }
-  const body = { provider, text, images: source.pics.map(p => p.id), upto: source.upto };
+  const body = { provider, text, images: source.pics.map(p => p.id), upto: source.upto, version: source.version };
   if (role) body.role = role;
   const config = effectiveRole(role);
   if (config?.model) {

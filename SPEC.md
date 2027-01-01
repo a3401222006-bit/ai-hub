@@ -179,6 +179,7 @@ Claude、Gemini 各出方案后合并。后面：受限互派 → 群聊。
 - `POST /api/threads/:id/send` 加可选 `provider`、`role`（`decide|do|advise|review|自建角色 id|null`；不传 = 不变，null = 取消角色）。provider 与当前不同 = 原地换：该会话已有那家的 native 就续它（带增量卡），没有就新开一个 native 挂在同一 thread（带整卡）。会话正在跑时换 AI 或换角色 → 409 `switch_busy`「等这一轮做完（或先停止）再换。」；复核在跑时照旧先停复核。启动失败 → current_ref、role、role_key 都不变，新插的空 native 删掉。启动了但一个字没答就出错或被停（没有排队的话）→ 同样退回原来那家，runs.sent=0，前情下次照带。
 - `POST /api/chats` 加可选 `role`。
 - `POST /api/threads/:id/branch` `{provider,text,model?,effort?,auto?,role?,upto?,force?}` → 202 `{threadId,runId}`，文件夹用原会话的；原会话只能看（派活、子 agent、文件已不在）也可以开分支。
+  - **完整带走**（2027-01-01）：Claude 接 Claude、停在一轮回答的末尾、原文件没压缩过、不超过 32 MB、逐行核对得上时，用原厂的 `--resume 原会话 --fork-session --resume-session-at 消息 --session-id 新编号`，新会话带着到那里为止的全部内容；编号由总管指定（等 CLI 自己报编号行不通：它收到第一句才报）。其他情况带摘要。`GET …/card?branch=1` 多回 `native`、`reason`、`version`；发 `version` 时，原会话变了回 409。
 - `GET /api/threads/:id/card?provider=codex[&branch=1][&upto=消息编号]` → `{text}`，给界面预览。
 - 发给 AI 的正文 = 角色说明（需要时）+ 交接卡（需要时）+ 用户原话；`runs.text`、live、自动选档只用用户原话。
 - 角色说明格式：`【角色 · 军师】\n说明\n【角色说明到此】\n\n`；只在这个原厂会话没发过、或说明改过时发一次；取消角色时发一次 `【角色 · 无】\n之前的角色说明不再适用。\n【角色说明到此】\n\n`。
@@ -706,3 +707,5 @@ nextAt 四种规则（跨月、跨年、周几、夏令时两头；用注入的�
 - 只读（read）只允许查看，改前先问（ask）在 AI 请求改文件或执行命令时显示待批卡，全放行（full）允许直接改文件和执行命令。
 - 可查看目录、命令、修改前后和完整参数，再允许一次或拒绝。「本会话都允许」只记住当前会话中同一 AI、同一工具的相同命令或请求，另开会话不继承。切回改前先问或只读、重启后台都会清除授权。
 - 定时任务、复核、同题对比、群聊和互相请教沿用各自的权限。配对手机不能查看待批、批准或改权限。
+
+**右侧网页里下载**（2027-01-01）：交给默认浏览器。带 `download` 的链接不算跳转，所以另问浏览器「刚刚有没有人点过」（隔离环境里问，网页造不了假）；没人点过的一律拦下，10 秒最多一次。网页自己生成的文件（blob）改成在默认浏览器打开这一页。

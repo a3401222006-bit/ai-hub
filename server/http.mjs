@@ -725,7 +725,10 @@ export function api(db,chat,home,{platform=process.platform,launch=spawn,backupN
     if(route==='threads'&&action==='card'&&chat){
       try{
         const text=chat.cardText(id,{provider:q.get('provider'),branch:q.get('branch')==='1',upto:q.get('upto')})
-        return text==null?send(404):send(200,{text})
+        if(text==null)return send(404)
+        if(q.get('branch')!=='1')return send(200,{text})
+        const plan=chat.branchPlan(id,q.get('provider'),q.get('upto'))
+        return send(200,{text:plan.forkFrom?'':text,version:plan.version,reason:plan.reason,native:!!plan.forkFrom})
       }catch(e){
         if(!e.status)throw e
         return send(e.status,{error:e.code,message:e.message})

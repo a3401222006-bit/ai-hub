@@ -1,6 +1,8 @@
 // 发话、排队、插话、停止、撤回。每轮启动一次原厂命令行，跑完就退。
 import {Approvals,modes} from './approvals.mjs'
 import {guess} from './suggest.mjs'
+import {createHash} from 'node:crypto'
+import {isSession} from './runners/claude.mjs'
 import {Worktrees} from './worktrees.mjs'
 import {Compares} from './compare.mjs'
 import {Schedules} from './schedule.mjs'
@@ -286,8 +288,10 @@ export class Chat{
     if(!b.provider)throw bad('没有选 AI')
     if(!this.agents.known(b.provider))throw bad('没有这个 AI')
     const cmd=this.cmd(b.provider),threadId=uid(),now=Date.now()
-    const before=parent&&card(this.db,parent,{names:this.agents.names(),to:b.provider,upto:this.spot(parent,b.upto),branch:true})
-    const options={threadId,permission:b.permission??this.settings.values.defaultPermission,provider:b.provider,cmd,role:b.role,card:before,...this.turn(b),...this.pick(b)}
+    const plan=parent&&this.branchPlan(parent,b.provider,b.upto)
+    if(parent&&b.version!=null&&b.version!==plan.version)throw new HubError(409,'moved','这条消息的位置变了，请刷新后重新选。')
+    const before=parent&&!plan.forkFrom&&card(this.db,parent,{names:this.agents.names(),to:b.provider,upto:this.spot(parent,b.upto),branch:true})
+    const options={threadId,permission:b.permission??this.settings.values.defaultPermission,provider:b.provider,cmd,role:b.role,card:before||null,forkFrom:plan?.forkFrom,...this.turn(b),...this.pick(b)}
     if(b.tree!=null&&typeof b.tree!=='boolean')throw bad('请选择是否单独开一份。')
     const tree=b.tree===true&&!parent?await this.trees.create(cwd):null
     if(tree)cwd=tree.cwd
@@ -314,6 +318,47 @@ export class Chat{
     const ord=this.db.prepare('SELECT ord FROM items WHERE id=? AND thread_id=?').get(item,id)?.ord
     if(ord==null)throw new HubError(409,'moved','这条消息的位置变了，请刷新后重新选。')
     return ord
+  }
+  // 能不能整段带走：只有 Claude 接 Claude、停在一轮回答的末尾、原文件逐行核对得上才行，否则带摘要
+  branchPlan(id,provider,upto){
+    const ord=this.spot(id,upto)
+    const n=this.current(id)
+    const summary=reason=>({reason,version:'summary:'+(upto??'')})
+    if(provider!=='claude'||n?.provider!=='claude'||n.grp||this.db.prepare('SELECT count(*) c FROM natives WHERE thread_id=?').get(id).c!==1)return summary('provider')
+    if(this.active.has(id)||this.sending?.has(id)||this.reviews.jobs.has(id)||this.reviews.waiting.has(id))return summary('busy')
+    if(!isSession(n.native_id)||!n.path||n.state!=='active'||this.trees.treeOf(n.cwd)?.gone)return summary('source')
+    const item=this.db.prepare('SELECT * FROM items WHERE thread_id=? AND (? IS NULL OR ord=?) ORDER BY ord DESC LIMIT 1').get(id,ord,ord)
+    if(item?.native_ref!==n.id||item.kind!=='message'||item.author!=='claude'||item.raw_offset==null)return summary('boundary')
+    try{
+      const stat=fs.statSync(n.path)
+      if(stat.size!==n.read_offset||stat.size>32*1024*1024)return summary('source')
+      // 原厂日志只追加，按字节偏移和块编号双重核对。
+      const data=fs.readFileSync(n.path)
+      let at=0,uuid,last
+      const seen=new Set()
+      while(at<data.length){
+        const end=data.indexOf(10,at)
+        if(end<0)return summary('source')
+        const row=JSON.parse(data.toString('utf8',at,end))
+        if(row.type==='assistant'||row.type==='user'){
+          if(row.sessionId!==n.native_id||row.isSidechain||!isSession(row.uuid)||seen.has(row.uuid))return summary('source')
+          seen.add(row.uuid)
+          last=row
+        }
+        if(at===item.raw_offset){
+          const blocks=row.message?.content
+          if(row.type!=='assistant'||row.message?.stop_reason!=='end_turn'||blocks?.at(-1)?.type!=='text'||
+            item.native_key!==row.uuid+':'+(blocks.length-1)||blocks.some(b=>b.type==='tool_use'))return summary('boundary')
+          uuid=row.uuid
+        }
+        if(row.isCompactSummary||row.subtype==='compact_boundary')return summary('source')
+        at=end+1
+      }
+      if(!uuid||stat.mtimeMs!==fs.statSync(n.path).mtimeMs)return summary('source')
+      if(last.type!=='assistant'||last.message.stop_reason!=='end_turn')return summary('busy')
+      const version=createHash('sha256').update(n.id+':'+uuid+':'+stat.mtimeMs).update(data).digest('hex')
+      return {version,forkFrom:{parent:n.native_id,uuid}}
+    }catch{return summary('source')}
   }
   cardText(id,{provider,branch,upto}){
     if(!builtin(provider)&&!external(provider)||!this.current(id))return null

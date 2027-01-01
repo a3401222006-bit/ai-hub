@@ -67,7 +67,8 @@ test('本机终端、门禁、改尺寸和断线续读',{timeout:45000},async t=
         assert.equal(pos,Number(offset))
         bytes.push(b)
       }
-      if(Buffer.concat(bytes).toString().includes(marker))return
+      const text=Buffer.concat(bytes).toString()
+      if(marker.test?.(text)??text.includes(marker))return
     }
     assert.fail()
   }
@@ -79,9 +80,10 @@ test('本机终端、门禁、改尺寸和断线续读',{timeout:45000},async t=
   await input(resize?'echo (300+21)\r':'echo $((300+21))\n')
   await read('321')
   await input(resize?'ping -n 30 127.0.0.1\r':'sleep 30\n')
-  await new Promise(r=>setTimeout(r,1500))
+  if(resize)await read('TTL=') // 电脑忙时 ping 起得慢，没起来就按 Ctrl+C 会落空
+  else await new Promise(r=>setTimeout(r,1500))
   await input('\x03')
-  await read(resize?'Control-C':'^C') // 中断那一刻会清掉已打的字，等它停稳
+  await read(resize?/Control-C[^>]*>/:'^C') // 中断那一刻会清掉已打的字，等提示符回来再打
   await input(resize?'echo (500+55)\r':'echo $((500+55))\n')
   await read('555')
   assert.equal((await call(id+'/close',{})).status,200)

@@ -50,6 +50,8 @@ function waitPathOf(text) {
 }
 
 if (import.meta.main) {
+  // 受限环境里 taskkill 可能失效，给假进程设退出时间。
+  if(process.argv.includes('--once')||process.env.HUB_FAKE_ONCE)setTimeout(()=>process.exit(0),1500).unref()
   process.stdout.on('error', () => {})
   if (provider) {
     log({ event: 'start', pid: process.pid, cwd: process.cwd(), args: restArgs })
@@ -64,6 +66,7 @@ if (import.meta.main) {
 }
 
 function runClaude() {
+  let session = process.argv[process.argv.indexOf(process.argv.includes('--session-id')?'--session-id':'--resume')+1]
   let active = false
   let timer = null
   let exitCode = 0
@@ -105,7 +108,7 @@ function runClaude() {
     }
     if (msg.type !== 'user') return
     const text = (msg.message?.content ?? []).map(c => c.text ?? '').join('')
-    log({ event: active ? 'steer' : 'prompt', text })
+    log({ event: active ? 'steer' : 'prompt', text, session })
 
     if (text.includes('APPROVE_ME')) {
       send({ type: 'control_request', request_id: 'check', request: { subtype: 'can_use_tool', tool_name: text.includes('ASK_QUESTION') ? 'AskUserQuestion' : 'Bash', input: { command: 'echo <hello>' } } })

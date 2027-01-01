@@ -31,7 +31,7 @@ function sig(e){
   try{const s=fs.statSync(f);return e.turned?s.size+':'+s.mtimeMs:String(s.size)}catch{return ''}
 }
 const spawnArgs=(o,id,resume)=>['-p','--input-format','stream-json','--output-format','stream-json','--include-partial-messages','--verbose',
-  ...o.readOnly?['--tools','Read,Grep,Glob','--strict-mcp-config']:o.permission==='ask'?['--permission-mode','default','--permission-prompt-tool','stdio']:['--permission-mode','bypassPermissions'],resume?'--resume':'--session-id',id,...o.model?['--model',o.model]:[],...o.effort?['--effort',o.effort]:[]]
+  ...o.readOnly?['--tools','Read,Grep,Glob','--strict-mcp-config']:o.permission==='ask'?['--permission-mode','default','--permission-prompt-tool','stdio']:['--permission-mode','bypassPermissions'],...!resume&&o.forkFrom?['--resume',o.forkFrom.parent,'--fork-session','--resume-session-at',o.forkFrom.uuid,'--session-id',id]:[resume?'--resume':'--session-id',id],...o.model?['--model',o.model]:[],...o.effort?['--effort',o.effort]:[]]
 
 async function spawnEntry(o,id,resume){
   const p=await launch(o.cmd,spawnArgs(o,id,resume).concat(o.inspectOnly?['--no-session-persistence']:[]),o.cwd)
@@ -142,6 +142,8 @@ export async function close(){
   idle.clear()
   await Promise.all(ps)
 }
+
+export const isSession=id=>typeof id==='string'&&/^[a-f\d]{8}-(?:[a-f\d]{4}-){3}[a-f\d]{12}$/i.test(id)
 
 export async function run(o){
   const {text,onNative,onProc,live}=o
