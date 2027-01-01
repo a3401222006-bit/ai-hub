@@ -89,6 +89,7 @@ test('放回输入框时小结重画，同一批话只追加一次', async () =>
       if (tag === 'button') buttons.push(node)
       return node
     },
+    readLocal: noop, written: new Map(),
     api: async (_, {key}) => {
       // 同一窗口重试会拿到同一批话
       if (!claims.size) claims.add(key)
@@ -97,7 +98,7 @@ test('放回输入框时小结重画，同一批话只追加一次', async () =>
   }
   input.focus = noop
   vm.runInNewContext(src.slice(src.indexOf('const claims ='), src.indexOf('const isMac =')) +
-    src.slice(src.indexOf('function putBack('), src.indexOf('const dropPending =')), ctx)
+    src.slice(src.indexOf('function otherDraft('), src.indexOf('const dropPending =')), ctx)
   const draw = () => ctx.recovery({append: noop}, {id: 'r', unsent: ['没发的话']})
   draw()
   const first = buttons[0].onclick()

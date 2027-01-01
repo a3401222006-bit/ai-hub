@@ -86,7 +86,7 @@ async function begin(e,t,{cwd,readOnly,approve,reviewId,help,nativeId,desktop,te
     if(method!=='session/update'||!ready||(m.sessionId&&m.sessionId!==id))return // 接旧会话时会先重放历史，不显示
     const u=m.update
     if(u.sessionUpdate==='agent_message_chunk'){spoke||=!!u.content?.text?.trim();live.text(u.content?.text??'')}
-    if(u.sessionUpdate==='tool_call')live.tool(u.title??'工具','')
+    if(u.sessionUpdate==='tool_call')live.tool(ownTool({toolCall:u,options:[{kind:'allow_once'}]})?'mcp__ai-hub__'+u.rawInput.ToolName:u.title??'工具','')
   }
   if(!(id&&e.sessions.has(id))){
     if(id)await e.c.call('session/load',{sessionId:id,cwd,mcpServers:acpServers(panel)})

@@ -203,7 +203,7 @@ async function begin(e,t,o){
       if(o.approve&&i.id)changes.set(i.id,i)
       if(i.type==='commandExecution')live.tool('运行命令',String(i.command).split('\n')[0].slice(0,160))
       else if(i.type==='fileChange')live.tool('改文件',(i.changes??[]).map(x=>path.basename(x.path)).join('、'))
-      else if(i.type==='mcpToolCall')live.tool(i.tool??'工具','')
+      else if(i.type==='mcpToolCall')live.tool(i.server==='ai-hub'?'mcp__ai-hub__'+i.tool:i.tool??'工具','')
       else if(i.type==='webSearch')live.tool('搜网页',i.query??'')
     }
     if(method==='turn/completed')finish(m.turn.status==='completed'?{status:'done'}:m.turn.status==='interrupted'?{status:'interrupted'}:{status:'error',error:m.turn.error?.message??'GPT 这一轮失败了'})
