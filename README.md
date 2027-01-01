@@ -68,7 +68,18 @@ tar -xzf ai-hub-*-linux-x64.tar.gz -C ~     # 解压到 ~/ai-hub，以后别挪�
 - 没有托盘和系统通知，这些只有 Windows 有。
 - 在设置里填的 API 密钥不加密，存在 `~/.ai-hub/keys/`，只有你的账号能读（Windows 上是加密的）。
 
-Mac 还没有安装包，也没测完。
+### Mac
+
+还没有现成的安装包，要在自己的 Mac 上编译，一两分钟。先装好苹果的命令行工具（`xcode-select --install`）和 Node.js 24 以上（`brew install node`）：
+
+```bash
+git clone https://github.com/a3401222006-bit/ai-hub.git ~/ai-hub   # 以后别挪地方
+bash ~/ai-hub/launcher/mac/build.sh --dock                          # 放进「应用程序」，并固定到 Dock
+```
+
+- 关窗口不会退出，活照常干；菜单「退出」才会停掉后台。更新点菜单「更新到最新」。
+- 装了 Claude、ChatGPT 桌面版的，会直接用它们自带的命令行，登录要各登一次。
+- 右侧栏的浏览器只能看，AI 还不能在里面点按；桌面水滴也没有，这两样现在只有 Windows 有。
 
 ### 三家的命令行
 
