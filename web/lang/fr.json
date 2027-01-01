@@ -2483,5 +2483,6 @@
  "这台设备只能看。": "Cet appareil est en lecture seule.",
  "这台设备只能看和只读聊。": "Cet appareil ne peut que consulter ou utiliser la discussion en lecture seule.",
  "电脑上这一轮能改文件，等它做完再从这里聊。": "Ce tour sur l’ordinateur peut modifier des fichiers. Attendez qu’il se termine pour discuter ici.",
- "群聊要在电脑上聊。": "Les discussions de groupe sont réservées à l’ordinateur."
+ "群聊要在电脑上聊。": "Les discussions de groupe sont réservées à l’ordinateur.",
+ "这类文件里可能有密钥，只能在电脑上看。": "Ce type de fichier peut contenir des clés. Ouvrez-le sur l’ordinateur."
 }

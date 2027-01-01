@@ -142,6 +142,7 @@ export class PanelAi{
     const run=this.active(id)
     try{
       if(!run)throw new Refused('这一轮已经结束了。')
+      if(run.o.limit)throw new Refused('这句是从只读的设备发来的，不能用右侧栏。')
       if(!args||typeof args!=='object'||Array.isArray(args))throw new Refused('参数不对。')
       const out=name==='panel_open'?await this.open(id,run,args):name==='panel_look'?await this.look(id,run,args):name==='panel_act'?await this.act(id,run,args):null
       if(out===null)throw new Refused('没有这个工具。')

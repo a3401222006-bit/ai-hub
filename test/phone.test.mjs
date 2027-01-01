@@ -2,6 +2,7 @@ import http from 'node:http'
 import {start} from '../server/main.mjs'
 import {api} from '../server/http.mjs'
 import {Chat} from '../server/chat.mjs'
+import {uid} from '../server/db.mjs'
 import {rawRequest} from './helper.mjs'
 import {fs,path,test,assert,open,makeEnv,waitUntil,makeCli,readLog} from './chat-helper.mjs'
 
@@ -100,4 +101,83 @@ test('完全控制能批准一次，不能一口气全放行；没带权限的�
   assert.equal((await go('allow-session','full')).status,403)
   assert.equal((await go('allow','full')).status,200)
   assert.equal(await answer,'allow')
+})
+
+async function rig(t,settings={}){
+  const env=makeEnv(),db=open(env.home),cwd=path.join(env.root,'work'),calls=[]
+  fs.mkdirSync(cwd)
+  const runner={async run(o){
+    if(!o.nativeId)o.onNative(uid())
+    const {promise,resolve}=Promise.withResolvers(),c={o,finish(text='好',status='done'){o.live.text(text);resolve({status})}}
+    calls.push(c)
+    const stop=()=>{c.stopped=true;resolve({status:'interrupted'})}
+    return {done:promise,stop,kill:stop,steer:async()=>{c.steered=true;return true}}
+  }}
+  const names=['claude','codex','antigravity'],all=x=>Object.fromEntries(names.map(n=>[n,x]))
+  const chat=new Chat(db,{...env,cli:all(['fake']),runners:all(runner)})
+  chat.list=async()=>[];chat.snaps.take=async()=>uid();chat.snaps.diff=async()=>chat.changed??[];chat.snaps.patch=async()=>'diff'
+  chat.settings.patch(settings)
+  const handler=api(db,chat,env.home,{gate:{token:'T'}}),server=http.createServer(handler.handle)
+  await new Promise(ok=>server.listen(0,ip,ok))
+  t.after(async()=>{await chat.close();server.close();server.closeAllConnections();await handler.stop();db.close();env.cleanup()})
+  const go=level=>(url,body)=>rawRequest(server.address().port,{method:body?'POST':'GET',path:'/api/'+url,body,headers:{'x-ai-hub':'1',...level&&{'x-ai-hub-gate':'T','x-ai-hub-level':level}}})
+  return {chat,cwd,calls,pc:go(),phone:go('chat'),view:go('view'),full:go('full'),
+    idle:id=>waitUntil(()=>!chat.active.has(id)&&!chat.reviews.jobs.has(id),{label:'空闲'}),
+    call:async n=>{await waitUntil(()=>calls[n-1],{label:'第 '+n+' 轮'});await waitUntil(()=>[...chat.active.values()].every(r=>r.finished));return calls[n-1]}}
+}
+const begin=async(r,permission)=>{
+  const id=(await r.pc('chats',{provider:'claude',cwd:r.cwd,text:'hi',permission})).json().threadId
+  return [id,await r.call(1)]
+}
+
+test('手机那句不引出帮忙和自动复核；电脑上照旧',async t=>{
+  const r=await rig(t,{delegate:true,autoReview:true}),[id,first]=await begin(r,'full')
+  first.finish();await r.idle(id)
+  await r.phone('threads/'+id+'/send',{text:'手机'})
+  const mine=await r.call(2)
+  assert.equal(mine.o.readOnly,true)
+  assert.doesNotMatch(mine.o.text,/请帮忙/)
+  r.chat.changed=[{path:'a.txt',status:'edit'}]
+  mine.finish('好\n【请帮忙：军师】怎么改');await r.idle(id)
+  assert.equal(r.calls.length,2)
+  await r.pc('threads/'+id+'/send',{text:'电脑'});(await r.call(3)).finish('好\n【请帮忙：军师】怎么改')
+  await r.call(4) // 电脑发的仍会去请
+})
+
+test('会话只读时，帮忙结果发回来那轮也只读',async t=>{
+  const r=await rig(t,{delegate:true}),[id,first]=await begin(r,'read')
+  first.finish('好\n【请帮忙：军师】怎么改');(await r.call(2)).finish('删掉')
+  const back=await r.call(3)
+  assert.equal(back.o.threadId,id)
+  assert.equal(back.o.readOnly,true)
+  back.finish()
+})
+
+test('手机不打断正在改文件的复核轮，也不插进电脑的只读轮',async t=>{
+  const r=await rig(t,{autoReview:true}),[id,first]=await begin(r,'full')
+  r.chat.changed=[{path:'a.txt',status:'edit'}];first.finish()
+  const look=await r.call(2)
+  r.chat.changed=[]
+  look.finish('【主要】坏了\n【结论：要改】')
+  const fix=await r.call(3)
+  for(const mode of ['steer','queue','interrupt'])assert.equal((await r.phone('threads/'+id+'/send',{text:'x',mode})).status,409)
+  assert.ok(!fix.stopped)
+  const r2=await rig(t),[id2,pc]=await begin(r2,'read')
+  const sent=await r2.phone('threads/'+id2+'/send',{text:'x',mode:'steer'})
+  assert.equal(sent.json().queued,true)
+  assert.ok(!pc.steered)
+  pc.finish()
+  assert.equal((await r2.call(2)).o.panel,undefined)
+})
+
+test('只看和只读聊打不开密钥类文件，完全控制可以',async t=>{
+  const r=await rig(t),[id,first]=await begin(r,'read')
+  first.finish();await r.idle(id)
+  fs.writeFileSync(path.join(r.cwd,'.env'),'DB_PASSWORD=x');fs.writeFileSync(path.join(r.cwd,'a.txt'),'x')
+  for(const who of [r.view,r.phone]){
+    assert.equal((await who('threads/'+id+'/file?path=.env')).status,403)
+    assert.match((await who('threads/'+id+'/diff?run=x&path=.env')).text,/只能在电脑上看/)
+    assert.equal((await who('threads/'+id+'/file?path=a.txt')).status,200)
+  }
+  assert.equal((await r.full('threads/'+id+'/file?path=.env')).status,200)
 })

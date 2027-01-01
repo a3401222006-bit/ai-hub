@@ -108,7 +108,8 @@ export class Reviews{
   }
   finished(run,result,files){
     const {o}=run
-    if(o.grp||o.reviewId||this.chat.closing||run.stopped||run.skipReview||run.queue.length)return
+    // 手机那句只许读；帮忙和复核会再开一轮，不从它那里接
+    if(o.limit||o.grp||o.reviewId||this.chat.closing||run.stopped||run.skipReview||run.queue.length)return
     const c=this.chat,id=run.threadId
     if(result.status!=='done'||c.sending?.has(id)||this.waiting.has(id)||this.jobs.has(id))return
     const n=c.native(id)

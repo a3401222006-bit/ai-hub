@@ -418,6 +418,8 @@ export class Chat{
       if(token.cancel)throw new HubError(409,'stopped','已停止，这句没有发出。')
     }
     try{
+      // 要赶在 user() 前面：它会把正在改文件的复核停掉
+      if(b.limit&&this.reviews?.jobs.has(id))throw new HubError(409,'device_level','电脑上这一轮能改文件，等它做完再从这里聊。')
       const w=this.reviews?.user(id)
       const send=()=>this.deliver(id,b,mode,checkStop)
       return await (w?this.reviews.after(id,w,send):send())
@@ -453,6 +455,7 @@ export class Chat{
         if(!def||def.readOnly&&!run.roleReadOnly)mode='queue'
       }
       let steered=false
+      if(mode==='steer'&&b.limit&&!run.o.limit)mode='queue' // 那一轮可能带着右侧栏工具
       if(mode==='steer'&&!run.o.grp&&(b.limit??this.permission(id))!==run.o.permission)mode='queue'
       if(mode==='steer'){
         // 已接收的插话仍要记下，停止只拦住没送到的那句。
@@ -553,7 +556,7 @@ export class Chat{
   }
   async launch(o,queue){
     if(o.direct)o.permission=o.limit??this.permission(o.threadId)
-    if(o.grp||o.compare||o.scheduleId||o.reviewId||o.job||o.help)o.permission=undefined
+    if(o.grp||o.compare||o.scheduleId||o.reviewId||o.job||o.help)o.permission=o.reviewId&&!o.readOnly&&this.permission(o.threadId)==='read'?'read':undefined // 会话只许读，意见发回来那轮也只读
     if(this.closing)throw new HubError(503,'closing','总管正在关闭')
     if(this.active.has(o.threadId))throw new HubError(409,'thread_busy','这个会话刚刚已经开始跑了，稍等再发。')
     if(!roleOf(this.settings.values,o.role))o.role=null
@@ -656,7 +659,7 @@ export class Chat{
       // Gemini 在只读模式下爱写「实施计划」等人确认（2026-12-27 实测），要说明白；选中后接着聊时会撤掉这段
       const prompt=o.compare&&o.provider==='antigravity'?'这次只是问答：不要写实施计划，不要生成文档，也不要等确认，直接在回复里把完整答案写出来。这里不能运行终端命令、不能改文件，要看文件就用读文件工具。':(role?.prompt.trim()??'')+(role?.readOnly&&o.provider==='antigravity'?'\n这里不能运行终端命令，要看文件就用读文件工具。':'') // 它一碰命令被拒，整轮就白跑
       const name=o.grp?'群规':o.compare?'同题对比':roleName(this.settings.values,o.role)??'普通'
-      run.canAsk=!o.compare&&!o.grp&&!o.scheduleId&&this.settings.values.delegate&&!o.reviewId&&this.members().length>1
+      run.canAsk=!o.limit&&!o.compare&&!o.grp&&!o.scheduleId&&this.settings.values.delegate&&!o.reviewId&&this.members().length>1
       const hint=run.canAsk?'只有真需要第二意见时，才在最后一个非空行写【请帮忙：'+roleName(this.settings.values,'advise')+'】一句问题。可请'+Object.values(roleNames(this.settings.values)).slice(0,12).join('、')+'，一次只问一个问题，每句用户消息最多请一次。':''
       const instructions=[prompt,hint,o.grp&&rules(o.grp,this.agents.names())].filter(Boolean).join('\n\n')
       // 发回和复核修改沿用原会话的说明，免得下次用户说话又发一遍。

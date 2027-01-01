@@ -277,7 +277,7 @@ export function api(db,chat,home,{port,platform=process.platform,launch=spawn,re
     const clear=route==='runs'&&id&&action==='unsent'&&extra==='clear'&&pathname.split('/').length===6
     if(extra!==undefined&&!reviewStop&&!clear)return send(404)
     if(files&&route==='threads'&&id&&['files','find','file','changes','tasks','diff','products','product'].includes(action)){
-      if(get)return files.handle(id,action,q,null,send,hub)
+      if(get)return files.handle(id,action,q,null,send,hub,level&&level!=='full')
       if(action!=='file'||req.method!=='POST')return send(405)
       const chunks=[]
       let size=0

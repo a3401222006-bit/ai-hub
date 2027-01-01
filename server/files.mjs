@@ -14,6 +14,7 @@ import {products} from './products.mjs'
 
 const limit=2*1024*1024
 const quiet=/^(node_modules|\.git|\.venv|__pycache__|dist|build|\.next|\.cache|target|coverage|vendor|venv)$/i
+const secret=()=>new HubError(403,'private','这类文件里可能有密钥，只能在电脑上看。')
 const forbidden=()=>new HubError(403,'outside','这个路径不能打开。')
 const missing=()=>new HubError(404,'not_found','没找到这个文件或文件夹。')
 const conflict=()=>new HubError(409,'changed','文件刚被改过，请重新打开再存。')
@@ -330,7 +331,7 @@ export function panel(db,chat,home,sockets,full){
   return {
     stop:()=>previews.stop(),
     port:slot=>previews.port(slot),
-    async handle(id,action,q,body,send,hub){
+    async handle(id,action,q,body,send,hub,guarded){
       const preview={url:(box,file,load)=>previews.url(box,file,load,hub),isolate:(box,url)=>previews.isolate(box,url)}
       try{
         const n=db.prepare('SELECT v.cwd FROM threads t JOIN natives v ON v.id=t.current_ref WHERE t.id=?').get(id)
@@ -342,11 +343,13 @@ export function panel(db,chat,home,sockets,full){
         const box=await folder(n?.cwd,protectedDirs)
         if(action==='file'){
           const file=relative(body?body.path:q.get('path'))
+          if(guarded&&hidden(file))throw secret()
           return send(200,body?await save(chat,box,file,body):(await read(box,file,preview)).view)
         }
         if(action==='find')return send(200,await find(box,q.get('q')??''))
         const h=history(db,chat,id,box,preview)
         if(action==='tasks')return send(200,await h.tasks())
+        if(action==='diff'&&guarded&&hidden(relative(q.get('path'))))throw secret()
         if(action==='diff')return send(200,await h.diff(q.get('run'),relative(q.get('path'))))
         if(action==='changes')return send(200,{changes:await h.changes()})
         // 树上标「谁改过」用的，展开一串文件夹时不用每次重算。

@@ -8,7 +8,7 @@ import * as pool from './rpcpool.mjs'
 const init={protocolVersion:1,clientCapabilities:{}}
 const args=desktop=>['acp','--dangerously-skip-permissions',...desktop?['--app-data-dir','antigravity']:[]]
 const IDLE=300000
-const keyOf=(cmd,a,cwd)=>JSON.stringify([cmd,a,cwd])
+const keyOf=(cmd,a,cwd,readOnly)=>JSON.stringify([cmd,a,cwd,!!readOnly]) // 只读的单独一个进程：切成 plan 后没有切回来
 // 冷启动（约 3.5 秒）发生在第一次 session/list、load 或 new；握手后先 list 一次，后面的 load/new 就是几十毫秒（2026-12-25 实测）
 // agy 每接一次总管的工具就在自己的文件夹里留一份说明，钥匙每次不同，越攒越多；一天前的清掉
 function tidy(){
@@ -43,7 +43,7 @@ async function grab(key,id,model){
 }
 export async function warm({cmd,cwd,nativeId,desktop,readOnly,permission,panel,signal}){
   try{
-    const a=readOnly||permission==='ask'?args(desktop).filter(x=>x!=='--dangerously-skip-permissions'):args(desktop),key=keyOf(cmd,a,cwd)
+    const a=readOnly||permission==='ask'?args(desktop).filter(x=>x!=='--dangerously-skip-permissions'):args(desktop),key=keyOf(cmd,a,cwd,readOnly)
     if(pool.has('agy',x=>x.key===key&&(!nativeId||x.sessions.has(nativeId))))return
     await pool.prewarm('agy',key,()=>open(cmd,a,cwd,true,async e=>{
       if(nativeId)try{await e.c.call('session/load',{sessionId:nativeId,cwd,mcpServers:acpServers(panel)});e.sessions.set(nativeId,{});note(e,nativeId,desktop)}catch{}
@@ -57,7 +57,7 @@ function prompt(text,images=[]){
   return images.length?[text,'【图片】',...images.map(p=>p.path),'【图片到此】'].filter(Boolean).join('\n'):text
 }
 export async function run({cmd,cwd,readOnly,approve,reviewId,help,nativeId,desktop,text,images,model,panel,onNative,onProc,live}){
-  const a=readOnly||approve?args(desktop).filter(x=>x!=='--dangerously-skip-permissions'):args(desktop),key=keyOf(cmd,a,cwd)
+  const a=readOnly||approve?args(desktop).filter(x=>x!=='--dangerously-skip-permissions'):args(desktop),key=keyOf(cmd,a,cwd,readOnly)
   let e=await grab(key,nativeId,model),reused=!!e
   for(;;){
     e??=await open(cmd,a,cwd)
