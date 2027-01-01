@@ -4,7 +4,7 @@ import {widgetText} from '../web/widget-markers.js'
 
 import {BUILTIN} from './agents.mjs'
 const defaults=Object.fromEntries(Object.entries(BUILTIN).map(([id,b])=>[id,b.name]))
-export const safe=s=>mask(widgetText(s)).replace(/【(交接卡到此|角色说明到此|帮忙结果到此|材料到此|交代到此|已定下的事到此|定时任务到此|计划模式到此|已撤回到此)】/g,'〔$1〕')
+export const safe=s=>mask(widgetText(s)).replace(/【(交接卡到此|角色说明到此|帮忙结果到此|材料到此|交代到此|已定下的事到此|定时任务到此|计划模式到此|目标模式到此|已撤回到此)】/g,'〔$1〕')
 const feedback=text=>text.startsWith('【帮忙结果 · ')?'帮忙结果':text.startsWith('【复核意见 · ')?'复核意见':null
 const words=s=>s.replace(/^(\s*\[图片\])+\s*|(\s*\[图片\])+\s*$/g,'').trim()||s // 有字就不留「[图片]」，免得和发送时记的原话对不上
 // 只认系统自己加在最前面的那段，用户正文里提到的不算
@@ -19,7 +19,7 @@ export function strip(text){
   }
   s=s.replace(/^\/plan\s+/,'').trim()
   while(true){
-    const end=s.startsWith('【角色 · ')?'【角色说明到此】':s.startsWith('【交接卡 · ')?'【交接卡到此】':s.startsWith('【已定下的事 · ')?'【已定下的事到此】':s.startsWith('【已撤回 · ')?'【已撤回到此】':s.startsWith('【计划模式】')?'【计划模式到此】':(s.startsWith('【定时任务】')||s.startsWith('【定时任务 · '))?'【定时任务到此】':null
+    const end=s.startsWith('【角色 · ')?'【角色说明到此】':s.startsWith('【交接卡 · ')?'【交接卡到此】':s.startsWith('【已定下的事 · ')?'【已定下的事到此】':s.startsWith('【已撤回 · ')?'【已撤回到此】':s.startsWith('【计划模式】')?'【计划模式到此】':s.startsWith('【目标模式】')?'【目标模式到此】':(s.startsWith('【定时任务】')||s.startsWith('【定时任务 · '))?'【定时任务到此】':null
     const i=end?s.indexOf(end):-1
     if(i<0)return s
     s=s.slice(i+end.length).trimStart()

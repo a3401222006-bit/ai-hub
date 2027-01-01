@@ -155,6 +155,7 @@ function migrate(db,old){
 function indexes(db){
   // 查询用的索引：不挂 user_version（老版本打开也无妨，缺了只是慢），每次打开只在缺的时候补
   db.exec('CREATE TABLE IF NOT EXISTS trash(thread_id TEXT PRIMARY KEY REFERENCES threads(id),at INTEGER NOT NULL)')
+  db.exec('CREATE TABLE IF NOT EXISTS goals(thread_id TEXT PRIMARY KEY REFERENCES threads(id),text TEXT NOT NULL,status TEXT NOT NULL,why TEXT,rounds INTEGER NOT NULL,max_rounds INTEGER NOT NULL,started_at INTEGER NOT NULL)')
   const have=new Set(db.prepare("SELECT name FROM sqlite_master WHERE type='index'").all().map(r=>r.name))
   for(const [name,on] of Object.entries(INDEXES))if(!have.has(name))db.exec(`CREATE INDEX IF NOT EXISTS ${name} ON ${on}`)
 }

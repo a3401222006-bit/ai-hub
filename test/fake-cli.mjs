@@ -31,8 +31,9 @@ function send(obj) {
 
 // 测试脚本在临时项目之外，避免被计为项目改动。
 function replyFor(text, normal) {
-  if (!logFile || !text.startsWith('只读复核，')) return normal
-  const script = logFile + '.reviews'
+  const goal = text.includes('【目标模式】')
+  if (!logFile || !goal && !text.startsWith('只读复核，')) return normal
+  const script = logFile + (goal ? '.goal' : '.reviews')
   if (!fs.existsSync(script)) return normal
   const [answer, ...rest] = JSON.parse(fs.readFileSync(script, 'utf8'))
   fs.writeFileSync(script, JSON.stringify(rest))
@@ -46,6 +47,7 @@ function doWrite(tag) {
 }
 
 function waitPathOf(text) {
+  text = text.replace(/^【目标模式】[\s\S]*?【目标模式到此】\n\n/, '')
   return text.startsWith('WAIT:') ? text.slice(5).trim() : null
 }
 

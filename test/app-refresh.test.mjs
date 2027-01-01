@@ -174,7 +174,7 @@ test('发送失败退回图片后，新贴的图片传完也要刷新预览', as
     decisions: {getCarried: () => [], checkPendingAsk: noop}, shownUsers: new Map(),
     pendId: 0, sendCount: 0, WIN: 'w', flushDrafts: noop, clean: noop, storeLocal: noop,
     disk: new Map(), autoGrow: noop, renderSwitch: noop, renderPending: noop, setErr: noop,
-    saveDraft: noop, remember: noop, giveBack: noop, dirty: new Set(), removeLocal: noop,
+    saveDraft: noop, remember: noop, giveBack: noop, dirty: new Set(), removeLocal: noop, wantGoal: noop, goalKeys: new Set(),
   }
   vm.runInNewContext(src.slice(src.indexOf('function attach('), src.indexOf("$('input').onpaste")) +
     src.slice(src.indexOf('const dropPending ='), src.indexOf('let branch = null')), ctx)

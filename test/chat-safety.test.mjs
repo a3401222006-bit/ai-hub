@@ -80,7 +80,7 @@ test('普通会话排队后后台中断，能找回没发出的原话', () => {
 
 test('排队的第一句没启动成功，后面几句也记下来', async () => {
   const saved = [], c = Object.create(Chat.prototype)
-  Object.assign(c, { approvals: { end() {} }, db: { prepare: () => ({ run: (...a) => saved.push(a), get: () => null }) }, starts: new Set(), active: new Map(), emit() {}, native: () => ({ native_id: 'n' }), desktop: () => false, launch: async () => { throw Error('坏了') } })
+  Object.assign(c, { goals: { after() {}, pause() {} }, approvals: { end() {} }, db: { prepare: () => ({ run: (...a) => saved.push(a), get: () => null }) }, starts: new Set(), active: new Map(), emit() {}, native: () => ({ native_id: 'n' }), desktop: () => false, launch: async () => { throw Error('坏了') } })
   await c.finish({ o: {}, id: 'A', handle: { done: Promise.resolve({ status: 'done' }) }, queue: [{ text: 'B' }, { text: 'C' }] }, () => {})
   await new Promise(r => setTimeout(r, 20))
   assert.match(saved.at(-1)[0], /坏了\n有 2 句排队的话没有发出/)
@@ -136,7 +136,7 @@ test('别的网站打不开查询接口；命令行派活不会带走用户自�
 test('查旧会话的文件夹时卡住，关总管也会结束那个进程', async () => {
   const env = makeEnv('ai-hub-ask-'), log = path.join(env.root, 'log')
   const c = Object.create(Chat.prototype)
-  Object.assign(c, { approvals: { end() {} }, db: { prepare: () => ({ run() { throw Error('库已关') }, get: () => ({}) }) }, asking: new Set(), starts: new Set(), active: new Map(), runners: {}, cli: { antigravity: [process.execPath, '-e', 'setInterval(()=>{},1000)'] }, native: () => ({ provider: 'antigravity', origin: 'app' }) })
+  Object.assign(c, { goals: { row() {} }, approvals: { end() {} }, db: { prepare: () => ({ run() { throw Error('库已关') }, get: () => ({}) }) }, asking: new Set(), starts: new Set(), active: new Map(), runners: {}, cli: { antigravity: [process.execPath, '-e', 'setInterval(()=>{},1000)'] }, native: () => ({ provider: 'antigravity', origin: 'app' }) })
   try {
     const sent = c.send('t', { text: 'hi', force: true }).catch(e => e)
     await waitUntil(async () => c.asking.size, { label: '启动' })

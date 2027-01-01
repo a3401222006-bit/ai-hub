@@ -182,6 +182,14 @@
       <button type="button" id="plan-go" class="next-btn next-primary" title="改文件或跑命令前还会问你">照这个做</button>
       <button type="button" id="plan-full" class="next-btn" title="中间不再问你">照这个做，不用再问</button>
     </div>
+    <div id="goal-bar" role="status" hidden>
+      <b id="goal-state"></b>
+      <span id="goal-text"></span>
+      <small id="goal-used"></small>
+      <button type="button" id="goal-go" class="next-btn next-primary">继续</button>
+      <button type="button" id="goal-stop" class="next-btn">停下</button>
+      <button type="button" id="goal-end" class="next-btn">收起</button>
+    </div>
     <form id="compose">
       <div id="switch" class="bar" hidden>
         <span id="switch-note"></span>
@@ -204,6 +212,7 @@
         <button id="who-btn" class="pill" type="button" popovertarget="who-pop" aria-haspopup="menu"></button>
         <button type="button" id="permission" class="pill" aria-haspopup="menu"></button>
         <button id="model-btn" class="pill" type="button" popovertarget="model-pop" aria-haspopup="menu"></button>
+        <button type="button" id="goal-on" class="pill" aria-pressed="false" title="写下目标，AI 一轮接一轮做到达成为止，随时能停" hidden>目标</button>
         <span id="group-state" role="status" hidden></span>
         <button id="review-on" type="button" title="所有会话改完文件后都会请别家复核，点这里去设置" hidden>复核已开</button>
         <div hidden>

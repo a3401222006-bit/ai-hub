@@ -16,6 +16,7 @@ import { comparePage, quietMinutes } from '/compare.js';
 import { markdown, copyButton, codeBlock, closesFence } from '/md.js';
 import { drawQuota, reading as quotaReading, meterOf, spent } from '/quota.js';
 import { usagePage } from '/usage.js';
+import { compact } from '/usage-fmt.js';
 import { sidePanel } from '/panel.js';
 import { filename } from '/filename.js';
 import { bindContext } from '/context.js';
@@ -1047,11 +1048,11 @@ function carriedNode(block) {
 function userMessage(raw, article, after) {
   let text = stripReq(raw);
   while (true) {
-    const sched = /^【(?:(定时任务)|计划模式)】[\s\S]*?【(?:定时任务|计划模式)到此】(?:\r?\n){0,2}/.exec(text);
+    const sched = /^【(?:(定时任务)|(目标模式)|计划模式)】[\s\S]*?【(?:定时任务|目标模式|计划模式)到此】(?:\r?\n){0,2}/.exec(text);
     if (sched) {
       if (article) {
         const info = el('details', 'intro');
-        info.append(el('summary', '', sched[1] ? tr('定时任务说明') : tr('计划模式说明')), el('pre', '', sched[0].trim()));
+        info.append(el('summary', '', sched[1] ? tr('定时任务说明') : sched[2] ? tr('目标模式说明') : tr('计划模式说明')), el('pre', '', sched[0].trim()));
         article.append(info);
       }
       text = text.slice(sched[0].length);
@@ -1840,6 +1841,7 @@ function currentSuggestion() {
 }
 function baseHint() {
   const g = groupInfo();
+  if (wantGoal()) return tr('写下要达成什么，怎样才算做完');
   return g ? tr('说点什么，{0} 先答，打 @ 点别人', NAME[g.host]) : normalHint();
 }
 function renderSuggestion() {
@@ -2721,7 +2723,45 @@ const permissionModes = () => [
 let draftPermission, approvals = [], approvalVersion = 0;
 const defaultMode = () => settings.defaultPermission || 'ask';
 const selectedMode = () => S.newChat ? draftPermission || defaultMode() : S.thread?.permission || 'ask';
+// 目标模式：开着「目标」发出去的那句就是目标，后台一轮一轮接着叫它做（server/goals.mjs）
+const goalKeys = new Set();
+function canGoal() {
+  if (S.level === 'chat' || S.level === 'view' || selectedMode() === 'plan') return false;
+  if (S.newChat) return !comparing() && selected() !== 'group';
+  return !!S.thread && !S.thread.grp && !S.thread.side && !['on', 'ask'].includes(S.run?.goal?.status);
+}
+const wantGoal = () => goalKeys.has(draftKey()) && canGoal();
+function renderGoal() {
+  $('goal-on').hidden = !canGoal();
+  $('goal-on').setAttribute('aria-pressed', String(wantGoal()));
+  const g = S.newChat ? null : S.run?.goal, bar = $('goal-bar');
+  bar.hidden = !g;
+  if (!g) return;
+  bar.dataset.state = g.status;
+  const why = { limit: tr('做满 {0} 轮，先停下', g.max), error: tr('出错了，先停下'), restart: tr('总管重开过，先停下'), empty: tr('这轮没有回话，先停下'), plan: tr('换成了计划模式，先停下') };
+  $('goal-state').textContent = g.status === 'on' ? tr('正在朝目标做') : g.status === 'done' ? tr('目标达成') : g.status === 'ask' ? tr('等你决定，回一句就接着做') : why[g.why] || tr('已停下');
+  $('goal-text').textContent = $('goal-text').title = g.text;
+  const minutes = Math.round(g.ms / 60000);
+  $('goal-used').textContent = [tr('第 {0}/{1} 轮', g.rounds, g.max), tr('读写量 {0}', compact(g.used)), minutes < 1 ? tr('不到 1 分钟') : tr('{0} 分钟', minutes)].join(' · ');
+  $('goal-go').hidden = g.status !== 'paused'; $('goal-stop').hidden = g.status !== 'on'; $('goal-end').hidden = g.status === 'on';
+  for (const id of ['goal-go', 'goal-stop', 'goal-end']) $(id).disabled = S.level === 'chat' || S.level === 'view';
+}
+async function goalAct(action) {
+  const id = S.cur, token = S.token;
+  setErr('');
+  try { await api(`/api/threads/${id}/goal`, { action }, 'POST') } catch (e) { if (token === S.token) setErr(e.message) }
+  if (token === S.token && S.cur === id) loadRun(id, token);
+}
+$('goal-go').onclick = () => goalAct('resume');
+$('goal-end').onclick = () => goalAct('clear');
+$('goal-stop').onclick = () => stopRun();
+$('goal-on').onclick = () => {
+  const key = draftKey();
+  if (!goalKeys.delete(key)) goalKeys.add(key);
+  renderGoal(); renderSuggestion(); $('input').focus();
+};
 function renderPermission() {
+  renderGoal();
   const button = $('permission'), mode = S.level === 'chat' ? 'read' : selectedMode(), active = S.run?.active;
   button.hidden = S.newChat ? comparing() || selected() === 'group' : !S.thread || !!S.thread.grp;
   button.textContent = permissionModes().find(([id]) => id === mode)[1];
@@ -2951,6 +2991,8 @@ async function send(e, card) {
   const decisionIds = providers ? [] : decisions.getCarried(key);
   const pendingAsk = !isNew ? decisions.checkPendingAsk(S.items) : null;
   const mode = !isNew && !$('mode').hidden && $('mode').value ? $('mode').value : undefined;
+  const goal = !card && !providers && !grp && wantGoal();
+  goalKeys.delete(key);
   // 先上屏：画上这句、清空输入框、显示「正在启动…」，不等后台（它要等命令行起来才回）
   const p = { id: 'p' + ++pendId, key, text: text || '[图片]', ord: S.items.at(-1)?.ord ?? 0, base: shownUsers.get((text || '[图片]').trim()) || 0 };
   const sendKey = 'sending:' + key + ':' + WIN + '#' + ++sendCount;
@@ -2976,7 +3018,7 @@ async function send(e, card) {
   let failed = null, confirmed = false;
   try {
     const changes = grp ? {} : { provider, role }; // 每次都写明：别的窗口可能已经换过人
-    const carried = decisionIds.length ? { decisions: decisionIds } : {};
+    const carried = { ...decisionIds.length && { decisions: decisionIds }, ...goal && { goal: true } };
     const res = providers ? await api('/api/compares', { providers, cwd, text, images }, 'POST')
       : await withForce(force => isNew ? api('/api/chats', { ...(grp ? { grp } : { ...changes, permission: selectedMode() }), ...(tree && { tree: true }), cwd, text, images, ...carried, ...choice, ...(force && { force: true }) }, 'POST')
       : api(`/api/threads/${targetId}/send`, { text, images, ...changes, ...carried, ...choice, ...(mode && { mode }), ...(force && { force: true }) }, 'POST'), words => putBack(key, words.join('\n\n')));
@@ -3026,6 +3068,7 @@ async function send(e, card) {
   }
   S.inflight.delete(key);
   if (failed) {
+    if (goal && !failed.given) goalKeys.add(key);
     dropPending(p);
     if (card && !failed.given) {
       renderSwitch();
@@ -3646,7 +3689,7 @@ async function renderStatus() {
 /* ---- 事件 ---- */
 const loadArt = later(() => api('/api/art').then(r => setArt(r.art), () => { }), 300);
 loadArt();
-const lazyThreads = later(loadThreads, 800), lazyRefresh = later(refresh, 250), lazyStatus = later(renderStatus, 500);
+const lazyThreads = later(loadThreads, 800), lazyRefresh = later(refresh, 250), lazyStatus = later(renderStatus, 500), lazyGoal = later(() => S.run?.goal && loadRun(S.cur, S.token), 1000);
 let resuming = null;
 function connect() {
   const es = desktop.stream();
@@ -3678,7 +3721,7 @@ function connect() {
   es.addEventListener('decisions', () => decisions.onUpdate());
   es.addEventListener('memory', () => memory.onUpdate());
   es.addEventListener('schedules', () => { schedules.onUpdate(); board.schedule(); lazyInbox(); lazyThreads() });
-  es.addEventListener('thread.updated', e => { lazyThreads(); lazyStatus(); board.schedule(); const id = JSON.parse(e.data).threadId; if (resuming?.id === id) resuming.changed = true; if (id === S.cur) lazyRefresh(); if (S.flowId) scheduleFlowRefresh() });
+  es.addEventListener('thread.updated', e => { lazyThreads(); lazyStatus(); board.schedule(); const id = JSON.parse(e.data).threadId; if (resuming?.id === id) resuming.changed = true; if (id === S.cur) { lazyRefresh(); if (S.run?.goal) lazyGoal() } if (S.flowId) scheduleFlowRefresh() });
   es.addEventListener('progress', () => { lazyStatus(); lazyThreads(); board.schedule() });
   es.addEventListener('resync', () => { updates?.refresh(); machines?.refresh(); away?.refresh(); devices?.refresh(); compare.schedule(); board.schedule(); schedules.onUpdate(); reloadItems(); reloadSettings(); lazyThreads(); lazyStatus(); lazyRefresh(); if (S.cur) loadRun(S.cur, S.token); if (S.flowId) scheduleFlowRefresh() });
   es.addEventListener('settings', reloadSettings);

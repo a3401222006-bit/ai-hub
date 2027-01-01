@@ -13,6 +13,7 @@ import {Settings,roleOf,roleName,roleNames,needsRead,effectiveRole} from './sett
 import {card,repair,undoneText,rolePrefix,roleOff,roleKey,sinceFor} from './card.mjs'
 import {validate,route,rules,relay} from './group.mjs'
 import {auto} from './auto.mjs'
+import {Goals} from './goals.mjs'
 import {health} from './health.mjs'
 import fs from 'node:fs'
 import path from 'node:path'
@@ -39,6 +40,7 @@ function check(b,dir){
   b.images=pictures(dir,b.images)
   if(b.images.length&&b.text==null)b.text=''
   if(typeof b.text!=='string'||!b.text.trim()&&!b.images.length)throw bad('没有内容')
+  if(b.goal===true&&!b.text.trim())throw bad('写一下目标是什么。')
   if(b.provider!==undefined&&!builtin(b.provider)&&!external(b.provider))throw bad('没有这个 AI')
   if(b.auto===true&&!external(b.provider))return
   if(b.model!=null&&!/^\w[\w.:[\]/@-]{0,79}$/.test(b.model))throw bad('模型名不对')
@@ -75,6 +77,7 @@ export class Chat{
     this.reviews=new Reviews(this)
     this.compares=new Compares(this,check)
     this.schedules=new Schedules(this,{now,minuteMs})
+    this.goals=new Goals(this)
     this.health=health(db,cli)
     this.snaps=new Snapshots(path.join(home,'snapshots'),sourceHome)
     db.prepare("UPDATE runs SET status='error',error='总管中途退出了，这一轮没跑完',ended_at=? WHERE status='running'").run(Date.now())
@@ -289,6 +292,7 @@ export class Chat{
     b={...this.forRole(b),decisions:decisionText(this.db,b.decisions)}
     if(b.side!==undefined&&!(b.side===true&&parent&&b.grp==null))throw bad('侧边会话要从一个会话里开。')
     if(b.limit&&b.grp!=null)throw bad('这台设备只能看和只读聊。')
+    if(b.goal===true&&(b.side||b.limit||b.grp!=null||(b.permission??this.settings.values.defaultPermission)==='plan'))throw bad('这里不能用目标模式。')
     if(b.grp!=null)b=route(this,validate(this,b.grp),b)
     if(!b.provider)throw bad('没有选 AI')
     if(!this.agents.known(b.provider))throw bad('没有这个 AI')
@@ -388,6 +392,7 @@ export class Chat{
         this.db.prepare("INSERT INTO natives(id,thread_id,provider,origin,native_id,machine,cwd,adapter_version,state) VALUES(?,?,?,?,?,?,?,0,'detached')")
           .run(ref,threadId,b.provider,origin,nativeId,hostname(),cwd)
         if(origin==='app'&&!b.grp)this.db.prepare('UPDATE threads SET permission=? WHERE id=?').run(b.permission??this.settings.values.defaultPermission,threadId)
+        if(b.goal===true)this.goals.begin(threadId,b.text)
         if(b.side)this.db.prepare("UPDATE threads SET side=1 WHERE id=?").run(threadId)
         if(origin==='compare')this.db.prepare("UPDATE threads SET kind='compare' WHERE id=?").run(threadId)
         if(b.grp)this.db.prepare("UPDATE threads SET kind='group',grp=? WHERE id=?").run(JSON.stringify(b.grp),threadId)
@@ -397,7 +402,7 @@ export class Chat{
   }
   pick(b){
     const automatic=b.auto===true&&!external(b.provider)
-    return {text:b.text,images:b.images,...(typeof b.decisions==='string'&&b.decisions&&{decisions:b.decisions}),auto:automatic,pick:null,model:automatic?null:b.model||null,effort:automatic?null:b.effort||null,force:b.force===true,limit:b.limit}
+    return {text:b.text,images:b.images,...(typeof b.decisions==='string'&&b.decisions&&{decisions:b.decisions}),auto:automatic,pick:null,model:automatic?null:b.model||null,effort:automatic?null:b.effort||null,force:b.force===true,limit:b.limit,...b.goal===true&&{goal:true}}
   }
 
   async send(id,b){
@@ -412,7 +417,8 @@ export class Chat{
     if(grp&&b.limit)throw new HubError(403,'device_level','群聊要在电脑上聊。')
     if(grp)b=route(this,JSON.parse(grp),b)
     else if(b.grp!=null)throw bad('普通会话不能改成群聊。')
-    const mode=b.mode??'steer'
+    if(b.goal===true&&(b.limit||grp||this.sideOf(id)||this.permission(id)==='plan'))throw bad('这里不能用目标模式。')
+    const mode=b.goal===true&&b.mode!=='interrupt'?'queue':b.mode??'steer'
     if(!['steer','queue','interrupt'].includes(mode))throw bad('不认识的发送方式')
     this.sending??=new Map()
     const pending=this.sending.get(id)??new Set()
@@ -428,8 +434,12 @@ export class Chat{
       // 要赶在 user() 前面：它会把正在改文件的复核停掉
       if(b.limit&&this.reviews?.jobs.has(id))throw new HubError(409,'device_level','电脑上这一轮能改文件，等它做完再从这里聊。')
       const w=this.reviews?.user(id)
-      const send=()=>this.deliver(id,b,b.mode??mode,checkStop)
-      return await (w?this.reviews.after(id,w,send):send())
+      const send=()=>this.deliver(id,b,b.mode==='queue'?'queue':mode,checkStop)
+      const goal=this.goals.row(id)
+      if(b.goal===true)this.goals.begin(id,b.text)
+      else if(goal?.status==='ask'&&!b.limit)this.goals.set(id,'on') // 它问的事，用户答了就接着做
+      try{return await (w?this.reviews.after(id,w,send):send())}
+      catch(e){if(b.goal===true||goal?.status==='ask')this.goals.put(id,goal);throw e}
     }finally{
       pending.delete(token)
       if(!pending.size)this.sending.delete(id)
@@ -601,6 +611,7 @@ export class Chat{
       clearTimeout(timer)
       if(run.status==='starting')timer=setTimeout(()=>{slow=true;p.kill()},START_MS) // 常驻进程中途死了会重开再叫一次，已经在答就不计时
     }
+    run.goal=this.goals.brief(o)
     const save=()=>{
       if(!o.grp)return insert()
       tx(this.db,()=>{
@@ -611,6 +622,7 @@ export class Chat{
     const insert=()=>{
       P('INSERT INTO runs(id,thread_id,cwd,status,model,effort,before_ref,started_at,pick,text,review_id,review_round,provider,role,relay,sent) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,0)').run(run.id,o.threadId,o.cwd,'running',o.model,o.effort,run.before??null,run.startedAt,o.pick&&JSON.stringify(o.pick),mask(o.text||'[图片]'),o.reviewId??null,o.round??null,o.provider,o.role,o.relay?JSON.stringify(o.relay):null)
       saved=run.saved=true
+      if(run.goal)this.goals.round(o.threadId)
       this.remember(run)
     }
     const live={
@@ -673,7 +685,7 @@ export class Chat{
       // Gemini 在只读模式下爱写「实施计划」等人确认（2026-12-27 实测），要说明白；选中后接着聊时会撤掉这段
       const prompt=o.compare&&o.provider==='antigravity'?'这次只是问答：不要写实施计划，不要生成文档，也不要等确认，直接在回复里把完整答案写出来。这里不能运行终端命令、不能改文件，要看文件就用读文件工具。':(role?.prompt.trim()??'')+(role?.readOnly&&o.provider==='antigravity'?'\n这里不能运行终端命令，要看文件就用读文件工具。':'') // 它一碰命令被拒，整轮就白跑
       const name=o.grp?'群规':o.compare?'同题对比':roleName(this.settings.values,o.role)??'普通'
-      run.canAsk=!o.limit&&!o.compare&&!o.grp&&!o.scheduleId&&this.settings.values.delegate&&!o.reviewId&&this.members().length>1
+      run.canAsk=!run.goal&&!o.limit&&!o.compare&&!o.grp&&!o.scheduleId&&this.settings.values.delegate&&!o.reviewId&&this.members().length>1
       const hint=run.canAsk?'只有真需要第二意见时，才在最后一个非空行写【请帮忙：'+roleName(this.settings.values,'advise')+'】一句问题。可请'+Object.values(roleNames(this.settings.values)).slice(0,12).join('、')+'，一次只问一个问题，每句用户消息最多请一次。':''
       const instructions=[prompt,hint,o.grp&&rules(o.grp,this.agents.names())].filter(Boolean).join('\n\n')
       // 发回和复核修改沿用原会话的说明，免得下次用户说话又发一遍。
@@ -689,7 +701,7 @@ export class Chat{
       }
       const approve=!readOnly&&['ask','plan'].includes(o.permission)?data=>this.approvals.ask(run,data):undefined
       const panel=this.panelFor(o)
-      const before=intro+(o.card??'')+undone+(o.decisions??'')+(o.scheduleIntro??'')+(planning&&!['claude','codex'].includes(o.provider)?PLAN:'')
+      const before=intro+(o.card??'')+undone+(o.decisions??'')+(o.scheduleIntro??'')+(planning&&!['claude','codex'].includes(o.provider)?PLAN:'')+run.goal
       run.handle=await runner.run({...o,approve,panel,slash,text:slash?withCommand(o.text,before):before+o.text,readOnly,live,onProc,onNative:id=>{if(o.provider==='claude')run.sessionId=id;o.fresh(id);if(!saved)save()},
         ...this.canSuggest(o)&&{suggest:true,onSuggest:t=>this.suggested(o.threadId,run.id,t)}})
       tx(this.db,()=>{
@@ -711,6 +723,7 @@ export class Chat{
       const given=!!run.handle,rest=waitingWords(run.queue) // 有 handle 就是已经送到了，只是登记没成，不能叫人重发
       const own=saved&&o.chained&&!given?waitingWords([o]):[]
       const lost=missed(run,e.message,[...own,...rest]) // 排队接着跑的这句没人在等回音，它自己没发成也要能找回
+      if(run.goal)this.goals.pause(o.threadId,run.cancel?'stopped':'error')
       this.active.delete(o.threadId);unlock() // 先放开，后面写库就算出错也不会一直锁着
       let kept=false // 记下了才算数，没记下就交给等着的人（网页或上一轮）
       if(saved)try{P("UPDATE runs SET status=?,error=?,unsent=?,ended_at=?,sent=? WHERE id=?").run(run.cancel?'interrupted':'error',lost.error,lost.json,Date.now(),+given,run.id);kept=true}catch(x){console.error('启动失败没记下 '+(x.code??''))}
@@ -762,18 +775,22 @@ export class Chat{
     if(run.told&&!said&&(r.status==='error'||r.sent===false))this.db.prepare('DELETE FROM meta WHERE key=?').run(run.told) // 其实没送到，下一句再说
     if(!said&&o.back&&(o.grp||r.status==='error'||!run.queue.length))this.back({...o,joined:o.joined??o.prior?.joined})
     if(o.readOnly&&o.job)this.reviews.changed(run,after,files)
+    const more=this.goals.after(run,status,answer)
+    if(more)run.skipReview=true // 复核留到最后一轮
     unlock()
     this.active.delete(run.threadId)
     if(o.compare)this.compares.ended(o.compare)
     else if(!o.scheduleId)this.reviews?.finished(run,r,files)
     clearTimeout(run.timer);run.timer=null
     this.emit('live',{threadId:run.threadId,active:null})
-    this.emit('run',{threadId:run.threadId,ended:!run.o.compare&&!run.stopped&&(!run.queue.length||r.status==='error')&&run.id})
+    this.emit('run',{threadId:run.threadId,ended:!run.o.compare&&!run.stopped&&!more&&(!run.queue.length||r.status==='error')&&run.id})
+    if(more)return void this.goals.next(run.threadId).catch(()=>{})
     if(this.quotaTimer)this.quotas([o.provider])
     const [next,...rest]=run.queue // 先不取出：下面要是写库失败，兜底那里还找得到
     if(!next)return
     const prior=!o.grp&&!said&&o.back?{threadId:o.threadId,joined:o.joined??o.prior?.joined,back:o.back}:null // 前一句没送到，接着的这句也不成就一起退回
     const lost=(why,remaining=waitingWords(rest),given)=>{
+      this.goals.pause(run.threadId,'error')
       if(prior&&r.status!=='error'&&!given)this.back(prior)
       if(!this.db.prepare('SELECT unsent FROM runs WHERE id=?').get(run.id)?.unsent)run.dropped=run.cleared=null // 等接力的工夫已经被领走了，别再记一遍
       const pending=missed(run,[note,why].filter(Boolean).join('\n'),[...given?[]:waitingWords([next]),...remaining])
@@ -825,7 +842,9 @@ export class Chat{
     const run=this.active.get(id),waiting=run?.live.some(b=>b.read===false)
     return [200,{done:!!(waiting&&run.status==='running'&&run.handle?.hurry?.())}]
   }
+  goal(id,b){return this.goals.request(id,b)}
   async stop(id){
+    this.goals.pause(id,'stopped')
     for(const token of this.sending?.get(id)??[])token.cancel=true
     this.reviews.stop(id)
     const run=this.active.get(id)
@@ -917,7 +936,8 @@ export class Chat{
     const seenAt=Math.max(this.reviews.last(id)?.ended_at??0,latest?.updated_at??0)
     const helper=[...this.active.values()].find(r=>r.quietAt&&r.threadId!==id&&r.o.job?.row.thread_id===id) // 复核的那家卡住了，在原会话里说
     const hint=this.suggestions.get(id),suggestion=!run&&hint?.runId===runs[0]?.id&&runs[0]?.status==='done'?hint?.text:undefined
-    return {...compareId&&{compareId},...suggestion&&{suggestion},seenAt,review:this.reviews.view(id,latest),...helper&&{quietAt:helper.quietAt},canSend:!reason,reason,active:run?(this.mark(run),this.shape(run)):null,runs}
+    const goal=this.goals.view(id)
+    return {...compareId&&{compareId},...goal&&{goal},...suggestion&&{suggestion},seenAt,review:this.reviews.view(id,latest),...helper&&{quietAt:helper.quietAt},canSend:!reason,reason,active:run?(this.mark(run),this.shape(run)):null,runs}
   }
   // 用户正开着刚答完的 GPT 会话时，界面来叫一声；一轮只猜一次，额度紧就不猜。总是回 202
   async guess(id,body){
