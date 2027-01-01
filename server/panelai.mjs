@@ -20,7 +20,8 @@ class Refused extends Error{}
 const AWAY='用户现在没开着这个会话，右侧栏看不到也打不开。把路径或网址写在回答里，他可以自己点。'
 
 const WHY={address:'这个网址不能在右侧打开。',changed:'右侧刚换了内容，再看一次。',hidden:'总管窗口最小化了，看不到画面。',
-  app:'用户是在普通浏览器里开的总管，只有总管软件里才能读网页和截图。',text:'没读到网页，再试一次。',secret:'这是密码、验证码或银行卡的框，只能用户自己填。请他在右侧填好再告诉你。',first:'这已经是这个标签的第一页，没法后退。',unknown:'没等到右侧栏回话，不知道做没做成。先看一次右侧栏，别直接重做。',covered:'这个东西被别的挡住了，点不到。先看一次截图。',input:'这里不能填字。',shot:'没有截到图。'}
+  app:'用户是在普通浏览器里开的总管，只有总管软件里才能读网页和截图。',text:'没读到网页，再试一次。',secret:'这是密码、验证码或银行卡的框，只能用户自己填。请他在右侧填好再告诉你。',first:'这已经是这个标签的第一页，没法后退。',stopped:'用户停下了这一轮。',unknown:'没等到右侧栏回话，不知道做没做成。先看一次右侧栏，别直接重做。',covered:'这个东西被别的挡住了，点不到。先看一次截图。',input:'这里不能填字。',shot:'没有截到图。'}
+const gone=run=>run.stopped||run.closed||run.exited||run.cancel
 const failed=r=>{if(r.away)throw new Refused(AWAY);if(r.error)throw new Refused(Object.hasOwn(WHY,r.error)?WHY[r.error]:'右侧栏没做成。')}
 
 export class PanelAi{
@@ -40,13 +41,18 @@ export class PanelAi{
     return {name:NAME,url:'http://127.0.0.1:'+port+'/mcp',auth:'Bearer '+t.token}
   }
   // 所有窗口都会收到，开着这个会话的那个才做；都说没开着，就不用干等
-  request(threadId,action,data={}){
+  request(threadId,action,data={},run){
     const total=this.windows()
     if(!total)return Promise.resolve({away:true})
     const id=randomUUID()
     return new Promise(resolve=>{
-      const done=r=>{clearTimeout(timer);this.waiting.delete(id);resolve(r)}
+      const done=r=>{clearTimeout(timer);clearInterval(watch);this.waiting.delete(id);resolve(r)}
       const timer=setTimeout(()=>done({error:'unknown'}),this.waitMs)
+      const watch=run&&setInterval(()=>{
+        if(!gone(run))return
+        this.emit('panel',{id,threadId,action:'drop'}) // 用户点了停止，窗口那边还没动手的就别动了
+        done({error:'stopped'})
+      },200)
       this.waiting.set(id,{done,left:total})
       this.emit('panel',{id,threadId,action,...data})
     })
@@ -113,7 +119,7 @@ export class PanelAi{
     const {do:op,on,text:words='',enter}=args,t=this.threads.get(id)
     if(!['click','type','scroll','back','reload'].includes(op))throw new Refused('do 不对。')
     if(typeof words!=='string'||words.length>5000)throw new Refused('要填的字不对，最多 5000 字。')
-    if(run.o.permission==='read'||run.o.readOnly)throw new Refused('这个会话是只读的，不能操作网页。用户可以在打字框下面改权限。')
+    if(run.o.permission==='read'||run.o.readOnly||run.roleReadOnly)throw new Refused('这个会话是只读的，不能操作网页。用户可以在打字框下面改权限。')
     const r=await this.request(id,'list')
     failed(r)
     const now=(Array.isArray(r.tabs)?r.tabs:[]).find(x=>x.current)
@@ -122,12 +128,11 @@ export class PanelAi{
     if(target===undefined||target===false)throw new Refused('先用 panel_look text 看一次，再用里面的编号。')
     if(target?.kind==='密码框')throw new Refused(WHY.secret)
     if(target&&!isLocal(now.url)){
-      const send=op==='type'&&enter===true&&!/搜索|查找|search|find/i.test(target.name)
-      const again=op==='click'&&(RISKY.test(target.name)||target.submit||!target.name&&target.kind!=='下拉框')||send
+      const again=op==='click'&&(RISKY.test(target.name)||target.submit||!target.name&&target.kind!=='下拉框')||op==='type'&&enter===true
       const detail='「'+target.name+'」'+(op==='type'?'\n'+words+(enter?' ⏎':''):'')+'\n'+bare(now.url)
       if(await this.approvals.ask(run,{tool:op==='type'?'panel_type':'panel_click',title:target.name,cwd:run.o.cwd,detail,request:again?[site,randomUUID()]:site})==='deny')throw new Refused('用户没有同意。')
     }else if(!target)await this.allow(id,run,'panel_look','操作右侧的网页',now.url)
-    const got=await this.request(id,'act',{tab:now.id,origin:site,op,...target&&{index:on,label:target.name},text:op==='scroll'?words==='up'?'up':'down':words,enter:enter===true})
+    const got=await this.request(id,'act',{tab:now.id,origin:site,op,...target&&{index:on,label:target.name,kind:target.kind,submit:target.submit},text:op==='scroll'?words==='up'?'up':'down':words,enter:enter===true},run)
     if(Array.isArray(got.options))throw new Refused('没有这一项。能选的有：'+got.options.map(String).join('、').slice(0,2000))
     failed(got)
     return '做了。现在是'+describe({kind:'product',title:got.title,url:got.url})+(got.loading?'，还在加载':'')+'。网页变了以后编号会变，要接着操作就再看一次。'

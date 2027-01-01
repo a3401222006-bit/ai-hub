@@ -401,7 +401,7 @@ class Shell : Form {
       else if (Str(m,"op") == "scroll") {
         await Mouse(c, "mouseWheel", p.View.Width / 2, p.View.Height / 2, ",\"deltaX\":0,\"deltaY\":" + (text == "up" ? "-" : "") + Math.Max(200, p.View.Height * 3 / 4));
       } else {
-        var at = await Script(c, new object[] { m["index"], Str(m,"label"), text });
+        var at = await Script(c, new object[] { m["index"], Str(m,"label"), text, false, Str(m,"kind"), true.Equals(m["submit"]) });
         if (at.ContainsKey("options")) page = at;
         foreach (var k in new[] { "changed", "secret", "covered", "options" }) if (at.ContainsKey(k)) error = k;
         if (error == null && !at.ContainsKey("done")) {
@@ -411,7 +411,7 @@ class Shell : Form {
             await Mouse(c, "mouseMoved", x, y, "");
             await Mouse(c, "mousePressed", x, y, ",\"button\":\"left\",\"clickCount\":1");
             await Mouse(c, "mouseReleased", x, y, ",\"button\":\"left\",\"clickCount\":1");
-            if (Str(m,"op") == "type" && (await Script(c, new object[] { m["index"], Str(m,"label"), "", true })).Count > 0) error = "input";
+            if (Str(m,"op") == "type" && (await Script(c, new object[] { m["index"], Str(m,"label"), "", true, Str(m,"kind"), true.Equals(m["submit"]) })).Count > 0) error = "input";
             else if (Str(m,"op") == "type") {
               await Key(c, "a", 65, 2); // 先全选，新写的替掉旧的
               await c.CallDevToolsProtocolMethodAsync("Input.insertText", "{\"text\":" + json.Serialize(text) + "}");

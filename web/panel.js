@@ -1979,12 +1979,15 @@ export function sidePanel({ attachShot, $, el, api, NAME, markdown, undoRun, rea
   const readers = new Map()
   on('page-assist',m => { readers.get(m.token)?.(m); readers.delete(m.token) })
   const sleep = ms => new Promise(ok => setTimeout(ok,ms))
+  const dropped = new Set() // 用户已经停掉的
   async function assist(m) {
+    if (m.action === 'drop') { dropped.add(m.id); if (remote && !panelOnly) send('assist',{id:current?.id,m}); return }
     const s = current
     if (remote && !panelOnly && s?.id === m.threadId) return send('assist',{id:s.id,m}) // 拆出去的那个窗口来回话
     let r
     try { r = s?.id === m.threadId && !pending && !staging ? await assisted(s,m) : {away:true} }
     catch { r = {error:'failed'} }
+    dropped.delete(m.id)
     await api('/api/panel/'+m.id,r,'POST').catch(() => {})
   }
   async function assisted(s,m) {
@@ -2009,11 +2012,14 @@ export function sidePanel({ attachShot, $, el, api, NAME, markdown, undoRun, rea
       } else add(() => openFile(s,m.path,m.line))
       return {behind:behind && s.tab === before && !(had.has(before) && before === (m.url ? 'url:'+m.url : 'doc:'+m.path))}
     }
-    if (!opened || s.tab !== m.tab || m.origin && new URL(page?.page?.url || page?.p.url).origin !== m.origin) return {error:'changed'}
-    if (document.hidden) return {error:'hidden'}
+    const wrong = () => dropped.has(m.id) ? {error:'stopped'} : current !== s ? {away:true} :
+      !opened || s.tab !== m.tab || m.origin && new URL(page?.page?.url || page?.p.url).origin !== m.origin ? {error:'changed'} :
+      document.hidden ? {error:'hidden'} : null
+    if (wrong()) return wrong()
     // 后台最多等 20 秒，这里几段加起来要更短
     const until = async (ok,ms) => { for (const end = Date.now()+ms; !ok() && Date.now() < end;) await sleep(150) }
     if (page?.page) await until(() => visiblePage === page.page && page.page.loading === false,6000)
+    if (wrong()) return wrong() // 等的时候可能换了网站
     if (m.action === 'text' || m.action === 'act') {
       if (!page?.page) return {error:'app'}
       const landed = async () => {
@@ -2030,9 +2036,9 @@ export function sidePanel({ attachShot, $, el, api, NAME, markdown, undoRun, rea
       const got = await new Promise(ok => {
         readers.set(token,ok)
         setTimeout(() => { readers.delete(token); ok(null) },6000)
-        desktopAsk('page-assist',{id:page.page.id,token,origin:m.origin,op:m.op || 'read',index:m.index,label:m.label,text:m.text,enter:m.enter})
+        desktopAsk('page-assist',{id:page.page.id,token,origin:m.origin,op:m.op || 'read',index:m.index,label:m.label,kind:m.kind,submit:!!m.submit,text:m.text,enter:m.enter})
       })
-      if (!got) return {error:'text'}
+      if (!got) return {error:m.action === 'act' ? 'unknown' : 'text'}
       if (got.error) return {error:got.error,options:got.page?.options}
       if (m.action === 'text') return got.page ? {...got.page} : {error:'text'}
       return landed()
@@ -2040,8 +2046,10 @@ export function sidePanel({ attachShot, $, el, api, NAME, markdown, undoRun, rea
     if (m.action === 'shot') {
       if (!screenshot) return {error:'app'}
       const target = view.box.querySelector('.panel-page,iframe,.panel-canvas img') || view.box
+      const was = page?.page?.url
       const blob = await new Promise(ok => capture(s,target,el('button'),ok))
       if (!blob) return {error:'shot'}
+      if (wrong() || page?.page?.url !== was) return {error:'changed'}
       const picture = await createImageBitmap(blob), scale = Math.min(1,1280/Math.max(picture.width,picture.height))
       const canvas = el('canvas')
       canvas.width = picture.width*scale

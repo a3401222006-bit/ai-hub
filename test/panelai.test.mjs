@@ -42,14 +42,15 @@ test('AI 用右侧栏：钥匙、越界、先问、多窗口、截图',async()=>
     assert.match((await call('panel_look',{})).text,/没开着/)
 
     const seen=[]
-    let page='https://example.com/a?token=x'
+    let page='https://example.com/a?token=x',tab='1',mute=false
     closers.push(await windowOf(app,()=>({away:true})))
     closers.push(await windowOf(app,ask=>{
       seen.push(ask)
       if(ask.threadId!==threadId)return {away:true}
-      if(ask.action==='list')return {open:true,tabs:[{id:'1',kind:'product',title:'例子',url:page,current:true}]}
+      if(ask.action==='list')return {open:true,tabs:[{id:tab,kind:'product',title:'例子',url:page,current:true}]}
       if(ask.action==='shot')return {image:'data:image/jpeg;base64,AAAA'}
       if(ask.action==='text')return {text:'你好',items:[{kind:'按钮',name:'下一步'},{kind:'按钮',name:'提交订单'},{kind:'密码框',name:'密码'},{kind:'输入框',name:'留言'},{kind:'下拉框',name:'口味'},{kind:'按钮',name:'Absenden',submit:true}]}
+      if(ask.action==='act'&&mute)return null
       if(ask.action==='act')return ask.text==='没有'?{error:'options',options:['甜','咸']}:{title:'新页',url:page}
       return {behind:false}
     }))
@@ -95,8 +96,20 @@ test('AI 用右侧栏：钥匙、越界、先问、多窗口、截图',async()=>
     asked=act({do:'type',on:4,text:'没有'})
     await answer('allow-session')
     assert.match((await asked).text,/甜、咸/)
+    tab='2' // 同一个网站的另一个标签，编号不通用
+    assert.match((await act({do:'click',on:0})).text,/先用/)
+    tab='1'
     page='https://other.example/'
     assert.match((await act({do:'click',on:0})).text,/先用/)
+    page='http://localhost:3000/'
+    mute=true // 窗口不回话时点停止，不用等满 20 秒
+    asked=act({do:'scroll'})
+    await waitUntil(()=>seen.at(-1).action==='act',{label:'act sent'})
+    const began=Date.now()
+    await post(app,'/api/threads/'+threadId+'/stop',{})
+    assert.match((await asked).text,/停下/)
+    assert.ok(Date.now()-began<5000)
+    await waitUntil(()=>seen.at(-1).action==='drop',{label:'drop'})
     fs.writeFileSync(gate,'')
     await waitUntil(async()=>!(await app.req({path:'/api/threads/'+threadId+'/run'})).json().active,{label:'done'})
     assert.match((await call('panel_look',{})).text,/结束/)
