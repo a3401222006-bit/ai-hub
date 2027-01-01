@@ -528,7 +528,7 @@ export function api(db,chat,home,{port,platform=process.platform,launch=spawn,re
       if(!body||!Object.keys(body).length)return send(400)
       const sets=[],values=[]
       for(const [key,value] of Object.entries(body)){
-        if(key==='permission'&&modes.includes(value)){
+        if(key==='permission'&&modes.includes(value)&&!chat?.sideOf(id)){
           sets.push('permission=?')
           values.push(value)
         }else if(key==='title'&&typeof value==='string'&&value.trim()){

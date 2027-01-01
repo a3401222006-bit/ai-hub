@@ -28,8 +28,12 @@ enum Backend {
     let sum = HMAC<SHA256>.authenticationCode(for: Data(n.utf8), using: SymmetricKey(data: Data(key.trimmingCharacters(in: .whitespacesAndNewlines).utf8)))
     return got == sum.map { String(format: "%02x", $0) }.joined()
   }
-  static func busy() async -> Int {
-    let d = json(await ask("api/inbox"))
+  // 正在干的活有几件；后台没开算 0，开着却问不到是 nil
+  static func busy() async -> Int? {
+    guard let got = await ask("api/inbox") else {
+      do { _ = try await web.data(from: base); return nil } catch { return (error as? URLError)?.code == .cannotConnectToHost ? 0 : nil }
+    }
+    let d = json(got)
     return ((d["running"] as? [Any])?.count ?? 0) + (d["shellCount"] as? Int ?? 0)
   }
   static var starting = false
@@ -110,8 +114,8 @@ constructor(title,o={}){const id=String(++n);notes.set(id,this);send({cmd:'note'
     if leaving { return .terminateNow }
     Task {
       let n = await Backend.busy()
-      if n > 0 {
-        let q = NSAlert(); q.messageText = L("还有 \(n) 件活在干", "\(n) still running")
+      if n != 0 {
+        let q = NSAlert(); q.messageText = n.map { L("还有 \($0) 件活在干", "\($0) still running") } ?? L("后台没回话，可能正忙着", "The background service is not answering. It may be busy")
         q.informativeText = L("可以只关窗口，让它们在后台干完。", "You can close the window and let them finish in the background.")
         for t in [L("只关窗口", "Close window only"), L("取消", "Cancel"), L("停掉并退出", "Stop and quit")] { q.addButton(withTitle: t) }
         let r = q.runModal()
@@ -241,9 +245,9 @@ constructor(title,o={}){const id=String(++n);notes.set(id,this);send({cmd:'note'
   @objc func normal() { web.pageZoom = 1 }
   @objc func update() {
     Task {
-      if await Backend.busy() > 0 { let a = NSAlert(); a.messageText = L("还有活在干，等它们干完再更新。", "Something is still running. Update when it finishes."); a.runModal(); return }
+      if await Backend.busy() != 0 { let a = NSAlert(); a.messageText = L("还有活在干，等它们干完再更新。", "Something is still running. Update when it finishes."); a.runModal(); return }
       let p = Process(), log = home + "/update.log"; files.createFile(atPath: log, contents: nil)
-      p.executableURL = URL(fileURLWithPath: "/bin/bash"); p.arguments = [root + "/launcher/mac/update.sh"]
+      p.executableURL = URL(fileURLWithPath: "/bin/bash"); p.arguments = [root + "/launcher/mac/update.sh", info["HubCommit"] as? String ?? ""]
       p.standardOutput = FileHandle(forWritingAtPath: log); p.standardError = p.standardOutput
       p.terminationHandler = { p in Task { @MainActor in
         if p.terminationStatus == 0 { return self.again() }

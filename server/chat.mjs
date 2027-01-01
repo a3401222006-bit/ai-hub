@@ -555,7 +555,8 @@ export class Chat{
   }
   sideOf(id){return this.db.prepare('SELECT side FROM threads WHERE id=?').get(id)?.side===1}
   permission(id){
-    return this.db.prepare('SELECT permission FROM threads WHERE id=?').get(id)?.permission??'ask'
+    const t=this.db.prepare('SELECT permission,side FROM threads WHERE id=?').get(id)
+    return t?.side?'read':t?.permission??'ask'
   }
   async launch(o,queue){
     if(o.direct)o.permission=o.limit??this.permission(o.threadId)

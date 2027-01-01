@@ -33,10 +33,12 @@ set_ CFBundlePackageType string APPL; set_ CFBundleIconFile string app; set_ CFB
 set_ LSMinimumSystemVersion string 13.0; set_ NSHighResolutionCapable bool true
 set_ NSAppTransportSecurity dict ''; set_ NSAppTransportSecurity:NSAllowsLocalNetworking bool true
 plutil -insert HubRoot -string "$root" "$plist"; plutil -insert HubNode -string "$node" "$plist"
+plutil -insert HubCommit -string "$(git -C "$root" rev-parse HEAD 2>/dev/null || true)" "$plist"
 codesign --force --sign - "$app" 2>/dev/null
 final="$dest/AI 总管.app"
+next="$dest/.ai-hub-new.app"; rm -rf -- "$next"; ditto "$app" "$next" # 先整份放好再换，磁盘满了也不会两头空
 [[ ! -e $final ]] || mv "$final" "$tmp/old.app" # 正开着也能换，下次打开才是新的
-ditto "$app" "$final"
+mv "$next" "$final" || { [[ ! -e $tmp/old.app ]] || mv "$tmp/old.app" "$final"; echo '没换成，原来的还在。'; exit 1; }
 echo "装好了：$final"
 if [[ ${1:-} == --dock ]] && ! defaults read com.apple.dock persistent-apps | grep -q 'io.github.a3401222006-bit.ai-hub'; then
   url=$("$node" -p 'require("url").pathToFileURL(process.argv[1]).href+"/"' "$final")

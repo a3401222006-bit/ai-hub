@@ -20,6 +20,8 @@ test('侧边会话：只读，主会话正在干活也能问，不能单独开',
     assert.equal(thread.side,true)
     assert.equal(thread.permission,'read')
     assert.equal(thread.parent.id,main)
+    const change=await fetch(app.url+'/api/threads/'+id,{method:'PATCH',headers:{'x-ai-hub':'1','content-type':'application/json'},body:'{"permission":"full"}'})
+    assert.equal(change.status,400,'侧边会话改不成能写')
     const again=await post(app,'/api/threads/'+id+'/send',{text:'再问一句'})
     assert.equal(again.status,202,again.body)
     const args=readLog(log).filter(x=>x.event==='start').at(-1).args.join(' ')

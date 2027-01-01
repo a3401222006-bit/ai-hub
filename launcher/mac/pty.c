@@ -1,5 +1,7 @@
 // Mac 右侧栏终端的助手：和 launcher/pty.cs 说同一种话。
 // 用法：pty <文件夹> <列 + 行×65536>；进来的帧 1 = 打字、2 = 改尺寸；出去的帧 4 = 输出、5 = 退出码
+#include <errno.h>
+#include <fcntl.h>
 #include <poll.h>
 #include <pwd.h>
 #include <signal.h>
@@ -15,6 +17,7 @@
 static int all(int fd, void *at, size_t n, int out) {
   for (char *p = at; n;) {
     ssize_t k = out ? write(fd, p, n) : read(fd, p, n);
+    if (k < 0 && errno == EINTR) continue;
     if (k <= 0) return 0;
     p += k; n -= k;
   }
@@ -45,29 +48,36 @@ int main(int argc, char **argv) {
     _exit(127);
   }
   signal(SIGPIPE, SIG_IGN);
-  static char data[65536];
-  struct pollfd fds[2] = {{0, POLLIN, 0}, {tty, POLLIN, 0}};
+  fcntl(tty, F_SETFL, fcntl(tty, F_GETFL) | O_NONBLOCK);
+  static char data[65536], in[65536];
+  size_t at = 0, left = 0; // 还没写进终端的打字。没写完先不收新的，但照常往外读，免得两头互相等
   for (;;) {
+    struct pollfd fds[2] = {{left ? -1 : 0, POLLIN, 0}, {tty, POLLIN | (left ? POLLOUT : 0), 0}};
     if (poll(fds, 2, -1) < 0) continue;
-    if (fds[1].revents) {
+    if (fds[1].revents & (POLLIN | POLLHUP | POLLERR | POLLNVAL)) {
       ssize_t n = read(tty, data, 16384);
-      if (n <= 0) break;
-      frame(4, data, n);
+      if (n > 0) frame(4, data, n);
+      else if (!n || (errno != EAGAIN && errno != EINTR)) break;
+    }
+    if (left && fds[1].revents & POLLOUT) {
+      ssize_t n = write(tty, in + at, left);
+      if (n > 0) { at += n; left -= n; }
+      else if (n < 0 && errno != EAGAIN && errno != EINTR) break;
     }
     if (fds[0].revents) {
       uint8_t head[5]; uint32_t n;
       // 总管没了：关掉终端，里面的程序会收到挂断信号
-      if (!all(0, head, 5, 0) || (memcpy(&n, head + 1, 4), n > sizeof data) || !all(0, data, n, 0)) { close(tty); kill(-pid, SIGHUP); return 0; }
-      if (head[0] == 1) { if (!all(tty, data, n, 1)) break; }
+      if (!all(0, head, 5, 0) || (memcpy(&n, head + 1, 4), n > sizeof in) || !all(0, in, n, 0)) { close(tty); kill(-pid, SIGHUP); return 0; }
+      if (head[0] == 1) { at = 0; left = n; }
       else if (head[0] == 2 && n == 4) {
-        memcpy(&size, data, 4);
+        memcpy(&size, in, 4);
         w.ws_col = size & 0xffff; w.ws_row = size >> 16;
         ioctl(tty, TIOCSWINSZ, &w);
       } else return 1;
     }
   }
   int s = 0;
-  waitpid(pid, &s, 0);
+  while (waitpid(pid, &s, 0) < 0 && errno == EINTR);
   int32_t code = WIFEXITED(s) ? WEXITSTATUS(s) : 128 + WTERMSIG(s);
   frame(5, &code, 4);
 }

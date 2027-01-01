@@ -290,8 +290,8 @@ if(parentPort&&workerData?.sourceHome){
   setInterval(run,30000)
   // Mac 和 Windows 要等写的程序关上文件才通知，AI 一直开着就收不到：自己看最近那几个长没长
   if(process.platform!=='linux')setInterval(()=>{
-    const grown=recent.filter(f=>{const s=fs.statSync(f.file,{throwIfNoEntry:false});return s&&s.size!==f.size})
+    const grown=recent.filter(f=>{try{return fs.statSync(f.file).size!==f.size}catch{return false}})
     for(const f of grown)if(f.provider==='claude')parentPort.postMessage({claudeFile:f.file})
-    if(grown.length)run()
+    if(grown.length){clearTimeout(timer);run()}
   },700)
 }
