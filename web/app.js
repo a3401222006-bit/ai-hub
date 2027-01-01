@@ -370,7 +370,7 @@ function nameSection(section, thread) {
   if (!head) return;
   if (!section) { sectionInput = head; renderList() }
   const field = el('input');
-  field.maxLength = 40; field.placeholder = tr('分区名'); field.value = section?.name || '';
+  field.className = 'name-edit'; field.maxLength = 40; field.placeholder = tr('分区名'); field.value = section?.name || '';
   field.setAttribute('aria-label', tr('分区名'));
   head.classList.add('editing'); head.append(field);
   const done = field.onblur = () => {
@@ -411,9 +411,9 @@ function projectButtons(node, key, title, section) {
 }
 function renameProject(trigger, key) {
   const head = trigger.parentNode, field = el('input'), hint = el('span', '', tr('只改这里的显示，不动文件夹'));
-  field.value = projectName(key); field.setAttribute('aria-label', hint.textContent);
+  field.className = 'name-edit'; field.value = projectName(key); field.setAttribute('aria-label', hint.textContent);
   head.classList.add('editing'); head.append(field, hint);
-  const finish = () => { field.remove(); hint.remove(); head.classList.remove('editing'); trigger.focus() };
+  const finish = () => { field.onblur = null; field.remove(); hint.remove(); head.classList.remove('editing'); trigger.focus() };
   field.onkeydown = e => {
     if (e.isComposing) return;
     e.stopPropagation();
@@ -591,7 +591,7 @@ function renderList() {
       c.button.querySelector('small').textContent = label;
       c.button.title = count === ids.length ? title : tr('{0}，最近有活动的 {1} 条，共 {2} 条', title, count, ids.length);
     };
-    entries.push({ key, struct: section?.name ?? (project ? title : key), sig: JSON.stringify([closed, ids, count]), update, make: () => {
+    entries.push({ key, struct: section?.name ?? (project ? title : key), sig: JSON.stringify([title, closed, ids, count]), update, make: () => {
       const button = foldButton(title, label, closed, () => {
         if (bucket.has(foldKey)) bucket.delete(foldKey); else bucket.add(foldKey);
         storeLocal(section ? 'foldedSections' : project ? 'foldedRaw' : dated ? 'foldedDates' : 'folded', JSON.stringify([...bucket])); renderList();
@@ -4308,6 +4308,7 @@ function welcomeAfterDelete() {
 function renameRow(node, t) {
   const title = node.querySelector('.t-name'), input = el('input');
   input.value = t.title || ''; input.setAttribute('aria-label', tr('会话名'));
+  input.className = 'name-edit'; input.style.fontWeight = getComputedStyle(title).fontWeight;
   title.hidden = true; title.after(input);
   input.onclick = e => e.stopPropagation();
   input.onkeyup = e => { if (e.key === ' ') e.preventDefault() }; // 输入框在按钮里，不拦的话打空格等于点开会话
