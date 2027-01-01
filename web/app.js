@@ -2743,8 +2743,7 @@ function renderComposer() {
   if (blocked) $('nosend').textContent = ts(S.run.reason) || tr('这个会话不能继续发消息。');
   renderRunControls(); autoGrow(); // 藏着的时候量不出高度，露出来再量一次
 }
-// 发送失败：把话还给输入框（期间新打的字也留着），原因显示出来
-function giveBack(key, text, msg) {
+function otherDraft(key) {
   // 等回信时别的窗口可能给同一会话写了新稿：接在后面，别盖掉
   const raw = readLocal('draft:' + key);
   let theirs = '';
@@ -2753,7 +2752,11 @@ function giveBack(key, text, msg) {
     written.set(key, raw);
   }
   const own = draftKey() === key ? $('input').value : S.drafts.get(key)?.text;
-  if (theirs && theirs !== own) text = [text, theirs].filter(Boolean).join('\n');
+  return theirs !== own ? theirs : '';
+}
+// 发送失败：把话还给输入框（期间新打的字也留着），原因显示出来
+function giveBack(key, text, msg) {
+  text = [text, otherDraft(key)].filter(Boolean).join('\n');
   if (draftKey() === key) {
     const cur = $('input').value;
     $('input').value = mergeDraft({ text: cur }, text).text; autoGrow(); saveDraft(); renderSuggestion();
@@ -2771,8 +2774,7 @@ async function takeQueued(runId, id, edit) {
   try {
     const { text, attachments = [] } = await api('/api/runs/' + runId + '/queue', { id }, 'POST');
     const restore = () => {
-      giveBack(key, text); // 会并上别的窗口刚写的稿子，两边各取一条也不会互相盖掉
-      if (key === draftKey()) $('input').focus();
+      putBack(key, text);
       if (!S.drafts.has(key)) S.drafts.set(key, {});
       const draft = S.drafts.get(key), pics = draft.pics ||= [];
       pics.push(...attachments.map(id => ({ id }))); // 超了也先留着，用户自己挑着删，别悄悄丢
@@ -2789,6 +2791,7 @@ async function takeQueued(runId, id, edit) {
   }
 }
 function putBack(key, text) {
+  text = [otherDraft(key), text].filter(Boolean).join('\n\n');
   if (draftKey() === key) { $('input').value = [$('input').value, text].filter(Boolean).join('\n\n'); saveDraft(); autoGrow(); renderSuggestion(); $('input').focus() }
   else { const d = S.drafts.get(key) || {}; d.text = [d.text, text].filter(Boolean).join('\n\n'); S.drafts.set(key, d); remember(key) }
 }

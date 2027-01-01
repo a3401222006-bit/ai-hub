@@ -2,6 +2,40 @@ import {test} from 'node:test'
 import assert from 'node:assert/strict'
 import fs from 'node:fs'
 import vm from 'node:vm'
+import {clean, mergeDraft} from '../web/ui.js'
+
+function draftWindow() {
+  const src = fs.readFileSync(new URL('../web/app.js', import.meta.url), 'utf8')
+  const input = {value: '', focus() {}}, noop = () => {}
+  const storage = new Map()
+  const ctx = {
+    S: {cur: 'a', drafts: new Map(), inflight: new Set()}, draftKey: () => 'a',
+    localStorage: {getItem: k => storage.get(k), setItem: (k, v) => storage.set(k, v)},
+    $: () => input, autoGrow: noop, renderSuggestion: noop, clean, mergeDraft,
+    later: fn => fn, window: {addEventListener: noop},
+    renderRunControls: noop, loadRun: noop, showPics: noop, tr: s => s,
+    notify: msg => assert.fail(msg), api: async () => ({text: '排队的话'}),
+  }
+  vm.runInNewContext(src.slice(src.indexOf('function readLocal('), src.indexOf('const WIN =')) +
+    src.slice(src.indexOf('function flushDrafts('), src.indexOf('function restoreDraft(')) +
+    src.slice(src.indexOf('function otherDraft('), src.indexOf('const dropPending =')), ctx)
+  return {ctx, input, storage}
+}
+
+test('放回没发出的话时，保留另一个窗口刚存的草稿', () => {
+  const {ctx, storage} = draftWindow()
+  storage.set('hub:draft:a', JSON.stringify({text: '另一窗刚写的'}))
+  ctx.putBack('a', '排队的话')
+  assert.equal(JSON.parse(storage.get('hub:draft:a')).text, '另一窗刚写的\n\n排队的话')
+})
+
+test('改排队的话时，接在已有草稿后面并空一行', async () => {
+  const {ctx, input} = draftWindow()
+  input.value = '草稿'
+  ctx.saveDraft()
+  await ctx.takeQueued('r', 'q', true)
+  assert.equal(input.value, '草稿\n\n排队的话')
+})
 
 test('放回输入框时小结重画，同一批话只追加一次', async () => {
   const src = fs.readFileSync(new URL('../web/app.js', import.meta.url), 'utf8')
