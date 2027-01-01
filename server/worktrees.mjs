@@ -1,4 +1,5 @@
 import fs from 'node:fs'
+import {isUtf8} from 'node:buffer'
 import path from 'node:path'
 import os from 'node:os'
 import {execFile} from 'node:child_process'
@@ -57,12 +58,12 @@ async function git(cwd,...args){
   const slow=args[0]==='worktree'&&args[1]!=='list' // 半路杀掉会只建或只删一半
   const writes=slow||args[0]==='update-ref'
   const job=exec('git',['-c','core.longpaths=true','-c','core.hooksPath='+path.join(os.tmpdir(),randomUUID()),'-c','core.fsmonitor=false',...args],
-    {cwd,env:env(),windowsHide:true,timeout:slow?600000:15000,maxBuffer:32*1024*1024})
+    {cwd,env:env(),encoding:'buffer',windowsHide:true,timeout:slow?600000:15000,maxBuffer:32*1024*1024})
   job.child.stdin.on('error',()=>{})
   job.child.stdin.end(input)
   const {stdout,stderr}=await job
-  if(stderr&&!writes||stdout.includes('\ufffd'))throw failure('没法确认仓库状态。')
-  return stdout
+  if(stderr.length&&!writes||!isUtf8(stdout))throw failure('没法确认仓库状态。')
+  return stdout.toString()
 }
 const status=p=>git(p,'status','--porcelain','-z','--untracked-files=all','--ignore-submodules=none')
 const list=async p=>(await git(p,'worktree','list','--porcelain','-z')).split('\0\0').filter(Boolean).map(block=>{
@@ -268,7 +269,7 @@ export class Worktrees{
         }
       }
       if(result.head&&main)try{await git(root,'merge-base','--is-ancestor',result.head,heads.get(main))}
-      catch(e){if(e.code!==1||e.stderr)throw e;block('unmerged')}
+      catch(e){if(e.code!==1||e.stderr?.length)throw e;block('unmerged')}
       result.ok=!result.reasons.length
     }catch{block('git')}
     return result

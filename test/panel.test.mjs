@@ -46,6 +46,23 @@ test('保存途中继续输入，旧请求成功时不能提示已保存', async
   assert.notEqual(d.note.textContent,'已保存')
 })
 
+test('保存前发出的磁盘检查晚到，不能把刚保存的内容报成冲突', async () => {
+  const src = fs.readFileSync(new URL('../web/panel.js', import.meta.url),'utf8')
+  const d = {path:'a.txt',box:{querySelector:()=>null},data:{hash:'旧'},dirty:true,
+    editor:{value:'修改'},save:{},note:{}}
+  const current = {docs:new Map([[d.path,d]])}
+  let reply
+  const ctx = {current,opened:true,encode:encodeURIComponent,api:async()=>({hash:'新'}),
+    request:(s,path,box,done)=>{ reply = done },titles:()=>{},trr:t=>t}
+  vm.runInNewContext(src.slice(src.indexOf('  function checkFile('),src.indexOf('  function conflict('))+
+    src.slice(src.indexOf('  async function save('),src.indexOf('  function drawFile(')),ctx)
+  ctx.conflict = () => {}
+  ctx.checkFile(current,d)
+  await ctx.save(current,d)
+  reply({hash:'旧'})
+  assert.equal(d.latest,undefined)
+})
+
 test('着色只分文字，保留原字符和空白', () => {
   for (const ext of 'js ts json css html py c cpp java go rs sh ps1 sql yaml toml m'.split(' ')) {
     for (const line of ['  if (a < 10) return "<script>&\\""; // 注释', '中文 😀\t<svg onload="x">', '', 'x = 2 # 注']) {

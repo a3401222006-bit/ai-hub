@@ -44,6 +44,18 @@ test('命令行启动后不应答时关总管，不留进程', () => hung(async 
   assert.equal(alive(pid), false)
 }))
 
+test('启动时取回打断的话，原轮次应继续', async () => {
+  const run = { id:'A', status:'starting', o:{ provider:'codex' }, queue:[] }
+  const chat = Object.assign(Object.create(Chat.prototype), {
+    active: new Map([['t', run]]), push() {}, pushNow() {},
+  })
+  await chat.deliver('t', { text:'改做这句', images:[] }, 'interrupt', () => {})
+  await chat.deliver('t', { text:'等一等', images:[] }, 'queue', () => {})
+  chat.queue('A', { id:run.queue[0].id })
+  assert.equal(run.queue[0].text, '等一等')
+  assert.ok(!run.replaced)
+})
+
 test('普通会话排队后后台中断，能找回没发出的原话', () => {
   const db = new DatabaseSync(':memory:')
   try {

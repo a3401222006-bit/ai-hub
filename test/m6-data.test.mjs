@@ -14,6 +14,21 @@ function setup(t){
   t.after(()=>{db.close();env.cleanup()})
   return {...env,db,P:s=>db.prepare(s)}
 }
+test('多来源重导删掉最新消息后，更新时间取剩余消息的最大值',t=>{
+  const {db,P,sourceHome}=setup(t)
+  const file=claudePath(sourceHome,'one','a.jsonl')
+  writeLines(file,[user('a',10,'开头'),user('c',30,'后来删掉的消息')])
+  scan(db,sourceHome)
+  P("INSERT INTO natives(id,thread_id,provider,origin,native_id,machine,adapter_version) SELECT 'b',id,'codex','app','b',machine,0 FROM threads").run()
+  writeLines(codexPath(sourceHome,'b.jsonl'),[
+    {timestamp:20,type:'event_msg',payload:{type:'item_completed',item:{type:'UserMessage',text:'另一条'}}}
+  ])
+  scan(db,sourceHome)
+  writeLines(file,[user('a',10,'开头')])
+  scan(db,sourceHome)
+  assert.equal(P('SELECT max(created_at) m FROM items').get().m,20)
+  assert.equal(P('SELECT updated_at FROM threads').get().updated_at,20)
+})
 function seed(db){
   db.exec(`INSERT INTO threads(id,machine,title) VALUES('t','m','目标');
     INSERT INTO natives(id,thread_id,provider,origin,native_id,machine,adapter_version) VALUES('a','t','claude','app','a','m',0);

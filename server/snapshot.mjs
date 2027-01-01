@@ -219,10 +219,13 @@ export class Snapshots{
     // 改动前就在的、现在被忽略的，都不删
     const safe=[...this.outside(dir,before),...outside].map(fold),files=new Set(safe),dirs=safe.filter(f=>f.endsWith('/'))
     const ignored=new Set(hidden.map(fold)),ignoredDirs=[...ignored].filter(f=>f.endsWith('/'))
+    // 这轮结束后才独立成仓库的目录，强制撤回也跳过
+    const previous=new Set(this.outside(dir,after).map(fold))
+    const laterDirs=outside.map(fold).filter(d=>d.endsWith('/')&&!previous.has(d))
     const keep=({status,path})=>{
       const f=fold(path)
       if(status==='A')return files.has(f)||dirs.some(d=>f.startsWith(d))
-      return ignored.has(f)||ignoredDirs.some(d=>f.startsWith(d))
+      return ignored.has(f)||ignoredDirs.some(d=>f.startsWith(d))||laterDirs.some(d=>f.startsWith(d))
     }
     const kept=all.filter(keep).map(f=>f.path),skip=new Set(kept)
     const changes=all.filter(f=>!skip.has(f.path))

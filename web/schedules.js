@@ -522,6 +522,8 @@ export function schedulesFeature({
     if (type === 'weekly') return { type: 'weekly', days: [...(modalCtx.days || [1])].sort((a, b) => a - b), time: mTime.value };
     if (type === 'every') return { type: 'every', hours: Number(mHours.value) };
     if (type === 'once') {
+      const original = modalCtx.edit?.rule;
+      if (original?.type === 'once' && mOnce.value === toDatetimeLocal(original.at)) return original;
       const m = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})$/.exec(mOnce.value || '');
       const ms = m ? localWallToEpoch(+m[1], +m[2], +m[3], +m[4], +m[5]) : NaN;
       return { type: 'once', at: ms };

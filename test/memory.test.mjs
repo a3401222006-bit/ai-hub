@@ -461,3 +461,7 @@ test('有密钥只读不泄露、搜索、纯函数核对', async t => {
   const d = diffLines('a\nb\nc', 'a\nx\nc')
   assert.deepEqual(d, [[' ', 'a'], ['-', 'b'], ['+', 'x'], [' ', 'c']])
 })
+
+test('仅用回车换行的记忆优先显示描述', () => {
+  assert.equal(parseMeta('---\rdescription: 发布步骤\r---\r# 正文'), '发布步骤')
+})

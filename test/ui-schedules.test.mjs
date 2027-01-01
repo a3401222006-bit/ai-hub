@@ -110,3 +110,19 @@ for (const success of [true, false]) {
     assert.equal(find('s-err').textContent, '');
   });
 }
+
+test('只修改任务内容时保留一次性任务的准确时间', async t => {
+  t.mock.timers.enable({ apis: ['setInterval'] });
+  const at = new Date(2099, 5, 1, 10, 30, 45).getTime();
+  let saved;
+  const find = mount(t, async (_, body, method) => {
+    if (method === 'PATCH') saved = body;
+    return { schedules: [{ ...item, rule: { type: 'once', at } }] };
+  });
+  find.show();
+  await Promise.resolve();
+  find('s-acts').children[1].onclick();
+  find('textarea').value = '检查测试';
+  await find('form').onsubmit({ preventDefault() {} });
+  assert.equal(saved.rule.at, at);
+});

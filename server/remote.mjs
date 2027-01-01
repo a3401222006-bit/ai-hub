@@ -346,7 +346,13 @@ export class Remotes{
     const p=this.run(bin,args,{windowsHide:true})
     const done=new Promise(resolve=>{
       let out=Buffer.alloc(0),err=Buffer.alloc(0),problem
-      const kill=()=>p.kill('SIGKILL')
+      const kill=()=>{
+        p.kill('SIGKILL')
+        // 跳板可能还占着管道，主动关掉才能等到 close
+        p.stdin.destroy()
+        p.stdout.destroy()
+        p.stderr.destroy()
+      }
       const timer=timeout&&setTimeout(()=>{
         problem=failure(h,'timed out')
         kill()

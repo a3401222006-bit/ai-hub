@@ -322,6 +322,21 @@ test('额度达到提醒线跳过（5 小时与每周），过期或无数据照
   assert.match(latest.note, /GPT 额度到 85% 了/)
 })
 
+test('换时区不补跑创建前的任务', t => {
+  const old = process.env.TZ
+  t.after(() => { if (old === undefined) delete process.env.TZ; else process.env.TZ = old })
+  process.env.TZ = 'UTC'
+  const { chat, cwd } = mockRig(t)
+  const s = chat.schedules
+  s.tick()
+  const rule = { type: 'daily', time: '07:55' }
+  const { id } = s.create({ name: '日报', text: '执行', provider: 'claude', cwd, rule })[1]
+  process.env.TZ = 'Asia/Shanghai'
+  s.tick()
+  assert.equal(s.one(id).runs.length, 0)
+  assert.equal(s.one(id).nextAt, Date.parse('2026-06-02T07:55:00+08:00'))
+})
+
 test('只改任务名并原样提交间隔，下一次仍按原时间跑', t => {
   const { chat, cwd, advance } = mockRig(t)
   const s = chat.schedules.create({ name: '日报', text: '执行', provider: 'claude', cwd, rule: { type: 'every', hours: 1 } })[1]

@@ -414,7 +414,10 @@ export function boardPage({
       const sig = JSON.stringify([item.title, item.project, item.provider, item.providers, item.finished, item.activity, item.note, item.since, item.queued, item.chain]);
 
       const apply = rec => {
-        if (rec.item.since !== item.since) clearArm(key);
+        if (rec.item.since !== item.since) {
+          clearArm(key);
+          if (rec.stopBtn) rec.stopBtn.disabled = false;
+        }
         rec.item = item;
         rec.node.className = 'b-run' + (item.compareId ? ' b-cmp' : item.provider ? ' p-' + item.provider : '');
         rec.titleBtn.textContent = cleanTitle(item.title);

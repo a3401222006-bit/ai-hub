@@ -148,7 +148,7 @@ export function usagePage({ $, el, api, NAME, PROVIDERS, shown = () => PROVIDERS
     for (const c of bars.querySelectorAll('[data-i="' + index + '"]')) c.classList.add('active');
     detail.replaceChildren(el('b', '', spanName(data.unit, day.at, endOf(index))));
     const work = d => PROVIDERS.reduce((sum, p) => sum + (d[p] ? d[p].new + d[p].out : 0), 0), all = work(day);
-    const others = data.days.filter(d => d !== day && work(d)), usual = others.reduce((sum, d) => sum + work(d), 0) / others.length;
+    const others = data.days.slice(0, -1).filter(d => d !== day && work(d)), usual = others.reduce((sum, d) => sum + work(d), 0) / others.length;
     // 今天还没过完，不拿来比；不是一天一栏时也不比
     if (all && data.unit === 'day' && others.length > 1 && index < data.days.length - 1) detail.append(el('span', '', t('是其他日子平均的 {0} 倍', (all / usual).toLocaleString(lang, { maximumFractionDigits: 1 }))));
     const used = visible.filter(p => day[p]?.replies);

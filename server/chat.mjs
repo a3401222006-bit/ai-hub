@@ -463,6 +463,7 @@ export class Chat{
     const item=run.queue[index],queue=run.queue.toSpliced(index,1)
     this.remember(run,queue)
     run.queue=queue
+    if(item.jump)run.replaced=false
     this.pushNow(run)
     return [200,{text:item.text,...item.images?.length&&{attachments:item.images.map(p=>path.parse(p.path).name)}}]
   }

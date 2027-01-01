@@ -84,9 +84,9 @@ export function extractImports(text){
 
 // 记忆优先取 frontmatter 的 description，其次取正文第一个标题
 export function parseMeta(text){
-  let s=String(text||'')
+  let s=String(text||'').replace(/\r\n?/g,'\n')
   let title=null
-  const fm=/^---\r?\n([\s\S]*?)\r?\n---(?:\r?\n|$)/.exec(s)
+  const fm=/^---\n([\s\S]*?)\n---(?:\n|$)/.exec(s)
   if(fm){
     const desc=/^description[ \t]*:[ \t]*(.+)$/mi.exec(fm[1])
     if(desc){

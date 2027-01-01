@@ -45,6 +45,17 @@ test('存过的子文件夹后来变成独立 git 仓库，不算被删；去掉
   assert.ok(!fs.readdirSync(dir).some(n => n.startsWith('.ai-hub-undo')))
 }))
 
+test('这轮结束后子目录成了独立仓库，强制撤回也保留里面的修改', () => setup(async ({ dir, snaps, put, read }) => {
+  put('sub/x', '1')
+  const before = await snaps.take(dir)
+  put('sub/x', '2')
+  const after = await snaps.take(dir)
+  execFileSync('git', ['init', '-q'], { cwd: path.join(dir, 'sub'), env: Object.fromEntries(Object.entries(process.env).filter(([k]) => !/^GIT_/i.test(k))) })
+  put('sub/x', '3')
+  await snaps.undo(dir, before, after, true)
+  assert.equal(read('sub/x'), '3')
+}))
+
 test('删掉后又以忽略文件重建的同名文件，强制撤回也留着', () => setup(async ({ dir, snaps, put, read }) => {
   put('a.txt', '1')
   const a = await snaps.take(dir)

@@ -1101,8 +1101,9 @@ export function sidePanel({ attachShot, $, el, api, NAME, markdown, undoRun, rea
   }
   function checkFile(s,d) {
     if (!d || d.saving) return
+    const hash = d.data?.hash
     request(s,'file?path='+encode(d.path),d.box,data => {
-      if (s.docs.get(d.path) !== d || d.saving) return
+      if (s.docs.get(d.path) !== d || d.saving || d.data?.hash !== hash) return
       if (d.data?.hash === data.hash && !d.failed) {
         if (d.asked) { d.asked = null; d.note.textContent = ''; d.box.querySelector('.panel-latest')?.remove() }
         return

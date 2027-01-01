@@ -72,7 +72,7 @@ test('本机终端、门禁、改尺寸和断线续读',{timeout:45000},async t=
     assert.fail()
   }
   const input=async data=>assert.equal((await call(id+'/input',{data})).status,200)
-  if(resize)await read('> ')
+  if(resize)await read('>') // 后面的空格有时画成「光标右移一格」
   assert.equal((await call(id+'/resize',{cols:92,rows:37})).status,resize?200:501)
   await input(resize?'echo ("中文😀"+(20+22))\r':"echo 中文😀$((20+22))\n")
   await read('中文😀42')

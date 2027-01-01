@@ -4,6 +4,8 @@ import fs from 'node:fs'
 import path from 'node:path'
 import os from 'node:os'
 import net from 'node:net'
+import {EventEmitter} from 'node:events'
+import {PassThrough} from 'node:stream'
 import {spawn} from 'node:child_process'
 import {gunzipSync} from 'node:zlib'
 import {setTimeout as wait} from 'node:timers/promises'
@@ -186,6 +188,22 @@ test('断开能中止安装，移除后名单为空',async t=>{
   await state('off')
   await act('remove')
   assert.deepEqual(r.view(),{hosts:[]})
+})
+test('SSH 超时后跳板还占着管道也能结束',async t=>{
+  const {r}=await fixture(t)
+  const child=new EventEmitter()
+  child.stdin=new PassThrough()
+  child.stdout=new PassThrough()
+  child.stderr=new PassThrough()
+  child.kill=()=>{
+    child.emit('exit',null,'SIGKILL')
+    child.stdout.once('close',()=>child.emit('close',null))
+  }
+  r.run=()=>child
+  try{
+    const job=r.command({target:'box'},new AbortController().signal,'',10)
+    await assert.rejects(Promise.race([job,wait(300,null,{ref:false})]),/等了太久/)
+  }finally{child.emit('close',null)}
 })
 test('名单损坏时保留原文',async t=>{
   const {r,add,file}=await fixture(t,{},'{oops')

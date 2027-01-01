@@ -31,6 +31,13 @@ async function project(t,extra=[],answer='**已完成**\n\n下一段'){
   return {env,cwd,id,put,req}
 }
 
+test('操作记录对比按行拆开 Windows 换行',async t=>{
+  const {req}=await project(t,[{type:'tool_use',id:'win',name:'Edit',input:{file_path:'win.txt',old_string:'a\r\nb\r\n',new_string:'c\r\n'}}])
+  const [r]=(await req('changes')).json().changes
+  const d=(await req('diff?run='+r.runId+'&path=win.txt')).json()
+  assert.deepEqual(d.hunks[0].lines,[['-','a'],['-','b'],['+','c']])
+})
+
 test('改动摘要保留文件名里的下划线',async t=>{
   const {req}=await project(t,[],'改了 `user_name.js`')
   const [r]=(await req('changes')).json().changes
@@ -228,6 +235,25 @@ test('影子仓库的增删、中文对比、历史图片和行数上限',async 
     const u=new URL(img[side])
     assert.equal((await rawRequest(+u.port,{path:u.pathname})).text,bytes)
   }
+})
+
+test('删除任务后，没返回编号的新任务保留已有任务',async t=>{
+  const env=makeEnv(),cwd=path.join(env.root,'tasks')
+  writeFile(path.join(cwd,'a.txt'),'a')
+  const create=(id,subject)=>({type:'tool_use',id,name:'TaskCreate',input:{subject}})
+  writeLines(claudePath(env.sourceHome,'work','tasks.jsonl'),[
+    {type:'user',uuid:'u',promptId:'p',cwd,timestamp:'2026-01-01T00:00:00Z',message:{content:'做'}},
+    {type:'assistant',uuid:'a',cwd,timestamp:'2026-01-01T00:00:01Z',message:{content:[
+      create('1','一'),create('2','二'),
+      {type:'tool_use',id:'3',name:'TaskUpdate',input:{taskId:'1',status:'deleted'}},
+      create('4','三')
+    ]}}
+  ])
+  let app
+  t.after(async()=>{await app?.close();env.cleanup()})
+  app=await startApp(env)
+  const id=(await app.req({path:'/api/threads'})).json().threads[0].id
+  assert.deepEqual((await app.req({path:'/api/threads/'+id+'/tasks'})).json().items.map(x=>x.text),['二','三'])
 })
 
 test('桌面版清单的「往前一步」接在上一份后面算',async t=>{

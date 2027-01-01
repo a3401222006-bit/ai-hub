@@ -742,6 +742,11 @@ export function decisionsFeature({
     api('/api/decisions?project=' + encodeURIComponent(dir)).then(data => {
       if (token !== newChatReq || newChatCwd !== dir) return;
       newChatPool = data.items || [];
+      if (picker.open && pickerCtx.mode === 'new' && pickerCtx.project === dir) {
+        ++pickerReq;
+        pickerCtx.items = newChatPool;
+        drawPickerList(newChatPool, pickerCtx.selected);
+      }
       if (newChatPicked) {
         const valid = new Set(newChatPool.map(i => i.id));
         newChatPicked = newChatPicked.filter(id => valid.has(id));

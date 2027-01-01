@@ -135,7 +135,8 @@ function ingest(db,{file,provider,origin,size},fd,name,home){
         // 新行都不早于旧行就是正常追加，不用整个会话重排
         const t=P('SELECT max(CASE WHEN ord<=? THEN created_at END) old,min(CASE WHEN ord>? THEN created_at END) new FROM items WHERE thread_id=?').get(before,before,n.thread_id)
         if(untimed||t.new<=t.old)reorder(db,n.thread_id)
-        P('UPDATE threads SET updated_at=? WHERE id=? AND (updated_at IS NULL OR updated_at<?)').run(S.latest??null,n.thread_id,S.latest??null)
+        if(reset)P('UPDATE threads SET updated_at=(SELECT max(created_at) FROM items WHERE thread_id=?) WHERE id=?').run(n.thread_id,n.thread_id)
+        else P('UPDATE threads SET updated_at=? WHERE id=? AND (updated_at IS NULL OR updated_at<?)').run(S.latest??null,n.thread_id,S.latest??null)
         if(sources[0].id!==n.id)return
       }
       P('UPDATE threads SET title=CASE WHEN title_by_user THEN title ELSE ? END, project=?,updated_at=CASE WHEN ? THEN updated_at ELSE ? END WHERE id=?')

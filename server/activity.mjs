@@ -69,7 +69,7 @@ function toolNote(input,act){
       if(typeof o[k]==='string'&&o[k].trim())return shortNote(act,o[k])
     }
   }
-  for(const k of ['file_path','path','TargetFile','AbsolutePath','Path','command','CommandLine','query','url','pattern','task','prompt','description']){
+  for(const k of ['file_path','path','TargetFile','AbsolutePath','Path','DirectoryPath','command','CommandLine','cmd','query','url','Url','pattern','task','prompt','description']){
     const v=field(input,k)
     if(typeof v==='string'&&v.trim())return shortNote(act,v)
   }

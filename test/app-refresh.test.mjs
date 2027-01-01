@@ -3,6 +3,23 @@ import assert from 'node:assert/strict'
 import fs from 'node:fs'
 import vm from 'node:vm'
 
+test('流程图首次读取晚到，不能覆盖自动刷新的进度', async () => {
+  const src = fs.readFileSync(new URL('../web/app.js', import.meta.url), 'utf8')
+  const S = {token: 0, flowId: 'a', flowView: 'detail'}, requests = []
+  const ctx = {
+    S, document: {}, enterFlows: () => true, tr: s => s,
+    $: () => ({focus() {}}), renderFlow() {},
+    api: () => new Promise(resolve => requests.push(resolve)),
+  }
+  vm.runInNewContext(src.slice(src.indexOf('let flowSeq ='), src.indexOf('/* ---- 状态和额度')), ctx)
+  const first = ctx.openFlow('a'), second = ctx.refreshFlow()
+  requests[1]({steps: [1]})
+  await second
+  requests[0]({steps: []})
+  await first
+  assert.equal(S.flow.steps.length, 1)
+})
+
 test('同一会话的旧刷新晚到，不能抹掉新消息', async () => {
   const src = fs.readFileSync(new URL('../web/app.js', import.meta.url), 'utf8')
   const S = {cur: 'a', items: [{ord: 0}]}

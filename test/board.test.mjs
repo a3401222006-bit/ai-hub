@@ -52,6 +52,12 @@ test('同一会话换了任务，停止要重新确认', async t => {
   await new Promise(resolve => setImmediate(resolve))
   await button.onclick()
   assert.equal(stops, 0)
+  await button.onclick()
+  assert.equal(stops, 1)
+  since++
+  page.show()
+  await new Promise(resolve => setImmediate(resolve))
+  assert.equal(button.disabled, false)
 })
 
 test('线路图读取中收到变更，读完后再取一次', async t => {
@@ -105,6 +111,23 @@ function seedExternal(db, {
         it.toolInput ?? null, it.toolOutput ?? null, it.at ?? updatedAt, idx + 1)
   })
 }
+
+test('外部命令入参被截断后仍显示命令开头', t => {
+  const env = makeEnv('ai-hub-board-command-')
+  const db = open(env.home)
+  t.after(() => {
+    db.close()
+    env.cleanup()
+  })
+  const now = Date.now()
+  const cmd = 'node build.js ' + 'x'.repeat(4000)
+  seedExternal(db, {
+    threadId: 'a', nativeRef: 'n-a', nativeId: 'root', provider: 'codex', updatedAt: now,
+    items: [{ kind: 'tool', author: 'codex', toolName: 'exec_command',
+      toolStatus: 'running', toolInput: JSON.stringify({ cmd }).slice(0, 4000) }],
+  })
+  assert.equal(board(db, {}, now).running[0].note, cmd.slice(0, 39) + '…')
+})
 
 test('派活参数 task 格式异常时仍能打开状态台', t => {
   const env = makeEnv('ai-hub-board-task-')

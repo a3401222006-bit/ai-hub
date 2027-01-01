@@ -676,7 +676,9 @@ export function api(db,chat,home,{platform=process.platform,launch=spawn,backupN
       const one=q.get('thread') // 每个会话先给最近一处，长会话才不会占光名额；带 thread 时列它里面的
       const grouped=!one&&Array.from(term).length<3
       const [where,param]=searchTerm(db,term,one||null)
-      const filter=`${kept} AND t.kind!='compare' ${q.get("mine")==="1"?"AND v.origin IN ('app','scheduled')":""}`
+      const mine=q.get('mine')==='1'
+      const hidden=mine?flow.dispatched():new Set()
+      const filter=`${kept} AND t.kind!='compare' ${mine?"AND v.origin IN ('app','scheduled')":""} ${hidden.size?'AND t.id NOT IN (SELECT value FROM json_each(:hidden))':''}`
       const join='JOIN threads t ON t.id=i.thread_id JOIN natives v ON v.id=t.current_ref'
       // 先选出前 50 个会话，再读正文。
       const results=P(`SELECT i.id itemId,i.thread_id threadId,i.ord,t.title,v.provider,v.origin,i.author,i.text,${one||grouped?'i.created_at':'max(i.created_at)'} createdAt,${grouped?'hit.hits':one?'1':'count(*)'} hits
@@ -684,8 +686,7 @@ export function api(db,chat,home,{platform=process.platform,launch=spawn,backupN
           JOIN threads t ON t.id=(value->>2) JOIN natives v ON v.id=t.current_ref
           WHERE ${filter} ORDER BY value->>3 DESC LIMIT 50) hit CROSS JOIN`:''} items i ${join}
         WHERE ${filter} AND i.kind='message' AND ${where}
-        ${one?'AND i.thread_id=?':grouped?'':'GROUP BY i.thread_id'} ORDER BY createdAt DESC LIMIT 50`).all(...one?[param,one]:[param])
-      const hidden=q.get('mine')==='1'?flow.dispatched():new Set()
+        ${one?'AND i.thread_id=?':grouped?'':'GROUP BY i.thread_id'} ORDER BY createdAt DESC LIMIT 50`).all(...hidden.size?[{hidden:JSON.stringify([...hidden])}]:[],param,...one?[one]:[])
       for(const r of results){
         r.title=widgetText(r.title)
         const safe=mask(widgetText(r.text))
@@ -695,7 +696,7 @@ export function api(db,chat,home,{platform=process.platform,launch=spawn,backupN
         r.snippet=safe.slice(pos,pos+200).replace(/^[\uDC00-\uDFFF]|[\uD800-\uDBFF]$/g,'')
         delete r.text
       }
-      return send(200,{results:results.filter(r=>!hidden.has(r.threadId))})
+      return send(200,{results})
     }
     if(get&&route==='flow-search'&&!id)return send(200,flow.search(q.get('q'),q.get('project')))
     if(route==='flows'&&!action){

@@ -382,7 +382,7 @@ const runGit=promisify(execFile)
 const absent=()=>new HubError(404,'not_found','没找到这次改动。')
 const summary=s=>widgetText(s??'').trim().split(/\r?\n\s*\r?\n/,1)[0].slice(0,4096)
   .replace(/!?\[([^\]]*)\]\([^)]*\)/g,'$1').replace(/<[^>]*>/g,'').replace(/(?<!\w)_|_(?!\w)|[*~#>\x60]/g,'').replace(/\s+/g,' ').trim().slice(0,160)
-const rows=s=>s?s.replace(/\n$/,'').split('\n'):[]
+const rows=s=>s?s.replace(/\r\n?/g,'\n').replace(/\n$/,'').split('\n'):[]
 function delta(file){
   return {path:file,status:'edit',hunks:[],binary:false,truncated:false}
 }
@@ -477,6 +477,7 @@ async function tasks(db,id){
     WHERE i.thread_id=? AND i.tool_name IN ('TodoWrite','mcp__ccd_turn__update_plan','mcp__ccd_turn__wrap_up','TaskCreate','TaskUpdate','update_plan','UpdatePlan','PlanUpdate','FunctionCallOutput','McpToolCall')
     AND coalesce(i.tool_status,'') NOT IN ('error','failed') ORDER BY ord DESC LIMIT 1000`).all(id)
   const created=new Map()
+  const lastId=new Map() // 删任务后也不能复用编号
   let last
   for(const i of records.reverse()){
     let x
@@ -514,7 +515,9 @@ async function tasks(db,id){
     }else if(i.tool_name==='TaskCreate'||i.tool_name==='TaskUpdate'){
       if(!created.has(i.native_ref))created.set(i.native_ref,new Map())
       const set=created.get(i.native_ref)
-      const key=String(x.taskId??x.id??i.tool_output?.match(/#(\d+)/)?.[1]??set.size+1)
+      const prev=lastId.get(i.native_ref)??0
+      const key=String(x.taskId??x.id??i.tool_output?.match(/#(\d+)/)?.[1]??prev+1)
+      if(Number.isSafeInteger(Number(key))&&Number(key)>prev)lastId.set(i.native_ref,Number(key))
       const text=x.subject??set.get(key)?.text
       if(x.status==='deleted')set.delete(key)
       else if(text)set.set(key,{text,status:x.status?taskStatus(x.status):set.get(key)?.status??'todo'})

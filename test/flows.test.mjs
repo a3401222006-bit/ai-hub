@@ -100,3 +100,20 @@ test('AI 之间：派活前言相同、任务不同，不能串到别的会话',
     assert.equal(f.steps[0].answer, '前端完成')
   } finally { await app.close(); env.cleanup() }
 })
+test('我的会话搜索：派出去的活不占前 50 个名额', async () => {
+  const env = makeEnv(), H = env.sourceHome
+  const lines = [user(0, '查找旧记录')]
+  for (let i = 1; i <= 50; i++) {
+    const ask = '查找旧记录第' + i + '份'
+    lines.push(call(i, 'b' + i, 'Bash', { command: 'agy -p "' + ask + '"' }))
+    writeLines(antigravityPath(H, AGY.slice(0, -4) + String(i).padStart(4, '0')), agy(100 + i, ask, '好了'))
+  }
+  writeLines(claudePath(H, 'C--w-proj', 'main.jsonl'), lines)
+  const app = await startApp(env)
+  try {
+    for (const q of ['旧记录', '旧记']) {
+      const { results } = (await app.req({ path: '/api/search?mine=1&q=' + encodeURIComponent(q) })).json()
+      assert.deepEqual(results.map(r => r.title), ['查找旧记录'])
+    }
+  } finally { await app.close(); env.cleanup() }
+})

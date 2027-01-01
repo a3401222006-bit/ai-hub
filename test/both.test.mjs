@@ -202,6 +202,15 @@ test('分叉后不管 Claude 接哪条线都补齐，桌面版说过的也算，
   assert.deepEqual(await texts([...forked,desk('u5','a4',now+50,'五五'),desk('a5','u5',now+51),desk('u6','a1',now+60,'改了'),desk('a6','u6',now+61),desk('u7','a6',now+70,'七七')],now+40),['三三'])
 })
 
+test('总管连说两次继续，分叉只保留第二次时补回第一次',async t=>{
+  const {file}=rig(t),now=Date.now()
+  const first={text:'继续',answer:'第一段',started_at:now,ended_at:now+1}
+  const second={text:'继续',answer:'第二段',started_at:now+30000,ended_at:now+30001}
+  const hub=(...args)=>({...msg(...args),entrypoint:'sdk-cli'})
+  writeLines(file,[msg('a',null,now-1000,'开头'),hub('b','a',now,'继续'),hub('c','a',now+30000,'继续')])
+  assert.deepEqual(await missing(file,[second,first]),[first])
+})
+
 test('正忙只看真人的话；没有文件的会话算总管自己开的',async t=>{
   const env=makeEnv(),file=path.join(env.root,'one.jsonl'),say=(content,more)=>({type:'user',uuid:'u',message:{content},...more})
   t.after(env.cleanup)

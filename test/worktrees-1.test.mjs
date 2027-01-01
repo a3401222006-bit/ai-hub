@@ -9,6 +9,8 @@ test('同名标签不影响预览里的分支名',async t=>{
   run(root,'commit','--allow-empty','-m','start')
   const trees=new Worktrees({home:env.home}),item=await trees.create(root)
   run(root,'tag',item.branch)
+  fs.writeFileSync(path.join(item.path,'资料�.txt'),'x')
+  assert.equal((await trees.probe(item.path)).dirty,1)
   assert.equal((await trees.probe(item.path)).branch,item.branch)
   run(item.path,'switch','--detach')
   assert.equal((await trees.probe(item.path)).branch,null)

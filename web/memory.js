@@ -27,6 +27,7 @@ export function diffLines(oldText, newText) {
   const a = String(oldText || '').split(/\r\n?|\n/);
   const b = String(newText || '').split(/\r\n?|\n/);
   if (a.length * b.length > 250000) {
+    if (oldText === newText) return a.map(line => [' ', line]);
     return [
       ...a.map(line => ['-', line]),
       ...b.map(line => ['+', line])
@@ -94,6 +95,7 @@ export function memoryPage({ $, el, api, NAME, markdown, enter, notify, storeLoc
   let viewMode = 'edit'; // 'edit' | 'preview'
   let conflict = null, showDisk = false;
   let histOpen = false, histItems = [], histSelected = null;
+  let restoreBtn = null;
   let justSavedGit = false;
   const openMemGroups = new Set();
 
@@ -414,6 +416,7 @@ export function memoryPage({ $, el, api, NAME, markdown, enter, notify, storeLoc
   }
 
   function updateDirtyUI() {
+    if (restoreBtn) restoreBtn.disabled = saving || !!doc?.readOnly;
     if (dirtyTag) dirtyTag.hidden = !dirty;
     if (saveBtn) saveBtn.disabled = saving || !dirty || !!doc?.readOnly;
     if (undoBtn) undoBtn.disabled = saving || !dirty;
@@ -674,9 +677,8 @@ export function memoryPage({ $, el, api, NAME, markdown, enter, notify, storeLoc
       if (histSelected) {
         const hb = el('div', 'm-hist-bar');
         hb.append(el('span', '', tr('对比：当时 → 现在')));
-        const restoreBtn = el('button', 'm-primary', tr('恢复到这一版'));
+        restoreBtn = el('button', 'm-primary', tr('恢复到这一版'));
         restoreBtn.type = 'button';
-        restoreBtn.disabled = saving || !!doc.readOnly;
         restoreBtn.onclick = () => restoreHistory(histSelected.at);
         hb.append(restoreBtn);
         hDiff.append(hb);
@@ -747,6 +749,7 @@ export function memoryPage({ $, el, api, NAME, markdown, enter, notify, storeLoc
     }
     if (id !== activeId && dirty && !confirm(tr('还有没保存的改动，确定切到另一份文件吗？'))) return;
     const token = ++fileReq;
+    ++histReq;
     activeId = id;
     conflict = null;
     showDisk = false;

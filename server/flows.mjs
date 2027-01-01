@@ -190,7 +190,7 @@ export function flows(db){
       let q={}
       try{q=JSON.parse(c.input)}catch{}
       step.label='判断'
-      step.ask=cut(Object.values(q.questions??{}).map(x=>'- '+x.instructions).join('\n')||c.input)
+      step.ask=cut(Object.values(q?.questions??{}).filter(x=>x!=null).map(x=>'- '+x.instructions).join('\n')||c.input)
       try{step.answer=Object.entries(JSON.parse(out.split('\n[log:')[0]).answers).map(([k,v])=>`${k}：${v.noul??v.choice??v.score??JSON.stringify(v)}`).join('\n')}catch{step.answer=cut(out)}
       return step
     }

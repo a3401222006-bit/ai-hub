@@ -84,10 +84,26 @@ export async function missing(file,runs,since=Infinity){
     const spoken=!mine||mine.users.filter(u=>u.started_at>=since).length<2?lines.flatMap(w=>w.users):[]
     const lost=(r,has)=>known.some(w=>r.started_at>=w.first&&(r.ended_at??r.started_at)>w.told&&!has(w))
     const seen=new Set(),turns=spoken.filter(u=>!u.hub&&!u.text.startsWith('<')&&!seen.has(u.id)&&seen.add(u.id)&&lost(u,w=>w.ids.has(u.id)))
-    return [...runs.filter(r=>{
-      const s=words(r.text)
-      return s&&lost(r,w=>w.users.some(u=>Math.abs(u.started_at-r.started_at)<=300000&&u.words.includes(s)))
-    }),...turns.map(({text,answer,started_at,ended_at})=>({text,answer,started_at,ended_at}))].sort((a,b)=>b.started_at-a.started_at)
+    // 同一句可能连说几次，每条线上按时间最近的一对先认，一句只认一次
+    for(const w of known){
+      const pairs=[],used=new Set()
+      w.matched=new Set()
+      for(const r of runs){
+        const s=words(r.text)
+        if(!s||r.started_at<w.first||(r.ended_at??r.started_at)<=w.told)continue
+        for(const u of w.users){
+          const diff=Math.abs(u.started_at-r.started_at)
+          if(diff<=300000&&u.words.includes(s))pairs.push({r,u,diff})
+        }
+      }
+      for(const {r,u} of pairs.sort((a,b)=>a.diff-b.diff)){
+        if(used.has(u)||w.matched.has(r))continue
+        used.add(u)
+        w.matched.add(r)
+      }
+    }
+    return [...runs.filter(r=>words(r.text)&&lost(r,w=>w.matched.has(r))),
+      ...turns.map(({text,answer,started_at,ended_at})=>({text,answer,started_at,ended_at}))].sort((a,b)=>b.started_at-a.started_at)
   }catch{return []}
 }
 

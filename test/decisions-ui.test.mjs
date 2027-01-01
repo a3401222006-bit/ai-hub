@@ -2,6 +2,22 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { decisionsFeature } from '../web/decisions.js'
 
+test('挑选期间刷新删掉一条决定，确认后只带上仍有效的', async t => {
+  const { feature, nodes, requests } = setup(t)
+  const items = [{ id: 'a1', text: '甲' }, { id: 'a2', text: '乙' }]
+  feature.onNewChatCwd('A', true)
+  requests[0].resolve({ items })
+  await requests[0].promise
+  nodes['decision-carry'].children[1].onclick({ preventDefault() {} })
+  requests[1].resolve({ items })
+  await requests[1].promise
+  feature.onUpdate()
+  requests[2].resolve({ items: items.slice(1) })
+  await requests[2].promise
+  nodes['d-dialog'].children[0].onsubmit({ preventDefault() {} })
+  assert.deepEqual(feature.getCarried('__new__'), ['a2'])
+})
+
 function setup(t) {
   const nodes = {}
   function el(tag, cls) {

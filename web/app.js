@@ -3451,9 +3451,10 @@ function renderFlow(msg) {
   box.replaceChildren(...nodes);
   checkClamps();
 }
+let flowSeq = 0, appliedFlow = 0; // 旧响应不能覆盖已显示的新进度
 async function openFlow(id, stepId = null) {
   if (!enterFlows('detail', id)) return;
-  const token = ++S.token;
+  const token = ++S.token, seq = ++flowSeq;
   if (S.flowId !== id) S.flowExpanded.clear();
   if (stepId) {
     S.flowExpanded.add('all'); S.flowExpanded.add(stepId + ':a'); S.flowExpanded.add(stepId + ':r');
@@ -3463,7 +3464,8 @@ async function openFlow(id, stepId = null) {
   $('flows').scrollTop = 0; $('flows').focus({ preventScroll: true });
   try {
     const r = await api('/api/flows/' + encodeURIComponent(id));
-    if (token !== S.token || S.flowId !== id) return;
+    if (token !== S.token || S.flowId !== id || seq < appliedFlow) return;
+    appliedFlow = seq;
     S.flow = r; renderFlow();
     if (stepId) {
       const card = [...$('flows').querySelectorAll('.flow-step')].find(n => n.dataset.step === stepId)?.querySelector('.flow-card');
@@ -3474,20 +3476,22 @@ async function openFlow(id, stepId = null) {
       }
     }
   } catch (e) {
-    if (token === S.token && S.flowId === id) renderFlow(e.status === 404 ? tr('这个会话没有派过活。') : tr('没读到这个流程，再点一次试试。'));
+    if (token === S.token && S.flowId === id && seq >= appliedFlow) renderFlow(e.status === 404 ? tr('这个会话没有派过活。') : tr('没读到这个流程，再点一次试试。'));
   }
 }
 async function refreshFlow() {
   const id = S.flowId, token = S.token;
   if (!id || S.flowView !== 'detail') return;
+  const seq = ++flowSeq;
   try {
     const r = await api('/api/flows/' + encodeURIComponent(id));
-    if (token !== S.token || S.flowId !== id) return;
+    if (token !== S.token || S.flowId !== id || seq < appliedFlow) return;
+    appliedFlow = seq;
     const y = $('flows').scrollTop;
     S.flow = r; renderFlow();
     $('flows').scrollTop = y;
   } catch (e) {
-    if (e.status === 404 && token === S.token && S.flowId === id) { S.flow = null; renderFlow(tr('这个会话没有派过活。')) }
+    if (e.status === 404 && token === S.token && S.flowId === id && seq >= appliedFlow) { appliedFlow = seq; S.flow = null; renderFlow(tr('这个会话没有派过活。')) }
   }
 }
 

@@ -1,10 +1,10 @@
 ﻿import test from 'node:test'
 import assert from 'node:assert/strict'
-import { memoryPage } from '../web/memory.js'
+import { memoryPage, diffLines } from '../web/memory.js'
 
 const tick = () => new Promise(resolve => setImmediate(resolve))
 
-async function setup(t, group = 'global') {
+async function setup(t, group = 'global', history) {
   const nodes = []
   const noop = () => {}
   function el(tag, cls, textContent) {
@@ -25,9 +25,9 @@ async function setup(t, group = 'global') {
   files[0].group = group
   let finish
   function api(url, body) {
-    if (url.endsWith('/history')) return { items: [{ at: Date.now(), text: 'old' }] }
-    if (url.endsWith('/restore') || url.endsWith('/delete')) return new Promise(resolve => {
-      finish = () => resolve({ ...files[0], text: 'old', backupAt: Date.now() })
+    if (url.endsWith('/history')) return history || { items: [{ at: Date.now(), text: 'old' }] }
+    if (url.endsWith('/restore') || url.endsWith('/delete')) return new Promise((resolve, reject) => {
+      finish = err => err ? reject(err) : resolve({ ...files[0], text: 'old', backupAt: Date.now() })
     })
     if (url.includes('/search?')) return { results: [{ ...files[0], line: 1 }] }
     if (body) return new Promise(resolve => { finish = () => resolve({ ...files[0], ...body, hash: 'new' }) })
@@ -47,8 +47,30 @@ async function setup(t, group = 'global') {
   }
   type('first')
   const saved = nodes.findLast(n => n.textContent === '保存').onclick()
-  return { nodes, select, editor, type, page, undo: () => undo(), finish: async () => { finish(); await saved; await tick() } }
+  return { nodes, select, editor, type, page, undo: () => undo(), finish: async err => { finish(err); await saved; await tick() } }
 }
+
+test('恢复遇到冲突后可以再次恢复历史版本', async t => {
+  const ui = await restoring(t)
+  await ui.finish({ status: 409, data: { hash: 'disk', text: 'disk' } })
+  assert.equal(ui.nodes.findLast(n => n.textContent === '恢复到这一版').disabled, false)
+})
+
+test('切换文件等待正文时，旧历史不能重新显示旧编辑器', async t => {
+  const history = Promise.withResolvers()
+  const ui = await setup(t, 'global', history.promise)
+  await ui.finish()
+  ui.nodes.findLast(n => n.textContent === '历史').onclick()
+  history.resolve({ items: [] })
+  const before = ui.editor()
+  await ui.select('b')
+  assert.deepEqual(ui.nodes.slice(ui.nodes.indexOf(before) + 1).filter(n => n.cls === 'm-editor').map(n => n.value), ['b'])
+})
+
+test('相同的长文件不应显示为整篇删改', () => {
+  const text = '行\n'.repeat(500)
+  assert.equal(diffLines(text, text).every(([sign]) => sign === ' '), true)
+})
 
 async function restoring(t) {
   const ui = await setup(t)

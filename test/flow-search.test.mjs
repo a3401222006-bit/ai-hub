@@ -39,6 +39,15 @@ test('派活报错后，子会话刚更新也应显示错误',t=>{
   assert.equal(flow.one('root').steps[0].status,'error')
 })
 
+test('Jev 问题为空项时仍能查看和搜索其他步骤',t=>{
+  const {thread,call,flow}=fixture(t)
+  thread('root')
+  call('root',1,'mcp__jev__ask_jev',{questions:{x:null}},'参数错误')
+  call('root',2,'Agent',{prompt:'检查项目'},'完成')
+  assert.equal(flow.one('root').steps[1].answer,'完成')
+  assert.equal(flow.search('检查项目').results.length,1)
+})
+
 test('派活参数误传对象时仍能查看其他步骤',t=>{
   const {thread,call,flow}=fixture(t)
   thread('root')

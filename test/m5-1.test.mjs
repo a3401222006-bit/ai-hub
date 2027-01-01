@@ -1,5 +1,15 @@
 import { test, assert, path, fs, makeEnv, writeFile, logEvent, verdict, chooseReviewer, materials, lastAnswer, pass, setup, change } from './m5-helper.mjs'
 
+test('长回答保留末尾时不留下半个表情',()=>{
+  const answer=lastAnswer([{kind:'text',text:'😀'+'字'.repeat(199999)}])
+  assert.equal(answer.isWellFormed(),true)
+})
+
+test('复核材料截断时不留下半个表情',()=>{
+  const prompt=materials({text:'字'.repeat(7999)+'😀',answer:'',files:[],diff:''})
+  assert.equal(prompt.isWellFormed(),true)
+})
+
 test('结论、顺序、额度和材料',()=>{
   assert.equal(verdict('**【 结论 : 通过 】**'), '通过')
   assert.equal(verdict(pass+'\n'+change),null)
