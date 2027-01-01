@@ -37,6 +37,46 @@ test('改排队的话时，接在已有草稿后面并空一行', async () => {
   assert.equal(input.value, '草稿\n\n排队的话')
 })
 
+test('直接派活时，纯图片草稿也要留给用户确认', async () => {
+  const src = fs.readFileSync(new URL('../web/app.js', import.meta.url), 'utf8')
+  const input = {value: '', focus() {}}, pics = [{id: 'old'}]
+  let sent = false
+  const ctx = {
+    S: {newChat: true, options: {}, drafts: new Map([['__new__', {pics}]])},
+    openNewChat() {}, choose() {}, PROVIDERS: ['claude'], draftKey: () => '__new__',
+    $: id => id === 'input' ? input : {requestSubmit() { sent = true }},
+    insertText(text) { input.value += text },
+  }
+  vm.runInNewContext(src.slice(src.indexOf('async function startWith('), src.indexOf('/* ---- 对话')), ctx)
+  await ctx.startWith('claude', '新任务', true)
+  assert.equal(sent, false)
+  assert.equal(input.value, '新任务')
+  pics.pop()
+  input.value = ''
+  await ctx.startWith('claude', '新任务', true)
+  assert.equal(sent, true)
+})
+
+test('另开会话时删掉的图片，创建成功后仍在原会话草稿里显示', async () => {
+  const src = fs.readFileSync(new URL('../web/app.js', import.meta.url), 'utf8')
+  const kept = {id: 'a'}, sent = {id: 'b'}, form = {}, noop = () => {}
+  const draft = {text: '原稿', pics: [kept, sent]}
+  let preview
+  const ctx = {
+    S: {cur: 't', token: 1, drafts: new Map([['t', draft]])},
+    branch: {id: 't', carry: true, text: '原稿', pics: [sent], version: 1},
+    $: id => id === 'branch-form' ? form : {value: '改写', selectedOptions: [{}], close: noop},
+    target: () => ({provider: 'claude'}), needsRead: noop, effectiveRole: noop, settings: {},
+    tr: s => s, withForce: async () => ({threadId: 'new'}), finishDraft: noop,
+    showPics: (pics = []) => { preview = pics.map(p => p.id) },
+    setRunning: noop, lazyThreads: noop, open: noop,
+  }
+  vm.runInNewContext(src.slice(src.indexOf("$('branch-form').onsubmit ="), src.indexOf('async function stopRun(')), ctx)
+  await form.onsubmit({preventDefault: noop})
+  assert.deepEqual(draft.pics, [kept])
+  assert.deepEqual(preview, ['a'])
+})
+
 test('放回输入框时小结重画，同一批话只追加一次', async () => {
   const src = fs.readFileSync(new URL('../web/app.js', import.meta.url), 'utf8')
   const input = {value: '草稿'}, buttons = [], claims = new Set()

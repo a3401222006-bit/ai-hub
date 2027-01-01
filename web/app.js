@@ -956,8 +956,8 @@ async function startWith(kind, text, now = false, check = false) {
   if (!S.options) await loadOptions();
   if (!S.newChat || (check && !availableMembers().includes(kind))) return;
   choose(PROVIDERS.includes(kind) ? 'p:' + kind : kind);
-  const draft = $('input').value.trim();
-  if (text) { insertText(text + (draft ? '\n\n' : '')); if (now && !draft) $('compose').requestSubmit() }
+  const draft = $('input').value.trim(), pics = S.drafts.get(draftKey())?.pics;
+  if (text) { insertText(text + (draft ? '\n\n' : '')); if (now && !draft && !pics?.length) $('compose').requestSubmit() }
   $('input').focus();
 }
 
@@ -3068,7 +3068,7 @@ $('branch-form').onsubmit = async e => {
       if (draft && same && draft.text === source.text) draft.text = '';
       if (draft && !draft.text && !draft.pics?.length) S.drafts.delete(source.id);
       finishDraft(source.id);
-      if (S.cur === source.id) showPics();
+      if (S.cur === source.id) showPics(draft?.pics);
       if (S.cur === source.id && same && $('input').value === source.text) {
         $('input').value = '';
         renderModels(); renderSuggestion();
