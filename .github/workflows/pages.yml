@@ -1,0 +1,31 @@
+# 主页：site/ 或它用到的图、脸有改动就重新发布。要先在仓库设置 → Pages 里把来源选成 GitHub Actions
+name: pages
+on:
+  push:
+    branches: [main]
+    paths: ['site/**', 'web/faces.js', 'web/icon.svg', 'docs/*.jpg', 'docs/i18n/*.en.jpg', '.github/workflows/pages.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+concurrency: pages
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    environment:
+      name: github-pages
+      url: ${{ steps.deploy.outputs.page_url }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - run: node site/build.mjs _site
+      - uses: actions/configure-pages@v5
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: _site
+      - id: deploy
+        uses: actions/deploy-pages@v4

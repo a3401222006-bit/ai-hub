@@ -1,0 +1,85 @@
+<!doctype html>
+<html lang="{{lang}}">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>{{title}}</title>
+<meta name="description" content="{{desc}}">
+<meta property="og:title" content="{{title}}">
+<meta property="og:description" content="{{desc}}">
+<meta property="og:type" content="website">
+<meta property="og:image" content="https://a3401222006-bit.github.io/ai-hub/img/{{compareImg}}">
+<link rel="alternate" hreflang="zh-CN" href="https://a3401222006-bit.github.io/ai-hub/">
+<link rel="alternate" hreflang="en" href="https://a3401222006-bit.github.io/ai-hub/en/">
+<link rel="icon" href="{{base}}icon.svg">
+<link rel="stylesheet" href="{{base}}site.css">
+</head>
+<body>
+<header class="band">
+  <a class="name" href="#top"><img src="{{base}}icon.svg" alt="" width="32" height="32">{{name}}</a>
+  <nav><a href="#trust">{{navTrust}}</a><a href="#get">{{navGet}}</a><a href="{{repo}}">GitHub</a><a href="{{otherHref}}" lang="{{otherLang}}">{{other}}</a></nav>
+</header>
+<main id="top">
+<section class="hero">
+  <div class="band say">
+    <h1>{{h1}}</h1>
+    <div><p>{{lead}}</p>
+    <p class="go"><a class="btn" id="dl" href="{{repo}}/releases/latest">{{download}}</a><a class="btn plain" href="{{repo}}">{{source}}</a></p></div>
+  </div>
+  <div class="ask band" role="group" aria-label="{{askLabel}}"><span>{{askLabel}}</span><div id="chips">{{chips}}</div></div>
+  <div class="three" id="three" aria-live="off">{{columns}}</div>
+  <p class="band note">{{demoNote}}</p>
+</section>
+
+<section class="band scene">
+  <div><h2>{{handH}}</h2><p>{{handP}}</p></div>
+  <div class="hand" aria-hidden="true">
+    <div class="who claude"><i data-face="claude" data-mood="out"></i><b>Claude</b><span class="bar"><s style="width:0"></s></span><small>{{handOut}}</small></div>
+    <div class="card"><b>{{cardH}}</b><p>{{cardA}}</p><p>{{cardB}}</p><p>{{cardC}}</p></div>
+    <div class="who codex"><i data-face="codex" data-mood="write"></i><b>GPT</b><span class="bar"><s style="width:54%"></s></span><small>{{handIn}}</small></div>
+  </div>
+</section>
+
+<section class="band scene flip">
+  <div><h2>{{undoH}}</h2><p>{{undoP}}</p></div>
+  <div class="diff" id="diff">
+    <div class="file"><b>hours.js</b><span>{{undoFile}}</span></div>
+    <div class="hunk" data-hunk>
+      <code class="del">const open = 9</code><code class="add">const open = holiday ? 10 : 9</code>
+      <p><button type="button" data-do="keep">{{keep}}</button><button type="button" data-do="back">{{back}}</button><output></output></p>
+    </div>
+    <div class="hunk" data-hunk>
+      <code class="del">if (day === 0) return closed</code><code class="add">return closed</code>
+      <p><button type="button" data-do="keep">{{keep}}</button><button type="button" data-do="back">{{back}}</button><output></output></p>
+    </div>
+  </div>
+</section>
+
+<section class="board">
+  <div class="band"><h2>{{boardH}}</h2><p>{{boardP}}</p></div>
+  <div class="band"><img src="{{base}}img/{{boardImg}}" width="1898" height="1233" loading="lazy" alt="{{boardAlt}}"></div>
+</section>
+
+<section class="band" id="trust">
+  <h2>{{trustH}}</h2>
+  <dl>{{trust}}</dl>
+</section>
+
+<section class="get" id="get">
+  <div class="band">
+    <h2>{{getH}}</h2>
+    <p>{{getP}}</p>
+    <div class="os">
+      <div id="win"><h3>Windows 11</h3><p>{{winP}}</p><a class="btn" data-asset="win-x64.zip" href="{{repo}}/releases/latest">{{winB}}</a></div>
+      <div id="linux"><h3>Linux</h3><p>{{linP}}</p><a class="btn" data-asset="linux-x64.tar.gz" href="{{repo}}/releases/latest">x64</a> <a class="btn" data-asset="linux-arm64.tar.gz" href="{{repo}}/releases/latest">ARM64</a></div>
+      <div id="mac"><h3>Mac</h3><p>{{macP}}</p><a class="btn" href="{{guide}}#mac">{{macB}}</a></div>
+    </div>
+    <p><a href="{{guide}}">{{guideB}}</a></p>
+  </div>
+</section>
+</main>
+<footer class="band"><p>{{foot}}</p><p><a href="{{repo}}">GitHub</a><a href="{{repo}}/issues">{{issues}}</a><a href="{{repo}}/blob/main/LICENSE">MIT</a></p></footer>
+<script type="application/json" id="demo">{{demo}}</script>
+<script type="module" src="{{base}}site.js"></script>
+</body>
+</html>
