@@ -37,6 +37,9 @@ test('AI 协作：按编号、原文、时间和上级编号对上，主页只�
     call(210, 'c6', 'mcp__jev__ask_jev', { state: 'x', questions: { ok: { type: 'noul', instructions: 'Is it ok?' } } }),
     back(211, 'c6', '{"answers":{"ok":{"type":"noul","noul":0.9}}}\n[log: y]'),
     call(300, 'c7', 'Bash', { command: 'node probe.mjs "请只回复两个字：收到"' }), // 用脚本派的
+    call(310, 'c8', 'Write', { file_path: 'q.json', content: '{"task":"读完报告再提几条建议"}' }), // 脚本派的 GPT
+    call(340, 'c9', 'Bash', { command: 'node ask.mjs q2.json' }), // 题目在文件里，只有返回里写着会话编号
+    back(350, 'c9', `[model: x | session: ${GPT1.replace(/1$/, '6')} | log: z]`),
     say(320, '已完成'),
   ])
   writeLines(claudePath(H, 'C--w-proj', 'main', 'subagents', 'agent-abc123.jsonl'), [user(61, '去找文件', 'k1'), say(65, '找到了')])
@@ -44,6 +47,8 @@ test('AI 协作：按编号、原文、时间和上级编号对上，主页只�
   gpt(GPT1, 11, '前言\n请复核甲方案', '甲方案没问题')
   gpt(GPT2, 42, long, '长任务完成')
   gpt(GPT3, 5000, '来路不明的活', '好')
+  gpt(GPT3.replace(/3$/, '5'), 330, '读完报告再提几条建议', '建议写好了')
+  gpt(GPT3.replace(/3$/, '6'), 341, '题目写在另一个文件里', '看完了')
   writeLines(codexPath(H, `rollout-2026-12-01T10-00-00-${KID}.jsonl`), codex(KID, 20, '子任务', '子任务好了', { source: { subagent: { other: 'x' } }, parent_thread_id: GPT1 }))
   writeLines(antigravityPath(H, AGY), agy(104, '写页面，要有流程图', '页面写好了'))
   writeLines(antigravityPath(H, AGY.replace(/1$/, '3')), agy(400, '请只回复两个字：收到', '收到'))
@@ -55,7 +60,7 @@ test('AI 协作：按编号、原文、时间和上级编号对上，主页只�
     assert.deepEqual(mine.map(t => t.title).sort(), ['帮我做事', '我自己问的'].sort())
 
     const { flows } = await get('/api/flows')
-    assert.deepEqual(flows.map(f => [f.title, f.count]), [['帮我做事', 6], ['无法识别任务委派方', 1]])
+    assert.deepEqual(flows.map(f => [f.title, f.count]), [['帮我做事', 8], ['无法识别任务委派方', 1]])
     assert.deepEqual(flows[0].to, ['codex', 'claude', 'antigravity', 'jev'])
 
     const f = await get('/api/flows/' + flows[0].threadId), [a, b, c, d, e] = f.steps
@@ -66,6 +71,7 @@ test('AI 协作：按编号、原文、时间和上级编号对上，主页只�
     assert.deepEqual([c.label, c.ask, c.answer], ['子 Agent · runner', '去找文件', '找到了'])
     assert.deepEqual([d.to, d.label, d.ask, d.answer], ['antigravity', '命令行委派', '写页面，要有流程图', '页面写好了'])
     assert.deepEqual([e.to, e.ask, e.answer], ['jev', '- Is it ok?', 'ok：0.9'])
+    assert.deepEqual(f.steps.slice(-2).map(s => s.answer), ['建议写好了', '看完了'])
     // 对话里点「请 GPT 帮忙」：用那一步的编号找到它开的会话
     for (const x of [a, b, c]) assert.equal((await get(`/api/items/${encodeURIComponent(x.id)}/child`)).threadId, x.childThreadId)
     assert.equal((await get(`/api/items/${encodeURIComponent(e.id)}/child`)).threadId, null)

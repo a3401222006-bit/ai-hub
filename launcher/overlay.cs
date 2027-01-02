@@ -1799,6 +1799,7 @@ class Overlay : Board {
             if((Native.GetAsyncKeyState(1)<0 || Native.GetAsyncKeyState(2)<0) && !Inside(menu,Cursor.Position)) menu.Close();
         };
         MenuSkin.Space(menu);
+        Stay(menu,null);
         ContextMenuStrip=menu;
     }
     public static int exit;
@@ -1810,6 +1811,21 @@ class Overlay : Board {
             if(i.HasDropDownItems) Translate(i.DropDown);
         }
     }
+    // 两块屏紧挨着时，系统会把菜单摆到隔壁那块去：打开后挪回点的那块屏里，子菜单放不下就朝左开
+    public static Point Spot(Rectangle area,Rectangle at,Rectangle parent) {
+        int x=at.X;
+        if(!parent.IsEmpty && (at.Right>area.Right || at.X<area.X)) x=at.X<area.X?parent.Right:parent.X-at.Width;
+        return new Point(Math.Max(area.X,Math.Min(x,area.Right-at.Width)),Math.Max(area.Y,Math.Min(at.Y,area.Bottom-at.Height)));
+    }
+    void Stay(ToolStripDropDown menu,ToolStripDropDown parent) {
+        menu.Opened+=delegate {
+            if(parent==null) menuArea=Screen.FromPoint(Cursor.Position).WorkingArea;
+            var to=Spot(menuArea,menu.Bounds,parent==null?Rectangle.Empty:parent.Bounds);
+            if(to!=menu.Location) menu.Location=to;
+        };
+        foreach(var item in menu.Items.OfType<ToolStripMenuItem>()) if(item.HasDropDownItems) Stay(item.DropDown,menu);
+    }
+    Rectangle menuArea;
     static bool Inside(ToolStrip menu,Point p) {
         if(menu.Bounds.Contains(p)) return true;
         foreach(var item in menu.Items.OfType<ToolStripMenuItem>())
@@ -2499,6 +2515,13 @@ class Overlay : Board {
         Console.WriteLine("PASS glass, finite poses, sleep, touch");
     }
     static int Selftest() {
+        {   // 左屏右缘点开的菜单不许跑到右屏，子菜单朝左开
+            var area=new Rectangle(0,0,1920,1040);
+            Require(Overlay.Spot(area,new Rectangle(1915,500,200,300),Rectangle.Empty)==new Point(1720,500),"menu stays");
+            Require(Overlay.Spot(area,new Rectangle(1918,600,150,100),new Rectangle(1720,500,200,300))==new Point(1570,600),"submenu flips");
+            Require(Overlay.Spot(area,new Rectangle(300,1000,200,300),Rectangle.Empty)==new Point(300,740),"menu bottom");
+            Require(Overlay.Spot(new Rectangle(1920,0,1920,1080),new Rectangle(1800,100,150,100),new Rectangle(1925,100,200,300))==new Point(2125,100),"submenu right");
+        }
         using(var board=new Board()) { // 收着时藏过再出来，展开后整块都要能右键
             var dots=new Water{ax=300,ay=300,right=2560}; dots.Resize(1); dots.Apply(State.Demo(0,0),true);
             foreach(int count in new[]{1,2}) {

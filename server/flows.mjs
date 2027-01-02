@@ -6,6 +6,7 @@ import {widgetText} from '../web/widget-markers.js'
 const GPT='mcp__gpt__ask_gpt',GEM='mcp__gemini__ask_gemini',JEV='mcp__jev__ask_jev'
 const TOOLS=[GPT,GEM,JEV,'Agent','Task']
 const KIND={review:'复核',code:'写代码',coding:'写代码',plan:'出方案',debug:'查错',factual:'查事实',knowledge:'查事实',mechanical:'日常事务',language:'写作',reasoning:'推理',security:'安全',copy:'文案'}
+const SAID=/\bsession: ([0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12})/g
 const AGY=/\bagy(\.exe)?["']?\s+(-p|--print|--prompt|--mode|--model|--conversation|-r)\b/
 const UUID='[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}'
 const flat=s=>strip(s).replace(/\s+/g,'')
@@ -51,6 +52,9 @@ export function flows(db){
   const cols='n,id,thread_id,native_ref,native_key,tool_name name,tool_status status,tool_input input,tool_output output,created_at at'
   const direct=P(`SELECT ${cols} FROM items INDEXED BY items_tool WHERE kind='tool' AND tool_name IN (${TOOLS.map(()=>'?')}) AND (? IS NULL OR thread_id=?)`)
   const shell=P(`SELECT ${cols} FROM items INDEXED BY items_agy WHERE tool_name IN ('Bash','PowerShell') AND instr(tool_input,'agy')>0 AND (? IS NULL OR thread_id=?)`)
+  // 命令的返回里写着 GPT 会话编号的：题目放在文件里时，只有这里能认出是谁派的
+  const told=new Map(),tells=w=>P(`SELECT ${cols} FROM items WHERE kind='tool' AND tool_name IN ('Bash','PowerShell') AND ${w} AND instr(tool_output,'session: ')>0`)
+  const allTold=tells('1'),someTold=tells('thread_id=?')
   const sources=P(`SELECT v.id,t.current_ref,v.thread_id,v.provider,v.origin,v.native_id,v.parent_native_id,t.title,t.project,t.updated_at,
       v.origin!='review' AND EXISTS(SELECT 1 FROM runs WHERE thread_id=v.thread_id) mine
       FROM natives v JOIN threads t ON t.id=v.thread_id`)
@@ -82,6 +86,10 @@ export function flows(db){
     }
     const byNative=new Map(natives.map(n=>[n.provider+'/'+(n.provider==='codex'?n.native_id.slice(-36):n.native_id),n]))
     const kids=natives.filter(n=>!n.mine&&(['ask_gpt','ask_gemini','subagent'].includes(n.origin)||['app','exec'].includes(n.origin)&&n.provider==='antigravity'))
+    if(!ids)told.clear()
+    for(const c of ids?ids.flatMap(id=>someTold.all(id)):allTold.all())for(const m of c.output.matchAll(SAID)){
+      const had=told.get(m[1]);if(!had||c.n<had.n)told.set(m[1],{...c,output:''})
+    }
     for(const id of ids??[null]){
       if(id!=null)tools.delete(id)
       for(const c of [...direct.all(...TOOLS,id,id),...shell.all(id,id).filter(c=>AGY.test(c.input))]){
@@ -135,9 +143,9 @@ export function flows(db){
       const hit=loose.findLast(x=>x.agy&&k.started-x.c.at>-5000&&k.started-x.c.at<90000&&(x.flat??=flat(field(x.c.input,'command')??x.c.input)).includes(k.text.slice(0,60)))
       if(hit){taken.set(k,hit.c);add(hit.c.thread_id,{call:{...hit.c,id:hit.c.id+':'+k.native_id},out:'',kid:k})}
     }
-    // 用脚本派的 agy：那句话原样出现在 10 分钟内执行的命令或写的脚本里
-    for(const k of kids)if(!taken.has(k)&&k.provider==='antigravity'&&k.started!=null){
-      const c=scripted(k)
+    // 用脚本派的 agy 和 GPT：那句话原样出现在 10 分钟内执行的命令或写的脚本里
+    for(const k of kids)if(!taken.has(k)&&(k.provider==='antigravity'||k.origin==='ask_gpt')&&k.started!=null){
+      const c=k.provider==='codex'&&told.get(k.native_id.slice(-36))||scripted(k)
       if(c&&byThread.has(c.thread_id)){taken.set(k,c);add(c.thread_id,{call:{...c,id:c.id+':'+k.native_id},out:'',kid:k})}
     }
     // 剩下的：原厂记了上级就挂过去，否则算没对上
