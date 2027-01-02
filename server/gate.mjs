@@ -57,7 +57,7 @@ function page(res,open,{lang,t}){
   const nonce=key()
   res.writeHead(200,{'Content-Type':'text/html; charset=utf-8',
     'Content-Security-Policy':"default-src 'none'; connect-src 'self'; img-src 'self'; manifest-src 'self'; frame-ancestors 'none'; style-src 'nonce-"+nonce+"'; script-src 'nonce-"+nonce+"'"})
-  res.end(`<!doctype html><html lang="${lang}"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+  res.end(`<!doctype html><html lang="${lang}"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
 ${phoneHead}
 <title>${t('连接 AI 总管')}</title><style nonce="${nonce}">
 body{background:#16181c;color:#eee;font:17px/1.6 system-ui;margin:12vh auto;padding:24px;max-width:360px}

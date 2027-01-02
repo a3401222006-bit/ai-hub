@@ -43,6 +43,21 @@ test('只看：能看，什么都发不出去；自己改请求头也没用',asy
   }
 })
 
+test('完全控制：能改会话权限、能用完全权限新建；默认权限仍只能在电脑上改',async t=>{
+  const {pc,phone,cwd,run}=await app(t,'full')
+  const {threadId:id}=(await pc('chats',{provider:'claude',cwd,text:'hello',permission:'ask'})).json()
+  await run(id)
+  for(const permission of ['full','auto','read','plan','ask']){
+    const r=await phone('threads/'+id,{permission},'PATCH')
+    assert.equal(r.status,200,r.text)
+    assert.equal((await pc('threads/'+id+'/items')).json().thread.permission,permission)
+  }
+  const made=await phone('chats',{provider:'claude',cwd,text:'hi',permission:'full'})
+  assert.equal(made.status,202,made.text)
+  await run(made.json().threadId)
+  assert.equal((await phone('settings',{defaultPermission:'full'},'PATCH')).status,403)
+})
+
 test('只读聊：在能改文件的会话里说话，这一句也只读；电脑上照旧',async t=>{
   const {pc,phone,cwd,run,starts}=await app(t,'chat')
   const {threadId:id}=(await pc('chats',{provider:'claude',cwd,text:'hello',permission:'full'})).json()

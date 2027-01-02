@@ -29,6 +29,7 @@ export default function claude(o,off,{S,add,res,turn,ign,unk,ctx,end,turnGet,n,q
         else unk('assistant/'+b.type,off)})}
     else if(o.type==='system'&&o.subtype==='local_command'){const say=output(o.content),name=command(o.content??'');say?add(o.uuid+':0','message','claude',say,off,t):name?add(o.uuid+':0','message','user',name,off,t):ign('命令')}
     else if(o.type==='attachment'&&o.attachment?.type==='queued_command'){ // AI 干活时插进来的话
-      const a=o.attachment,w=a.origin?.kind,me=w==='human'||(!w&&!a.isMeta);
+      const a=o.attachment,w=a.origin?.kind??(a.commandMode&&a.commandMode!=='prompt'?a.commandMode:txt(a.prompt).startsWith('<task-notification>')?'task-notification':undefined), // 新版不写 origin，只写 commandMode
+        me=w==='human'||(!w&&!a.isMeta);
       add(o.uuid+':q',me||w==='peer'?'message':'notice',me?'user':w==='peer'?'peer':'system',txt(a.prompt),off,t)}
     else ign(o.type)}

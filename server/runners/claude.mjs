@@ -30,9 +30,9 @@ function sig(e){
   const f=e.nativePath||sessionFile(e.cwd,e.nativeId)
   try{const s=fs.statSync(f);return e.turned?s.size+':'+s.mtimeMs:String(s.size)}catch{return ''}
 }
-const asks=o=>o.permission==='ask'||o.permission==='plan'
+const asks=o=>['ask','plan','auto'].includes(o.permission)
 const spawnArgs=(o,id,resume)=>['-p','--input-format','stream-json','--output-format','stream-json','--include-partial-messages','--verbose',
-  ...o.readOnly?['--tools','Read,Grep,Glob','--strict-mcp-config']:asks(o)?['--permission-mode',o.permission==='plan'?'plan':'default','--permission-prompt-tool','stdio']:['--permission-mode','bypassPermissions'],...!resume&&o.forkFrom?['--resume',o.forkFrom.parent,'--fork-session','--resume-session-at',o.forkFrom.uuid,'--session-id',id]:[resume?'--resume':'--session-id',id],...o.model?['--model',o.model]:[],...o.effort?['--effort',o.effort]:[],
+  ...o.readOnly?['--tools','Read,Grep,Glob','--strict-mcp-config']:asks(o)?['--permission-mode',o.permission==='ask'?'default':o.permission,'--permission-prompt-tool','stdio']:['--permission-mode','bypassPermissions'],...!resume&&o.forkFrom?['--resume',o.forkFrom.parent,'--fork-session','--resume-session-at',o.forkFrom.uuid,'--session-id',id]:[resume?'--resume':'--session-id',id],...o.model?['--model',o.model]:[],...o.effort?['--effort',o.effort]:[],
   ...o.panel?['--mcp-config',JSON.stringify({mcpServers:{[o.panel.name]:{type:'http',url:o.panel.url,headers:{Authorization:o.panel.auth}}}}),'--allowedTools','mcp__'+o.panel.name]:[]]
 
 async function spawnEntry(o,id,resume){

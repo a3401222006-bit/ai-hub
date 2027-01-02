@@ -64,6 +64,8 @@ test('Claude 样本：消息、工具、queued_command、标题、项目名与 s
         timestamp: '2026-01-01T00:00:07.000Z',
         attachment: { type: 'queued_command', origin: { kind: 'task-notification' }, prompt: '后台任务已完成' },
       },
+      { type: 'attachment', uuid: 'att4', timestamp: '2026-01-01T00:00:07.100Z', attachment: { type: 'queued_command', commandMode: 'task-notification', prompt: '<task-notification>\n<status>killed</status>\n</task-notification>' } },
+      { type: 'attachment', uuid: 'att5', timestamp: '2026-01-01T00:00:07.200Z', attachment: { type: 'queued_command', commandMode: 'prompt', prompt: '再加一句' } },
       { type: 'ai-title', aiTitle: 'AI自动标题' },
       { type: 'custom-title', customTitle: '旧自定义标题' },
       { type: 'custom-title', customTitle: '最终自定义标题' },
@@ -101,7 +103,7 @@ test('Claude 样本：消息、工具、queued_command、标题、项目名与 s
       'SELECT ord, kind, author, text, tool_name, tool_status, tool_input, tool_output FROM items WHERE thread_id=? ORDER BY ord'
     ).all(mainNative.thread_id)
 
-    assert.equal(items.length, 7)
+    assert.equal(items.length, 9)
     assert.deepStrictEqual(
       items.map(r => ({
         ord: r.ord,
@@ -121,6 +123,8 @@ test('Claude 样本：消息、工具、queued_command、标题、项目名与 s
         { ord: 5, kind: 'message', author: 'user', text: '顺便改一下注释', tool_name: null, tool_status: null, tool_input: null, tool_output: null },
         { ord: 6, kind: 'message', author: 'peer', text: '来自同伴会话的消息', tool_name: null, tool_status: null, tool_input: null, tool_output: null },
         { ord: 7, kind: 'notice', author: 'system', text: '后台任务已完成', tool_name: null, tool_status: null, tool_input: null, tool_output: null },
+        { ord: 8, kind: 'notice', author: 'system', text: '<task-notification>\n<status>killed</status>\n</task-notification>', tool_name: null, tool_status: null, tool_input: null, tool_output: null },
+        { ord: 9, kind: 'message', author: 'user', text: '再加一句', tool_name: null, tool_status: null, tool_input: null, tool_output: null },
       ]
     )
 

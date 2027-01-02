@@ -161,13 +161,14 @@ function dirs(text){
       .map(d=>path.join(top,d.name)).sort().slice(0,60)
   }catch{return []}
 }
-// 从别的设备连进来只管看和聊。会一直留着的东西（定时任务、记忆、通知发到哪、角色和权限）只能在本机改，不然移除了设备，它留下的还在起作用
+// 从别的设备连进来只管看和聊。会一直留着的东西（定时任务、记忆、通知发到哪、角色）只能在本机改，不然移除了设备，它留下的还在起作用
+// 会话的权限例外：「完全控制」的设备可以改（用户 2027-01-02 定，要拿手机当遥控）；默认权限仍只能在本机改
 const looks=['language','sidebar','style','fontSize','density','sendKey']
 // 权限「只读聊」的设备能发的就这几样，别的改动一律不收
 const chatOnly=(method,route,id,action,extra)=>method==='POST'&&extra===undefined&&
   (route==='chats'&&!id||route==='attachments'||route==='threads'&&!!id&&['send','stop','seen'].includes(action))
-function localOnly(route,method,body){
-  if(route==='threads'&&Object.hasOwn(body??{},'permission')||body?.permission==='full')return true
+function localOnly(route,method,body,level){
+  if(level!=='full'&&(route==='threads'&&Object.hasOwn(body??{},'permission')||body?.permission==='full'))return true
   if(method==='GET')return false
   if(route==='settings')return !body||Object.keys(body).some(k=>!looks.includes(k))
   return ['schedules','memory','bark'].includes(route)
@@ -353,7 +354,7 @@ export function api(db,chat,home,{port,platform=process.platform,launch=spawn,re
         if(settings)return send(400,{error:'bad_request',message:'设置内容的格式不对。'})
         throw e
       }
-      if(res.remoteHub&&localOnly(route,req.method,body))return send(403,{error:'local_only',message:'此项只能在那台电脑上修改'})
+      if(res.remoteHub&&localOnly(route,req.method,body,level))return send(403,{error:'local_only',message:'此项只能在那台电脑上修改'})
       if(body&&typeof body==='object'){ // 外面写进来的不算，只有这里能定
         delete body.limit
         if(level==='chat')Object.assign(body,{limit:'read'},post==='create'?{permission:'read',tree:false}:{})
@@ -562,11 +563,12 @@ export function api(db,chat,home,{port,platform=process.platform,launch=spawn,re
       let thread
       tx(db,()=>{
         if(P('UPDATE threads SET '+sets.join(',')+' WHERE id=?').run(...values,id).changes){
-          if(['read','ask','plan'].includes(body.permission)){chat.approvals.grants.delete(id);panelAi?.threads.get(id)?.seen.clear()}
+          if(['read','ask','plan','auto'].includes(body.permission)){chat.approvals.grants.delete(id);panelAi?.threads.get(id)?.seen.clear()}
           event(db,id)
           thread=P(threadSQL+' WHERE t.id=?').get(id)
         }
       })
+      if(thread&&body.permission==='full')chat?.approvals.open(id)
       flush()
       return thread?send(200,threadInfo(thread)):send(404)
     }
