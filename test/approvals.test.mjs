@@ -258,3 +258,14 @@ for(const [kind,flags] of Object.entries({
   assert.ok(starts.every(x=>!x.args.includes('stdio')))
   assert.ok(sandboxes.every(x=>x.params.approvalPolicy!=='on-request'))
 })
+
+test('切到完全权限时，网页上的点击和填字仍然等你点头',async()=>{
+  const a=new Approvals(()=>{}),run={threadId:'t',id:'r',o:{provider:'claude',permission:'ask'}},done=[]
+  for(const tool of ['Bash','panel_look','panel_click','panel_type'])a.ask(run,{tool,detail:tool,request:tool}).then(x=>done.push([tool,x]))
+  a.open('t')
+  await new Promise(setImmediate)
+  assert.deepEqual(done,[['Bash','allow'],['panel_look','allow']])
+  assert.deepEqual(a.list().map(x=>x.tool),['panel_click','panel_type'])
+  a.end(run)
+  assert.equal(await a.ask(run,{tool:'Bash',detail:''}),'deny')
+})

@@ -720,9 +720,11 @@ class Shell : Form {
   async void Count() { int n = await Task.Run((Func<int>)back.Busy); if (!IsDisposed) state.Text = n > 0 ? L.T("{0} 项运行中", n) : n == 0 ? L.T("全部空闲") : L.T("后台服务未运行"); }
   void Tip(string title, string body, Action click) { afterTip = click; tray.ShowBalloonTip(8000, string.IsNullOrEmpty(title) ? L.T("GluB") : title, string.IsNullOrEmpty(body) ? " " : body, ToolTipIcon.None); }
   static string Exe { get { return Application.ExecutablePath; } }
-  static bool AutoStarts() { using (var k = Registry.CurrentUser.OpenSubKey(RunKey)) { var v = k == null ? null : k.GetValue(RunName) as string; return v != null && v.IndexOf(Exe, StringComparison.OrdinalIgnoreCase) >= 0; } }
+  // 新旧两个名字的 exe 是同一个软件，指着哪个都算开着
+  static bool AutoStarts() { string dir = Path.GetDirectoryName(Exe); return Runs(Exe) || Runs(Path.Combine(dir, "GluB.exe")) || Runs(Path.Combine(dir, "AI 总管.exe")); }
+  static bool Runs(string exe) { using (var k = Registry.CurrentUser.OpenSubKey(RunKey)) { var v = k == null ? null : k.GetValue(RunName) as string; return v != null && v.IndexOf(exe, StringComparison.OrdinalIgnoreCase) >= 0; } }
   // 改名前设过开机自启的，指向同一个文件夹里的旧名字，跟着改过来
-  static void Renamed() { try { using (var k = Registry.CurrentUser.OpenSubKey(RunKey, true)) { var v = k == null ? null : k.GetValue(RunName) as string; string was = Path.Combine(Path.GetDirectoryName(Exe), "AI 总管.exe"); if (v != null && !AutoStarts() && v.IndexOf(was, StringComparison.OrdinalIgnoreCase) >= 0) AutoStart(true); } } catch { } }
+  static void Renamed() { try { if (!Runs(Exe) && Runs(Path.Combine(Path.GetDirectoryName(Exe), "AI 总管.exe"))) AutoStart(true); } catch { } }
   static void AutoStart(bool on) { try { using (var k = Registry.CurrentUser.CreateSubKey(RunKey)) if (on) k.SetValue(RunName, "\"" + Exe + "\" --tray"); else k.DeleteValue(RunName, false); } catch { } }
   public void Up() {
     if (IsDisposed) return;

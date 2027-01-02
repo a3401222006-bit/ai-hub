@@ -41,6 +41,9 @@ ln -s "$tmp/搬走了/ai-hub" "$link"
 ./ai-hub install
 [[ -f $menu && -L $link ]]
 cmp web/icon.svg "$icon"
+sed -i 's/^Name=.*/Name=AI 总管/' "$menu" # 改名前装的
+./ai-hub start
+grep -Fxq 'Name=GluB' "$menu"
 if command -v desktop-file-validate >/dev/null; then desktop-file-validate "$menu"; fi
 "$link" status
 ./ai-hub autostart on

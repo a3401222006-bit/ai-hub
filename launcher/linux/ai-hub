@@ -210,6 +210,12 @@ Categories=Development;
 Terminal=false
 EOF
 }
+# 0.5 以前装进应用菜单的，名字和图标跟着换；自己换过图标的不动
+renamed() {
+  owned "$menu" && grep -Fxq 'Name=AI 总管' "$menu" || return 0
+  sed -i 's/^Name=AI 总管$/Name=GluB/' "$menu"
+  if [[ -f $icon && ! -L $icon && $(sha256sum <"$icon") == 0361a2fb1c6411877b40d933800701ebe7c83faf1140e2692e1cd18cfa21f020* ]]; then cp "$root/web/icon.svg" "$icon"; fi
+}
 quote_unit() {
   printf '%s' "$1" | sed 's/["\\]/\\&/g; s/%/%%/g'
 }
@@ -253,6 +259,7 @@ usage() { echo '用法：ai-hub [open（打开）|start（启动）|stop（停�
 [[ $# -le 1 || ( $# == 2 && $1 == autostart ) ]] || { usage >&2; exit 1; }
 case ${1-open} in
   open)
+    renamed
     start
     if [[ -z ${DISPLAY:-}${WAYLAND_DISPLAY:-} ]]; then echo "$url"; exit 0; fi
     for browser in google-chrome-stable google-chrome chromium chromium-browser microsoft-edge-stable microsoft-edge brave-browser; do
@@ -264,7 +271,7 @@ case ${1-open} in
     command -v xdg-open >/dev/null || die "请用浏览器打开 $url"
     setsid nohup xdg-open "$url" </dev/null &>/dev/null &
     ;;
-  start) start ;;
+  start) renamed; start ;;
   stop) stop ;;
   update)
     ready || die '没有下好的新版。先打开软件，在设置里下载。'
@@ -280,6 +287,7 @@ case ${1-open} in
       *) die '用法：ai-hub autostart on 或 ai-hub autostart off' ;;
     esac ;;
   install)
+    renamed
     desktop "$menu" open
     mkdir -p "$(dirname "$icon")" "$(dirname "$link")"
     if [[ ! -e $icon && ! -L $icon ]]; then cp "$root/web/icon.svg" "$icon"; fi
@@ -292,6 +300,7 @@ case ${1-open} in
     [[ :$PATH: == *":$HOME/.local/bin:"* ]] || echo "请把 $HOME/.local/bin 加进 PATH。"
     ;;
   uninstall)
+    renamed
     stop
     off
     if owned "$menu"; then rm -f "$menu"; fi

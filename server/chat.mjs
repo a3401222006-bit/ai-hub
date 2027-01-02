@@ -14,7 +14,7 @@ import {busy,missing,ours,desktopTail} from './both.mjs'
 import {Settings,roleOf,roleName,roleNames,needsRead,effectiveRole} from './settings.mjs'
 import {card,repair,undoneText,rolePrefix,roleOff,roleKey,sinceFor} from './card.mjs'
 import {validate,route,rules,relay} from './group.mjs'
-import {auto,latestQuota} from './auto.mjs'
+import {auto,latestQuota,quotaPool} from './auto.mjs'
 import {Goals} from './goals.mjs'
 import {health} from './health.mjs'
 import fs from 'node:fs'
@@ -193,9 +193,19 @@ export class Chat{
         if(this.closing)return
         if(id==='codex'&&!this.resetting&&!(started<=this.resetDone)){ // 用卡之前就发出的查询，回来晚了也不能把用掉的卡写回来
           this.resetCards=rows.cards;this.cardsAt=started}
-        const quota=quotaInsert(this.db)
-        for(const [pool,used,resets] of rows)quota.run(uid(),id,pool,used,resets,now,'live:'+id+':'+pool+':'+now)
-        if(rows.length)(this.readAt??={})[id]=now // 数字没变时不写库，查询时间另记
+        if(rows.length){
+          const quota=quotaInsert(this.db),batch=uid()
+          const save=(pool,used,resets)=>quota.run(uid(),id,pool,used,resets,now,'live:'+batch+':'+pool)
+          tx(this.db,()=>{
+            for(const [pool,used,resets] of rows)save(pool,used,resets)
+            // 查到了别的窗口，这次没返回的就记一条空值，免得再显示旧读数。
+            for(const w of ['300m','10080m']){
+              const pool=quotaPool(id,w)
+              if(!rows.some(([p])=>p===pool))save(pool,null,null)
+            }
+          })
+          ;(this.readAt??={})[id]=now // 数字没变时不写库，查询时间另记
+        }
         this.emit('quota',{provider:id})
       }catch(e){console.error('额度查询失败',id,e.message)}
     })])
@@ -814,7 +824,7 @@ export class Chat{
       if(o.provider==='claude'&&o.nativePath){
         try{run.tail={offset:fs.statSync(o.nativePath).size}}catch{}
       }
-      const approve=!readOnly&&['ask','plan','auto'].includes(o.permission)?data=>o.permission!=='plan'&&!o.reviewId&&this.permission(o.threadId)==='full'?'allow':this.approvals.ask(run,data):undefined // 半路放开成完全权限，马上就不再问
+      const approve=!readOnly&&['ask','plan','auto'].includes(o.permission)?data=>!run.stopped&&!run.closed&&!run.cancel&&o.permission!=='plan'&&!o.reviewId&&this.permission(o.threadId)==='full'?'allow':this.approvals.ask(run,data):undefined // 半路放开成完全权限，马上就不再问
       const panel=this.panelFor(o)
       const before=intro+(o.card??'')+undone+(o.decisions??'')+(o.scheduleIntro??'')+(planning&&!['claude','codex'].includes(o.provider)?PLAN:'')+run.goal
       run.handle=await runner.run({...o,approve,panel,slash,text:slash?withCommand(o.text,before):before+o.text,readOnly,live,onProc,onNative:id=>{if(o.provider==='claude')run.sessionId=id;o.fresh(id);if(!saved)save()},
@@ -1083,8 +1093,8 @@ export class Chat{
     const n=this.native(id)
     if(!n||this.reason(n)||this.compares.hidden(id)||this.trees.treeOf(n.cwd)?.gone
       ||!this.canSuggest({grp:n.grp||run.relay,compare:this.compares.idOf(id),scheduleId:n.origin==='scheduled',job:run.review_id}))return [202,{}]
-    const used=this.db.prepare("SELECT used_pct u FROM quotas WHERE provider='codex' AND pool='codex/300m' AND resets_at>? ORDER BY taken_at DESC,rowid DESC LIMIT 1").get(Date.now())?.u
-    if(used>=this.settings.values.lowQuota)return [202,{}]
+    const quota=latestQuota(this.db,'codex','300m')
+    if(quota?.resets_at>Date.now()&&quota.used_pct>=this.settings.values.lowQuota)return [202,{}]
     const q=this.db.prepare("SELECT text FROM items WHERE thread_id=? AND kind='message' AND author='user' ORDER BY ord DESC LIMIT 1").get(id)?.text??''
     const cmd=this.cmd('codex'),task={id,controller:new AbortController()}
     this.guessed.set(run.id,now)

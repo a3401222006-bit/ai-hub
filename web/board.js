@@ -115,7 +115,8 @@ export function boardPage({
   function wake(id) {
     for (const [p, { b, f }] of beds) { const up = p === id; b.classList.toggle('up', up); b.setAttribute('aria-pressed', String(p === picked)); f.classList.toggle('live', up); setMood(f, p, up ? 'listen' : napping(p), p) }
   }
-  const napping = id => { const q = reading(quotas, id, '300m'); return !q ? 'sleep' : q.used >= 100 ? 'out' : q.used >= 90 ? 'low' : 'sleep' };
+  const currentQuota = id => reading(quotas, id, '300m') ?? reading(quotas, id, '10080m');
+  const napping = id => { const q = currentQuota(id); return !q ? 'sleep' : q.used >= 100 ? 'out' : q.used >= 90 ? 'low' : 'sleep' };
   const doze = () => { clearTimeout(dozing); dozing = setTimeout(() => wake(line.value || document.activeElement === line ? picked : ''), 400) };
   function addBed(id) {
     const b = el('button'), f = face(id, 'sleep', { size: 60, key: id });
@@ -259,7 +260,7 @@ export function boardPage({
       const c = provCards.get(id), n = busy[id];
       c.busyTx.textContent = n > 0 ? tr('{0} 项运行中', n) : tr('空闲');
       c.busyTx.classList.toggle('is-busy', n > 0);
-      const q = reading(quotas, id, '300m');
+      const q = currentQuota(id);
       c.bar.parentElement.hidden = !q && !BUILTINS.includes(id);
       if (c.bar.parentElement.hidden) {
         c.card.setAttribute('aria-label', tr('{0}，{1}，点击查看用量统计', NAME[id], c.busyTx.textContent));
@@ -273,8 +274,8 @@ export function boardPage({
         c.bar.hidden = false;
         const cls = q.used >= 90 ? 'full' : q.used >= low ? 'warn' : '';
         if (cls) { c.bar.classList.add(cls); c.leftTx.classList.add(cls) }
-        c.leftTx.textContent = tr('5 小时剩余 {0}%', left);
-        c.card.setAttribute('aria-label', tr('{0}，{1}，5 小时额度剩余 {2}%，点击查看用量统计', NAME[id], n > 0 ? tr('{0} 项运行中', n) : tr('空闲'), left));
+        c.leftTx.textContent = q.pool.endsWith('/10080m') ? tr('每周剩余 {0}', left + '%') : tr('5 小时剩余 {0}%', left);
+        c.card.setAttribute('aria-label', tr('{0}，{1}，点击查看用量统计', NAME[id], c.busyTx.textContent + '，' + c.leftTx.textContent));
       } else {
         c.fill.style.width = '0%';
         c.bar.hidden = true;

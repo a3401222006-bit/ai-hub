@@ -590,7 +590,6 @@
  "最近完成的均已查看": "You've seen everything recently finished",
  "{0}，{1}，点击查看用量统计": "{0}, {1}. Click to view usage stats",
  "5 小时剩余 {0}%": "{0}% left (5h)",
- "{0}，{1}，5 小时额度剩余 {2}%，点击查看用量统计": "{0}, {1}, {2}% of 5h quota left. Click to view usage stats",
  "{0}，{1}，5 小时额度暂未获取，点击查看用量统计": "{0}, {1}, 5h quota unavailable. Click to view usage stats",
  "其他应用待你回复": "Another app is asking",
  "待你回复": "Asking you",

@@ -210,7 +210,7 @@ export function quotaHistory(db,days,now=Date.now()){
     const i=g.part+'/'+Math.floor((r.at-start)*200/(now-start+1))
     if(!g.points.has(i)||g.points.get(i).usedPct<r.usedPct)g.points.set(i,{...r,part:g.part})
   }
-  const quotas=[],since=db.prepare('SELECT min(taken_at) at FROM quotas WHERE provider=? AND pool=?')
+  const quotas=[],since=db.prepare('SELECT min(taken_at) at FROM quotas WHERE provider=? AND pool=? AND used_pct IS NOT NULL')
   for(const {provider,pool,points,segments} of groups.values()){
     let previous
     // 重置前后恰好落在同一个时间格里时，两边的峰值都留下。

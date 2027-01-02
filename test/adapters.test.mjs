@@ -442,6 +442,9 @@ test('系统提示贴在用户那句开头时切出来，只留用户说的', as
   assert.equal(split(r).said, '')
   for (const own of ['为什么显示 ' + r, '\n\n<pasted_content id="c">\n' + r + '</pasted_content id="c">\n这是谁发的', '<system-reminder> 是什么', '<el-button>确定</el-button> 不好看', '  前面有空格'])
     assert.deepEqual(split(own), { said: own, notes: [] })
+  const many = split('@"' + 'a'.repeat(200000) + '"\n' + '<a-event></a-event>\n'.repeat(20000) + '好') // 以前这样会吃光内存
+  assert.equal(many.notes.length, 20000)
+  assert.ok(many.said.endsWith('"\n好'))
 })
 
 test('Claude 记录里的系统提示不算用户说的，标题也不取它', () => {

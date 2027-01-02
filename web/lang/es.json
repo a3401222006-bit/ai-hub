@@ -602,7 +602,6 @@
  "最近完成的均已查看": "Ya viste todo lo terminado recientemente",
  "{0}，{1}，点击查看用量统计": "{0}, {1}. Haz clic para ver el consumo",
  "5 小时剩余 {0}%": "{0}% restante (5h)",
- "{0}，{1}，5 小时额度剩余 {2}%，点击查看用量统计": "{0}, {1}, queda {2}% de la cuota de 5 h. Haz clic para ver el consumo",
  "{0}，{1}，5 小时额度暂未获取，点击查看用量统计": "{0}, {1}, cuota de 5 h no disponible. Haz clic para ver el consumo",
  "其他应用待你回复": "Otra app te pregunta",
  "待你回复": "Te pregunta",

@@ -6,6 +6,9 @@ command -v swiftc >/dev/null && xcode-select -p >/dev/null || { echo '先装苹�
 node=$(command -v node || true); for n in /opt/homebrew/bin/node /usr/local/bin/node; do [[ -n $node || ! -x $n ]] || node=$n; done
 [[ -n $node ]] && "$node" -e 'process.exit(process.versions.node.split(".")[0]>=24?0:1)' || { echo '要装 Node.js 24 或更新的版本。'; exit 1; }
 dest=${AI_HUB_APPS:-/Applications}; [[ -w $dest ]] || { dest=$HOME/Applications; mkdir -p "$dest"; }
+final="$dest/GluB.app"
+mine() { [[ $(/usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' "$1/Contents/Info.plist" 2>/dev/null) == io.github.a3401222006-bit.ai-hub ]]; }
+[[ ! -e $final ]] || mine "$final" || { echo "已有另一个叫 GluB 的应用，没覆盖：$final"; exit 1; }
 tmp=$(mktemp -d); trap 'rm -rf -- "$tmp"' EXIT
 cc -O2 -Wall -o "$tmp/pty" pty.c # 右侧栏的终端
 mv -f "$tmp/pty" "$root/launcher/pty"
@@ -36,12 +39,15 @@ set_ NSAppTransportSecurity dict ''; set_ NSAppTransportSecurity:NSAllowsLocalNe
 plutil -insert HubRoot -string "$root" "$plist"; plutil -insert HubNode -string "$node" "$plist"
 plutil -insert HubCommit -string "$(git -C "$root" rev-parse HEAD 2>/dev/null || true)" "$plist"
 codesign --force --sign - "$app" 2>/dev/null
-final="$dest/GluB.app"
 next="$dest/.ai-hub-new.app"; rm -rf -- "$next"; ditto "$app" "$next" # 先整份放好再换，磁盘满了也不会两头空
 [[ ! -e $final ]] || mv "$final" "$tmp/old.app" # 正开着也能换，下次打开才是新的
 mv "$next" "$final" || { [[ ! -e $tmp/old.app ]] || mv "$tmp/old.app" "$final"; echo '没换成，原来的还在。'; exit 1; }
 was="$dest/AI 总管.app" # 0.5 以前的名字；是同一个软件才收走
-[[ ! -d $was || $(/usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' "$was/Contents/Info.plist" 2>/dev/null) != io.github.a3401222006-bit.ai-hub ]] || mv "$was" "$tmp/was.app"
+if [[ -d $was && ! -L $was ]] && mine "$was"; then
+  mv "$was" "$tmp/was.app"
+  # 旧软件里点的更新，编完它会去打开旧名字：留个指路的，新软件打开后自己删掉
+  [[ -z ${AI_HUB_APPS:-} ]] || ln -s GluB.app "$was"
+fi
 echo "装好了：$final"
 if [[ ${1:-} == --dock ]] && ! defaults read com.apple.dock persistent-apps | grep -q 'io.github.a3401222006-bit.ai-hub'; then
   url=$("$node" -p 'require("url").pathToFileURL(process.argv[1]).href+"/"' "$final")

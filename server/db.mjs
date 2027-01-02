@@ -175,7 +175,8 @@ export const LATEST_QUOTAS=`WITH RECURSIVE k(provider,pool) AS (
   UNION ALL SELECT q.provider,q.pool FROM k JOIN quotas q ON q.rowid=(
     SELECT rowid FROM quotas WHERE (provider,pool)>(k.provider,k.pool) ORDER BY provider,pool LIMIT 1))
   SELECT q.provider,q.pool,q.used_pct usedPct,q.resets_at resetsAt,q.taken_at takenAt FROM k JOIN quotas q ON q.rowid=(
-    SELECT rowid FROM quotas WHERE provider=k.provider AND pool=k.pool ORDER BY taken_at DESC,rowid DESC LIMIT 1)`
+    SELECT rowid FROM quotas WHERE provider=k.provider AND pool=k.pool ORDER BY taken_at DESC,rowid DESC LIMIT 1)
+  WHERE q.used_pct IS NOT NULL`
 export function quotaInsert(db){
   const insert=db.prepare(`INSERT INTO quotas
     SELECT $id,$provider,$pool,$used,$resets,$at,$source
@@ -183,7 +184,7 @@ export function quotaInsert(db){
       SELECT used_pct,resets_at,taken_at FROM quotas
       WHERE provider=$provider AND pool=$pool AND taken_at<=$at
       ORDER BY taken_at DESC,rowid DESC LIMIT 1
-    ) WHERE used_pct IS $used AND resets_at IS $resets AND taken_at>$at-3600000)
+    ) WHERE used_pct IS $used AND resets_at IS $resets AND ($used IS NULL OR taken_at>$at-3600000))
     ON CONFLICT DO NOTHING`)
   return {run:(id,provider,pool,used,resets,at,source)=>insert.run({id,provider,pool,used,resets,at,source})}
 }

@@ -43,9 +43,9 @@ export class Approvals {
     this.emit('run',{threadId:item.threadId})
     return true
   }
-  // 放开成完全权限：已经摆着等批的也一起放行
+  // 放开成完全权限：已经摆着等批的也一起放行。点网页、往网页里填字除外，完全权限下这两样本来也要问
   open(threadId){
-    for(const [id,x] of this.pending)if(x.item.threadId===threadId&&liveSwitch(x.run.o.permission,'full')&&!x.run.o.reviewId)this.resolve(id,'allow')
+    for(const [id,x] of this.pending)if(x.item.threadId===threadId&&liveSwitch(x.run.o.permission,'full')&&!x.run.o.reviewId&&!['panel_click','panel_type'].includes(x.item.tool))this.resolve(id,'allow')
   }
   end(run){
     run.closed=true

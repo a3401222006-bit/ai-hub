@@ -85,6 +85,8 @@ constructor(title,o={}){const id=String(++n);notes.set(id,this);send({cmd:'note'
 
   func applicationDidFinishLaunching(_ n: Notification) {
     menus()
+    let was = (Self.place as NSString).deletingLastPathComponent + "/AI 总管.app" // 改名时留的指路牌（build.sh），到这儿就用不上了
+    if (try? FileManager.default.destinationOfSymbolicLink(atPath: was)) == "GluB.app" { try? FileManager.default.removeItem(atPath: was) }
     let c = WKWebViewConfiguration()
     c.userContentController.addUserScript(WKUserScript(source: bridge, injectionTime: .atDocumentStart, forMainFrameOnly: true))
     c.userContentController.add(self, name: "hub")
@@ -269,7 +271,7 @@ constructor(title,o={}){const id=String(++n);notes.set(id,this);send({cmd:'note'
       p.executableURL = URL(fileURLWithPath: "/bin/bash"); p.arguments = [root + "/launcher/mac/update.sh", info["HubCommit"] as? String ?? ""]
       p.standardOutput = FileHandle(forWritingAtPath: log); p.standardError = p.standardOutput
       let node = ((info["HubNode"] as? String ?? "") as NSString).deletingLastPathComponent // 用 nvm 之类装的 Node 不在系统目录里
-      p.environment = env.merging(["AI_HUB_APPS": (Bundle.main.bundlePath as NSString).deletingLastPathComponent, "PATH": (env["PATH"] ?? "/usr/bin:/bin:/usr/sbin:/sbin") + (node.isEmpty ? "" : ":" + node)]) { $1 } // 装在哪儿就更新哪儿
+      p.environment = env.merging(["AI_HUB_APPS": (Self.place as NSString).deletingLastPathComponent, "PATH": (env["PATH"] ?? "/usr/bin:/bin:/usr/sbin:/sbin") + (node.isEmpty ? "" : ":" + node)]) { $1 } // 装在哪儿就更新哪儿
       p.terminationHandler = { p in Task { @MainActor in
         self.updating = false
         if p.terminationStatus == 0 { return self.again() }
@@ -280,10 +282,11 @@ constructor(title,o={}){const id=String(++n);notes.set(id,this);send({cmd:'note'
       do { try p.run() } catch { updating = false; NSAlert(error: error).runModal() }
     }
   }
+  static let place = (Bundle.main.bundlePath as NSString).resolvingSymlinksInPath // 从指路牌点进来的，也认真正的位置
   // 停掉后台、退出，等自己没了再打开新的
   func again() {
     let p = Process(); p.executableURL = URL(fileURLWithPath: "/bin/sh")
-    p.arguments = ["-c", "while kill -0 $1 2>/dev/null; do sleep .2; done; open \"$2\"", "_", String(ProcessInfo.processInfo.processIdentifier), Bundle.main.bundlePath]
+    p.arguments = ["-c", "while kill -0 $1 2>/dev/null; do sleep .2; done; open \"$2\"", "_", String(ProcessInfo.processInfo.processIdentifier), Self.place]
     try? p.run(); NSApp.perform(#selector(NSApplication.terminate(_:)), with: nil, afterDelay: 0) // 直接调会卡在当前任务里，退出前的询问轮不到跑
   }
   func menus() {

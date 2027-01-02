@@ -203,7 +203,10 @@ static class Updater {
       string phase = Get(d, "phase"); bool verify = phase == "verify"; DateTime at;
       // 界面出来过，或者换上之后已经用了一阵：那就是换成了，不能拿旧的聊天记录盖回去
       if (verify && (File.Exists(Dir("ok")) || DateTime.TryParse(Get(d, "at"), null, System.Globalization.DateTimeStyles.RoundtripKind, out at) && Last() > at.AddMinutes(10))) { Done(); Open(); return; }
-      Back(Get(d, "to"), items, Names(d, "fresh"), verify || phase == "back");
+      var fresh = Names(d, "fresh");
+      // 改过名：点的是新版才有的那个 exe，它自己也要拿走，退回后打开原来那个
+      if (fresh.Any(Is)) exe = Path.Combine(root, items.FirstOrDefault(n => n.EndsWith(".exe", StringComparison.OrdinalIgnoreCase) && !fresh.Contains(n)) ?? Path.GetFileName(exe));
+      Back(Get(d, "to"), items, fresh, verify || phase == "back");
     }
     DateTime Last() { return new[] { Db, Db + "-wal" }.Where(File.Exists).Select(File.GetLastWriteTimeUtc).DefaultIfEmpty(DateTime.MinValue).Max(); }
     // 全部退回。旧的搬回来，新的放回 stage；做到一半再断，重来一遍结果一样

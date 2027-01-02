@@ -29,9 +29,10 @@ export function tier(id,f,r){
   return claude[stakes>=1.6?Math.max(3,i):i]
 }
 
+export const quotaPool=(provider,window)=>(provider==='antigravity'?'gemini':provider)+'/'+window
 export function latestQuota(db,provider,window){
-  const prefix=provider==='antigravity'?'gemini':provider
-  return db.prepare('SELECT used_pct,resets_at FROM quotas WHERE provider=? AND pool=? ORDER BY taken_at DESC,rowid DESC LIMIT 1').get(provider,prefix+'/'+window)
+  const q=db.prepare('SELECT used_pct,resets_at FROM quotas WHERE provider=? AND pool=? ORDER BY taken_at DESC,rowid DESC LIMIT 1').get(provider,quotaPool(provider,window))
+  if(q?.used_pct!=null)return q
 }
 
 export function used(chat,id){ // 5 小时额度用了多少；过了重置时间的不算

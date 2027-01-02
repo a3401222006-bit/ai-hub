@@ -149,7 +149,7 @@ export function drawQuota(root, quotas, lowQuota = 70, members = PROVIDERS, mete
     const card = el('section', 'q-card p-' + id), worst = Math.max(h?.used ?? 0, w?.used ?? 0);
     card.append(face(id, meter ? 'idle' : !h && !w ? 'sleepy' : worst >= 100 ? 'out' : worst >= lowQuota ? 'low' : 'idle', { size: 32 }), el('h3', '', NAME[id]));
     for (const [n, q] of [[t('5 小时'), h], [t('每周'), w]]) {
-      if (!q && !BUILTINS.includes(id)) continue;
+      if (!q && (top || !BUILTINS.includes(id))) continue;
       const r = el('div', 'q-row'); r.append(el('span', '', n)); if (q) r.append(bar(q), el('b', 'q-num' + level(q), t('剩余 {0}%', left(q))), el('small', '', when(q.resetsAt))); else r.append(el('small', '', t('尚未查询')));
       card.append(r);
     }

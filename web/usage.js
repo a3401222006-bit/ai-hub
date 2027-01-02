@@ -88,7 +88,7 @@ export function usagePage({ $, el, api, NAME, PROVIDERS, shown = () => PROVIDERS
       if (meter) { card.append(meterCard(meter), el('small', '', t('按公开价格估算，仅统计在 GluB 内的对话'))); cards.append(card); continue }
       for (const [label, pool] of [[t('5 小时'), '300m'], [t('每周'), '10080m']]) {
         const q = reading(current, p, pool), row = el('div', 'q-row');
-        if (!q && !BUILTINS.includes(p)) continue;
+        if (!q && (!BUILTINS.includes(p) || current.some(r => r.provider === p))) continue;
         row.append(el('span', '', label));
         if (q) {
           const bar = el('span', 'q-bar'), fill = el('i');

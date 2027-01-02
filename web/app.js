@@ -2855,7 +2855,7 @@ function renderPermission() {
 }
 $('permission').onclick = () => popup($('permission'), permissionModes().map(([id, label, hint]) => [
   label, async () => {
-    if (selectedMode() === id || !sureFull(id)) return;
+    if ((S.newChat ? selectedMode() : S.thread?.permission || 'ask') === id || !sureFull(id)) return; // 比真正存着的：换到没有「自动确认」的那家，显示的「需确认」只是临时顶上的
     if (S.newChat) draftPermission = id;
     else if (!await patch({ permission: id })) return;
     renderPermission();
@@ -3109,7 +3109,7 @@ async function send(e, card) {
     const changes = grp ? {} : { provider, role }; // 每次都写明：别的窗口可能已经换过人
     const carried = { ...decisionIds.length && { decisions: decisionIds }, ...goal && { goal: true } };
     const res = providers ? await api('/api/compares', { providers, cwd, text, images }, 'POST')
-      : await withForce(force => isNew ? api('/api/chats', { ...(grp ? { grp } : { ...changes, permission: selectedMode() }), ...(tree && { tree: true }), cwd, text, images, ...carried, ...choice, ...(force && { force: true }) }, 'POST')
+      : await withForce(force => isNew ? api('/api/chats', { ...(grp ? { grp } : { ...changes, permission: S.level === 'chat' ? 'read' : selectedMode() }), ...(tree && { tree: true }), cwd, text, images, ...carried, ...choice, ...(force && { force: true }) }, 'POST')
       : api(`/api/threads/${targetId}/send`, { text, images, ...changes, ...carried, ...choice, ...(mode && { mode }), ...(sent.standIn && { standIn: true }), ...(sent.stay && { standIn: false }), ...(force && { force: true }) }, 'POST'), words => putBack(key, words.join('\n\n')));
     if (res != null) {
       confirmed = true;
@@ -4892,15 +4892,15 @@ if (desktop.panelOnly) {
 }
 
 // 手机键盘弹出来时，整页缩到键盘上方：系统默认是把页面往上顶，顶栏会跑出屏幕
-if (window.visualViewport && matchMedia('(pointer:coarse) and (max-width:759px)').matches) {
-  const vv = window.visualViewport, root = document.documentElement;
+if (window.visualViewport) {
+  const vv = window.visualViewport, root = document.documentElement, phone = matchMedia('(pointer:coarse) and (max-width:759px)'); // 横竖屏会来回转，每次现看
   const fit = () => {
     if (vv.scale > 1.01) return;
-    const up = innerHeight - vv.height > 120, m = $('msgs'), top = m.scrollTop, tall = m.clientHeight;
+    const up = phone.matches && innerHeight - vv.height > 120, m = $('msgs'), top = m.scrollTop, tall = m.clientHeight;
     root.style.setProperty('--app-h', up ? vv.height + 'px' : '100dvh');
     root.classList.toggle('keyboard', up);
     if (tall && m.clientHeight && m.clientHeight !== tall) m.scrollTop = top + tall - m.clientHeight; // 对话跟着键盘上下移，最下面那几句一直看得见
-    if (scrollY || vv.offsetTop) scrollTo(0, 0);
+    if (phone.matches && (scrollY || vv.offsetTop)) scrollTo(0, 0);
   };
   vv.addEventListener('resize', fit); vv.addEventListener('scroll', fit);
 }
@@ -4910,6 +4910,7 @@ if (window.visualViewport && matchMedia('(pointer:coarse) and (max-width:759px)'
 if (matchMedia('(hover:none)').matches) {
   const calm = rules => {
     for (const r of rules) {
+      if (r.media && !matchMedia(r.media.mediaText).matches) continue; // 只给鼠标用的那些，接上鼠标还要靠它们
       if (r.selectorText?.includes(':hover')) {
         const s = r.style;
         if (s.opacity !== '1' && !s.pointerEvents && !s.visibility && !s.display) r.selectorText = r.selectorText.replaceAll(':hover', ':not(*)');
