@@ -30,7 +30,7 @@ test('主页两种语言都拼得出来，用到的文件都在', () => {
     for (const [dir, lang] of [['', 'zh-CN'], ['en', 'en']]) {
       const html = fs.readFileSync(path.join(out, dir, 'index.html'), 'utf8');
       assert.ok(html.includes(`<html lang="${lang}">`) && !html.includes('{{') && !html.includes('undefined'));
-      for (const [, f] of html.matchAll(/(?:src|href)="([^"#:]+)"/g)) assert.ok(fs.existsSync(path.join(out, dir, f)), dir + ' ' + f);
+      for (const [, f] of html.matchAll(/(?:src|href)="([^"#:]+)"/g)) assert.ok(fs.existsSync(path.join(out, dir, f.split('?')[0])), dir + ' ' + f);
     }
   } finally { fs.rmSync(out, { recursive: true, force: true }) }
 });
