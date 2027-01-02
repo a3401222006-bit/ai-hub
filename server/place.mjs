@@ -66,7 +66,7 @@ export function place(db,root,home){
       FROM natives n JOIN threads t ON t.id=n.thread_id WHERE n.origin IN ('app','exec') AND n.state='active' AND n.path IS NOT NULL
       AND NOT t.title_by_user AND NOT t.pinned AND NOT EXISTS(SELECT 1 FROM runs WHERE thread_id=t.id)`).all()){
     const exec=n.provider==='codex'?head(n.path,/"originator":"codex_exec"/)
-      :n.provider==='claude'?n.said===1&&head(n.path,/"entrypoint":"sdk-cli"/) // 手机远程聊的也是这个标记，但不会每句都一样
+      :n.provider==='claude'?n.said===1&&head(n.path,/^(?![\s\S]*"kind":"human")[\s\S]*"entrypoint":"sdk-cli"/) // 手机远程聊的也是这个标记，但会写明是人发的
       :n.provider==='antigravity'&&(cli?cli.has(n.native_id):n.origin==='exec')
     if(exec!==(n.origin==='exec'))flips.push([n.id,n.thread_id,exec?'exec':'app'])
   }

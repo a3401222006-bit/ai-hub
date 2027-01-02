@@ -45,10 +45,7 @@ export function openRestored(home,install=fs.renameSync){
       const stage=/^restore-\w{6}$/.test(id)?path.join(home,id):null
       if(stage&&!fs.existsSync(path.join(stage,'hub.db'))&&fs.existsSync(path.join(stage,'settings.json')))
         fs.renameSync(path.join(stage,'settings.json'),settings)
-      else if(fs.existsSync(path.join(saved,'hub.db'))&&fs.existsSync(path.join(saved,'settings.json'))){
-        // 老版本没有记临时目录，整组退回才不会混用两份
-        for(const name of members)fs.rmSync(path.join(home,name),{force:true})
-      }
+      // 没记临时目录的是刚领走、什么都还没挪：现在的库就是好的，不能拿上次的存档盖掉
     }
     const group=fs.existsSync(live)?[]:['hub.db-wal','hub.db-shm','settings.json','hub.db']
     for(const name of group)

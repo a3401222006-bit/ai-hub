@@ -358,15 +358,14 @@ test('登记后能取消，重开时不恢复',async t=>{
   assert.equal(read(env.dbFile,'SELECT n FROM sample'),2)
 })
 
-test('旧标记没有临时目录名，不能把新库配上旧设置',async t=>{
+test('刚领走请求就断电：现在的库不动，不能被上次恢复留下的存档盖掉',async t=>{
   const {home,dbFile,copy}=await fixture(t),saved=path.join(home,'before-restore')
   fs.mkdirSync(saved)
-  for(const name of ['hub.db','settings.json'])fs.renameSync(path.join(home,name),path.join(saved,name))
-  fs.copyFileSync(copy,dbFile)
-  fs.writeFileSync(path.join(home,'restore.json.used'),'{}')
+  fs.copyFileSync(copy,path.join(saved,'hub.db'))
+  fs.renameSync(path.join(home,'settings.json'),path.join(saved,'settings.json'))
+  fs.writeFileSync(path.join(home,'restore.json.used'),'{"file":"x"}')
   openRestored(home).db.close()
   assert.equal(read(dbFile,'SELECT n FROM sample'),2)
-  assert.equal(JSON.parse(fs.readFileSync(path.join(home,'settings.json'))).snapshotDays,5)
 })
 
 test('断电时新库已就位，重启补装同份设置，残留旧存档不挡下次恢复',async t=>{

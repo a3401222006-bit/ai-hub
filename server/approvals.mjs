@@ -63,5 +63,7 @@ export async function acpChoice(params,o){
   if(!once||!call.title&&!call.rawInput)return reject
   const info=toolInfo(call.kind||call.title||'ACP',call.rawInput??{},o.cwd,call.title)
   info.detail=JSON.stringify(call,null,2)
+  // 没带参数的，批准按它写明的内容记，不然批一次就等于全放行
+  if(!Object.keys(call.rawInput??{}).length)info.scope=['call',call.title,call.locations,call.content]
   return await o.approve(info)==='deny'?reject:once
 }

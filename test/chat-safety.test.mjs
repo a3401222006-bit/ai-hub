@@ -9,6 +9,7 @@ import test from 'node:test'
 import { DatabaseSync } from 'node:sqlite'
 import assert from 'node:assert/strict'
 import { Chat } from '../server/chat.mjs'
+import { open } from '../server/db.mjs'
 import { childEnv } from '../server/cli.mjs'
 import { makeEnv, writeFile, writeLines, claudePath, antigravityPath, startApp, openSse, waitUntil } from './helper.mjs'
 
@@ -47,7 +48,7 @@ test('命令行启动后不应答时关总管，不留进程', () => hung(async 
 test('启动时取回打断的话，原轮次应继续', async () => {
   const run = { id:'A', status:'starting', o:{ provider:'codex' }, queue:[] }
   const chat = Object.assign(Object.create(Chat.prototype), {
-    active: new Map([['t', run]]), push() {}, pushNow() {},
+    active: new Map([['t', run]]), push() {}, pushNow() {}, db: { prepare: () => ({ run() {} }) },
   })
   await chat.deliver('t', { text:'改做这句', images:[] }, 'interrupt', () => {})
   await chat.deliver('t', { text:'等一等', images:[] }, 'queue', () => {})
@@ -81,7 +82,7 @@ test('拒绝命令不留下忙标记，排队、取回和停止时不提前替�
   const run={id:'r',o:{provider:'claude'},status:'starting',queue:[]}
   const c=Object.assign(Object.create(Chat.prototype),{
     active:new Map([['t',run]]),current:()=>({provider:'claude'}),available(){},writable(){},sideOf:()=>false,
-    permission:()=> 'ask',push(){},pushNow(){},goals:{row:()=>({status:'on'}),begin(){assert.fail('目标尚未开跑')}}
+    permission:()=> 'ask',push(){},pushNow(){},db:{prepare:()=>({run(){},get(){}})},goals:{row:()=>({status:'on'}),begin(){assert.fail('目标尚未开跑')}}
   })
   await assert.rejects(c.send('t',{text:'/clear'}),{status:400})
   assert.equal(c.sending.has('t'),false)
@@ -109,9 +110,9 @@ test('等待发送时停止，失败回调不会把旧目标改回进行中',asy
 for(const status of ['done','error'])test('快照期间普通会话保留接力原话，旧队列按结果退回 '+status,async()=>{
   const c=Object.create(Chat.prototype),calls=[]
   let resumed
-  const run={threadId:'t',id:'a',o:{},before:'ref',live:[],queue:[{text:'早'}],handle:{done:Promise.resolve({status})}}
+  const run={threadId:'t',id:'a',o:{},before:'ref',live:[],saved:true,queue:[{text:'早'}],handle:{done:Promise.resolve({status})}}
   Object.assign(c,{goals:{after(){}},approvals:{end(){}},active:new Map([['t',run]]),starts:new Set(),emit(){},push(){},
-    snaps:{take(){assert.equal(run.status,'finishing');c.enqueue(run,{text:'晚'})},diff:()=>[]},
+    snaps:{take(){assert.equal(run.status,'finishing');c.enqueue(run,{text:'晚'});calls.length=0},diff:()=>[]},
     db:{exec(){},prepare:()=>({run:(...args)=>calls.push(args)})},native:()=>({native_id:'n'}),desktop:()=>false,
     launch:async(o,queue)=>{resumed={o,queue}}})
   await c.finish(run,()=>{})
@@ -201,4 +202,29 @@ test('查旧会话的文件夹时卡住，关总管也会结束那个进程', as
     await c.close()
     assert.equal(gone, true); assert.ok(await sent instanceof Error)
   } finally { env.cleanup() }
+})
+
+test('一轮还没登记时排进来的话，后台中断后也能领回；接着跑的那句没送到也在', async t => {
+  const env = makeEnv('ai-hub-early-'), db = open(env.home), make = () => new Chat(db, { home: env.home, sourceHome: env.sourceHome, cli: {} })
+  const unsent = id => JSON.parse(db.prepare('SELECT unsent FROM runs WHERE id=?').get(id)?.unsent ?? 'null')
+  const row = id => db.prepare("INSERT INTO runs(id,thread_id,cwd,status,started_at,sent) VALUES(?,'t','/w','done',1,1)").run(id)
+  db.exec("INSERT INTO threads(id,machine) VALUES('t','x')")
+  const chats = [make()]
+  t.after(async () => { for (const c of chats) await c.close(); db.close(); env.cleanup() })
+  const c = chats[0], run = (id, o = {}) => ({ id, threadId: 't', startedAt: 5, o: { threadId: 't', cwd: '/w', provider: 'codex', text: '首句', ...o }, queue: [] })
+  c.remember(run('new'), [{ text: '早排的' }])
+  c.remember(run('gone'), [{ text: '撤回的' }]); c.remember(run('gone'), []) // 排了又取回，不留
+  row('p1'); row('p2')
+  c.remember(run('n1', { text: '接着跑的', previous: { id: 'p1', words: null } }), [{ text: '后来加的' }])
+  db.prepare('INSERT INTO meta VALUES(?,?)').run('handoff:p2', '["旧"]')
+  c.remember(run('n2', { text: '接着跑的', previous: { id: 'p2', words: ['退回的'] } }), [{ text: '后来加的' }])
+  row('n3'); c.remember({ ...run('n3', { text: '登记了没送到', previous: { id: 'p1' } }), saved: true }, [{ text: '再后面' }])
+  chats.push(make())
+  assert.deepEqual(unsent('new'), ['早排的'])
+  assert.equal(db.prepare("SELECT status FROM runs WHERE id='new'").get().status, 'error')
+  assert.equal(unsent('gone'), null)
+  assert.deepEqual(unsent('p1'), ['接着跑的', '后来加的'])
+  assert.deepEqual(unsent('p2'), ['接着跑的', '后来加的'])
+  assert.deepEqual(unsent('n3'), ['登记了没送到', '再后面'])
+  assert.equal(db.prepare("SELECT count(*) n FROM meta WHERE key GLOB 'waiting:*' OR key GLOB 'handoff:*'").get().n, 0)
 })

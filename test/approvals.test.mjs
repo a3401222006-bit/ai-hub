@@ -28,6 +28,10 @@ test('会话授权按改动路径、完整参数和 ACP 原始参数记',async()
   await call(1,'x',true)
   await call(2,'x',false)
   await call(3,'y',true)
+  const bare=(title,expected)=>acpChoice({options:[{kind:'allow_once'}],toolCall:{kind:'execute',title}},{approve:data=>ask(data,expected)})
+  await bare('npm test',true)
+  await bare('npm test',false)
+  await bare('rm -rf x',true) // 没带参数时，批过一条不等于全放行
 })
 
 test('旧库和未记录的会话默认 ask',()=>{

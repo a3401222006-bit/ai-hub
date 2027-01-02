@@ -97,6 +97,15 @@ export class Chat{
       }
       db.prepare("DELETE FROM meta WHERE key GLOB 'handoff:*'").run()
     })
+    // 上次还没登记成一轮就退出了：补一条，让排着的话能领回
+    const early=db.prepare("SELECT key,value FROM meta WHERE key GLOB 'waiting:*'").all()
+    if(early.length)tx(db,()=>{
+      for(const {key,value} of early){
+        const w=JSON.parse(value)
+        if(db.prepare('SELECT 1 FROM threads WHERE id=?').get(w.threadId))db.prepare("INSERT OR IGNORE INTO runs(id,thread_id,cwd,status,started_at,provider,unsent,sent) VALUES(?,?,?,'running',?,?,?,0)").run(key.slice(8),w.threadId,w.cwd,w.at,w.provider,JSON.stringify(w.words))
+      }
+      db.prepare("DELETE FROM meta WHERE key GLOB 'waiting:*'").run()
+    })
     this.health=health(db,cli)
     this.snaps=new Snapshots(path.join(home,'snapshots'),sourceHome)
     db.prepare("UPDATE runs SET status='error',error='AI 总管中途退出，本轮未完成',ended_at=? WHERE status='running'").run(Date.now())
@@ -582,11 +591,20 @@ export class Chat{
   }
   // 后台意外退出时也能领回排队的话。只存遮盖后的用户原话，重开时不会自动启动。
   remember(run,queue=run.queue){
-    if(!run.saved)return
-    if(run.o.grp&&!run.handle)queue=[run.o,...queue]
+    const {o}=run
+    if((o.grp||o.previous)&&!run.handle)queue=[o,...queue] // 接着跑的这句还没送到，也要能领回
     const pending=missed(run,null,waitingWords(queue))
+    if(!run.saved){ // 还在选档、存快照，这一轮没登记：先记在上一轮名下，没有上一轮就单独记
+      const put=(key,v)=>this.db.prepare('INSERT OR REPLACE INTO meta VALUES(?,?)').run(key,JSON.stringify(v))
+      if(o.previous?.words)put('handoff:'+o.previous.id,pending.words)
+      else if(o.previous)this.db.prepare('UPDATE runs SET unsent=? WHERE id=?').run(pending.json,o.previous.id)
+      else if(pending.json)put('waiting:'+run.id,{threadId:o.threadId,cwd:o.cwd,provider:o.provider,at:run.startedAt,words:pending.words})
+      else this.forget(run)
+      return
+    }
     this.db.prepare('UPDATE runs SET unsent=? WHERE id=?').run(pending.json,run.id)
   }
+  forget(run){this.db.prepare('DELETE FROM meta WHERE key=?').run('waiting:'+run.id)}
   // 额度用完了就返回什么时候恢复；两个窗口都满了，要等晚的那个
   full(provider){
     const q=['300m','10080m'].map(w=>latestQuota(this.db,provider,w)).filter(q=>q?.used_pct>=99&&q.resets_at>Date.now()).map(q=>q.resets_at)
@@ -611,10 +629,11 @@ export class Chat{
       for(let i=0;i<100&&this.active.has(id);i++)await new Promise(r=>setTimeout(r,100))
     }catch(e){console.error('stand-in report: '+(e.code??e.message))}
   }
+  // 换回原来那家时记录先留着（standIn 自己会当它不算）：那家万一没答成、退回代答的，还能再换
   swapped(id,from,b){
     const until=b.standIn===true&&b.provider&&b.provider!==from&&this.full(from)
     if(until)this.db.prepare('INSERT OR REPLACE INTO meta VALUES(?,?)').run('standin:'+id,JSON.stringify({from,until}))
-    else if(b.standIn===false||b.provider&&b.provider!==from)this.db.prepare('DELETE FROM meta WHERE key=?').run('standin:'+id)
+    else if(b.standIn===false||b.provider&&b.provider!==from&&this.standIn(id,from)?.from!==b.provider)this.db.prepare('DELETE FROM meta WHERE key=?').run('standin:'+id)
   }
   reason(n){return ['app','scheduled'].includes(n.origin)?null:'这是委派任务或子 Agent的会话，仅支持查看。'}
 
@@ -698,6 +717,7 @@ export class Chat{
     const insert=()=>{
       P('INSERT INTO runs(id,thread_id,cwd,status,model,effort,before_ref,started_at,pick,text,review_id,review_round,provider,role,relay,sent) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,0)').run(run.id,o.threadId,o.cwd,'running',o.model,o.effort,run.before??null,run.startedAt,o.pick&&JSON.stringify(o.pick),mask(o.text||'[图片]'),o.reviewId??null,o.round??null,o.provider,o.role,o.relay?JSON.stringify(o.relay):null)
       saved=run.saved=true
+      this.forget(run)
       if(run.goal)this.goals.round(o.threadId)
       this.remember(run)
     }
@@ -809,6 +829,7 @@ export class Chat{
       if(changedGoal&&!given&&!run.cancel)this.goals.put(o.threadId,priorGoal)
       else if(run.goal)this.goals.pause(o.threadId,run.cancel?'stopped':'error')
       this.active.delete(o.threadId);unlock() // 先放开，后面写库就算出错也不会一直锁着
+      if(!saved)try{this.forget(run)}catch{}
       let kept=false // 记下了才算数，没记下就交给等着的人（网页或上一轮）
       if(saved)try{P("UPDATE runs SET status=?,error=?,unsent=?,ended_at=?,sent=? WHERE id=?").run(run.cancel?'interrupted':'error',lost.error,lost.json,Date.now(),+given,run.id);kept=true}catch(x){console.error('未能保存启动失败记录 '+(x.code??''))}
       if(o.joined&&!given)try{P('DELETE FROM natives WHERE id=? AND NOT EXISTS(SELECT 1 FROM items WHERE native_ref=natives.id) AND NOT EXISTS(SELECT 1 FROM turns WHERE native_ref=natives.id)').run(o.joined)}catch{}

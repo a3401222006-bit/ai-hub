@@ -27,6 +27,7 @@ test('别的程序一次性发起的不进主列表，自己聊的留着',t=>{
     {type:'event_msg',timestamp:at,payload:{type:'item_completed',item:{id:'m',type:'UserMessage',content:[{type:'Text',text:'hi'}]}}}])
   const A='01a2a437-4b87-74d3-9ded-7a646f930cf9',B='01a2a437-537e-7263-acda-c58da8d1c11c'
   codex(A,'codex_exec');codex(B,'ai-hub')
+  writeLines(path.join(env.sourceHome,'.claude','projects','p','human.jsonl'),[{type:'user',uuid:'h',timestamp:at,cwd:'C:\\work\\x',entrypoint:'sdk-cli',origin:{kind:'human'},message:{role:'user',content:'手机上只说一句'}}])
   const claude=(id,n)=>writeLines(path.join(env.sourceHome,'.claude','projects','p',id+'.jsonl'),Array.from({length:n},(_,i)=>(
     {type:'user',uuid:id+i,timestamp:at,cwd:'C:\\work\\x',entrypoint:'sdk-cli',message:{role:'user',content:'第'+i}})))
   claude('one',1);claude('phone',2)
@@ -35,7 +36,7 @@ test('别的程序一次性发起的不进主列表，自己聊的留着',t=>{
   s.exec("CREATE TABLE conversation_summaries(conversation_id,title,source,parent_conversation_id);INSERT INTO conversation_summaries VALUES('g1','','CORTEX_TRAJECTORY_SOURCE_CLI',''),('g2','聊天','CORTEX_TRAJECTORY_SOURCE_CLI',''),('g3','','','g2')")
   const origins=()=>Object.fromEntries(db.prepare('SELECT native_id i,origin o FROM natives').all().map(r=>[r.i.slice(-5),r.o]))
   scan(db,env.sourceHome,undefined,true,env.home)
-  const want={'30cf9':'exec','1c11c':'app',one:'exec',phone:'app',g1:'exec',g2:'app',g3:'exec',g4:'app'}
+  const want={'30cf9':'exec','1c11c':'app',one:'exec',phone:'app',human:'app',g1:'exec',g2:'app',g3:'exec',g4:'app'}
   assert.deepEqual(origins(),want)
   const seq=()=>db.prepare('SELECT max(seq) s FROM events').get().s,was=seq()
   scan(db,env.sourceHome,undefined,true,env.home)
