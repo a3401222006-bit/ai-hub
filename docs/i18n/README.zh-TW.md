@@ -2,7 +2,7 @@
 
 [简体中文](../../README.md) · [English](README.en.md) · **繁體中文** · [日本語](README.ja.md) · [한국어](README.ko.md) · [Español](README.es.md) · [Français](README.fr.md) · [Deutsch](README.de.md) · [Português](README.pt-BR.md) · [Русский](README.ru.md)
 
-AI Hub 把 Claude Code、Codex (GPT) 和 Antigravity (Gemini) 命令列工具放在同一個視窗裡。一個問題可以比較三份回答、在額度用完時切換到另一個 AI，也能復原出錯的修改。它使用你原本就有的工具和帳號，在你的電腦上執行，沒有自己的伺服器。
+AI Hub 把你使用的 AI 放在同一個視窗裡。內建 Claude、GPT 和 Gemini，也可以加入 Grok、Qwen、Kimi、DeepSeek、GitHub Copilot 等其他 AI。一個問題可以比較多份回答、在額度用完時切換到另一個 AI，也能復原出錯的修改。它使用你原本就有的命令列工具（Claude Code、Codex、Antigravity 等）和帳號，在你的電腦上執行，沒有自己的伺服器。
 
 **[網站](https://a3401222006-bit.github.io/ai-hub/)** · **[下載](https://github.com/a3401222006-bit/ai-hub/releases/latest)** · **[使用說明](../GUIDE.md)**
 
@@ -12,15 +12,18 @@ AI Hub 把 Claude Code、Codex (GPT) 和 Antigravity (Gemini) 命令列工具放
 
 ## 可以做什麼
 
-- **集中在同一處看**：三個工具的對話都在左側邊欄。可以搜尋、釘選、繼續對話；瀏覽不會改動原本的對話檔案。
+- **集中在同一處看**：所有 AI 的對話都在左側邊欄。可以搜尋、釘選、繼續對話；瀏覽不會改動原本的對話檔案。
+- **用你喜歡的 AI**：Claude、GPT 和 Gemini 裝好對應的工具就能用。可以在設定裡加入 Grok、Qwen Code、Kimi Code、DeepSeek、GitHub Copilot、OpenCode 或 CodeBuddy。如果不在清單上，把 [ADDING-AI.md](../../ADDING-AI.md) 交給你的 AI，讓它來處理。
 - **比較回答**：把一個問題送給兩三個 AI，並排看回答，再選其中一個繼續。
-- **交接工作**：某個額度用完時，把摘要交給另一個 AI。
+- **額度用完也能繼續**：先讓另一個 AI 暫時接手，額度重設後 AI Hub 會切回來；也可以附上摘要，直接把工作交接過去。
 - **群組對話與交辦**：把幾個 AI 放在同一個對話裡，用 @ 呼叫其中一個。它們也能互相交辦工作並審查。
+- **會先問你**：AI 在修改檔案或執行指令前需要你的同意。你也可以選擇「唯讀」或「完全放行」。遇到比較大的工作，可以先從計畫開始，或設定目標讓 AI 逐步完成。
 - **看得見，也能復原**：查看哪個檔案有改動、跑了哪個測試。可以復原整輪，或接受與拒絕小區塊（需要 Git）。
+- **側邊面板**：檔案、變更、網頁和終端機。在 Windows 上，AI 也能幫你讀取和點擊網頁，點擊前會先詢問；你還可以截下網頁的一部分來發問。
+- **用手機接著做**：用 Tailscale 把手機和電腦連起來，就能在手機瀏覽器裡看對話、傳訊息和核准操作。每台裝置都有自己的權限。
 - **狀態台**：誰正在忙、誰在等你，以及還剩多少額度。
-- **不只這三個**：可以在設定裡加入 Grok、Qwen、Kimi、DeepSeek 等其他工具，或把 [ADDING-AI.md](../../ADDING-AI.md) 交給你的 AI，讓它來處理。
 
-排程任務、計畫模式、終端機、桌面水滴和其他電腦的用法，都寫在[使用說明](../GUIDE.md)裡。
+排程任務、角色、用量統計、桌面水滴，以及在另一台 Mac 或 Linux 電腦上執行 AI 的用法，都寫在[使用說明](../GUIDE.md)裡。
 
 ![狀態台](board.zh-TW.jpg)
 
@@ -40,7 +43,7 @@ AI Hub 把 Claude Code、Codex (GPT) 和 Antigravity (Gemini) 命令列工具放
 
 - 預設情況下，AI 在修改檔案或執行指令前會先詢問。開啟「完全放行」後，它們擁有和你帳號相同的權限。**群組對話是例外：在那裡，AI 不會先問就直接執行。**
 - 群組對話、同題比較和交接都會把相同的內容送給每個參與的 AI，而且各自會消耗自己的額度。
-- 這是個人專案，與 Anthropic、OpenAI 或 Google 無關。
+- 這是個人專案，與 Anthropic、OpenAI、Google 或任何其他 AI 供應商無關。
 
 更多說明請見[使用說明](../GUIDE.md#你该知道的)。
 

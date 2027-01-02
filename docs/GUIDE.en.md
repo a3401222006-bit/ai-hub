@@ -5,6 +5,7 @@
 - [What you can do](#what-you-can-do)
 - [Install](#install): [Windows](#windows) · [Linux](#linux) · [Mac](#mac) · [The three command-line tools](#the-three-command-line-tools)
 - [Connect to another machine](#connect-to-another-machine)
+- [Use it on your phone](#use-it-on-your-phone)
 - [Close and uninstall](#close-and-uninstall)
 - [What you should know](#what-you-should-know)
 - [Run from source](#run-from-source)
@@ -13,16 +14,17 @@ The interface is available in 10 languages. It follows your system language by d
 
 ## What you can do
 
-- **See everything in one place**: Sessions from all three providers appear in the left sidebar, grouped by time or project. Search, pin, or drag them into sections you create, and pick up where you left off. Browsing and searching do not change the original session files. When you send another message, the provider's own command-line tool records it there.
+- **See everything in one place**: Sessions from every provider appear in the left sidebar, grouped by time or project. Search, pin, or drag them into sections you create, and pick up where you left off. Browsing and searching do not change the original session files. When you send another message, the provider's own command-line tool records it there.
 - **Use it alongside desktop apps**: Continue an open ChatGPT app session here and receive replies from the app. When you alternate between Claude here and in its desktop app, AI Hub fills in the turns missing on either side. To let the Claude desktop app know what you discussed here, add a hook yourself; see `server/recall.mjs` in `SPEC.md`. New sessions created here also appear in each provider's desktop app (you can turn this off in Settings).
 - **Roles (optional)**: Write instructions for the AI under Settings → Roles (设置 → 角色), or start with an example such as a reviewer or examiner. Choose a role when starting a session, or change it to the left of the input box mid-chat. Leave it blank to have the current provider answer. You can also just chat normally.
-- **Hand work off**: When one provider's quota runs out, pass a summary to another to continue.
+- **When a quota runs out**: A prompt above the input box offers to let another AI stand in, and AI Hub switches back when the quota resets. You can also hand the work over for good with a summary.
 - **Group chat**: Put several providers in one session. One answers first and uses @ to call on another. You can ask another to review the answer.
-- **More than three providers**: Add Grok, Qwen, Kimi, DeepSeek, and others under Settings → Add an AI (设置 → 添加 AI). They work the same way. For one not on the list, give [ADDING-AI.md](../ADDING-AI.md) to your AI. It will follow the instructions to add it; review the result and click Allow (允许).
+- **More than three providers**: Add Grok, Qwen Code, Kimi Code, DeepSeek, GitHub Copilot, OpenCode, or CodeBuddy under Settings → Add an AI (设置 → 添加 AI). DeepSeek added with just an API key can only chat and take part in comparisons; it cannot reach files on your computer. AIs without a read-only mode cannot take part in comparisons or reviews. For one not on the list, give [ADDING-AI.md](../ADDING-AI.md) to your AI. It will follow the instructions to add it; review the result and click Allow (允许).
 - **Compare answers**: Send the same question to two or three providers, view their answers side by side, and choose one to continue with.
 - **See what it's doing**: Get a plain-language sentence explaining which file changed or which test ran. You can undo an entire turn, accept or reject individual files or small sections, and leave a comment on a line for the AI to address (Git must be installed). Other consequences of commands cannot be undone, such as deleting things outside the folder or pushing code.
 - **Plan first or keep going until it's done**: Plan mode writes a plan before starting and waits for your approval. Goal mode keeps working turn by turn until it reaches the goal or needs your decision. You can stop it anytime.
 - **Side panel**: On the right, an overview and a row of closable tabs let you view files, code, images, web pages, and diffs, or edit directly. Web pages run as soon as you open them and are isolated by default. The Windows app's right sidebar also includes a terminal that can be detached into its own window, with an "Open Terminal" button in the top bar. You can also open a side conversation to ask a quick question without interrupting the work in progress.
+- **Let AIs read and click web pages** (Windows): AIs can read and screenshot pages open on the right, and click or type for you, asking first. You can also choose "Snap & Ask AI" (截图问 AI) to select part of the screen and ask about it.
 - **Status board**: See who is busy, who is waiting on you, and what failed. The map at the bottom shows project branches and folders, and lets you clean up eligible old branches.
 - **Mid-conversation**: Send a follow-up right away while the AI is working; the step checklist and next-step box help you track progress and continue. Type / to use each provider's own commands and skills. Click the context indicator to view usage details, or click "Compact chat" there when the conversation gets too long.
 - **Isolated copy**: New sessions can work in a separate copy of the project without touching the original folder.
@@ -103,6 +105,17 @@ Under Settings → Other machines (设置 → 其他机器), enter `username@add
 - Install the command-line tools on the remote machine: use `curl -fsSL https://claude.ai/install.sh | bash` for Claude and `npm install -g @openai/codex` for GPT.
 - To uninstall, select Stop remote service (停止远程后台) in settings, then delete `~/.ai-hub-remote` on the remote machine.
 - Current limitations: file dragging, dictation, and system notifications are available only in the local interface; remote Windows is not supported.
+
+## Use it on your phone
+
+The work still runs on your computer and the phone is just another window, so the computer has to stay on and awake.
+
+1. Install [Tailscale](https://tailscale.com/download) on both the computer and the phone, and sign in to the same account.
+2. On the computer, turn on Settings → Allow other devices to connect, then click "Add device". It is off by default.
+3. In the phone's browser, open the address shown in Settings and request access. Approve it on the computer only if the numbers match.
+4. To use it like an app, choose Share → Add to Home Screen in the phone's browser, then open it from the icon and request access there.
+
+Each device gets its own permissions: View only, Read-only chat, or Full control. A device with full control can have AIs edit files and run commands, and can approve actions. You can remove a device in Settings at any time. Another computer running AI Hub can connect the same way.
 
 ## Close and uninstall
 

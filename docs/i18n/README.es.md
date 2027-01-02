@@ -2,7 +2,7 @@
 
 [简体中文](../../README.md) · [English](README.en.md) · [繁體中文](README.zh-TW.md) · [日本語](README.ja.md) · [한국어](README.ko.md) · **Español** · [Français](README.fr.md) · [Deutsch](README.de.md) · [Português](README.pt-BR.md) · [Русский](README.ru.md)
 
-AI Hub reúne las herramientas de línea de comandos de Claude Code, Codex (GPT) y Antigravity (Gemini) en una sola ventana. Compara tres respuestas a una misma pregunta, cambia a otra IA cuando se agote una cuota y deshaz los cambios que salieron mal. Usa las herramientas y cuentas que ya tienes, se ejecuta en tu equipo y no tiene servidor propio.
+AI Hub reúne en una sola ventana las IAs que usas. Claude, GPT y Gemini vienen integradas, y puedes añadir Grok, Qwen, Kimi, DeepSeek, GitHub Copilot y otras. Compara respuestas a una misma pregunta, cambia a otra IA cuando se agote una cuota y deshaz los cambios que salieron mal. Usa las herramientas de línea de comandos (Claude Code, Codex, Antigravity, etc.) y las cuentas que ya tienes, se ejecuta en tu equipo y no tiene servidor propio.
 
 **[Sitio web](https://a3401222006-bit.github.io/ai-hub/en/)** · **[Descargar](https://github.com/a3401222006-bit/ai-hub/releases/latest)** · **[Guía](../GUIDE.en.md)**
 
@@ -12,15 +12,18 @@ AI Hub reúne las herramientas de línea de comandos de Claude Code, Codex (GPT)
 
 ## Qué puedes hacer
 
-- **Verlo todo en un solo lugar**: las sesiones de las tres están en la barra lateral izquierda. Búscalas, fíjalas y continúalas; explorarlas no modifica los archivos de sesión originales.
+- **Verlo todo en un solo lugar**: las sesiones de todas las IAs están en la barra lateral izquierda. Búscalas, fíjalas y continúalas; explorarlas no modifica los archivos de sesión originales.
+- **Usar las IAs que prefieras**: Claude, GPT y Gemini funcionan en cuanto sus herramientas están instaladas. Añade Grok, Qwen Code, Kimi Code, DeepSeek, GitHub Copilot, OpenCode o CodeBuddy en Ajustes. Si alguna no está en la lista, dale [ADDING-AI.md](../../ADDING-AI.md) a tu IA y deja que haga el trabajo.
 - **Comparar respuestas**: envía una pregunta a dos o tres IAs, lee las respuestas una junto a la otra y sigue con una de ellas.
-- **Traspasar el trabajo**: cuando se agote una cuota, pasa un resumen a otra IA.
+- **Seguir cuando se agote una cuota**: deja que otra IA la sustituya y AI Hub volverá a la anterior cuando se restablezca la cuota. O traspasa el trabajo de forma definitiva con un resumen.
 - **Chat grupal y delegación**: pon varias IAs en una misma sesión y usa @ para llamar a una. También pueden delegarse trabajo entre ellas y revisarlo.
+- **Preguntan primero**: las IAs necesitan tu aprobación antes de editar archivos o ejecutar comandos. También puedes elegir Solo lectura o Acceso total. Para tareas más grandes, empieza con un plan o fija un objetivo y deja que la IA trabaje hasta completarlo.
 - **Verlo y deshacerlo**: consulta qué archivo cambió y qué prueba se ejecutó. Deshaz un turno completo, o acepta y rechaza secciones pequeñas (requiere Git).
+- **Panel lateral**: archivos, cambios, páginas web y un terminal. En Windows, las IAs también pueden leer páginas web y hacer clic en ellas por ti, preguntando antes de hacerlo, y puedes recortar parte de una página y preguntar sobre ella.
+- **Seguir desde el teléfono**: conecta tu teléfono y tu equipo con Tailscale y luego consulta sesiones, envía mensajes y aprueba acciones en el navegador del teléfono. Cada dispositivo tiene sus propios permisos.
 - **Panel de estado**: quién está ocupado, quién te está esperando y cuánta cuota queda.
-- **Más que estas tres**: añade Grok, Qwen, Kimi, DeepSeek y otras en Ajustes, o dale [ADDING-AI.md](../../ADDING-AI.md) a tu IA y deja que haga el trabajo.
 
-Las tareas programadas, el modo Plan, el terminal, la gota de escritorio y otros equipos se explican en la [guía](../GUIDE.en.md).
+Las tareas programadas, los roles, las estadísticas de uso, la gota de escritorio y cómo ejecutar IAs en otro equipo Mac o Linux se explican en la [guía](../GUIDE.en.md).
 
 ![Panel de estado](board.es.jpg)
 
@@ -40,7 +43,7 @@ No hay un certificado de firma de código de pago, así que Windows muestra “W
 
 - Por defecto, las IAs preguntan antes de editar archivos o ejecutar comandos. Con Acceso total, tienen los mismos permisos que tu propia cuenta. **El chat grupal es la excepción: allí, las IAs actúan sin preguntar.**
 - Los chats grupales, las comparaciones y los traspasos envían el mismo contenido a cada IA participante, y cada una usa su propia cuota.
-- Este es un proyecto personal, sin afiliación con Anthropic, OpenAI ni Google.
+- Este es un proyecto personal, sin afiliación con Anthropic, OpenAI, Google ni ningún otro proveedor de IA.
 
 Más en la [guía](../GUIDE.en.md#what-you-should-know).
 

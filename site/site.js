@@ -1,14 +1,18 @@
 import { face, setMood } from './faces.js'
 const $ = (s, el = document) => [...el.querySelectorAll(s)]
-const { questions, kept, backed } = JSON.parse(document.getElementById('demo').textContent)
+const { names, questions, kept, backed } = JSON.parse(document.getElementById('demo').textContent)
 for (const box of $('[data-face]')) box.append(face(box.dataset.face, box.dataset.mood, { live: true }))
 
 // 点一个问题：三张脸先想，再各按自己的速度说，说完换表情
 const still = matchMedia('(prefers-reduced-motion:reduce)'), chips = $('#chips button'), cols = $('#three article')
 let round = 0
 const sleep = ms => new Promise(ok => setTimeout(ok, ms))
-async function answer(col, text, i, mine) {
-  const box = col.querySelector('svg'), p = col.querySelector('p'), who = col.className, mood = m => setMood(box, who, m, 'q' + mine)
+async function answer(col, who, text, i, mine) {
+  if (col.className !== who) { // 换一家上场
+    col.className = who; col.querySelector('h2').textContent = names[who]
+    col.querySelector('i').replaceChildren(face(who, 'think', { live: true }))
+  }
+  const box = col.querySelector('svg'), p = col.querySelector('p'), mood = m => setMood(box, who, m, 'q' + mine)
   if (still.matches) { p.textContent = text; return mood('done') }
   p.textContent = ''; p.className = 'caret'; mood('think')
   await sleep([700, 1100, 450][i])
@@ -25,7 +29,7 @@ async function answer(col, text, i, mine) {
 chips.forEach((chip, k) => chip.onclick = () => {
   const mine = ++round
   chips.forEach(c => c.setAttribute('aria-pressed', c === chip))
-  cols.forEach((col, i) => answer(col, questions[k].a[i], i, mine))
+  cols.forEach((col, i) => answer(col, questions[k].who[i], questions[k].a[i], i, mine))
 })
 
 for (const hunk of $('[data-hunk]')) for (const b of $('button', hunk)) b.onclick = () => {

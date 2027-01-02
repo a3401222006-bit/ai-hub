@@ -2,7 +2,7 @@
 
 [简体中文](../../README.md) · [English](README.en.md) · [繁體中文](README.zh-TW.md) · [日本語](README.ja.md) · [한국어](README.ko.md) · [Español](README.es.md) · [Français](README.fr.md) · **Deutsch** · [Português](README.pt-BR.md) · [Русский](README.ru.md)
 
-AI Hub vereint die Kommandozeilen-Tools Claude Code, Codex (GPT) und Antigravity (Gemini) in einem Fenster. Vergleiche drei Antworten auf eine Frage, wechsle zu einer anderen KI, wenn ein Kontingent aufgebraucht ist, und mache Änderungen rückgängig, die schiefgegangen sind. Es nutzt die Tools und Konten, die du bereits hast, läuft auf deinem Computer und hat keinen eigenen Server.
+AI Hub vereint die KIs, die du nutzt, in einem Fenster. Claude, GPT und Gemini sind eingebaut, und du kannst Grok, Qwen, Kimi, DeepSeek, GitHub Copilot und andere hinzufügen. Vergleiche Antworten auf eine Frage, wechsle zu einer anderen KI, wenn ein Kontingent aufgebraucht ist, und mache Änderungen rückgängig, die schiefgegangen sind. Es nutzt die Kommandozeilen-Tools (Claude Code, Codex, Antigravity usw.) und Konten, die du bereits hast, läuft auf deinem Computer und hat keinen eigenen Server.
 
 **[Website](https://a3401222006-bit.github.io/ai-hub/en/)** · **[Download](https://github.com/a3401222006-bit/ai-hub/releases/latest)** · **[Anleitung](../GUIDE.en.md)**
 
@@ -12,15 +12,18 @@ AI Hub vereint die Kommandozeilen-Tools Claude Code, Codex (GPT) und Antigravity
 
 ## Was du damit machen kannst
 
-- **Alles an einem Ort sehen**: Sitzungen aus allen drei Tools stehen in der linken Seitenleiste. Du kannst sie durchsuchen, anheften und fortsetzen; beim Durchsehen werden die ursprünglichen Sitzungsdateien nicht verändert.
+- **Alles an einem Ort sehen**: Sitzungen aller KIs stehen in der linken Seitenleiste. Du kannst sie durchsuchen, anheften und fortsetzen; beim Durchsehen werden die ursprünglichen Sitzungsdateien nicht verändert.
+- **Die KIs nutzen, die du magst**: Claude, GPT und Gemini funktionieren, sobald ihre Tools installiert sind. Füge Grok, Qwen Code, Kimi Code, DeepSeek, GitHub Copilot, OpenCode oder CodeBuddy in den Einstellungen hinzu. Für eine KI, die nicht in der Liste steht, gib [ADDING-AI.md](../../ADDING-AI.md) deiner KI und lass sie das erledigen.
 - **Antworten vergleichen**: Schicke eine Frage an zwei oder drei KIs, lies die Antworten nebeneinander und mache mit einer davon weiter.
-- **Arbeit übergeben**: Wenn ein Kontingent aufgebraucht ist, übergib eine Zusammenfassung an eine andere KI.
+- **Weitermachen, wenn ein Kontingent aufgebraucht ist**: Lass eine andere KI einspringen, und AI Hub wechselt zurück, sobald das Kontingent zurückgesetzt wird. Oder übergib die Arbeit dauerhaft mit einer Zusammenfassung.
 - **Gruppenchat und Delegation**: Hole mehrere KIs in eine Sitzung und sprich eine davon mit @ an. Sie können sich auch gegenseitig Aufgaben übertragen und sie prüfen.
+- **Sie fragen vorher**: KIs brauchen deine Zustimmung, bevor sie Dateien bearbeiten oder Befehle ausführen. Du kannst auch Nur Lesen oder Vollzugriff wählen. Bei größeren Aufgaben kannst du mit einem Plan starten oder ein Ziel festlegen und die KI es abarbeiten lassen.
 - **Ansehen, rückgängig machen**: Sieh nach, welche Datei geändert wurde und welcher Test lief. Mache einen ganzen Durchgang rückgängig oder übernimm und verwirf kleine Abschnitte (erfordert Git).
+- **Seitenbereich**: Dateien, Änderungen, Webseiten und ein Terminal. Unter Windows können KIs auch Webseiten für dich lesen und anklicken und fragen vor dem Klick nach; außerdem kannst du einen Teil einer Seite ausschneiden und etwas dazu fragen.
+- **Vom Handy aus weitermachen**: Verbinde Handy und Computer über Tailscale, dann kannst du im Browser des Handys Sitzungen lesen, Nachrichten senden und Aktionen freigeben. Jedes Gerät bekommt seine eigenen Berechtigungen.
 - **Statusübersicht**: wer beschäftigt ist, wer auf dich wartet und wie viel Kontingent noch übrig ist.
-- **Mehr als diese drei**: Füge Grok, Qwen, Kimi, DeepSeek und andere in den Einstellungen hinzu oder gib [ADDING-AI.md](../../ADDING-AI.md) deiner KI und lass sie das erledigen.
 
-Geplante Aufgaben, der Plan-Modus, das Terminal, der Desktop-Tropfen und andere Rechner werden in der [Anleitung](../GUIDE.en.md) erklärt.
+Geplante Aufgaben, Rollen, Nutzungsstatistiken, der Desktop-Tropfen und das Ausführen von KIs auf einem anderen Mac- oder Linux-Rechner werden in der [Anleitung](../GUIDE.en.md) erklärt.
 
 ![Statusübersicht](board.de.jpg)
 
@@ -40,7 +43,7 @@ Es gibt kein kostenpflichtiges Code-Signing-Zertifikat, daher zeigt Windows „D
 
 - Standardmäßig fragen KIs nach, bevor sie Dateien bearbeiten oder Befehle ausführen. Mit Vollzugriff haben sie dieselben Rechte wie dein eigenes Konto. **Der Gruppenchat ist die Ausnahme: Dort handeln KIs, ohne zu fragen.**
 - Gruppenchats, Vergleiche und Übergaben senden denselben Inhalt an jede beteiligte KI, und jede nutzt dabei ihr eigenes Kontingent.
-- Dies ist ein privates Projekt und steht in keiner Verbindung zu Anthropic, OpenAI oder Google.
+- Dies ist ein privates Projekt und steht in keiner Verbindung zu Anthropic, OpenAI, Google oder einem anderen KI-Anbieter.
 
 Mehr dazu in der [Anleitung](../GUIDE.en.md#what-you-should-know).
 

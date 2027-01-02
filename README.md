@@ -1,10 +1,10 @@
 # AI 总管 (AI Hub)
 
-**One window for Claude Code, Codex and Antigravity (Gemini).** [Read this in English →](docs/i18n/README.en.md)
+**One window for all your AIs: Claude, GPT, Gemini, Grok, Qwen, Kimi, DeepSeek and more.** [Read this in English →](docs/i18n/README.en.md)
 
 [English](docs/i18n/README.en.md) · [繁體中文](docs/i18n/README.zh-TW.md) · [日本語](docs/i18n/README.ja.md) · [한국어](docs/i18n/README.ko.md) · [Español](docs/i18n/README.es.md) · [Français](docs/i18n/README.fr.md) · [Deutsch](docs/i18n/README.de.md) · [Português](docs/i18n/README.pt-BR.md) · [Русский](docs/i18n/README.ru.md)
 
-把 Claude Code、Codex（GPT）、Antigravity（Gemini）三家的命令行放进一个窗口。同一个问题比三份答案，一家额度用完换另一家接着干，改坏了能撤回。用你电脑上装好的命令行和你自己的账号，软件只在本机跑，没有自己的服务器。
+把你用的几家 AI 放进一个窗口：自带 Claude、GPT、Gemini，也能加 Grok、Qwen、Kimi、DeepSeek、GitHub Copilot 等。同一个问题比几份答案，一家额度用完换另一家接着干，改坏了能撤回。用的是你电脑上装好的命令行（Claude Code、Codex、Antigravity 等）和你自己的账号，软件只在本机跑，没有自己的服务器。
 
 **[项目主页](https://a3401222006-bit.github.io/ai-hub/)** · **[下载](https://github.com/a3401222006-bit/ai-hub/releases/latest)** · **[使用说明](docs/GUIDE.md)**
 
@@ -14,15 +14,18 @@
 
 ## 能做什么
 
-- **一处看全**：三家的会话都在左栏，能搜、能置顶、能接着聊，不改原来的会话文件。
+- **一处看全**：各家的会话都在左栏，能搜、能置顶、能接着聊，不改原来的会话文件。
+- **想接哪家接哪家**：Claude、GPT、Gemini 装好就能用；Grok、Qwen Code、Kimi Code、DeepSeek、GitHub Copilot、OpenCode、CodeBuddy 在设置里加。名单上没有的，把 [ADDING-AI.md](ADDING-AI.md) 发给你的 AI 让它接。
 - **同题对比**：同一个问题发给两三家，并排看，挑一个接着聊。
-- **换人接着干**：一家额度用完，带上摘要交给另一家。
+- **额度用完不停工**：让另一家先接手，额度恢复后自动换回原来那家；也可以带上摘要，直接换人接着干。
 - **群聊和互相派活**：几家在同一个会话里，用 @ 点名；也能让它们互相派活、复核。
+- **动手前先问你**：改文件、跑命令前要你点头，也能设成只读或完全权限。大活可以先出计划，或者定个目标让它一轮一轮做完。
 - **看得见，退得回**：改了哪个文件、跑了什么测试都写清楚；能整轮撤回，也能一小段一小段地收下或退回（要装 Git）。
+- **右侧栏**：看文件、改动、网页和终端。Windows 上 AI 还能替你看网页、点网页，点之前先问你；也能截一块图直接问它。
+- **手机上接着聊**：手机和电脑都连上 Tailscale，就能用手机浏览器看会话、发消息、批准操作，每台设备单独给权限。
 - **任务状态**：谁在忙、谁在等你、各家还剩多少额度。
-- **不止这三家**：Grok、Qwen、Kimi、DeepSeek 等在设置里加，或把 [ADDING-AI.md](ADDING-AI.md) 发给你的 AI 让它接。
 
-定时任务、计划模式、终端、桌面水滴、连别的机器等见[使用说明](docs/GUIDE.md)。
+定时任务、角色、用量统计、桌面水滴、让 AI 在另一台 Mac 或 Linux 上干活等，见[使用说明](docs/GUIDE.md)。
 
 ![任务状态](docs/board.jpg)
 
@@ -42,7 +45,7 @@
 
 - 默认改文件、跑命令之前先问你。选「完全权限」后 AI 的权限和你自己的账号一样大。**群聊例外：群聊里 AI 会直接动手，不会先问。**
 - 群聊、对比、换人会把同样的内容发给参与的每一家，每多一家就多花一家的额度。
-- 这是个人作品，和 Anthropic、OpenAI、Google 都没有关系。
+- 这是个人作品，和 Anthropic、OpenAI、Google 等各家公司都没有关系。
 
 更多见[使用说明](docs/GUIDE.md#你该知道的)。
 
