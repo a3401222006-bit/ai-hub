@@ -5,7 +5,7 @@ import path from 'node:path'
 import { start } from '../server/main.mjs'
 
 export function makeEnv(prefix = 'ai-hub-test-') {
-  const root = fs.mkdtempSync(path.join(os.tmpdir(), prefix))
+  const root = fs.mkdtempSync(path.join(process.platform === 'darwin' ? fs.realpathSync(os.tmpdir()) : os.tmpdir(), prefix)) // Mac 的临时文件夹是个链接
   const home = path.join(root, 'home')
   const sourceHome = path.join(root, 'source')
   fs.mkdirSync(home, { recursive: true })
