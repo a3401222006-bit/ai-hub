@@ -66,7 +66,7 @@ test('旧凭证失效后按当前地址配对',async t=>{
 test('凭证一时读不出来，手动连接没配成也留着',async t=>{
   const env=makeEnv()
   t.after(()=>env.cleanup())
-  writeFile(path.join(env.home,'keys','link-h123abc.bin'),'x')
+  fs.mkdirSync(path.join(env.home,'keys','link-h123abc.bin'),{recursive:true}) // 换成文件夹，哪个系统都读不出来
   const l=new Link({home:env.home,addresses,allow:()=>true,change(){}},{id:'h123abc',target:ip})
   let asked=0
   l.pair=async()=>{asked++;throw Error()}

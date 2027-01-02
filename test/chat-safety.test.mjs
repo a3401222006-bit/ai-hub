@@ -159,6 +159,8 @@ test('已有 ALL_PROXY 时不再加代理；自动加代理时保留原来的例
   try {
     for (const k of Object.keys(process.env)) if (/_proxy$/i.test(k)) delete process.env[k]
     process.env.NO_PROXY = 'intranet'
+    // 单独载一份：端口通不通会记 5 秒，前面的测试可能刚记下「不通」
+    const { childEnv } = await import('../server/cli.mjs?fresh')
     let e = await childEnv()
     assert.deepEqual([e.HTTPS_PROXY, e.NO_PROXY], ['http://127.0.0.1:7897', 'intranet,127.0.0.1,localhost'])
     process.env.ALL_PROXY = 'socks5://localhost:8888'
