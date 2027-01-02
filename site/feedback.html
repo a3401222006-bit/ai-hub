@@ -37,6 +37,8 @@ button{font:inherit;color:inherit;cursor:pointer}button:disabled{opacity:.5;curs
 .judge .btn[aria-pressed=true]{background:var(--ink);color:#fff}
 dialog{border:0;padding:0;background:none;max-width:96vw}dialog::backdrop{background:#000c}dialog img{max-width:96vw;max-height:92vh}
 [hidden]{display:none!important}
+#owner{margin-top:16px;padding:14px 16px;border-radius:12px;background:#1f1a17;color:#fff}#owner .btn{margin:8px 8px 0 0;background:#fff;color:#1f1a17}
+.owner #form,.owner h1~p:not(#state),.owner .post>.link{display:none}
 </style>
 </head>
 <body>
@@ -45,7 +47,7 @@ dialog{border:0;padding:0;background:none;max-width:96vw}dialog::backdrop{backgr
 <h1 data-en="What feels wrong? Tell me here">用着哪里不顺？写在这</h1>
 <p style="margin-top:12px" data-en="Blunt is best. Even &quot;I could not find that button&quot; helps.">说难听的最有用。哪怕只是「我找不到那个按钮」，也请写下来。</p>
 <p class="tip" style="margin-top:6px" data-en="Everyone who opens this page can read your words and see your screenshots. Leave out real names, accounts and passwords, and check screenshots for private chats.">写的内容和截图，拿到这个网址的人都能看到。别写真名、账号和密码，截图前看一眼有没有聊天隐私。</p>
-<p id="owner" class="judge" hidden data-en="Review mode: only you see the Accept buttons. Do not share this page with its link.">审核模式：每条下面都有「通过」按钮，只有你看得到。别把这一页截图带着网址发出去。</p>
+<div id="owner" role="status" hidden></div>
 <form id="form">
   <label for="name"><span data-en="Your nickname">怎么称呼你</span></label><input type="text" id="name" maxlength="20" autocomplete="nickname" required>
   <label for="body"><span data-en="What is hard to use, or what do you want">哪里不好用，或者想要什么</span></label><textarea id="body" maxlength="2000" required></textarea>

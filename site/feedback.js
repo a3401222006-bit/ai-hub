@@ -47,6 +47,13 @@ const EN={
  "还没人写，你来第一个。": "Nothing yet. Be the first.",
  "刚才没刷新成功，下面是上一次读到的。": "Could not refresh. This is the last version loaded.",
  "审核链接不对": "This review link is not valid",
+ "正在打开审核模式…": "Opening review mode…",
+ "再试一次": "Try again",
+ "看普通页": "Open the normal page",
+ "审核朋友的意见": "Review feedback",
+ "只有你能看到这一页。点「通过」的，AI 才会去改。这台设备已经记住，以后直接打开普通网址也是审核页。": "Only you see this page. The AI works only on what you accept. This device is remembered, so the normal address opens review mode too.",
+ "退出审核": "Leave review mode",
+ "还没人写。有人写了会出现在这里，每条下面有「通过」按钮。": "Nothing yet. New feedback shows up here with an Accept button.",
  "页面版本旧了，刷新一下再发": "This page is out of date. Refresh and send again",
  "先填个称呼": "Fill in a name first",
  "还没写内容": "Nothing written yet",
@@ -182,7 +189,7 @@ function paint(){
     }
     if(box.children[n]!==c.el)box.insertBefore(c.el,box.children[n]??null)
   })
-  $('#state').textContent=tops.length?list.length?'':tr('这里没有了。'):tr('还没人写，你来第一个。')
+  $('#state').textContent=tops.length?list.length?'':tr('这里没有了。'):owner?tr('还没人写。有人写了会出现在这里，每条下面有「通过」按钮。'):tr('还没人写，你来第一个。')
 }
 let turn=0
 const fresh=mk('button','btn plain small',tr('有新内容，点这里显示'));fresh.type='button';fresh.hidden=true;fresh.onclick=()=>load();$('#list').before(fresh)
@@ -192,6 +199,16 @@ async function load(auto){
   try{const got=await call('feed');if(my!==turn)return;const s=JSON.stringify(got);if(auto&&owner&&seen&&s!==seen){fresh.hidden=false;return}fresh.hidden=true;posts=got;if(s!==seen){seen=s;paint()}else if($('#state').dataset.bad)paint();delete $('#state').dataset.bad}
   catch(e){if(my===turn){$('#state').dataset.bad=1;$('#state').textContent=posts.length?tr('刚才没刷新成功，下面是上一次读到的。'):e.message+(en?'.':'。')}}
 }
-if(key)try{owner=await call('judge',{p_key:key});if(owner)show='todo';else if(fromUrl)tell(tr('审核链接不对'))}catch{}
-$('#owner').hidden=!owner
+// 审核模式：换标题、收起填写框；没验成也要说出来，不能悄悄变回普通页
+const gate=$('#owner'),gateBtn=(t,f)=>{const b=mk('button','btn plain small',t);b.type='button';b.onclick=f;return b}
+const leave=()=>{store.set('key',null);location.reload()}
+async function enter(){
+  gate.hidden=false;gate.replaceChildren(tr('正在打开审核模式…'))
+  try{owner=await call('judge',{p_key:key})}catch(e){gate.replaceChildren(e.message+(en?'. ':'。'),gateBtn(tr('再试一次'),enter),gateBtn(tr('看普通页'),leave));return}
+  if(!owner){gate.replaceChildren(tr('审核链接不对'),' ',gateBtn(tr('看普通页'),leave));return}
+  show='todo';document.title=$('h1').textContent=tr('审核朋友的意见');document.body.classList.add('owner')
+  gate.replaceChildren(tr('只有你能看到这一页。点「通过」的，AI 才会去改。这台设备已经记住，以后直接打开普通网址也是审核页。'),' ',gateBtn(tr('退出审核'),leave))
+  cards.clear();$('#list').replaceChildren();if(seen)paint()
+}
+if(key)await enter()
 load();setInterval(()=>{if(!document.hidden)load(true)},30000);document.addEventListener('visibilitychange',()=>{if(!document.hidden)load(true)})
