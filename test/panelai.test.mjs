@@ -96,7 +96,7 @@ test('AI 用右侧栏：钥匙、越界、先问、多窗口、截图',async()=>
     const call=async(name,args)=>{const r=(await (await rpc({method:'tools/call',params:{name,arguments:args}})).json()).result;return {error:!!r.isError,text:r.content[0].text,content:r.content}}
     assert.equal((await rpc({method:'ping'},{Authorization:'Bearer '+'0'.repeat(64)})).status,403)
     assert.equal((await rpc({method:'ping'},{origin:'http://127.0.0.1'})).status,403)
-    assert.match((await (await rpc({method:'initialize',params:{}})).json()).result.instructions,/AI 总管/)
+    assert.match((await (await rpc({method:'initialize',params:{}})).json()).result.instructions,/GluB/)
     assert.deepEqual((await (await rpc({method:'tools/list'})).json()).result.tools,TOOLS)
     assert.match((await call('panel_look',{})).text,/没开着/)
 

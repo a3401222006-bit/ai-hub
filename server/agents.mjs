@@ -292,7 +292,7 @@ export class Agents{
       return [202,{agent:this.get(id)}]
     }else if(action==='draw'){
       if(a.state!=='ready')throw conflict(a.message||'通过检测后才能生成画稿。')
-      if(this.closed)throw conflict('AI 总管正在关闭。')
+      if(this.closed)throw conflict('GluB 正在关闭。')
       if(!this.drawing.has(id)||this.drawing.get(id).error)this.draw(a)
       return [202,{agent:this.get(id)}]
     }else if(action==='undraw'){
@@ -308,7 +308,7 @@ export class Agents{
       try{
         let rows
         if(key)try{rows=await this.balance(id,key)}catch(e){throw e.known?bad(e.message):new HubError(500,'balance_failed','余额查询失败，请稍后重试。')} // 先查成了再存
-        if(this.closed)throw conflict('AI 总管正在关闭。')
+        if(this.closed)throw conflict('GluB 正在关闭。')
         this.asks.set(id,(this.asks.get(id)??0)+1)
         try{await(key?this.keys.save(slot,id,key):this.keys.drop(slot,id))}
         catch{throw new HubError(500,'key_failed','密钥保存或删除失败，请重试。')}
@@ -353,7 +353,7 @@ export class Agents{
     this.changed(id)
   }
   start({id,hash,command}){
-    if(this.closed)throw conflict("AI 总管正在关闭。")
+    if(this.closed)throw conflict("GluB 正在关闭。")
     const controller=new AbortController(),job={controller,hash,at:Date.now(),steps:[]}
     this.jobs.set(id,job)
     const {signal}=controller,agent=this.files.get(id).agent

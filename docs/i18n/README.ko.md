@@ -1,8 +1,10 @@
-# AI Hub (AI 总管)
+# GluB
+
+<sub>이전 이름: AI Hub (AI 总管).</sub>
 
 [简体中文](../../README.md) · [English](README.en.md) · [繁體中文](README.zh-TW.md) · [日本語](README.ja.md) · **한국어** · [Español](README.es.md) · [Français](README.fr.md) · [Deutsch](README.de.md) · [Português](README.pt-BR.md) · [Русский](README.ru.md)
 
-AI Hub는 사용하는 AI를 한 창에 모아 놓았습니다. Claude, GPT, Gemini가 기본으로 들어 있으며 Grok, Qwen, Kimi, DeepSeek, GitHub Copilot 등을 추가할 수 있습니다. 한 질문에 대한 답변을 비교하고, 할당량이 다 떨어지면 다른 AI로 전환하고, 잘못된 편집은 되돌릴 수 있습니다. 이미 가지고 있는 명령줄 도구(Claude Code, Codex, Antigravity 등)와 계정을 그대로 사용하며, 내 컴퓨터에서 실행되고 별도의 서버는 없습니다.
+GluB은 사용하는 AI를 한 창에 모아 놓았습니다. Claude, GPT, Gemini가 기본으로 들어 있으며 Grok, Qwen, Kimi, DeepSeek, GitHub Copilot 등을 추가할 수 있습니다. 한 질문에 대한 답변을 비교하고, 할당량이 다 떨어지면 다른 AI로 전환하고, 잘못된 편집은 되돌릴 수 있습니다. 이미 가지고 있는 명령줄 도구(Claude Code, Codex, Antigravity 등)와 계정을 그대로 사용하며, 내 컴퓨터에서 실행되고 별도의 서버는 없습니다.
 
 **[웹사이트](https://a3401222006-bit.github.io/ai-hub/en/)** · **[다운로드](https://github.com/a3401222006-bit/ai-hub/releases/latest)** · **[가이드](../GUIDE.en.md)**
 
@@ -23,7 +25,7 @@ AI마다 물방울 하나가 데스크톱에 떠 있습니다. 수위는 남은 
 - **한곳에서 모두 보기**: 모든 AI의 세션이 왼쪽 사이드바에 모여 있습니다. 검색하고, 고정하고, 이어서 진행할 수 있으며, 둘러보는 것만으로는 원래 세션 파일이 바뀌지 않습니다.
 - **원하는 AI 사용**: Claude, GPT, Gemini는 도구를 설치하면 바로 사용할 수 있습니다. 설정에서 Grok, Qwen Code, Kimi Code, DeepSeek, GitHub Copilot, OpenCode, CodeBuddy를 추가할 수 있습니다. 목록에 없는 AI는 [ADDING-AI.md](../../ADDING-AI.md)를 AI에게 주어 대신 처리하게 할 수 있습니다.
 - **답변 비교**: 한 질문을 AI 두세 개에 보내 답변을 나란히 읽고, 그중 하나를 골라 이어서 대화할 수 있습니다.
-- **할당량이 다 떨어져도 계속 진행**: 다른 AI가 대신 작업하게 하면 할당량이 초기화될 때 AI Hub가 원래 AI로 다시 전환합니다. 요약본과 함께 작업을 완전히 넘길 수도 있습니다.
+- **할당량이 다 떨어져도 계속 진행**: 다른 AI가 대신 작업하게 하면 할당량이 초기화될 때 GluB이 원래 AI로 다시 전환합니다. 요약본과 함께 작업을 완전히 넘길 수도 있습니다.
 - **그룹 채팅과 작업 위임**: 한 세션에 여러 AI를 넣고 @로 특정 AI를 부를 수 있습니다. AI끼리 서로 작업을 위임하고 검토할 수도 있습니다.
 - **먼저 물어보기**: AI가 파일을 수정하거나 명령을 실행하기 전에 먼저 승인을 받아야 합니다. 읽기 전용이나 모두 허용을 선택할 수도 있습니다. 큰 작업은 계획부터 시작하거나 목표를 정해 AI가 끝까지 처리하게 할 수 있습니다.
 - **확인하고 되돌리기**: 어떤 파일이 바뀌었고 어떤 테스트가 실행됐는지 볼 수 있습니다. 턴 전체를 되돌리거나 작은 구간별로 수락·거절할 수 있습니다(Git 필요).
@@ -41,7 +43,7 @@ AI마다 물방울 하나가 데스크톱에 떠 있습니다. 수위는 남은 
 
 | 운영체제 | 방법 |
 | --- | --- |
-| Windows 11 (64-bit) | `win-x64.zip`을 [다운로드](https://github.com/a3401222006-bit/ai-hub/releases/latest)하고 폴더 전체를 계속 둘 위치에 압축 해제한 뒤 `AI 总管.exe`를 두 번 클릭합니다 |
+| Windows 11 (64-bit) | `win-x64.zip`을 [다운로드](https://github.com/a3401222006-bit/ai-hub/releases/latest)하고 폴더 전체를 계속 둘 위치에 압축 해제한 뒤 `GluB.exe`를 두 번 클릭합니다 |
 | Linux (x64 / ARM64) | `tar.gz`를 [다운로드](https://github.com/a3401222006-bit/ai-hub/releases/latest)하고 `tar -xzf ai-hub-*.tar.gz -C ~`를 실행한 뒤 `~/ai-hub/ai-hub install`을 실행합니다 |
 | Mac | 아직 설치 파일이 없습니다. 1~2분이면 [직접 빌드](../GUIDE.en.md#mac)할 수 있습니다 |
 

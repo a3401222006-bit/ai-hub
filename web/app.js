@@ -41,7 +41,7 @@ import { standState, bestStandIn, standRow } from '/standin.js';
 import { slashQuery, pickCommands, say } from '/slash.js';
 const $ = id => document.getElementById(id);
 const JEV = { pass: tr('Jev 已通过'), check: tr('Jev 需人工查看'), fail: tr('Jev 判定无结果'), none: tr('Jev 未运行') };
-const FROM = { review: tr('复核'), app: '', ask_gpt: tr('已委派'), ask_gemini: tr('已委派'), exec: tr('已委派'), scheduled: tr('定时'), subagent: tr('子 Agent'), hub: tr('AI 总管') };
+const FROM = { review: tr('复核'), app: '', ask_gpt: tr('已委派'), ask_gemini: tr('已委派'), exec: tr('已委派'), scheduled: tr('定时'), subagent: tr('子 Agent'), hub: tr('GluB') };
 const FORCEABLE = new Set(['no_snapshot', 'recently_active', 'desktop_session', 'changed_since']);
 const FILE_ST = { A: tr('新增'), M: tr('修改'), D: tr('删除') };
 const stripReq = s => (s || '').replace(/^<USER_REQUEST>\n?(?:\/plan )?|\n?<\/USER_REQUEST>[\s\S]*$/g, '');
@@ -2103,14 +2103,14 @@ function renderHead() {
   $('head').hidden = !t && !S.newChat;
   headFace();
   if (S.newChat) {
-    $('title').textContent = tr('新会话'); $('title').title = tr('新会话'); document.title = tr('新会话 · AI 总管');
+    $('title').textContent = tr('新会话'); $('title').title = tr('新会话'); document.title = tr('新会话 · GluB');
     $('meta').textContent = ''; $('back-flow').hidden = $('open-flow').hidden = $('pin').hidden = $('rename').hidden = $('archive').hidden = true;
     return;
   }
   if (!t) return;
   $('back-flow').hidden = !S.fromFlow && !S.fromTalk; $('back-flow').textContent = S.fromTalk ? tr('返回原对话') : tr('返回流程图'); $('open-flow').hidden = !!S.fromFlow;
   $('pin').hidden = $('rename').hidden = $('archive').hidden = false;
-  $('title').textContent = cleanTitle(t.title); $('title').title = readable(t.title) || ''; document.title = tr('{0} · AI 总管', cleanTitle(t.title));
+  $('title').textContent = cleanTitle(t.title); $('title').title = readable(t.title) || ''; document.title = tr('{0} · GluB', cleanTitle(t.title));
   $('meta').textContent = projectName(t.project); if (t.tree) $('meta').append(treeLabel(t.tree)); $('meta').title = [NAME[t.provider], FROM[t.origin], projectName(t.project)].filter(Boolean).join(' · ');
   $('pin').textContent = t.pinned ? tr('取消置顶') : tr('置顶#act'); $('pin').dataset.icon = t.pinned ? 'pinned' : 'pin'; $('archive').textContent = t.archived ? tr('取消归档') : tr('归档');
 }
@@ -2815,7 +2815,7 @@ function renderGoal() {
   bar.hidden = !g;
   if (!g) return;
   bar.dataset.state = g.status;
-  const why = { limit: tr('已执行 {0} 轮，已暂停', g.max), error: tr('运行出错，已暂停'), restart: tr('AI 总管已重启，已暂停'), empty: tr('本轮无回复，已暂停'), plan: tr('已切换为计划模式，已暂停') };
+  const why = { limit: tr('已执行 {0} 轮，已暂停', g.max), error: tr('运行出错，已暂停'), restart: tr('GluB 已重启，已暂停'), empty: tr('本轮无回复，已暂停'), plan: tr('已切换为计划模式，已暂停') };
   $('goal-state').textContent = g.status === 'on' ? tr('目标执行中') : g.status === 'done' ? tr('目标达成') : g.status === 'ask' ? tr('待你确认，回复后继续执行') : why[g.why] || tr('已停止');
   $('goal-text').textContent = $('goal-text').title = g.text;
   const minutes = Math.round(g.ms / 60000);
@@ -3614,7 +3614,7 @@ function renderFlows(msg) {
 async function openFlows() {
   if (!enterFlows('list', null)) return;
   const token = ++S.token;
-  document.title = tr('AI 协作 · AI 总管');
+  document.title = tr('AI 协作 · GluB');
   // 离开这页时顶栏会清空，列表却留着，所以每次进来都要重挂标题
   const head = el('div', 'page-top'), back = el('button', 'mob-back', tr('会话'));
   back.type = 'button'; back.onclick = () => document.body.classList.remove('reading');
@@ -3697,7 +3697,7 @@ function renderFlow(msg) {
   if (msg) nodes.push(el('p', 'empty', msg));
   else if (!f?.steps?.length) nodes.push(el('p', 'empty', tr('这个会话没有委派过任务。')));
   else {
-    document.title = tr('{0} · AI 总管', ts(f.title) || tr('AI 协作'));
+    document.title = tr('{0} · GluB', ts(f.title) || tr('AI 协作'));
     const tree = el('div', 'flow-tree'), root = el('div', 'flow-root'), tx = el('div', 'f-root-tx');
     root.append(el('span', 'f-dot f-origin' + (f.provider ? ' p-' + f.provider : '')));
     if (f.provider && id !== 'unlinked') tx.append(tr('你'), ' → ', el('b', 'p-' + f.provider, NAME[f.provider] || f.provider), sep.colon, cleanTitle(f.title));
@@ -3726,7 +3726,7 @@ async function openFlow(id, stepId = null) {
   if (stepId) {
     S.flowExpanded.add('all'); S.flowExpanded.add(stepId + ':a'); S.flowExpanded.add(stepId + ':r');
   }
-  document.title = tr('AI 协作 · AI 总管');
+  document.title = tr('AI 协作 · GluB');
   renderFlow(tr('正在加载…'));
   $('flows').scrollTop = 0; $('flows').focus({ preventScroll: true });
   try {
@@ -3768,7 +3768,7 @@ async function renderStatus() {
     const [s, q] = await Promise.all([api('/api/state'), api('/api/quotas')]); S.scanning = s.scanning; if (S.level !== s.level) { S.level = s.level; renderComposer() } if (setProjectNames(s.projectNames) && S.threads) { renderList(); if (S.thread?.project) $('meta').textContent = projectName(S.thread.project) } const f = $('status'); f.replaceChildren();
     const line = (a, b, bad) => { const d = el('div', bad ? 'bad' : ''); d.append(el('span', '', a), el('span', '', b)); f.append(d) };
     if (s.scanning) line(tr('正在读取会话'), `${s.filesDone} / ${s.filesTotal}`);
-    if (s.stuck) line(s.stuck === 'retry' ? tr('读取会话失败，正在重试') : tr('会话读取已停止，重启 AI 总管可恢复'), '', true);
+    if (s.stuck) line(s.stuck === 'retry' ? tr('读取会话失败，正在重试') : tr('会话读取已停止，重启 GluB 可恢复'), '', true);
     const errors = s.sources.reduce((n, x) => n + (x.errors || 0), 0), unknown = s.sources.reduce((n, x) => n + (x.unknown || 0), 0);
     if (errors) line(tr('读取出错'), tr('{0} 处', errors), true); if (unknown) line(tr('无法识别的记录'), tr('{0} 条', unknown), true);
     setMembers(q.members, q.agents); S.quotas = q.quotas; S.meters = q.meters; S.resetCards = q.resetCards; refreshQuota(); board.setQuotas(S.quotas);
@@ -4370,7 +4370,7 @@ function confirmDelete(n) {
   return new Promise(resolve => {
     const d = el('dialog', 'ask'), foot = el('div'), title = el('h2', '', tr('删除 {0} 个会话？', n)), cancel = el('button', '', tr('取消')), del = el('button', '', tr('删除'));
     d.setAttribute('aria-label', title.textContent); del.className = 'danger'; foot.append(cancel, del);
-    d.append(title, el('p', '', tr('只从 AI 总管里删，Claude、ChatGPT、Gemini 应用里的原会话还在。之后能在「最近删除」里恢复。')), foot);
+    d.append(title, el('p', '', tr('只从 GluB 里删，Claude、ChatGPT、Gemini 应用里的原会话还在。之后能在「最近删除」里恢复。')), foot);
     cancel.onclick = () => d.close(); del.onclick = () => d.close('delete');
     d.onclose = () => { d.remove(); resolve(d.returnValue === 'delete') };
     document.body.append(d); d.showModal();

@@ -1,8 +1,10 @@
-# AI Hub (AI 总管)
+# GluB
+
+<sub>Antes se llamaba AI Hub (AI 总管).</sub>
 
 [简体中文](../../README.md) · [English](README.en.md) · [繁體中文](README.zh-TW.md) · [日本語](README.ja.md) · [한국어](README.ko.md) · **Español** · [Français](README.fr.md) · [Deutsch](README.de.md) · [Português](README.pt-BR.md) · [Русский](README.ru.md)
 
-AI Hub reúne en una sola ventana las IAs que usas. Claude, GPT y Gemini vienen integradas, y puedes añadir Grok, Qwen, Kimi, DeepSeek, GitHub Copilot y otras. Compara respuestas a una misma pregunta, cambia a otra IA cuando se agote una cuota y deshaz los cambios que salieron mal. Usa las herramientas de línea de comandos (Claude Code, Codex, Antigravity, etc.) y las cuentas que ya tienes, se ejecuta en tu equipo y no tiene servidor propio.
+GluB reúne en una sola ventana las IAs que usas. Claude, GPT y Gemini vienen integradas, y puedes añadir Grok, Qwen, Kimi, DeepSeek, GitHub Copilot y otras. Compara respuestas a una misma pregunta, cambia a otra IA cuando se agote una cuota y deshaz los cambios que salieron mal. Usa las herramientas de línea de comandos (Claude Code, Codex, Antigravity, etc.) y las cuentas que ya tienes, se ejecuta en tu equipo y no tiene servidor propio.
 
 **[Sitio web](https://a3401222006-bit.github.io/ai-hub/en/)** · **[Descargar](https://github.com/a3401222006-bit/ai-hub/releases/latest)** · **[Guía](../GUIDE.en.md)**
 
@@ -23,7 +25,7 @@ Por ahora solo en Windows y desactivadas por defecto: actívalas en Ajustes o en
 - **Verlo todo en un solo lugar**: las sesiones de todas las IAs están en la barra lateral izquierda. Búscalas, fíjalas y continúalas; explorarlas no modifica los archivos de sesión originales.
 - **Usar las IAs que prefieras**: Claude, GPT y Gemini funcionan en cuanto sus herramientas están instaladas. Añade Grok, Qwen Code, Kimi Code, DeepSeek, GitHub Copilot, OpenCode o CodeBuddy en Ajustes. Si alguna no está en la lista, dale [ADDING-AI.md](../../ADDING-AI.md) a tu IA y deja que haga el trabajo.
 - **Comparar respuestas**: envía una pregunta a dos o tres IAs, lee las respuestas una junto a la otra y sigue con una de ellas.
-- **Seguir cuando se agote una cuota**: deja que otra IA la sustituya y AI Hub volverá a la anterior cuando se restablezca la cuota. O traspasa el trabajo de forma definitiva con un resumen.
+- **Seguir cuando se agote una cuota**: deja que otra IA la sustituya y GluB volverá a la anterior cuando se restablezca la cuota. O traspasa el trabajo de forma definitiva con un resumen.
 - **Chat grupal y delegación**: pon varias IAs en una misma sesión y usa @ para llamar a una. También pueden delegarse trabajo entre ellas y revisarlo.
 - **Preguntan primero**: las IAs necesitan tu aprobación antes de editar archivos o ejecutar comandos. También puedes elegir Solo lectura o Acceso total. Para tareas más grandes, empieza con un plan o fija un objetivo y deja que la IA trabaje hasta completarlo.
 - **Verlo y deshacerlo**: consulta qué archivo cambió y qué prueba se ejecutó. Deshaz un turno completo, o acepta y rechaza secciones pequeñas (requiere Git).
@@ -41,7 +43,7 @@ Primero instala e inicia sesión en al menos una herramienta de línea de comand
 
 | Sistema | Cómo |
 | --- | --- |
-| Windows 11 (64 bits) | [Descarga](https://github.com/a3401222006-bit/ai-hub/releases/latest) `win-x64.zip`, extrae toda la carpeta en un sitio permanente y haz doble clic en `AI 总管.exe` |
+| Windows 11 (64 bits) | [Descarga](https://github.com/a3401222006-bit/ai-hub/releases/latest) `win-x64.zip`, extrae toda la carpeta en un sitio permanente y haz doble clic en `GluB.exe` |
 | Linux (x64 / ARM64) | [Descarga](https://github.com/a3401222006-bit/ai-hub/releases/latest) el `tar.gz`, ejecuta `tar -xzf ai-hub-*.tar.gz -C ~` y luego `~/ai-hub/ai-hub install` |
 | Mac | Todavía no hay instalador. [Compílalo tú mismo](../GUIDE.en.md#mac) en uno o dos minutos |
 

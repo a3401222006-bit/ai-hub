@@ -10,7 +10,7 @@ const GRACE_MS=10*60000
 const TICK_MS=20000
 const MAX_SCHEDULES=50
 const MAX_RUNS=100
-const exited='AI 总管中途退出'
+const exited='GluB 中途退出'
 const bad=m=>new HubError(400,'bad_request',m)
 const busy=m=>new HubError(409,'schedule_busy',m)
 const notFound=m=>new HubError(404,'not_found',m)

@@ -1,4 +1,4 @@
-// 「AI 总管」的窗口：拉起后台，用系统自带的 WebView2 显示界面，管托盘、标题栏颜色、通知和几件网页做不到的事。
+// 「GluB」的窗口：拉起后台，用系统自带的 WebView2 显示界面，管托盘、标题栏颜色、通知和几件网页做不到的事。
 // 后台（node）是独立的：关窗口、窗口崩了都不影响正在干的活和定时任务；托盘里点「退出」才一起停。
 using System;
 using System.Text.RegularExpressions;
@@ -20,8 +20,8 @@ using Microsoft.Web.WebView2.Core;
 using Microsoft.Web.WebView2.WinForms;
 using Microsoft.Win32;
 
-[assembly: AssemblyTitle("AI 总管")]
-[assembly: AssemblyProduct("AI 总管")]
+[assembly: AssemblyTitle("GluB")]
+[assembly: AssemblyProduct("GluB")]
 [assembly: AssemblyVersion("1.0.0.0")]
 
 static class Native {
@@ -204,7 +204,7 @@ class Shell : Form {
   public Shell(string url, string home, string root, bool hidden) {
     this.url = url; this.home = home; this.root = root; startHidden = hidden;
     prefs = Prefs.Load(home); back = new Backend(url, root, home);
-    Text = L.T("AI 总管"); AutoScaleMode = AutoScaleMode.Dpi; MinimumSize = new Size(420, 420);
+    Text = L.T("GluB"); AutoScaleMode = AutoScaleMode.Dpi; MinimumSize = new Size(420, 420);
     using (var s = Assembly.GetExecutingAssembly().GetManifestResourceStream("app.ico")) if (s != null) Icon = new Icon(s);
     BackColor = Back(); Place(); BuildTray();
     note = new Label { Dock = DockStyle.Fill, TextAlign = ContentAlignment.MiddleCenter, Font = new Font("Microsoft YaHei UI", 11f), ForeColor = Native.Dark(BackColor) ? Color.Gainsboro : Color.DimGray };
@@ -526,7 +526,7 @@ class Shell : Form {
         foreach (var f in Directory.GetFiles(from)) if (Path.GetFileName(f) != "LOCK") File.Copy(f, Path.Combine(half, Path.GetFileName(f)));
         Directory.Move(half, to); prefs.Moved = true; prefs.Save(home); return;
       } catch (IOException) {
-        if (MessageBox.Show(L.T("旧的「AI 总管」窗口仍在运行。请先将其关闭再点击「重试」，以迁移草稿和置顶的会话。\n\n点击「取消」暂不打开。"), L.T("AI 总管"), MessageBoxButtons.RetryCancel, MessageBoxIcon.Information) != DialogResult.Retry) Environment.Exit(0);
+        if (MessageBox.Show(L.T("旧的「GluB」窗口仍在运行。请先将其关闭再点击「重试」，以迁移草稿和置顶的会话。\n\n点击「取消」暂不打开。"), L.T("GluB"), MessageBoxButtons.RetryCancel, MessageBoxIcon.Information) != DialogResult.Retry) Environment.Exit(0);
       } catch (UnauthorizedAccessException) { return; }
     }
   }
@@ -701,6 +701,7 @@ class Shell : Form {
     state = Item("全部空闲", null); state.Enabled = false;
     Item("打开", delegate { Up(); }); Item("新会话", delegate { Up(); Say(new { @event = "new" }); });
     menu.Items.Add(new ToolStripSeparator());
+    Renamed();
     auto = Item("开机自启动（最小化到托盘）", delegate { AutoStart(!AutoStarts()); Tell(); });
     closeExits = Item("点击关闭按钮时退出窗口", delegate { prefs.CloseExits = !prefs.CloseExits; prefs.Save(home); Tell(); });
     dropsItem = Item("桌面水滴", delegate { SetDrops(!prefs.Drops); Tell(); });
@@ -714,9 +715,11 @@ class Shell : Form {
   }
   ToolStripMenuItem Item(string text, EventHandler click) { var i = new ToolStripMenuItem(L.T(text), null, click); i.Tag = text; i.Padding = new Padding(4, 5, 4, 5); menu.Items.Add(i); return i; }
   async void Count() { int n = await Task.Run((Func<int>)back.Busy); if (!IsDisposed) state.Text = n > 0 ? L.T("{0} 项运行中", n) : n == 0 ? L.T("全部空闲") : L.T("后台服务未运行"); }
-  void Tip(string title, string body, Action click) { afterTip = click; tray.ShowBalloonTip(8000, string.IsNullOrEmpty(title) ? L.T("AI 总管") : title, string.IsNullOrEmpty(body) ? " " : body, ToolTipIcon.None); }
+  void Tip(string title, string body, Action click) { afterTip = click; tray.ShowBalloonTip(8000, string.IsNullOrEmpty(title) ? L.T("GluB") : title, string.IsNullOrEmpty(body) ? " " : body, ToolTipIcon.None); }
   static string Exe { get { return Application.ExecutablePath; } }
   static bool AutoStarts() { using (var k = Registry.CurrentUser.OpenSubKey(RunKey)) { var v = k == null ? null : k.GetValue(RunName) as string; return v != null && v.IndexOf(Exe, StringComparison.OrdinalIgnoreCase) >= 0; } }
+  // 改名前设过开机自启的，指向同一个文件夹里的旧名字，跟着改过来
+  static void Renamed() { try { using (var k = Registry.CurrentUser.OpenSubKey(RunKey, true)) { var v = k == null ? null : k.GetValue(RunName) as string; string was = Path.Combine(Path.GetDirectoryName(Exe), "AI 总管.exe"); if (v != null && !AutoStarts() && v.IndexOf(was, StringComparison.OrdinalIgnoreCase) >= 0) AutoStart(true); } } catch { } }
   static void AutoStart(bool on) { try { using (var k = Registry.CurrentUser.CreateSubKey(RunKey)) if (on) k.SetValue(RunName, "\"" + Exe + "\" --tray"); else k.DeleteValue(RunName, false); } catch { } }
   public void Up() {
     if (IsDisposed) return;
@@ -748,7 +751,7 @@ class Shell : Form {
     }
     if (!quitting && e.CloseReason == CloseReason.UserClosing && !prefs.CloseExits) {
       e.Cancel = true; if (panel != null) panel.Hide(); Hide(); Memory(true);
-      if (!prefs.Hinted) { prefs.Hinted = true; prefs.Save(home); Tip(L.T("AI 总管已最小化到系统托盘"), L.T("任务和定时任务将继续在后台运行。右键点击此图标可修改设置或全部退出。"), null); }
+      if (!prefs.Hinted) { prefs.Hinted = true; prefs.Save(home); Tip(L.T("GluB 已最小化到系统托盘"), L.T("任务和定时任务将继续在后台运行。右键点击此图标可修改设置或全部退出。"), null); }
       return;
     }
     FinishPanel(); quitting = true; Drops(); tray.Visible = false; SystemEvents.PowerModeChanged -= Power; base.OnFormClosing(e);
@@ -776,7 +779,7 @@ class Shell : Form {
     });
     if (still) {
       Up();
-      if (MessageBox.Show(this, L.T("后台服务停止失败，当前任务和定时任务可能仍在运行。\n\n点击「重试」返回窗口，稍后再退出；点击「取消」仅关闭窗口。"), L.T("AI 总管"), MessageBoxButtons.RetryCancel, MessageBoxIcon.Warning) == DialogResult.Retry) { quitting = false; watch.Start(); Drops(); return; }
+      if (MessageBox.Show(this, L.T("后台服务停止失败，当前任务和定时任务可能仍在运行。\n\n点击「重试」返回窗口，稍后再退出；点击「取消」仅关闭窗口。"), L.T("GluB"), MessageBoxButtons.RetryCancel, MessageBoxIcon.Warning) == DialogResult.Retry) { quitting = false; watch.Start(); Drops(); return; }
     }
     Close();
   }
@@ -818,7 +821,7 @@ static class FolderPicker {
 
 static class Launcher {
   static string root = AppDomain.CurrentDomain.BaseDirectory;
-  static void Fail(string m) { MessageBox.Show(m, L.T("AI 总管"), MessageBoxButtons.OK, MessageBoxIcon.Error); }
+  static void Fail(string m) { MessageBox.Show(m, L.T("GluB"), MessageBoxButtons.OK, MessageBoxIcon.Error); }
   static string Arg(string[] a, string name, string other) { int i = Array.IndexOf(a, name); return i >= 0 && i + 1 < a.Length ? a[i + 1] : other; }
 
   static string Key(string home) { using (var h = SHA256.Create()) return "AIHub." + BitConverter.ToString(h.ComputeHash(Encoding.UTF8.GetBytes(home.TrimEnd('\\').ToLowerInvariant())), 0, 6).Replace("-", ""); }

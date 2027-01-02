@@ -1,8 +1,10 @@
-# AI Hub (AI 总管)
+# GluB
+
+<sub>Anciennement AI Hub (AI 总管).</sub>
 
 [简体中文](../../README.md) · [English](README.en.md) · [繁體中文](README.zh-TW.md) · [日本語](README.ja.md) · [한국어](README.ko.md) · [Español](README.es.md) · **Français** · [Deutsch](README.de.md) · [Português](README.pt-BR.md) · [Русский](README.ru.md)
 
-AI Hub réunit les IA que vous utilisez dans une seule fenêtre. Claude, GPT et Gemini sont intégrés, et vous pouvez ajouter Grok, Qwen, Kimi, DeepSeek, GitHub Copilot et d'autres. Comparez les réponses à une même question, passez à une autre IA quand un quota est épuisé et annulez les modifications qui ont mal tourné. Il utilise les outils en ligne de commande (Claude Code, Codex, Antigravity, etc.) et les comptes que vous avez déjà, fonctionne sur votre ordinateur et n'a pas de serveur propre.
+GluB réunit les IA que vous utilisez dans une seule fenêtre. Claude, GPT et Gemini sont intégrés, et vous pouvez ajouter Grok, Qwen, Kimi, DeepSeek, GitHub Copilot et d'autres. Comparez les réponses à une même question, passez à une autre IA quand un quota est épuisé et annulez les modifications qui ont mal tourné. Il utilise les outils en ligne de commande (Claude Code, Codex, Antigravity, etc.) et les comptes que vous avez déjà, fonctionne sur votre ordinateur et n'a pas de serveur propre.
 
 **[Site web](https://a3401222006-bit.github.io/ai-hub/en/)** · **[Télécharger](https://github.com/a3401222006-bit/ai-hub/releases/latest)** · **[Guide](../GUIDE.en.md)**
 
@@ -23,7 +25,7 @@ Windows uniquement pour l'instant, et désactivé par défaut : activez-les dans
 - **Tout voir au même endroit** : les sessions de chaque IA sont dans la barre latérale gauche. Recherchez-les, épinglez-les et reprenez-les ; la consultation ne modifie pas les fichiers de session d'origine.
 - **Utiliser les IA que vous préférez** : Claude, GPT et Gemini fonctionnent dès que leurs outils sont installés. Ajoutez Grok, Qwen Code, Kimi Code, DeepSeek, GitHub Copilot, OpenCode ou CodeBuddy dans Paramètres. Pour une IA qui ne figure pas dans la liste, donnez [ADDING-AI.md](../../ADDING-AI.md) à votre IA et laissez-la faire le travail.
 - **Comparer les réponses** : envoyez une même question à deux ou trois IA, lisez les réponses côte à côte et continuez avec l'une d'elles.
-- **Continuer quand un quota est épuisé** : laissez une autre IA prendre le relais, et AI Hub revient à la première quand le quota est réinitialisé. Ou transmettez définitivement le travail avec un résumé.
+- **Continuer quand un quota est épuisé** : laissez une autre IA prendre le relais, et GluB revient à la première quand le quota est réinitialisé. Ou transmettez définitivement le travail avec un résumé.
 - **Discussion de groupe et délégation** : réunissez plusieurs IA dans une même session et utilisez @ pour en appeler une. Elles peuvent aussi se déléguer du travail et le passer en revue.
 - **Elles demandent avant** : les IA ont besoin de votre accord avant de modifier des fichiers ou d'exécuter des commandes. Vous pouvez aussi choisir Lecture seule ou Accès complet. Pour les tâches plus importantes, commencez par un plan, ou fixez un objectif et laissez l'IA s'en charger.
 - **Voir et annuler** : voyez quel fichier a changé et quel test a été exécuté. Annulez un tour complet, ou acceptez et rejetez de petites sections (nécessite Git).
@@ -41,7 +43,7 @@ Commencez par installer au moins un outil en ligne de commande et vous y connect
 
 | Système | Comment faire |
 | --- | --- |
-| Windows 11 (64 bits) | [Téléchargez](https://github.com/a3401222006-bit/ai-hub/releases/latest) `win-x64.zip`, extrayez tout le dossier à un emplacement permanent, double-cliquez sur `AI 总管.exe` |
+| Windows 11 (64 bits) | [Téléchargez](https://github.com/a3401222006-bit/ai-hub/releases/latest) `win-x64.zip`, extrayez tout le dossier à un emplacement permanent, double-cliquez sur `GluB.exe` |
 | Linux (x64 / ARM64) | [Téléchargez](https://github.com/a3401222006-bit/ai-hub/releases/latest) le `tar.gz`, exécutez `tar -xzf ai-hub-*.tar.gz -C ~`, puis `~/ai-hub/ai-hub install` |
 | Mac | Pas encore d'installateur. [Compilez-le vous-même](../GUIDE.en.md#mac) en une minute ou deux |
 

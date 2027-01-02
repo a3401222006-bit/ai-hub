@@ -1,4 +1,6 @@
-# AI 总管 (AI Hub)
+# GluB
+
+<sub>原名「AI 总管」（AI Hub）。</sub>
 
 **One window for all your AIs: Claude, GPT, Gemini, Grok, Qwen, Kimi, DeepSeek and more.** [Read this in English →](docs/i18n/README.en.md)
 
@@ -43,7 +45,7 @@
 
 | 系统 | 怎么装 |
 | --- | --- |
-| Windows 11（64 位） | [下载](https://github.com/a3401222006-bit/ai-hub/releases/latest) `win-x64.zip`，整个解压到固定的文件夹，双击 `AI 总管.exe` |
+| Windows 11（64 位） | [下载](https://github.com/a3401222006-bit/ai-hub/releases/latest) `win-x64.zip`，整个解压到固定的文件夹，双击 `GluB.exe` |
 | Linux（x64 / ARM64） | [下载](https://github.com/a3401222006-bit/ai-hub/releases/latest) `tar.gz`，`tar -xzf ai-hub-*.tar.gz -C ~`，再跑 `~/ai-hub/ai-hub install` |
 | Mac | 还没有安装包，[自己编译](docs/GUIDE.md#mac)，一两分钟 |
 

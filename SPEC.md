@@ -59,7 +59,7 @@ server/main.mjs（启动、打印网址，不自动开浏览器；`export async 
 - 会产生 409 且可带 force 重试的代码：`no_snapshot`、`recently_active`（两分钟内别处有动静，GPT 放行，Claude 只在还没答完时拦，接着聊会补回分叉漏掉的对话；反方向由 Claude 设置里的 UserPromptSubmit 钩子 `server/recall.mjs` 在桌面版发话前补，不装也不影响总管）、`desktop_session`（Antigravity 桌面版的会话：桌面版正开着，并且这个会话在我们上一轮之后被别处写过、或从没在总管里聊过，才要先关桌面版；没开不报，查不出开没开按开着算）、`changed_since`。
 
 ## 软件模式
-`AI 总管.exe`（launcher/launcher.cs，用 Windows 自带的 csc 编译）：没启动就在后台拉起 node，不出现黑窗口；用 Edge 的应用窗口打开。
+`GluB.exe`（launcher/launcher.cs，用 Windows 自带的 csc 编译）：没启动就在后台拉起 node，不出现黑窗口；用 Edge 的应用窗口打开。
 
 # 「AI 之间」（2026-12-24 用户提出）
 主页左栏只留用户自己的对话；AI 派给 AI 的活（含子 agent、命令行派的 agy）只在「AI 之间」页面看。
@@ -408,7 +408,7 @@ Claude、Gemini 各出方案后合并（2026-12-26）。群聊就是一条普通
 人不在电脑前时，把「等你处理 / 做完了 / 没做成」推到手机。
 - **设置**（settings.mjs）：`bark` 开关（默认关）、`barkWhen`：`away`（默认，离开时才推）/ `always`、`barkEvents`：`all`（默认）/ `wait`（只推等你处理和没做成）、`quietFrom` / `quietTo`（`HH:MM` 或空，默认空；可跨零点，安静时段不推，等你处理的攒到结束时合成一条）。
 - **地址是密钥**：单独存 `<home>/bark.json`，不进 settings.json、不进日志、不在任何接口里返回。`GET /api/bark` → `{ready, tail:最后 4 位, last:{at, ok, message}}`；`POST /api/bark {key}` 接受 Bark 里复制的整条地址（`https://api.day.app/xxxx/...`）或只有 key，自建服务器必须 https（本机测试允许 http://127.0.0.1），空字符串就是删掉；`POST /api/bark/test` 发一条试试。错误文字里要遮掉 key。
-- **推什么**：标题「Claude 等你处理」「GPT 做完了」「Gemini 没做成」「同题对比出结果了」，正文只放会话标题。**不放对话内容、文件名、命令**。用 `POST <服务器>/push` JSON：`device_key,title,body,group:'AI 总管'`，等你处理的加 `level:'timeSensitive'`。
+- **推什么**：标题「Claude 等你处理」「GPT 做完了」「Gemini 没做成」「同题对比出结果了」，正文只放会话标题。**不放对话内容、文件名、命令**。用 `POST <服务器>/push` JSON：`device_key,title,body,group:'GluB'`，等你处理的加 `level:'timeSensitive'`。
 - **什么时候推**：以 `reviews.inbox()` 的条目为准（对比、群聊、复核、帮忙的规则都已在里面，隐藏会话不会冒出来）。新条目出现后等 20 秒，还在并且还没看过才推；一条只推一次（记在库外的小文件或内存都行，重启后不能把旧的又推一遍：启动时已在的条目当作推过）。一分钟内超过 3 条就合成一条「有 n 件事等你看」。用户自己停掉的不推。
 - **离开**：网页在有操作（按键、点击、滚动、窗口获得焦点）时最多每 30 秒 `POST /api/presence` 一次；最近 2 分钟没有就算离开。没有打开任何窗口也算离开。
 - 发不出去：5 秒超时，隔 30 秒再试一次，还不行记在 `last`，设置里能看到，不弹窗打扰。不能影响聊天。关总管时不等它。
@@ -612,7 +612,7 @@ nextAt 四种规则（跨月、跨年、周几、夏令时两头；用注入的�
 
 ## 里程碑 19：在外面连回这台电脑（经 Tailscale）
 
-目标：Mac 上打开 AI 总管，能看到并接着聊家里 Windows 上的会话；手机浏览器也能打开。活都在 Windows 上干，两边不同步数据。用户 2026-12-29 定：用 Tailscale，不自建转发服务器；真机测试等用户回英国。
+目标：Mac 上打开 GluB，能看到并接着聊家里 Windows 上的会话；手机浏览器也能打开。活都在 Windows 上干，两边不同步数据。用户 2026-12-29 定：用 Tailscale，不自建转发服务器；真机测试等用户回英国。
 
 ### 被连的那台（`server/gate.mjs`，class Gate）
 - 默认关。打开后只在 Tailscale 网卡的 IPv4 上听 4790：地址在 100.64.0.0/10，且网卡名对得上（Windows `Tailscale`，Mac `utun*`，Linux `tailscale*`）。每 5 秒看一次地址，变了就重新听。绝不听 0.0.0.0、局域网地址。测试可注入地址、端口、时钟。

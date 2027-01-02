@@ -1,8 +1,10 @@
-# AI Hub (AI 总管)
+# GluB
+
+<sub>Formerly AI Hub (AI 总管).</sub>
 
 [简体中文](../../README.md) · **English** · [繁體中文](README.zh-TW.md) · [日本語](README.ja.md) · [한국어](README.ko.md) · [Español](README.es.md) · [Français](README.fr.md) · [Deutsch](README.de.md) · [Português](README.pt-BR.md) · [Русский](README.ru.md)
 
-AI Hub puts the AIs you use in one window. Claude, GPT and Gemini are built in, and you can add Grok, Qwen, Kimi, DeepSeek, GitHub Copilot and others. Compare answers to one question, switch to another AI when a quota runs out, and undo edits that went wrong. It uses the command-line tools (Claude Code, Codex, Antigravity and so on) and accounts you already have, runs on your computer, and has no server of its own.
+GluB puts the AIs you use in one window. Claude, GPT and Gemini are built in, and you can add Grok, Qwen, Kimi, DeepSeek, GitHub Copilot and others. Compare answers to one question, switch to another AI when a quota runs out, and undo edits that went wrong. It uses the command-line tools (Claude Code, Codex, Antigravity and so on) and accounts you already have, runs on your computer, and has no server of its own.
 
 **[Website](https://a3401222006-bit.github.io/ai-hub/en/)** · **[Download](https://github.com/a3401222006-bit/ai-hub/releases/latest)** · **[Guide](../GUIDE.en.md)**
 
@@ -23,7 +25,7 @@ Windows only for now, and off by default: turn it on in Settings or the tray men
 - **See everything in one place**: sessions from every AI are in the left sidebar. Search, pin and continue them; browsing does not change the original session files.
 - **Use the AIs you like**: Claude, GPT and Gemini work once their tools are installed. Add Grok, Qwen Code, Kimi Code, DeepSeek, GitHub Copilot, OpenCode or CodeBuddy in Settings. For one that isn't listed, give [ADDING-AI.md](../../ADDING-AI.md) to your AI and let it do the work.
 - **Compare answers**: send one question to two or three AIs, read the answers side by side, and continue with one.
-- **Keep going when a quota runs out**: let another AI stand in, and AI Hub switches back when the quota resets. Or hand the work over for good with a summary.
+- **Keep going when a quota runs out**: let another AI stand in, and GluB switches back when the quota resets. Or hand the work over for good with a summary.
 - **Group chat and delegation**: put several AIs in one session and use @ to call on one. They can also delegate work to each other and review it.
 - **They ask first**: AIs need your approval before editing files or running commands. You can also choose read-only or full access. For bigger jobs, start with a plan, or set a goal and let the AI work through it.
 - **See it, undo it**: read which file changed and which test ran. Undo a whole turn, or accept and reject small sections (needs Git).
@@ -41,7 +43,7 @@ First install and sign in to at least one command-line tool ([how](../GUIDE.en.m
 
 | System | How |
 | --- | --- |
-| Windows 11 (64-bit) | [Download](https://github.com/a3401222006-bit/ai-hub/releases/latest) `win-x64.zip`, extract the whole folder somewhere permanent, double-click `AI 总管.exe` |
+| Windows 11 (64-bit) | [Download](https://github.com/a3401222006-bit/ai-hub/releases/latest) `win-x64.zip`, extract the whole folder somewhere permanent, double-click `GluB.exe` |
 | Linux (x64 / ARM64) | [Download](https://github.com/a3401222006-bit/ai-hub/releases/latest) the `tar.gz`, run `tar -xzf ai-hub-*.tar.gz -C ~`, then `~/ai-hub/ai-hub install` |
 | Mac | No installer yet. [Build it yourself](../GUIDE.en.md#mac) in a minute or two |
 

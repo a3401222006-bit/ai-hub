@@ -16,7 +16,7 @@ export function arrivals({ el, api, NAME, PROVIDERS, onReady, start }) {
     hint.textContent = t('点击命令复制，再点击「打开终端」粘贴并按回车运行。安装完成后切回，系统会自动重新检测。'); foot.append(term);
   }
   foot.append(again, go);
-  box.append(title, el('p', 'arr-sub', t('AI 总管用的是你电脑上装好的命令行和你自己的账号，对话直接发给各家官方，不经过我们的服务器。装好一家就能用，另外两家以后再加。')), cards, extra, hint, foot);
+  box.append(title, el('p', 'arr-sub', t('GluB 用的是你电脑上装好的命令行和你自己的账号，对话直接发给各家官方，不经过我们的服务器。装好一家就能用，另外两家以后再加。')), cards, extra, hint, foot);
   document.body.append(box);
   let last = {}, asking = false, askedAt = 0;
   const ready = i => i && i.state !== 'bad' && !(i.state === 'warn' && !i.version);

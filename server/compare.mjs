@@ -6,7 +6,7 @@ import {mask} from './mask.mjs'
 
 const bad=message=>new HubError(400,'bad_compare',message)
 const busy=message=>new HubError(409,'compare_busy',message)
-const exited='AI 总管中途退出'
+const exited='GluB 中途退出'
 const failed=status=>['error','interrupted'].includes(status)
 
 export class Compares{

@@ -1,4 +1,4 @@
-// Mac 上的「AI 总管」窗口：拉起后台，用系统自带的 WebKit 显示界面，网页要外壳帮忙的事在这里办（对应 Windows 的 launcher.cs）。
+// Mac 上的「GluB」窗口：拉起后台，用系统自带的 WebKit 显示界面，网页要外壳帮忙的事在这里办（对应 Windows 的 launcher.cs）。
 import Cocoa
 import CryptoKit
 import ServiceManagement
@@ -92,7 +92,7 @@ constructor(title,o={}){const id=String(++n);notes.set(id,this);send({cmd:'note'
     c.preferences.setValue(true, forKey: "developerExtrasEnabled")
     web = Web(frame: .zero, configuration: c); web.navigationDelegate = self; web.uiDelegate = self; web.allowsMagnification = true
     window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 1280, height: 820), styleMask: [.titled, .closable, .miniaturizable, .resizable], backing: .buffered, defer: false)
-    window.title = L("AI 总管", "AI Hub"); window.titleVisibility = .hidden; window.titlebarAppearsTransparent = true; window.isReleasedWhenClosed = false
+    window.title = "GluB"; window.titleVisibility = .hidden; window.titlebarAppearsTransparent = true; window.isReleasedWhenClosed = false
     window.minSize = NSSize(width: 420, height: 400); window.delegate = self; window.contentView = web
     paint(UserDefaults.standard.string(forKey: "bg") ?? "#1f1e1d")
     window.center(); window.setFrameAutosaveName("main"); window.makeKeyAndOrderFront(nil); NSApp.activate(ignoringOtherApps: true)
@@ -294,7 +294,7 @@ constructor(title,o={}){const id=String(++n);notes.set(id,this);send({cmd:'note'
       let top = NSMenuItem(); top.submenu = m; bar.addItem(top)
       if title == L("窗口", "Window") { NSApp.windowsMenu = m }
     }
-    let c = NSEvent.ModifierFlags.command, name = L("AI 总管", "AI Hub")
+    let c = NSEvent.ModifierFlags.command, name = "GluB"
     add(name, [(L("关于", "About ") + name, #selector(NSApplication.orderFrontStandardAboutPanel(_:)), "", []), (L("更新到最新", "Update…"), #selector(update), "", []), ("-", none, "", []),
       (L("隐藏", "Hide"), #selector(NSApplication.hide(_:)), "h", c), (L("退出", "Quit ") + name, #selector(NSApplication.terminate(_:)), "q", c)])
     add(L("会话", "Chat"), [(L("新建会话", "New chat"), #selector(fresh), "n", c), (L("关闭窗口", "Close window"), #selector(NSWindow.performClose(_:)), "w", c)])

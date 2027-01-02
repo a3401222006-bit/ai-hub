@@ -120,7 +120,7 @@ test('看过就不推，满 20 秒只推一次，重启跳过旧条目，正文�
   await step()
   await step(20)
   await step(100)
-  assert.deepEqual(sent,[{device_key:secret,group:'AI 总管',title:'GPT 已完成',body:'整理计划'}])
+  assert.deepEqual(sent,[{device_key:secret,group:'GluB',title:'GPT 已完成',body:'整理计划'}])
   bark.stop()
   const restarted=create()
   await step(30)

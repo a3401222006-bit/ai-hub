@@ -73,7 +73,7 @@ export function devicesUi({ api, el }) {
       try { update(await api('/api/devices', { on: !on }, 'POST')) }
       catch (e) { toggle.checked = on; toggle.disabled = false; row.after(el('p', 'host-note', ts(e.data?.message) || t('操作失败，请重试。'))) }
     };
-    row.append(el('p', '', t('开启后，经你批准的设备可通过 Tailscale 访问这台电脑的 AI 总管。你可以为每台设备单独设置权限。')), toggle);
+    row.append(el('p', '', t('开启后，经你批准的设备可通过 Tailscale 访问这台电脑的 GluB。你可以为每台设备单独设置权限。')), toggle);
     box.append(row);
     if (error) box.append(el('p', 'host-note', error));
     if (!on) return;

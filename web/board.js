@@ -673,7 +673,7 @@ export function boardPage({
     isOpen = true;
     root.hidden = false;
     btn.setAttribute('aria-current', 'true');
-    document.title = tr('任务状态 · AI 总管');
+    document.title = tr('任务状态 · GluB');
     renderProviders();
     heading.focus({ preventScroll: true });
     clearInterval(clockTimer);

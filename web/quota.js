@@ -43,7 +43,7 @@ function askKey(id, m) {
       const r = await fetch('/api/agents/' + id + '/balance', { method: 'POST', headers: { 'content-type': 'application/json', 'x-ai-hub': '1' }, body: JSON.stringify({ key }) });
       if (!r.ok) throw Error((await r.json().catch(() => ({}))).message);
       input.value = ''; d.close();
-    } catch (e) { said.textContent = e.message && !(e instanceof TypeError) ? e.message : t('连接 AI 总管失败，请重试。') }
+    } catch (e) { said.textContent = e.message && !(e instanceof TypeError) ? e.message : t('连接 GluB 失败，请重试。') }
     busy = input.readOnly = false;
     for (const b of foot.children) b.disabled = false;
     save.disabled = !input.value.trim();
@@ -81,7 +81,7 @@ function askReset(cards, quotas) {
       if (!DONE[b.outcome]) throw Error(t('未收到响应，无法确认是否使用成功。你可以重试，同一张卡不会重复扣除。'));
       over = true; form.replaceChildren(el('h2', '', b.outcome === 'reset' || b.outcome === 'alreadyRedeemed' ? t('完成') : t('使用失败')), el('p', '', DONE[b.outcome]), foot);
       go.remove(); cancel.textContent = t('知道了');
-    } catch (err) { said.textContent = err instanceof TypeError ? t('连接 AI 总管失败，无法确认是否使用成功。你可以重试，同一张卡不会重复扣除。') : err.message; go.textContent = t('再试一次') }
+    } catch (err) { said.textContent = err instanceof TypeError ? t('连接 GluB 失败，无法确认是否使用成功。你可以重试，同一张卡不会重复扣除。') : err.message; go.textContent = t('再试一次') }
     busy = false; pick.inert = false; go.disabled = cancel.disabled = false; if (over) cancel.focus();
   };
   foot.append(cancel, go);
@@ -111,7 +111,7 @@ export function meterCard(m, id) {
     el('small', '', t('本月 {0} · {1} 次', spent(m, m.month), m.month.count)));
   if (m.page) { const a = el('a', '', t('查看账单余额')); a.href = m.page; a.target = '_blank'; a.rel = 'noopener noreferrer'; box.append(a) }
   if (m.balance?.own && id) { const b = el('button', 'q-key', m.balance.hasKey ? t('更换密钥') : t('显示剩余余额')); b.type = 'button'; b.onclick = () => askKey(id, m); box.append(b) }
-  if (priced(m)) box.title = t('按公开价格和 Token 用量估算，仅统计 AI 总管内的对话；以官网账单为准{0}', m.unpriced ? t('。另有 {0} 次请求价格未知，未计入统计', m.unpriced) : '');
+  if (priced(m)) box.title = t('按公开价格和 Token 用量估算，仅统计 GluB 内的对话；以官网账单为准{0}', m.unpriced ? t('。另有 {0} 次请求价格未知，未计入统计', m.unpriced) : '');
   return box;
 }
 const left = q => Math.max(0, 100 - q.used);

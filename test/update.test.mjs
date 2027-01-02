@@ -5,7 +5,7 @@ import os from 'node:os'
 import path from 'node:path'
 import zlib from 'node:zlib'
 import {createHash} from 'node:crypto'
-import {Update,newer,pickRelease,unzip,modeOf,assetName,tryOut} from '../server/update.mjs'
+import {Update,newer,pickRelease,unzip,modeOf,assetName,tryOut,keepOldName} from '../server/update.mjs'
 test('退出时中断还没报端口的试开进程',{timeout:30000},async t=>{
   const {root,home}=setup(t),stop=new AbortController()
   const node=path.join(root,'runtime',process.platform==='win32'?'node.exe':'node')
@@ -45,7 +45,7 @@ function zip(files){
   e.writeUInt32LE(0x06054b50);e.writeUInt16LE(count,8);e.writeUInt16LE(count,10);e.writeUInt32LE(d.length,12);e.writeUInt32LE(at,16)
   return Buffer.concat([...body,d,e])
 }
-const good=v=>zip({['AI 总管\\package.json']:JSON.stringify({version:v}),['AI 总管\\runtime\\node.exe']:'n',['AI 总管\\server\\main.mjs']:'m',['AI 总管\\AI 总管.exe']:'新'})
+const good=v=>zip({['GluB\\package.json']:JSON.stringify({version:v}),['GluB\\runtime\\node.exe']:'n',['GluB\\server\\main.mjs']:'m',['GluB\\GluB.exe']:'新'})
 const page='https://github.com/a3401222006-bit/ai-hub/releases/download/v'
 const release=(v,b,more={})=>({tag_name:'v'+v,draft:false,prerelease:false,assets:[{name:assetName(v,'win32'),size:b.length,digest:'sha256:'+sha(b),browser_download_url:page+v+'/'+assetName(v,'win32'),...more}]})
 function setup(t,{version='1.0.0',git=false,...more}={}){
@@ -74,7 +74,7 @@ test('试开时请求退出也要有超时',async t=>{
   t.mock.method(globalThis,'setTimeout',(fn,ms,...args)=>timer(fn,ms===10000?30:ms,...args))
   let aborted=false
   t.mock.method(globalThis,'fetch',async(url,init)=>{
-    if(!url.endsWith('/api/quit'))return new Response('AI 总管')
+    if(!url.endsWith('/api/quit'))return new Response('GluB')
     await new Promise(resolve=>{
       const timer=setTimeout(resolve,1000)
       init.signal?.addEventListener('abort',()=>{aborted=true;clearTimeout(timer);resolve()})
@@ -138,7 +138,7 @@ test('安装包里想往外写的文件会被拦下',async t=>{
 })
 test('自动：查到新版就下好、核对、试开，等着换；重开后还认得',async t=>{
   const {root,make,seen}=setup(t),b=good('1.1.0'),tried=[]
-  const u=make({send:serve('1.1.0',b),trial:async s=>tried.push(fs.readFileSync(path.join(s,'AI 总管.exe'),'utf8'))})
+  const u=make({send:serve('1.1.0',b),trial:async s=>tried.push(fs.readFileSync(path.join(s,'GluB.exe'),'utf8'))})
   await u.tick()
   assert.equal(u.view().state,'ready')
   assert.deepEqual(tried,['新'])
@@ -200,4 +200,17 @@ test('换到一半时后台不碰那些文件；连不上时说清楚',async t=>
   assert.match(u.view().error,/连接 GitHub 失败/)
   assert.equal(u.view().state,'idle')
   assert.ok(fs.existsSync(path.join(up,'stage')))
+})
+
+test('改名以后，老版本升级时补一份旧名字的程序，新装的没有',t=>{
+  const top=fs.mkdtempSync(path.join(os.tmpdir(),'hub-name-')),stage=path.join(top,'.update','stage')
+  t.after(()=>fs.rmSync(top,{recursive:true,force:true}))
+  fs.mkdirSync(stage,{recursive:true})
+  fs.writeFileSync(path.join(stage,'GluB.exe'),'新')
+  assert.equal(keepOldName(stage),false)
+  fs.writeFileSync(path.join(top,'AI 总管.exe'),'旧')
+  assert.equal(keepOldName(stage),true)
+  assert.equal(fs.readFileSync(path.join(stage,'AI 总管.exe'),'utf8'),'新')
+  fs.writeFileSync(path.join(top,'GluB.exe'),'新')
+  assert.equal(keepOldName(top),false)
 })

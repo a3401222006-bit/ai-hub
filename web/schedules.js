@@ -194,7 +194,7 @@ export function schedulesFeature({
   addBtn.onclick = () => openModal();
   top.append(back, heading, addBtn);
 
-  const note = el('p', 's-note', tr('仅在 AI 总管运行时执行'));
+  const note = el('p', 's-note', tr('仅在 GluB 运行时执行'));
   const statusBox = el('div', 's-empty');
   statusBox.hidden = true;
   const grid = el('div', 's-grid');
@@ -392,7 +392,7 @@ export function schedulesFeature({
     highlightId = focusId || null;
     root.hidden = false;
     btn.setAttribute('aria-current', 'true');
-    document.title = tr('定时任务 · AI 总管');
+    document.title = tr('定时任务 · GluB');
     heading.focus({ preventScroll: true });
     loadOptions();
     load();

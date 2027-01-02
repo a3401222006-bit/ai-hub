@@ -2,7 +2,7 @@
 set -euo pipefail
 die() { echo "$*" >&2; exit 1; }
 if [[ $(id -u) == 0 && ${AI_HUB_ALLOW_ROOT:-} != 1 ]]; then
-  die '请用普通用户运行 AI 总管，别用 root 或 sudo。'
+  die '请用普通用户运行 GluB，别用 root 或 sudo。'
 fi
 self=$(readlink -f -- "$0")
 root=$(dirname "$self")
@@ -39,7 +39,7 @@ probe() {
   else
     page=$("$node" -e 'fetch(process.argv[1],{signal:AbortSignal.timeout(1000),redirect:"manual"}).then(r=>r.text()).then(t=>process.stdout.write(t)).catch(()=>process.exit(1))' "$url") || return 1
   fi
-  [[ $page == *'AI 总管'* ]]
+  [[ $page == *GluB* || $page == *'AI 总管'* ]] # 后一个是 0.5 以前的名字
 }
 ours() {
   local -a args=()
@@ -203,7 +203,7 @@ desktop() {
 $mark
 [Desktop Entry]
 Type=Application
-Name=AI 总管
+Name=GluB
 Exec="$path" $action
 Icon=ai-hub
 Categories=Development;
@@ -233,7 +233,7 @@ on() {
   cat >"$unit" <<EOF
 $mark
 [Unit]
-Description=AI 总管
+Description=GluB
 [Service]
 Environment="AI_HUB_HOME=$(quote_unit "$data")" "AI_HUB_PORT=$port" "AI_HUB_VERSION=$("$node" -p 'require(process.argv[1]).version' "$root/package.json")"
 ExecStart="$(quote_unit "$node")" --no-warnings "$(quote_unit "$main" | sed 's/\$/$$/g')"

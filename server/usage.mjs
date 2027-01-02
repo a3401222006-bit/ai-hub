@@ -285,7 +285,7 @@ export function usageApi(db){
   }
   async function query(args){
     if(!file)return read(args)
-    if(stopped)throw new Error('AI 总管正在关闭')
+    if(stopped)throw new Error('GluB 正在关闭')
     const me=current??=launch()
     return new Promise((resolve,reject)=>{
       me.queue.push({resolve,reject})

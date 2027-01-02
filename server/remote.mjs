@@ -35,7 +35,7 @@ function client(){
 // 还没把钥匙放过去：给一行能直接粘贴的命令，密码由用户自己在终端里输
 function login(h){
   const dir=path.join(os.homedir(),'.ssh'),key=['id_ed25519.pub','id_ecdsa.pub','id_rsa.pub'].map(n=>path.join(dir,n)).find(f=>fs.existsSync(f))
-  const to=(h.port?'-p '+h.port+' ':'')+h.target,text='登录失败。AI 总管仅使用密钥登录，不会要求输入密码。'
+  const to=(h.port?'-p '+h.port+' ':'')+h.target,text='登录失败。GluB 仅使用密钥登录，不会要求输入密码。'
   if(!key)return Object.assign(Error(text+'这台电脑还没有密钥，请先生成一个。'),{fix:'ssh-keygen -t ed25519'})
   return Object.assign(Error(text+'以下命令会将本机公钥复制到目标机器，过程中需要输入一次该机器的密码。'),
     {fix:process.platform==='win32'?'type "'+key+'" | ssh '+to+' "umask 077; mkdir -p .ssh; cat >> .ssh/authorized_keys"':'ssh-copy-id -i "'+key+'" '+to})

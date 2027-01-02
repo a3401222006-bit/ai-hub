@@ -112,14 +112,14 @@ export class Bark{
     if(!target)return
     using limit=deadline(this.controller.signal,5000)
     const {signal}=limit
-    const payload={device_key:target.key,group:this.words.t('AI 总管'),...message}
+    const payload={device_key:target.key,group:this.words.t('GluB'),...message}
     let ok=false
     try{ok=!!await this.send(target.server+'/push',payload,signal)}catch{}
     if(target!==this.target||this.controller.signal.aborted)return
     this.last={at:this.now(),ok,message:ok?'已发送':retry?'发送失败，30 秒后将自动重试。':'仍发送失败，请检查地址和网络连接。'}
     if(!ok&&retry)this.retries.push({at:this.now()+30000,message,test,ids})
   }
-  test(){return this.deliver({title:this.words.t('AI 总管'),body:this.words.t('收到此通知说明通知功能正常。')},true,true)}
+  test(){return this.deliver({title:this.words.t('GluB'),body:this.words.t('收到此通知说明通知功能正常。')},true,true)}
   tick(){
     const now=this.now(),s=this.settings.values
     const silent=quiet(now,s)

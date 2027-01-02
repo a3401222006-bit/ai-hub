@@ -6,7 +6,6 @@ node_modules/
 *.exe
 /launcher/pty.exe
 /launcher/pty
-launcher/app.ico
 dist/
 frames-face/
 frames-card/

@@ -76,7 +76,7 @@ static class Updater {
       this.text = text; this.busy = busy;
       Color bg; try { bg = ColorTranslator.FromHtml(Prefs.Load(home).Bg); } catch { bg = Color.FromArgb(31, 30, 29); }
       fg = Native.Dark(bg) ? Color.FromArgb(236, 235, 230) : Color.FromArgb(34, 33, 30);
-      Text = L.T("AI 总管"); BackColor = bg; Font = new Font("Microsoft YaHei UI", 10.5f); AutoScaleMode = AutoScaleMode.None; DoubleBuffered = true;
+      Text = L.T("GluB"); BackColor = bg; Font = new Font("Microsoft YaHei UI", 10.5f); AutoScaleMode = AutoScaleMode.None; DoubleBuffered = true;
       FormBorderStyle = FormBorderStyle.None; StartPosition = FormStartPosition.CenterScreen; TopMost = true; Icon = Icon.ExtractAssociatedIcon(Application.ExecutablePath);
       int w = S(busy ? 300 : 380), t = TextRenderer.MeasureText(text, Font, new Size(w - S(56), 0), Fit).Height;
       ClientSize = new Size(w, S(84) + t + S(busy ? 28 : 74));

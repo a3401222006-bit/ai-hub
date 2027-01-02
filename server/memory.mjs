@@ -795,7 +795,7 @@ export function memoryApi(db,{home,sourceHome=os.homedir(),emit=()=>{},lock=()=>
       const state=await scan({withGit:false})
       const targetKey=normKey(body.cwd)
       const proj=state.recent.find(p=>normKey(p.cwd)===targetKey||normKey(p.real)===targetKey)
-      if(!proj)throw denied('只能在 AI 总管已记录的项目文件夹中新建规则文件。')
+      if(!proj)throw denied('只能在 GluB 已记录的项目文件夹中新建规则文件。')
       const safeRel=relative(body.name)
       const fullTarget=path.join(proj.real,safeRel)
       if(safeRel.includes('/')){

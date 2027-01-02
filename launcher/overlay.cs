@@ -1419,7 +1419,7 @@ class Feed {
                             Tuple<object,Action<Reply>> job=null;
                             lock(queue) if(queue.Count!=0) job=queue.Dequeue();
                             if(job!=null || !paused) {
-                                Reply reply=new Reply{message=L.T("未收到确认，请查看 AI 总管")};
+                                Reply reply=new Reply{message=L.T("未收到确认，请查看 GluB")};
                                 try {
                                     string key=want;
                                     writer.WriteLine(job!=null?js.Serialize(job.Item1):key==null?"":js.Serialize(new {want=key}));
@@ -1445,7 +1445,7 @@ class Feed {
             while(true) { // 助手没起来，等着的都回一声，不然卡片一直停在「发送中」
                 Tuple<object,Action<Reply>> job;
                 lock(queue) { if(queue.Count==0) break; job=queue.Dequeue(); }
-                job.Item2(new Reply{message=L.T("未收到确认，请查看 AI 总管")});
+                job.Item2(new Reply{message=L.T("未收到确认，请查看 GluB")});
             }
             try { send(new State{offline=true,providers=null}); } catch(InvalidOperationException) { return; } // 窗口已经关了
             wake.WaitOne(5000);
@@ -1722,7 +1722,7 @@ class Overlay : Board {
         };
         var menu=new ContextMenuStrip();
         MenuSkin.Wear(menu);
-        Item(menu,"打开 AI 总管",null,delegate { Open(); });
+        Item(menu,"打开 GluB",null,delegate { Open(); });
         menu.Items.Add(new ToolStripSeparator());
         var roll=Item(menu,"自由滚动",null,delegate { if(water.tucked) Expand(); water.Mode(!water.free); water.Fit(); Save(); Render(); }) as ToolStripMenuItem;
         var push=Item(menu,"鼠标滑过推开水滴",null,delegate { prefs.push=!prefs.push; Save(); Render(); }) as ToolStripMenuItem;
@@ -1865,7 +1865,7 @@ class Overlay : Board {
     void Open() {
         Dismiss();
         // 已经开着的话，再开一次就是叫它出来
-        string exe=Path.Combine(root,"AI 总管.exe");
+        string exe=Path.Combine(root,"GluB.exe");
         try { Process.Start(File.Exists(exe)?new ProcessStartInfo(exe,"--url "+url+" --home \""+home+"\""){UseShellExecute=true}:new ProcessStartInfo(url){UseShellExecute=true}); }
         catch(System.ComponentModel.Win32Exception) {}
     }

@@ -120,8 +120,8 @@ class LayoutCard {
         }
         accent=Tint(d.color);
         if(s.offline) {
-            Add("center",16,22,304,32,L.T("AI 总管未运行"),Fg);
-            Add("button",106,66,124,34,L.T("打开 AI 总管"),accent,"hub");
+            Add("center",16,22,304,32,L.T("GluB 未运行"),Fg);
+            Add("button",106,66,124,34,L.T("打开 GluB"),accent,"hub");
             size=new Size(U(336),U(124)); return;
         }
         var info=s.detail!=null && s.detail.provider==d.id?s.detail:new Detail {
@@ -478,7 +478,7 @@ static class CardChecks {
             var drops=new State().providers.Select(id=>new Drop(id)).ToArray();
             var d=drops[1];
             long now=(DateTime.UtcNow.Ticks-621355968000000000L)/10000;
-            var task=new Work{threadId="a",title="给会话列表加上项目筛选",project="AI 总管",since=now-600000,tool="编辑文件",mine=true};
+            var task=new Work{threadId="a",title="给会话列表加上项目筛选",project="GluB",since=now-600000,tool="编辑文件",mine=true};
             if(name=="help") { task.from="claude"; task.mine=false; }
             if(name=="wait") { task.to="antigravity"; task.tool="已委派"; }
             if(name=="long") task.title=new String('长',512);

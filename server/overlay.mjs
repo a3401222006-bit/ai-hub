@@ -161,7 +161,7 @@ export async function action(hub,{do:op,id,provider,text,thread,cwd}){
     let data
     try { data=await res.json() }
     catch {
-      if(op==='send'&&res.ok&&res.status!==204)return {done:false,message:'未收到确认，请查看 AI 总管'}
+      if(op==='send'&&res.ok&&res.status!==204)return {done:false,message:'未收到确认，请查看 GluB'}
     }
     data??={}
     return res.ok?{done:true,message:'',...(op==='open'?{windows:data.windows}:{})}:{done:false,message:data.message??res.statusText}

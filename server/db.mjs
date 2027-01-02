@@ -8,7 +8,7 @@ export const VERSION=12 // 加新的一步升级时跟着改
 
 function version(db){
   const v=db.prepare('PRAGMA user_version').get().user_version
-  if(v>VERSION)throw Object.assign(new Error('这份数据是更新版本的 AI 总管写的，请先更新软件再打开。'),{code:'newer_db'})
+  if(v>VERSION)throw Object.assign(new Error('这份数据是更新版本的 GluB 写的，请先更新软件再打开。'),{code:'newer_db'})
   return v
 }
 

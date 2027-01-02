@@ -814,7 +814,7 @@ export function sidePanel({ attachShot, $, el, api, NAME, markdown, undoRun, rea
       frame.src = '/?only='+encode(id)
       const bar = row(el('span','panel-hint',trr('只读，不打断主会话')))
       const out = button(trr('弹出小窗'),() => {
-        if (inApp && !sideWindows) return alert(trr('全部退出 AI 总管并重新打开后，即可弹出小窗。'))
+        if (inApp && !sideWindows) return alert(trr('全部退出 GluB 并重新打开后，即可弹出小窗。'))
         if (inApp) desktopAsk('side-open',{id})
         else if (!window.open('/?only='+encode(id),'side-'+id,'popup,width=480,height=720')) return
         view.bar.lastChild.click()

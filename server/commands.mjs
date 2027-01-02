@@ -13,7 +13,7 @@ const LOCAL=new Set('compact context usage cost recap'.split(' ')) // 说明、�
 export const slashName=text=>SHAPE.exec(text??'')?.[1]
 export function refuse(provider,text){
   const name=slashName(text)
-  if(provider==='claude'&&name&&BLOCK.has(name))throw new HubError(400,'bad_request','「/'+name+'」无法在 AI 总管中使用，请在 Claude 原生窗口中使用。')
+  if(provider==='claude'&&name&&BLOCK.has(name))throw new HubError(400,'bad_request','「/'+name+'」无法在 GluB 中使用，请在 Claude 原生窗口中使用。')
 }
 // 命令必须在最前面才认，别的说明只能跟在后面
 export const withCommand=(text,rest)=>rest.trim()&&!LOCAL.has(slashName(text))?text+'\n\n'+rest.trim():text
@@ -42,7 +42,7 @@ const probes={
   })),
   codex:({cmd,cwd})=>ask(cmd,['app-server'],cwd,undefined,async p=>{
     const c=rpc(p,{onRequest:()=>({error:{code:-32601,message:'not supported'}}),onNotify(){}})
-    await c.call('initialize',{clientInfo:{name:'ai-hub',title:'AI Hub',version:'0.2.0'},capabilities:{experimentalApi:true}})
+    await c.call('initialize',{clientInfo:{name:'ai-hub',title:'GluB',version:'0.2.0'},capabilities:{experimentalApi:true}})
     c.notify('initialized')
     const r=await c.call('skills/list',{cwds:[cwd]})
     return [{name:'compact',hint:'',text:'Free up context'},...tidy(r.data?.flatMap(x=>x.skills)).filter(s=>s.enabled!==false).map(s=>({name:s.name,hint:'',text:one(s.interface?.shortDescription||s.shortDescription||s.description),insert:'$'+s.name}))]

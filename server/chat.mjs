@@ -108,7 +108,7 @@ export class Chat{
     })
     this.health=health(db,cli)
     this.snaps=new Snapshots(path.join(home,'snapshots'),sourceHome)
-    db.prepare("UPDATE runs SET status='error',error='AI 总管中途退出，本轮未完成',ended_at=? WHERE status='running'").run(Date.now())
+    db.prepare("UPDATE runs SET status='error',error='GluB 中途退出，本轮未完成',ended_at=? WHERE status='running'").run(Date.now())
   }
   listen(f,watched){
     this.emit=f
@@ -157,7 +157,7 @@ export class Chat{
   }
   // 用一张 GPT 重置卡。必须指明哪一张：一张只能用一次，重试、两个窗口、两台电脑一起点都不会扣到别的卡
   async useReset(creditId,use=redeem){
-    if(this.closing)throw new HubError(409,'conflict','AI 总管正在关闭。')
+    if(this.closing)throw new HubError(409,'conflict','GluB 正在关闭。')
     if(this.resetting)throw new HubError(409,'conflict','正在使用重置卡，请等待结果。')
     const last=this.resetTry // 上次没得到准信的那张；之后又查到过新的卡列表，就以列表为准
     if(last&&last.id!==creditId&&!(this.cardsAt>last.at))throw new HubError(409,'conflict','上一张重置卡的使用状态尚未确认，请先重试该卡，或待额度刷新后再试。')
@@ -285,7 +285,7 @@ export class Chat{
         p.exited.then(()=>this.asking.delete(p))
         if(this.closing)p.kill()
       })
-      if(this.closing)throw new HubError(503,'closing','AI 总管正在关闭')
+      if(this.closing)throw new HubError(503,'closing','GluB 正在关闭')
       if(cwd)this.db.prepare('UPDATE natives SET cwd=? WHERE id=?').run(cwd,n.id)
     }
     if(!cwd)throw new HubError(409,'no_folder','无法确定该会话所属的文件夹，无法继续。')
@@ -667,7 +667,7 @@ export class Chat{
     return runner
   }
   connection(id,readOnly){
-    if(this.closing)throw new HubError(503,'closing','AI 总管正在关闭')
+    if(this.closing)throw new HubError(503,'closing','GluB 正在关闭')
     return this.agents.ready(id,readOnly)
   }
   sideOf(id){return this.db.prepare('SELECT side FROM threads WHERE id=?').get(id)?.side===1}
@@ -681,7 +681,7 @@ export class Chat{
     // 侧边会话只问不改：一直只读，也就不用等文件夹空出来
     const side=o.side||this.sideOf(o.threadId)
     if(side)o.limit=o.permission='read'
-    if(this.closing)throw new HubError(503,'closing','AI 总管正在关闭')
+    if(this.closing)throw new HubError(503,'closing','GluB 正在关闭')
     refuse(o.provider,o.text)
     if(this.active.has(o.threadId))throw new HubError(409,'thread_busy','该会话刚刚开始运行，请稍后再发送。')
     if(!roleOf(this.settings.values,o.role))o.role=null
@@ -845,7 +845,7 @@ export class Chat{
       if(saved)try{P("UPDATE runs SET status=?,error=?,unsent=?,ended_at=?,sent=? WHERE id=?").run(run.cancel?'interrupted':'error',lost.error,lost.json,Date.now(),+given,run.id);kept=true}catch(x){console.error('未能保存启动失败记录 '+(x.code??''))}
       if(o.joined&&!given)try{P('DELETE FROM natives WHERE id=? AND NOT EXISTS(SELECT 1 FROM items WHERE native_ref=natives.id) AND NOT EXISTS(SELECT 1 FROM turns WHERE native_ref=natives.id)').run(o.joined)}catch{}
       this.emit('live',{threadId:o.threadId,active:null});this.emit('run',{threadId:o.threadId,ended:!o.compare&&kept&&!run.cancel&&run.id})
-      const failure=e.status?e:new HubError(502,'start_failed',given?'该消息已发送给 '+(this.agents.names()[o.provider]??o.provider)+'，但 AI 总管保存失败。请暂勿重发，稍后刷新查看：'+e.message:(this.agents.names()[o.provider]??o.provider)+' 启动失败：'+e.message)
+      const failure=e.status?e:new HubError(502,'start_failed',given?'该消息已发送给 '+(this.agents.names()[o.provider]??o.provider)+'，但 GluB 保存失败。请暂勿重发，稍后刷新查看：'+e.message:(this.agents.names()[o.provider]??o.provider)+' 启动失败：'+e.message)
       failure.saved=kept;failure.given=given
       if(!kept)failure.unsent=missed(run,null,rest).words
       throw failure

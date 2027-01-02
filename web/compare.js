@@ -166,7 +166,7 @@ export function comparePage({ $, el, api, NAME, markdown, copyButton, enter, ope
     });
     question.append(toggle);
     question.hidden = data.question === data.title && !data.images.length; // 标题已经写全了
-    document.title = tr('对比：{0} · AI 总管', data.title);
+    document.title = tr('对比：{0} · GluB', data.title);
     const tabs = el('nav'), grid = el('div', 'compare-grid'), err = el('div', 'bad');
     err.id = 'compare-error'; err.setAttribute('role', 'alert');
     box.replaceChildren(question, err, tabs, grid);

@@ -76,8 +76,8 @@ export class Reviews{
     this.chat=chat
     this.jobs=new Map()
     this.waiting=new Map()
-    this.sql(`UPDATE reviews SET status='error',note=CASE kind WHEN 'help' THEN 'AI 总管中途退出，协助未完成'
-      ELSE 'AI 总管中途退出，复核未完成' END,updated_at=? WHERE status IN ('reviewing','fixing')`).run(Date.now())
+    this.sql(`UPDATE reviews SET status='error',note=CASE kind WHEN 'help' THEN 'GluB 中途退出，协助未完成'
+      ELSE 'GluB 中途退出，复核未完成' END,updated_at=? WHERE status IN ('reviewing','fixing')`).run(Date.now())
   }
   sql(s){return this.chat.db.prepare(s)}
   latest(id){return this.sql('SELECT * FROM reviews WHERE thread_id=? ORDER BY rowid DESC LIMIT 1').get(id)}

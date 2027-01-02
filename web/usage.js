@@ -85,7 +85,7 @@ export function usagePage({ $, el, api, NAME, PROVIDERS, shown = () => PROVIDERS
       if (!BUILTINS.includes(p) && !meter && !current.some(q => q.provider === p)) continue;
       const card = el('section', 'p-' + p);
       const name = el('b', 'u-who'); name.append(face(p, 'idle', { size: 26, key: p }), NAME[p]); card.append(name);
-      if (meter) { card.append(meterCard(meter), el('small', '', t('按公开价格估算，仅统计在 AI 总管内的对话'))); cards.append(card); continue }
+      if (meter) { card.append(meterCard(meter), el('small', '', t('按公开价格估算，仅统计在 GluB 内的对话'))); cards.append(card); continue }
       for (const [label, pool] of [[t('5 小时'), '300m'], [t('每周'), '10080m']]) {
         const q = reading(current, p, pool), row = el('div', 'q-row');
         if (!q && !BUILTINS.includes(p)) continue;
@@ -254,7 +254,7 @@ export function usagePage({ $, el, api, NAME, PROVIDERS, shown = () => PROVIDERS
   });
   function show() {
     if (enter() === false) return; storeLocal('thread', '__usage__');
-    root.hidden = false; document.title = t('用量统计 · AI 总管'); title.focus({ preventScroll: true });
+    root.hidden = false; document.title = t('用量统计 · GluB'); title.focus({ preventScroll: true });
     if (document.hidden) return;
     if (loadedUrl !== query() || Date.now() - last >= 30000) update();
     else timer = setTimeout(update, 30000 - (Date.now() - last));

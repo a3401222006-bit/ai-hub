@@ -40,7 +40,7 @@ export function hostsUi({ api, el, $, changed, picked }) {
     const parts = [part('', t('全部')), part('local', t('本机')), ...hosts.map(h => part(h.id, h.name, h))], h = hosts.find(h => h.id === only);
     if (h) {
       const whole = el('button', 'ico'); whole.type = 'button'; whole.dataset.icon = 'outside';
-      whole.title = t('整页打开「{0}」的 AI 总管', h.name); whole.setAttribute('aria-label', whole.title);
+      whole.title = t('整页打开「{0}」的 GluB', h.name); whole.setAttribute('aria-label', whole.title);
       whole.onclick = () => show(h.id);
       parts.push(whole);
     }
@@ -80,7 +80,7 @@ export function hostsUi({ api, el, $, changed, picked }) {
       box.append(el('strong', 'pair-code', h.code), el('p', '', t('在那台电脑上核对并点击同意')));
       row.append(act(t('取消'), 'disconnect'));
     } else if (h.state === 'confirm') {
-      box.append(el('p', '', t('将在「{0}」的 ~/.ai-hub-remote 文件夹中安装 AI 总管后台服务（约 2 MB）{1}。不会改动其他位置，无需管理员权限；如需卸载，删除该文件夹即可。', h.name, h.need?.node ? t('，再从 nodejs.org 下载官方的 Node 24（约 50 MB，会核对校验值）') : '')));
+      box.append(el('p', '', t('将在「{0}」的 ~/.ai-hub-remote 文件夹中安装 GluB 后台服务（约 2 MB）{1}。不会改动其他位置，无需管理员权限；如需卸载，删除该文件夹即可。', h.name, h.need?.node ? t('，再从 nodejs.org 下载官方的 Node 24（约 50 MB，会核对校验值）') : '')));
       row.append(act(t('安装并连接'), 'connect', { install: true }), act(t('暂不安装'), 'disconnect'));
     } else if (h.state === 'connected') {
       if (h.outdated) box.append(el('p', 'host-tip', t('该设备仍有任务运行中，暂用旧版；待空闲后断开重连即可更新。')));
@@ -97,7 +97,7 @@ export function hostsUi({ api, el, $, changed, picked }) {
     const d = detail(h);
     if (!busy.includes(h.state) && h.state !== 'confirm') {
       if (h.kind !== 'hub' && h.state === 'connected') d.row.append(button(t('停止远程后台'), async () => {
-        if (confirm(t('停止「{0}」上的 AI 总管后台？运行中的任务也将一并停止。', h.name))) await post(h.id, 'stop');
+        if (confirm(t('停止「{0}」上的 GluB 后台？运行中的任务也将一并停止。', h.name))) await post(h.id, 'stop');
       }, h.name, d.note));
       d.row.append(button(t('移除'), async () => {
         if (confirm(h.kind === 'hub' ? t('从列表中移除「{0}」？下次需要重新添加。', h.name) : t('从列表中移除「{0}」？不会影响该设备的后台和文件。', h.name))) await post(h.id, 'remove');
@@ -114,7 +114,7 @@ export function hostsUi({ api, el, $, changed, picked }) {
     note.setAttribute('role', 'status'); cards.setAttribute('aria-live', 'polite');
     const kind = el('select'), tip = el('p', 'host-tip');
     kind.setAttribute('aria-label', t('连接方式'));
-    for (const [value, title] of [['hub', t('另一台装了 AI 总管的电脑（Tailscale）')], ['ssh', t('Mac 或 Linux（SSH）')]]) {
+    for (const [value, title] of [['hub', t('另一台装了 GluB 的电脑（Tailscale）')], ['ssh', t('Mac 或 Linux（SSH）')]]) {
       const option = el('option', '', title);
       option.value = value; kind.append(option);
     }
@@ -184,7 +184,7 @@ export function hostsUi({ api, el, $, changed, picked }) {
       // 那台机器要是被人动过手脚，也不能带走整个窗口、读剪贴板
       frame.setAttribute('sandbox', 'allow-scripts allow-same-origin allow-forms allow-modals allow-downloads allow-popups allow-popups-to-escape-sandbox');
       frame.allow = 'clipboard-write'; frame.referrerPolicy = 'no-referrer';
-      frame.title = t('{0} 上的 AI 总管', h.name); frame.dataset.url = frame.src = h.url;
+      frame.title = t('{0} 上的 GluB', h.name); frame.dataset.url = frame.src = h.url;
       frame.onload = () => { if (current === h.id && !frame.hidden) frame.focus() };
       if (!frame.isConnected) stage.append(frame);
       frames.set(h.id, frame);

@@ -34,7 +34,7 @@ pid=$(cat "$pidfile")
 [[ $(cat "$pidfile") == "$pid" ]]
 kill -0 "$pid"
 page=$(curl --noproxy '*' -fsS "$url/")
-[[ $page == *'AI 总管'* ]]
+[[ $page == *'GluB'* ]]
 curl --noproxy '*' -fsS "$url/api/inbox" >/dev/null
 mkdir -p "$(dirname "$link")"
 ln -s "$tmp/搬走了/ai-hub" "$link"

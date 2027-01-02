@@ -95,7 +95,7 @@ for (const { code } of LANGS.filter(x => x.code !== 'zh-CN')) test('词表 ' + c
     assert.equal(holes(forms.other), holes(key), key);
     for (const [form, text] of Object.entries(forms)) {
       assert.ok(plural.includes(form) && text.trim(), key + ' ' + form);
-      if (!/^(zh|ja)/.test(code)) assert.doesNotMatch(text.replace('AI 总管', ''), /[\p{Script=Han}，。、：；！？（）「」]/u, key);
+      if (!/^(zh|ja)/.test(code)) assert.doesNotMatch(text.replace('GluB', ''), /[\p{Script=Han}，。、：；！？（）「」]/u, key);
     }
   }
   for (const name of ['拍板', '执行', '军师', '复核#role', '新角色', '审稿人', '考官', '核对资料的人', '讲解老师', '挑刺的人'])

@@ -11,7 +11,7 @@ import * as pool from './rpcpool.mjs'
 import {HubError} from '../snapshot.mjs'
 
 const input=(text,images=[])=>[...text?[{type:'text',text}]:[],...images.map(pic=>({type:'localImage',path:pic.path}))]
-const hello={clientInfo:{name:'ai-hub',title:'AI Hub',version:'0.2.0'}}
+const hello={clientInfo:{name:'ai-hub',title:'GluB',version:'0.2.0'}}
 // 外部工具（MCP）不受只读沙箱限制，复核时全关掉；列不出来就不启动
 async function listOff(cmd,cwd){
   const off=['--disable','plugins']

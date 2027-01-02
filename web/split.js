@@ -84,7 +84,7 @@ export function splitUi({ $, el, cleanTitle, thread, current, open, flush, rerea
   function popOut(next) {
     flush();
     if (inApp && sides) ask('side-open', { id: next, wide: true });
-    else if (inApp) notify(tr('全部退出 AI 总管并重新打开后，即可在新窗口中打开。'));
+    else if (inApp) notify(tr('全部退出 GluB 并重新打开后，即可在新窗口中打开。'));
     else window.open('/?only=' + encodeURIComponent(next), 'side-' + next, 'popup,width=820,height=800');
   }
   // 点了列表里的会话。返回 true 就是这里接管了

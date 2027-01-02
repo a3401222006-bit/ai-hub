@@ -260,7 +260,7 @@ export function decisionsFeature({
     filterProject = startProject;
     root.hidden = false;
     btn.setAttribute('aria-current', 'true');
-    document.title = t('决定记录 · AI 总管');
+    document.title = t('决定记录 · GluB');
     heading.focus({ preventScroll: true });
     loadWall();
   }

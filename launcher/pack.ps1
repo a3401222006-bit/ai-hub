@@ -2,7 +2,7 @@
 param([string]$Node = (Get-Command node).Source)
 $ErrorActionPreference = 'Stop'
 $root = Split-Path $PSScriptRoot
-$name = 'AI ' + [char]0x603B + [char]0x7BA1   # AI 总管
+$name = 'GluB'
 $version = (Get-Content (Join-Path $root 'package.json') -Raw | ConvertFrom-Json).version
 $major = [int]((& $Node -p 'process.versions.node.split(String.fromCharCode(46))[0]'))
 if ($major -lt 24) { throw "Node 要 24 或更新，现在是 $major" }

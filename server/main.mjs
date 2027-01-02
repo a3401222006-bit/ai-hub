@@ -15,7 +15,7 @@ import {Gate} from './gate.mjs'
 import {keep} from './keep.mjs'
 import {schedule,summary} from './backup.mjs'
 import {refreshPath} from './cli.mjs'
-import {Update,versionOf} from './update.mjs'
+import {Update,versionOf,keepOldName} from './update.mjs'
 
 export async function start({
   port=Number(process.env.AI_HUB_PORT??4777),
@@ -37,6 +37,7 @@ export async function start({
   const root=path.dirname(import.meta.dirname),version=socket?process.env.AI_HUB_VERSION:versionOf(root)
   const remotes=socket?null:new Remotes({home,ssh,...link,root,port:()=>server.address()?.port})
   const gate=socket?null:new Gate({home,hub:()=>server?.address()?.port,version,...options})
+  if(!socket)keepOldName(root)
   const update=socket?null:new Update({root,home,auto:()=>chat.settings.values.autoUpdate,...updating})
   const app=api(db,chat,home,{port:()=>server.address()?.port,restored,restoreError,backupNow:()=>stopBackup.now(),remotes,gate,socket,parents,update,version})
   server=createServer(app.handle)

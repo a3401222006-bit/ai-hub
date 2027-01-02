@@ -1002,7 +1002,7 @@ export function memoryPage({ $, el, api, NAME, markdown, enter, notify, storeLoc
     opened = true;
     root.hidden = false;
     root.classList.remove('m-reading');
-    document.title = tr('记忆和规则 · AI 总管');
+    document.title = tr('记忆和规则 · GluB');
     heading.focus({ preventScroll: true });
     loadList(activeId, true);
   }

@@ -338,7 +338,7 @@ export function initSettings(api, $, el, changed, show, providers, openMemory, s
       if ((test || on) && (!window.Notification || (Notification.permission !== 'granted' && await Notification.requestPermission() !== 'granted')))
         return message.textContent = t('浏览器未开启通知权限，请在网站设置中允许。');
       if (test) {
-        const n = new Notification(t('AI 总管'), { body: t('收到此通知说明通知功能正常。') });
+        const n = new Notification(t('GluB'), { body: t('收到此通知说明通知功能正常。') });
         n.onerror = () => { message.textContent = t('显示通知失败，请重试。') };
       } else await save('notify', on);
     } catch { message.textContent = t('显示通知失败，请重试。') }
@@ -396,7 +396,7 @@ export function initSettings(api, $, el, changed, show, providers, openMemory, s
       if (version !== phoneVersion) return;
       busy = false;
       drawPhone();
-      result.textContent = e.message || t('连接 AI 总管失败，请稍后重试。');
+      result.textContent = e.message || t('连接 GluB 失败，请稍后重试。');
     }
   }
   replace.onclick = () => {
@@ -611,7 +611,7 @@ export function initSettings(api, $, el, changed, show, providers, openMemory, s
   undo.append(backups, restoreStatus, backupList);
   function drawBackups(data) {
     backupList.replaceChildren();
-    restoreStatus.textContent = data.pending ? t('请从系统托盘全部退出 AI 总管，重新打开后即可恢复。') :
+    restoreStatus.textContent = data.pending ? t('请从系统托盘全部退出 GluB，重新打开后即可恢复。') :
       data.restoreError ? t('上次恢复失败：{0}', ts(data.restoreError)) : '';
     if (data.pending) {
       const undoRestore = el('button', '', t('取消恢复'));
@@ -630,7 +630,7 @@ export function initSettings(api, $, el, changed, show, providers, openMemory, s
         cancel.autofocus = true;
         ok.value = 'restore';
         form.append(cancel, ok);
-        dialog.append(el('p', '', t('恢复到 {0}？全部退出 AI 总管并重新打开后生效，索引、设置和草稿将还原至该时间点。各 AI 的原始会话文件不受影响，之后会重新加载。', time)),
+        dialog.append(el('p', '', t('恢复到 {0}？全部退出 GluB 并重新打开后生效，索引、设置和草稿将还原至该时间点。各 AI 的原始会话文件不受影响，之后会重新加载。', time)),
           el('p', '', t('仅可恢复此备份中保存的设置以及当前浏览器当时留存的草稿。')), form);
         dialog.onclose = () => {
           dialog.remove();
@@ -789,7 +789,7 @@ export function initSettings(api, $, el, changed, show, providers, openMemory, s
     if (target === health || target === agents || target === roleSection) search.value = '';
     draw();
     $('settings-btn').setAttribute('aria-current', 'true');
-    document.title = t('设置 · AI 总管');
+    document.title = t('设置 · GluB');
     page.scrollTop = 0;
     target.focus({ preventScroll: true });
     panel.refresh();

@@ -59,11 +59,11 @@ function page(res,open,{lang,t}){
     'Content-Security-Policy':"default-src 'none'; connect-src 'self'; img-src 'self'; manifest-src 'self'; frame-ancestors 'none'; style-src 'nonce-"+nonce+"'; script-src 'nonce-"+nonce+"'"})
   res.end(`<!doctype html><html lang="${lang}"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 ${phoneHead}
-<title>${t('连接 AI 总管')}</title><style nonce="${nonce}">
+<title>${t('连接 GluB')}</title><style nonce="${nonce}">
 body{background:#16181c;color:#eee;font:17px/1.6 system-ui;margin:12vh auto;padding:24px;max-width:360px}
 h1{font-size:26px}input,button{box-sizing:border-box;width:100%;font:inherit;padding:12px;border:0;border-radius:10px;margin:8px 0}
 button{background:#95dccc;color:#10221e}strong{font:36px monospace;letter-spacing:.2em}</style>
-<h1>${t('连接 AI 总管')}</h1><p id="msg">${t(open?'请输入这台设备的名字。':'先在电脑上点「添加设备」，再刷新本页。')}</p>
+<h1>${t('连接 GluB')}</h1><p id="msg">${t(open?'请输入这台设备的名字。':'先在电脑上点「添加设备」，再刷新本页。')}</p>
 <form ${open?'':'hidden'}><input required maxlength="40" aria-label="${t('设备名')}" placeholder="${t('例如：我的手机')}"><button>${t('申请连接')}</button></form>
 <strong></strong><p>${t('如需像应用一样使用：先在浏览器中选择「分享 → 添加到主屏幕」，再从桌面图标打开并申请连接。')}</p><p>${t('手机浏览器暂不支持文件预览。')}</p>
 <script nonce="${nonce}">

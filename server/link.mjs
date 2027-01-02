@@ -25,7 +25,7 @@ export function validTarget(target){
   return host.length<=253&&host.split('.').every(s=>/^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/i.test(s))
 }
 function message(e){
-  if(e.code==='ECONNREFUSED')return '那台电脑已开机，但 AI 总管未运行，或未开启允许连接'
+  if(e.code==='ECONNREFUSED')return '那台电脑已开机，但 GluB 未运行，或未开启允许连接'
   if(['ENOTFOUND','EAI_AGAIN'].includes(e.code))return '找不到那台电脑，请检查主机名。'
   return e instanceof LinkError?e.message:silent
 }
@@ -167,7 +167,7 @@ export class Link{
   }
   async pair(){
     const {status,data}=await this.call('/gate/pair',{kind:'hub',name:os.hostname().slice(0,80)})
-    if(status===403)fail('请先在那台电脑的 AI 总管中点击「添加设备」，然后重试')
+    if(status===403)fail('请先在那台电脑的 GluB 中点击「添加设备」，然后重试')
     if(status===429)fail('配对申请太多，请稍后再试。')
     if(status===409)fail('那台电脑的设备列表已满。')
     if(typeof data?.id!=='string'||!device.test(data.id)||typeof data.secret!=='string'||!key.test(data.secret)||typeof data.code!=='string'||!/^\d{6}$/.test(data.code))fail('申请配对失败。')
@@ -202,7 +202,7 @@ export class Link{
       if(e.code!=='EADDRINUSE')throw e
       // 看的时候空着，去占时被别的程序抢了：换一组
       for(const server of this.servers.splice(0))if(server.listening)server.close()
-      if(tries<=1)fail('本机端口均已被占用，请重启 AI 总管后再试。')
+      if(tries<=1)fail('本机端口均已被占用，请重启 GluB 后再试。')
       return this.listen(tries-1)
     }
   }

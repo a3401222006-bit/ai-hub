@@ -546,7 +546,7 @@ test('重启把遗留 running 收尾成 error，只留 100 条记录，删除不
   const restarted = new Schedules(chat)
   const leftover = db.prepare('SELECT status,note FROM schedule_runs WHERE id=?').get('leftover')
   assert.equal(leftover.status, 'error')
-  assert.equal(leftover.note, 'AI 总管中途退出')
+  assert.equal(leftover.note, 'GluB 中途退出')
   restarted.shutdown()
 
   // 删除任务：schedule_runs 跟着删，threads 保留

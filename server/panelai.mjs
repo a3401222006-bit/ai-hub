@@ -4,7 +4,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 
 export const NAME='ai-hub'
-const INTRO='你在「AI 总管」里和用户对话，这是把几家 AI 放在一处的桌面软件。对话右边有一栏，能显示项目里的文件、图片和网页。用户说「右边」「右侧」「这个网页」，指的就是它。只在用户要看，或给他看比说更清楚时才打开东西，别每改完一个文件就打开。'
+const INTRO='你在「GluB」里和用户对话，这是把几家 AI 放在一处的桌面软件。对话右边有一栏，能显示项目里的文件、图片和网页。用户说「右边」「右侧」「这个网页」，指的就是它。只在用户要看，或给他看比说更清楚时才打开东西，别每改完一个文件就打开。'
 const text=(name,description,properties,required=[])=>({name,description,inputSchema:{type:'object',properties,required,additionalProperties:false},annotations:{readOnlyHint:true}})
 export const TOOLS=[
   text('panel_open','在用户的右侧栏打开项目里的文件或一个网页。',{target:{type:'string',description:'文件路径或网址'},line:{type:'integer',minimum:1,description:'跳到第几行'}},['target']),

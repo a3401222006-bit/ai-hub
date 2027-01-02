@@ -80,7 +80,7 @@ export function awayUi({ api, el, $, readLocal, storeLocal, cleanTitle, enter, l
       const mine = frame; frame.onload = () => { if (frame === mine && !box.hidden) mine.focus() };
       box.append(frame);
     }
-    note.textContent = h.state === 'connected' ? '' : frame ? tr('与「{0}」的连接已断开，正在重连…', h.name) : tr('暂时无法连接「{0}」：对方可能已休眠、关机，或未打开 AI 总管。恢复连接后此处将自动打开。', h.name);
+    note.textContent = h.state === 'connected' ? '' : frame ? tr('与「{0}」的连接已断开，正在重连…', h.name) : tr('暂时无法连接「{0}」：对方可能已休眠、关机，或未打开 GluB。恢复连接后此处将自动打开。', h.name);
     note.hidden = !note.textContent;
     if (!note.isConnected) box.prepend(note);
   }

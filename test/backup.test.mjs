@@ -163,7 +163,7 @@ test('新版库拒绝打开，字节不变，后台锁立即释放',async t=>{
   db.exec('PRAGMA journal_mode=DELETE; PRAGMA user_version='+(VERSION+1))
   db.close()
   const bytes=fs.readFileSync(env.dbFile)
-  await assert.rejects(start(env),{code:'newer_db',message:'这份数据是更新版本的 AI 总管写的，请先更新软件再打开。'})
+  await assert.rejects(start(env),{code:'newer_db',message:'这份数据是更新版本的 GluB 写的，请先更新软件再打开。'})
   assert.deepEqual(fs.readFileSync(env.dbFile),bytes)
   const reset=new DatabaseSync(env.dbFile)
   reset.exec('PRAGMA user_version=0')

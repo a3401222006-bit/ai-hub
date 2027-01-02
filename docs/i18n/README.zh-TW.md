@@ -1,8 +1,10 @@
-# AI Hub (AI 总管)
+# GluB
+
+<sub>原名「AI 总管」（AI Hub）。</sub>
 
 [简体中文](../../README.md) · [English](README.en.md) · **繁體中文** · [日本語](README.ja.md) · [한국어](README.ko.md) · [Español](README.es.md) · [Français](README.fr.md) · [Deutsch](README.de.md) · [Português](README.pt-BR.md) · [Русский](README.ru.md)
 
-AI Hub 把你使用的 AI 放在同一個視窗裡。內建 Claude、GPT 和 Gemini，也可以加入 Grok、Qwen、Kimi、DeepSeek、GitHub Copilot 等其他 AI。一個問題可以比較多份回答、在額度用完時切換到另一個 AI，也能復原出錯的修改。它使用你原本就有的命令列工具（Claude Code、Codex、Antigravity 等）和帳號，在你的電腦上執行，沒有自己的伺服器。
+GluB 把你使用的 AI 放在同一個視窗裡。內建 Claude、GPT 和 Gemini，也可以加入 Grok、Qwen、Kimi、DeepSeek、GitHub Copilot 等其他 AI。一個問題可以比較多份回答、在額度用完時切換到另一個 AI，也能復原出錯的修改。它使用你原本就有的命令列工具（Claude Code、Codex、Antigravity 等）和帳號，在你的電腦上執行，沒有自己的伺服器。
 
 **[網站](https://a3401222006-bit.github.io/ai-hub/)** · **[下載](https://github.com/a3401222006-bit/ai-hub/releases/latest)** · **[使用說明](../GUIDE.md)**
 
@@ -23,7 +25,7 @@ AI Hub 把你使用的 AI 放在同一個視窗裡。內建 Claude、GPT 和 Gem
 - **集中在同一處看**：所有 AI 的對話都在左側邊欄。可以搜尋、釘選、繼續對話；瀏覽不會改動原本的對話檔案。
 - **用你喜歡的 AI**：Claude、GPT 和 Gemini 裝好對應的工具就能用。可以在設定裡加入 Grok、Qwen Code、Kimi Code、DeepSeek、GitHub Copilot、OpenCode 或 CodeBuddy。如果不在清單上，把 [ADDING-AI.md](../../ADDING-AI.md) 交給你的 AI，讓它來處理。
 - **比較回答**：把一個問題送給兩三個 AI，並排看回答，再選其中一個繼續。
-- **額度用完也能繼續**：先讓另一個 AI 暫時接手，額度重設後 AI Hub 會切回來；也可以附上摘要，直接把工作交接過去。
+- **額度用完也能繼續**：先讓另一個 AI 暫時接手，額度重設後 GluB 會切回來；也可以附上摘要，直接把工作交接過去。
 - **群組對話與交辦**：把幾個 AI 放在同一個對話裡，用 @ 呼叫其中一個。它們也能互相交辦工作並審查。
 - **會先問你**：AI 在修改檔案或執行指令前需要你的同意。你也可以選擇「唯讀」或「完全放行」。遇到比較大的工作，可以先從計畫開始，或設定目標讓 AI 逐步完成。
 - **看得見，也能復原**：查看哪個檔案有改動、跑了哪個測試。可以復原整輪，或接受與拒絕小區塊（需要 Git）。
@@ -41,7 +43,7 @@ AI Hub 把你使用的 AI 放在同一個視窗裡。內建 Claude、GPT 和 Gem
 
 | 系統 | 方式 |
 | --- | --- |
-| Windows 11 (64-bit) | [下載](https://github.com/a3401222006-bit/ai-hub/releases/latest) `win-x64.zip`，把整個資料夾解壓縮到固定位置，雙擊 `AI 总管.exe` |
+| Windows 11 (64-bit) | [下載](https://github.com/a3401222006-bit/ai-hub/releases/latest) `win-x64.zip`，把整個資料夾解壓縮到固定位置，雙擊 `GluB.exe` |
 | Linux (x64 / ARM64) | [下載](https://github.com/a3401222006-bit/ai-hub/releases/latest) `tar.gz`，執行 `tar -xzf ai-hub-*.tar.gz -C ~`，再執行 `~/ai-hub/ai-hub install` |
 | Mac | 目前沒有安裝檔。可以花一兩分鐘[自己建置](../GUIDE.md#mac) |
 

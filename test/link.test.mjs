@@ -291,7 +291,7 @@ test('两台总管核对配对码，代理会话、消息、事件和独立预�
 test('未开放、拒绝配对、撤销设备后停止并清凭证',async t=>{
   const {act,state,pair,device,env,id}=await machines(t)
   await act('connect')
-  assert.equal((await state('error')).message,'请先在那台电脑的 AI 总管中点击「添加设备」，然后重试')
+  assert.equal((await state('error')).message,'请先在那台电脑的 GluB 中点击「添加设备」，然后重试')
   await pair('deny')
   assert.match((await state('error')).message,/拒绝|过期/)
   const remote=await pair()
