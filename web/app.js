@@ -4186,7 +4186,7 @@ $('input').onkeydown = e => {
       e.preventDefault(); if (!e.repeat) nextPrimary.click();
       return;
     }
-    if (settings.sendKey === 'ctrl-enter' && !e.ctrlKey && !e.metaKey) return;
+    if ((settings.sendKey === 'ctrl-enter' || matchMedia('(pointer:coarse)').matches) && !e.ctrlKey && !e.metaKey) return; // 手机键盘上的回车就是换行，发送点按钮
     e.preventDefault(); if (!e.repeat) $('compose').requestSubmit(); // 按住回车不连发，也不留空行
   }
 };
