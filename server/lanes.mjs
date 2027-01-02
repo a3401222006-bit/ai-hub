@@ -10,6 +10,8 @@ const key=p=>process.platform==='win32'?path.resolve(p).toLowerCase():path.resol
 const inside=(dir,p)=>p===dir||p.startsWith(dir.endsWith(path.sep)?dir:dir+path.sep)
 const ref=b=>'refs/heads/'+b
 const missing=()=>Object.assign(Error('找不到仓库或分支'),{status:404})
+const EMPTY='4b825dc642cb6eb9a060e54bf8d69288fbee4904' // Git 里「什么都没有」的固定编号
+const alone=e=>{if(e.code!==1)throw e;return ''} // 两条分支没有共同的起点（比如单独放网页的 gh-pages）
 async function read(cwd,args){
   const {stdout}=await exec('git',['-c','core.quotepath=off','-c','core.fsmonitor=false',...args],{
     cwd,windowsHide:true,timeout:5000,maxBuffer:32*1024*1024,
@@ -86,9 +88,9 @@ export function createLanes({db,worktrees,now=Date.now,ttl=15000,days=7,git=read
       const same=dir+main.head+b.head
       let fork=forks.get(same)
       if(!fork){
-        const [counts,base]=await Promise.all([run(cwd,'rev-list','--left-right','--count',pair.join('...'),'--'),run(cwd,'merge-base',...pair)])
+        const [counts,base]=await Promise.all([run(cwd,'rev-list','--left-right','--count',pair.join('...'),'--'),run(cwd,'merge-base',...pair).catch(alone)])
         const [behind,ahead]=counts.trim().split(/\s+/).map(Number),forkHash=base.trim()
-        fork={ahead,behind,forkHash,forkAt:Number(await run(cwd,'show','-s','--format=%ct',forkHash,'--'))*1000}
+        fork={ahead,behind,forkHash,forkAt:forkHash?Number(await run(cwd,'show','-s','--format=%ct',forkHash,'--'))*1000:0}
         if(forks.size>=500)forks.clear()
         forks.set(same,fork)
       }
@@ -161,7 +163,7 @@ export function createLanes({db,worktrees,now=Date.now,ttl=15000,days=7,git=read
     const {cwd,main}=repo
     if(await common(cwd).catch(()=>null)!==repo.dir)throw missing()
     await run(cwd,'show-ref','--verify','--quiet',ref(branch)).catch(()=>{throw missing()})
-    const base=(await run(cwd,'merge-base',ref(main.branch),ref(branch))).trim()
+    const base=(await run(cwd,'merge-base',ref(main.branch),ref(branch)).catch(alone)).trim()||EMPTY
     const raw=await run(cwd,'diff','--no-ext-diff','--no-textconv','--name-status','-z','-M',base,ref(branch),'--')
     const files=changes(raw,true)
     if(b.path&&(await run(b.path,'symbolic-ref','-q','HEAD').catch(()=>'')).trim()===ref(branch))

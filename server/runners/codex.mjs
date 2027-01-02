@@ -233,7 +233,7 @@ async function begin(e,t,o){
       t.notify=null
       return queued(e,t,o)
     }
-    t.thread=e.thread=r.thread.id;e.file=r.thread.path;e.model=r.model;e.mode=r.collaborationMode?.mode
+    t.thread=e.thread=r.thread.id;e.file=r.thread.path;e.model=e.base=r.model;e.mode=r.collaborationMode?.mode
     if(!nativeId){
       if(!r.thread.path)throw new Error('Codex 未提供会话文件路径')
       onNative(path.basename(r.thread.path,'.jsonl'))
@@ -249,11 +249,11 @@ async function begin(e,t,o){
     if(!turn)throw new Error('Codex 未开始压缩')
   }else{
     // 计划模式会记在会话里，离开时要明说；平常不带，免得盖掉用户自己的设置
-    const mode=o.permission==='plan'?'plan':e.mode==='plan'?'default':null,use=model||e.model
+    const mode=o.permission==='plan'?'plan':e.mode==='plan'?'default':null,use=model||e.model||e.base // base：没指定模型时它自己用的那个
     if(mode==='plan'&&!use)throw new Error('codex did not report a model for plan mode')
     const s=await e.c.call('turn/start',{threadId:t.thread,input:input(text,images),...model&&{model},...effort&&{effort},
       ...mode&&use&&{collaborationMode:{mode,settings:{model:use,reasoning_effort:effort||null,developer_instructions:null}}}})
-    if(mode)e.mode=mode
+    if(mode&&use)e.mode=mode
     turn=s.turn.id
   }
   const l=early;early=null

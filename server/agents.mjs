@@ -325,7 +325,7 @@ export class Agents{
         if(job){job.controller.abort();await job.done}
         try{
           if(action==='key'&&body.key)await this.keys.save(this.home,id,body.key)
-          else await this.keys?.drop(this.home,id)
+          else if(external(id))await this.keys?.drop(this.home,id) // 文件名不合规的本来就存不了密钥
           this.balances.delete(id)
           if(action==='remove'&&hasBalance(id))await this.keys?.drop(path.join(this.home,'balance'),id)
         }catch{throw new HubError(500,'key_failed','密钥保存或删除失败，请重试。')}
@@ -347,7 +347,7 @@ export class Agents{
     const controller=new AbortController(),job={controller,done:0},timer=setTimeout(()=>controller.abort(),15*60000)
     this.drawing.set(id,job)
     job.end=art.draw({home:this.home,agent:this.files.get(id).agent,cmd:command,readOnly:canReadOnly,signal:controller.signal,onStep:n=>{job.done=n;this.changed(id)}})
-      .then(text=>{if(this.closed)return;art.save(this.dir,id,text);this.drawing.delete(id)})
+      .then(text=>{if(this.closed)return;if(fs.existsSync(path.join(this.dir,id+'.json')))art.save(this.dir,id,text);this.drawing.delete(id)})
       .catch(e=>{job.error=controller.signal.aborted?'生成画稿超时，已停止，请重试。':'生成画稿失败：'+e.message})
       .finally(()=>{clearTimeout(timer);if(!this.closed)this.changed(id)})
     this.changed(id)

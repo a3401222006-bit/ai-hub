@@ -301,7 +301,8 @@ export class Reviews{
       this.seen(r.thread_id)
     }else{
       if(!r.opinion)throw conflict('没有可以发回的意见。')
-      if(this.chat.permission(r.thread_id)==='read')throw conflict('此会话为只读模式。如需允许修改，请先在输入框下方切换权限。')
+      if(['read','plan'].includes(this.chat.permission(r.thread_id)))throw conflict('此会话为只读模式。如需允许修改，请先在输入框下方切换权限。')
+      if(!this.chat.native(r.thread_id))throw conflict('未找到该会话，或其原文件已不存在。')
       // 之后换 AI 没启动成的那轮不能当依据，要取真正做过的那轮
       const did=this.sql("SELECT * FROM runs WHERE thread_id=? AND status='done' ORDER BY started_at DESC,rowid DESC LIMIT 1").get(r.thread_id)
       if(did.undone_at||this.last(r.thread_id).undone_at)throw conflict('这一轮已撤回。如需继续修改，请直接发送消息。')

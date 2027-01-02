@@ -1,7 +1,8 @@
 // 按量计费的 AI 没有「剩多少额度」，改看花了多少。钱是用记下的 token 数乘公开价格估的。
 export function rate(price,model,at){
-  const m=price?.models[String(model??'').split('/').at(-1)]
-  if(!m)return null
+  const name=String(model??'').split('/').at(-1)
+  if(!price||!Object.hasOwn(price.models,name))return null
+  const m=price.models[name]
   const p=price.peak
   if(!p)return m
   const d=new Date(at+p.zone*3600000),h=d.getUTCHours()

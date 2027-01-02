@@ -3,6 +3,7 @@ import {words} from './lang.mjs'
 import os from 'node:os'
 import path from 'node:path'
 import http from 'node:http'
+import {createGzip} from 'node:zlib'
 import {isIPv4} from 'node:net'
 import {createHash,randomBytes,randomInt,timingSafeEqual} from 'node:crypto'
 
@@ -20,7 +21,7 @@ const minute=60000
 // 只看、只读聊、完全控制。名单里没写的按最小的算
 export const levels=['view','chat','full']
 const levelOf=d=>levels.includes(d.level)?d.level:'view'
-const allowed=['accept','content-type','content-length','range','last-event-id','x-ai-hub','if-none-match']
+export const allowed=['accept','content-type','content-length','range','last-event-id','x-ai-hub','if-none-match','sec-fetch-dest']
 
 // 后台还会用 URL 解析一次，不能让它把路径开头当成另一个主机。
 function target(url){
@@ -147,7 +148,8 @@ export class Gate{
     let ips=[]
     if(this.on){
       try{ips=this.ips().filter(ip=>tail(ip)||ip==='127.0.0.1')}catch{}
-      this.error=ips.length?'':'这台电脑的 Tailscale 未连接'
+      if(!ips.length)this.error='这台电脑的 Tailscale 未连接'
+      else if(ips.every(ip=>this.servers.get(ip)?.listening))this.error='' // 没听成的每 5 秒会再试，先别清，免得提示一闪一闪
     }
     for(const [ip,server] of this.servers)if(!ips.includes(ip)){
       this.servers.delete(ip)
@@ -276,6 +278,9 @@ export class Gate{
     const d=this.devices.find(x=>x.id===id)
     // 主屏幕图标：手机取它们时不带凭证，里面也没有内容
     if(!bearer&&get&&/^\/(?:phone\.webmanifest|phone-(?:180|512)\.png)$/.test(pathname))return this.forward(req,res,pathname,'',false,'view')
+    // 演示的里层没有来源，带不上凭证，凭外层刚领到的一次性口令进；口令对不对由后台查
+    const demo=!bearer&&get&&/^\/api\/items\/[^/]+\/widget$/.test(pathname)&&/[?&]inner=[0-9a-f]{32}(?:&|$)/.test(query)
+    if(demo)return this.forward(req,res,pathname,query,false,'view')
     if(!d||extra!==undefined||d.kind!==(bearer?'hub':'browser')||!matches(token,d.hash)){
       if(!bearer&&get&&pathname==='/')return page(res,!!this.pairingUntil,words('auto',String(req.headers['accept-language']??'').split(',').map(s=>s.split(';')[0].trim())))
       return json(res,401,{error:'unpaired'})
@@ -323,10 +328,21 @@ export class Gate{
     const upstream=http.request({host:'127.0.0.1',port,path:url,method,headers,agent:false},reply=>{
       delete reply.headers['set-cookie']
       if(/^\/api\//i.test(pathname))reply.headers['cache-control']='no-store' // 移除设备后，对面不该还能从缓存里翻出来
-      res.writeHead(reply.statusCode,reply.headers)
-      res.flushHeaders()
+      // 演示外面套的那层只认后台自己的地址，手机看到的是另一个
+      const csp=reply.headers['content-security-policy']
+      if(!bearer&&csp&&h.host)reply.headers['content-security-policy']=csp.replace('frame-src http://127.0.0.1:'+port+';','frame-src http://'+h.host+';')
       reply.on('error',()=>res.destroy())
-      reply.pipe(res)
+      // 手机在外面网慢，文字类的压缩着发。实时推送不压；别的电脑接过来的也不压，它要在原文里查凭证
+      const zip=!bearer&&method==='GET'&&reply.statusCode===200&&/\bgzip\b/.test(h['accept-encoding'])&&!reply.headers['content-encoding']&&
+        /^(?:text\/(?!event-stream)|application\/(?:json|manifest)|image\/svg)/.test(reply.headers['content-type'])
+      if(!zip){
+        res.writeHead(reply.statusCode,reply.headers)
+        res.flushHeaders()
+        return reply.pipe(res)
+      }
+      const {'content-length':_,...rest}=reply.headers
+      res.writeHead(200,{...rest,'content-encoding':'gzip',vary:'Accept-Encoding'})
+      reply.pipe(createGzip({level:5})).on('error',()=>res.destroy()).pipe(res)
     })
     upstream.on('error',()=>res.headersSent?res.destroy():json(res,502))
     res.on('close',()=>upstream.destroy())

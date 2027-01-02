@@ -2,6 +2,7 @@
 const secret=/-----BEGIN [^-\r\n]*PRIVATE KEY-----[\s\S]*?(?:-----END [^-\r\n]*PRIVATE KEY-----|$)|\bBearer\s+[\w.+/~=-]{16,}|(?<![\w-])(?:sk-[\w-]{16,}|gh[pousr]_\w{20,}|github_pat_\w{20,}|AKIA[0-9A-Z]{16}|AIza[\w-]{30,}|xox[a-z]-[\w-]{10,}|eyJ[\w-]{8,}\.[\w-]{8,}\.[\w-]+)/g
 export function mask(s){
   if(typeof s!=='string')return s
-  const key=process.env.TYPESAFE_API_KEY
-  return (key?s.replaceAll(key,'[已遮住]'):s).replace(secret,'[已遮住]')
+  if(s.length<8)return s // 凭证没有这么短的；列表里成千上万个短词不用逐个查
+  const k=process.env.TYPESAFE_API_KEY
+  return (k?s.replaceAll(k,'[已遮住]'):s).replace(secret,'[已遮住]')
 }

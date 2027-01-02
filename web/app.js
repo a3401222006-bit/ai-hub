@@ -2607,7 +2607,9 @@ function renderSwitch() {
     : tr('下一条起将由 {0} 回复，并附带前文摘要。', next);
   renderStandIn();
 }
+const growsItself = window.CSS?.supports?.('field-sizing', 'content'); // 浏览器自己会跟着字数长高，不用逼它把整页重排一遍来量
 function autoGrow() {
+  if (growsItself) return;
   const ta = $('input'), max = Math.round(window.innerHeight * 0.4);
   ta.style.height = 'auto';
   ta.style.height = Math.min(ta.scrollHeight, max) + 'px';

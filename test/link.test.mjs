@@ -144,7 +144,8 @@ async function machines(t,options={}){
   writeFile(path.join(cwd,'a.html'),'<p>远程网页</p>')
   writeFile(path.join(cwd,'b.png'),Buffer.from([1,2,3,4]))
   writeLines(claudePath(env.sourceHome,'p','link.jsonl'),[
-    {type:'user',uuid:'u',cwd,timestamp:'2026-01-01T00:00:00Z',message:{content:'preview'}}
+    {type:'user',uuid:'u',cwd,timestamp:'2026-01-01T00:00:00Z',message:{content:'preview'}},
+    {type:'assistant',uuid:'w',cwd,timestamp:'2026-01-01T00:00:01Z',message:{role:'assistant',content:[{type:'tool_use',id:'w1',name:'mcp__visualize__show_widget',input:{title:'演示',widget_code:'<b>远程演示</b> sk-'+'a'.repeat(30)}}]}}
   ])
   const cli={claude:[process.execPath,path.join(import.meta.dirname,'fake-cli.mjs'),'claude']}
   const app=await start({...env,port:0,gate,cli})
@@ -186,7 +187,7 @@ test('两台总管核对配对码，代理会话、消息、事件和独立预�
   const page=await rawRequest(base)
   assert.equal(page.status,200)
   const csp=page.headers['content-security-policy']
-  assert.ok(csp.includes('frame-ancestors http://127.0.0.1:'+port()+' http://localhost:'+port()))
+  assert.ok(csp.includes("frame-ancestors 'self' http://127.0.0.1:"+port()+' http://localhost:'+port()))
   assert.ok(csp.includes("default-src 'self'"))
   for(const text of [page.text,JSON.stringify(await hosts()),fs.readFileSync(file,'utf8')])assert.ok(!text.includes(auth.split('.')[1]))
   assert.equal(JSON.parse(fs.readFileSync(file))[0].kind,'hub')
@@ -232,6 +233,24 @@ test('两台总管核对配对码，代理会话、消息、事件和独立预�
       assert.equal((await rawRequest(base+1,{path:url.pathname,method:'HEAD'})).status,200)
     }
   }
+  // 里外两层的预览和演示：外层放行的地址要换成这边的，里层凭一次性口令进
+  const {safe}=await get(base,'/api/threads/'+previewId+'/file?path=a.html')
+  const shell=new URL(safe),outer=await rawRequest(base+1,{path:shell.pathname})
+  assert.ok(outer.headers['content-security-policy'].includes('frame-src http://127.0.0.1:'+(base+1)+';'))
+  const inner=dest=>rawRequest(base+1,{path:shell.pathname+'?inner=1',headers:{'sec-fetch-dest':dest}})
+  assert.equal((await inner('document')).status,403)
+  assert.match((await inner('iframe')).text,/远程网页/)
+  const {items}=await get(base,'/api/threads/'+previewId+'/items')
+  const demo='/api/items/'+items.find(x=>/show_widget/.test(x.toolName)).id+'/widget'
+  const frame=await req(demo)
+  assert.ok(frame.headers['content-security-policy'].includes('frame-src http://'+ip+':'+base+';'))
+  assert.ok(frame.headers['content-security-policy'].includes("frame-ancestors 'self' "))
+  const once=demo+'?inner='+/\)\("([0-9a-f]{32})"\)/.exec(frame.text)[1],cross={'sec-fetch-site':'cross-site','sec-fetch-dest':'iframe'}
+  const code=await req(once,cross)
+  assert.match(code.text,/远程演示/)
+  assert.doesNotMatch(code.text,/sk-a/)
+  assert.equal((await req(once,cross)).status,403,'口令只能用一次')
+  assert.equal((await req(demo,cross)).status,403)
   // 两个后台共用命令行进程池，重启前让假命令行自行退出。
   assert.equal((await post(base,thread+'/send',{text:'CRASH'})).status,202)
   await waitUntil(async()=>{

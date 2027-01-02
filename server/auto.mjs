@@ -118,11 +118,11 @@ async function choose(chat,{provider:id,text,threadId},last){
 
 export async function auto(chat,o){
   if(!builtin(o.provider))return {model:o.model??null,effort:o.effort??null,pick:null}
-  const last=chat.db.prepare('SELECT model,effort,pick FROM runs WHERE thread_id=? ORDER BY started_at DESC,rowid DESC LIMIT 1').get(o.threadId)
+  const last=chat.db.prepare('SELECT model,effort,pick FROM runs WHERE thread_id=? AND provider=? AND sent=1 ORDER BY started_at DESC,rowid DESC LIMIT 1').get(o.threadId,o.provider)
   if(last)last.pick=JSON.parse(last.pick??null)
   try{return await choose(chat,o,last)}
-  catch(e){
-    const why=/额度/.test(e?.message)?e.message:'未能判断'
+  catch{
+    const why='未能判断'
     return {model:last?.model??null,effort:last?.effort??null,pick:{reason:why+(last?'，沿用上一轮':'，使用默认模型')}}
   }
 }

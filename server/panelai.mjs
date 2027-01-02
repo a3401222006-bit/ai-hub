@@ -26,7 +26,7 @@ const failed=r=>{if(r.away)throw new Refused(AWAY);if(r.error)throw new Refused(
 
 export class PanelAi{
   tokens=new Map() // 钥匙 → 会话
-  threads=new Map() // 会话 → {token, seen}，seen 是用户同意过的网站
+  threads=new Map() // 会话 → {token, seen, once}，seen 是这个会话都允许的网站，once 是只允许了一次的那一页
   waiting=new Map()
   constructor({port,emit,windows,active,approvals,folder,waitMs=20000}){Object.assign(this,{port,emit,windows,active,approvals,folder,waitMs})}
   of(id){
@@ -75,9 +75,12 @@ export class PanelAi{
   }
   async allow(id,run,tool,title,url,detail=bare(url)){
     const t=this.threads.get(id),site=origin(url)
-    if(isLocal(url)||run.o.permission==='full'||t.seen.has(site))return
-    if(await this.approvals.ask(run,{tool,title,cwd:run.o.cwd,detail,request:site})==='deny')throw new Refused('用户没有同意。')
-    t.seen.add(site)
+    const once=run.id+' '+bare(url) // 允许一次：这一轮里再看同一页不重复问，换一页要再问
+    if(isLocal(url)||run.o.permission==='full'||t.seen.has(site)||t.once===once)return
+    const choice=await this.approvals.ask(run,{tool,title,cwd:run.o.cwd,detail,request:site})
+    if(choice==='deny')throw new Refused('用户没有同意。')
+    if(choice==='allow-session')t.seen.add(site)
+    else t.once=once
   }
   async open(id,run,{target,line}){
     if(typeof target!=='string'||!target.trim()||target.length>4000)throw new Refused('没有写要打开什么。')
@@ -128,7 +131,7 @@ export class PanelAi{
     const {do:op,on,text:words='',enter}=args,t=this.threads.get(id)
     if(!['click','type','scroll','back','reload'].includes(op))throw new Refused('do 不对。')
     if(typeof words!=='string'||words.length>5000)throw new Refused('要填的字不对，最多 5000 字。')
-    if(run.o.permission==='read'||run.o.readOnly||run.roleReadOnly)throw new Refused('这个会话是只读的，不能操作网页。用户可以在打字框下面改权限。')
+    if(['read','plan'].includes(run.o.permission)||run.o.readOnly||run.roleReadOnly)throw new Refused('这个会话是只读的，不能操作网页。用户可以在打字框下面改权限。')
     const r=await this.request(id,'list',{},run)
     failed(r)
     const now=(Array.isArray(r.tabs)?r.tabs:[]).find(x=>x.current)

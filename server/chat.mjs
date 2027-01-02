@@ -481,11 +481,21 @@ export class Chat{
     try{
       // 要赶在 user() 前面：它会把正在改文件的复核停掉
       if(b.limit&&this.reviews?.jobs.has(id))throw new HubError(409,'device_level','电脑端当前轮次允许修改文件，请等待其完成后再在此对话。')
+      const back=this.returning?.get(id)
+      if(back){await back;checkStop()} // 正在写接力报告：排到它后面，不然这句会发给要走的那家
       const w=this.reviews?.user(id)
-      const send=()=>this.deliver(id,b,b.mode==='queue'?'queue':mode,checkStop)
       const from=this.current(id)?.provider
-      if(!grp&&!activeRun&&b.provider&&this.standIn(id,from)?.from===b.provider){await this.report(id,from,b.provider);checkStop()}
-      const r=await (w?this.reviews.after(id,w,send):send())
+      const swapBack=!grp&&!this.active.has(id)&&b.provider&&b.provider!==from&&this.standIn(id,from)?.from===b.provider
+      const send=async()=>{
+        if(swapBack){await this.report(id,from,b.provider);checkStop()}
+        return this.deliver(id,b,b.mode==='queue'?'queue':mode,checkStop)
+      }
+      const sent=w?this.reviews.after(id,w,send):send()
+      if(swapBack){
+        const over=sent.catch(()=>{}).then(()=>{if(this.returning.get(id)===over)this.returning.delete(id)})
+        ;(this.returning??=new Map()).set(id,over) // 正在换回原来那家的那句话，发完为止
+      }
+      const r=await sent
       if(!grp)this.swapped(id,from,b)
       return r
     }finally{
@@ -794,6 +804,7 @@ export class Chat{
       // 发回和复核修改沿用原会话的说明，免得下次用户说话又发一遍。
       const hash=(role||instructions)&&roleKey({name,prompt:instructions})
       const slash=!o.reviewId&&!o.grp&&!!slashName(o.text)&&await this.commands.has(o.provider,o.cwd,o.text),plain=slash&&local(o.text)
+      if(run.cancel)throw new HubError(409,'stopped','已停止') // 查命令最多要等 8 秒，这当口点了停止就别再交给 AI
       const key=o.reviewId&&o.nativeId||plain?had||null:run.canAsk?'help:'+hash:hash||null
       const off=!run.canAsk&&!o.reviewId&&had?.startsWith('help:')?'之前互相请教的说明不再适用。\n':''
       const intro=key===(had||null)?'':key?rolePrefix(name,off+instructions):roleOff()
@@ -1230,7 +1241,7 @@ export class Chat{
         try{return {id,ok:true,message:'',models:await this.list(id)}}
         catch(e){return {id,ok:e.code!=='no_cli',message:e.code==='no_cli'?e.message:'模型列表加载失败，仅可使用默认模型',models:[]}}
       }))
-      this.models.then(l=>{if(l.some(p=>p.message))this.models=null}) // 没读全就下次再试
+      this.models.then(l=>{if(l.some(p=>p.ok&&p.message))this.models=null}) // 没读全就下次再试；没装的不算，装上后 members 会变
     }
     return {providers:await this.models,folders:folders.filter((_,i)=>!gone[i]),members,agents:this.agents.summary()}
   }

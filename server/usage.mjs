@@ -254,7 +254,7 @@ function reader(db){
 }
 
 if(workerData?.usageFile){
-  const db=new DatabaseSync(workerData.usageFile,{readOnly:true})
+  const db=new DatabaseSync(workerData.usageFile,{readOnly:true,timeout:5000})
   const read=reader(db)
   parentPort.on('message',args=>{
     if(args==='stop'){db.close();process.exit()}

@@ -176,7 +176,8 @@ async function app(t){
   const env=makeEnv(),cwd=path.join(env.root,'work')
   writeFile(path.join(cwd,'a.html'),'<p>hello</p>')
   writeLines(claudePath(env.sourceHome,'p','gate.jsonl'),[
-    {type:'user',uuid:'u',cwd,timestamp:'2026-01-01T00:00:00Z',message:{content:'预览'}}
+    {type:'user',uuid:'u',cwd,timestamp:'2026-01-01T00:00:00Z',message:{content:'预览'}},
+    {type:'assistant',uuid:'w',cwd,timestamp:'2026-01-01T00:00:01Z',message:{role:'assistant',content:[{type:'tool_use',id:'w1',name:'show_widget',input:{widget_code:'<b>演示</b>'}}]}}
   ])
   const srv=await start({home:env.home,sourceHome:env.sourceHome,port:0,gate:options})
   t.after(async()=>{await srv.close();env.cleanup()})
@@ -358,4 +359,35 @@ test('SSE 即时转发，移除、关门和客户端离开都断开对应的流'
   assert.equal((await rawRequest(port,{path:'/gate/hello',headers})).status,401)
   act({on:false})
   await waitUntil(()=>c.destroyed&&closed===3)
+})
+
+test('手机上看演示：外层放行手机用的地址，里层没有 Cookie 也凭一次性口令进',async t=>{
+  const {port,browser}=await app(t),req=(path,headers={})=>rawRequest(port,{path,headers:{...browser.headers,...headers}})
+  const thread=await waitUntil(async()=>(await req('/api/threads')).json().threads[0]?.id)
+  const item=await waitUntil(async()=>(await req('/api/threads/'+thread+'/items')).json().items.find(x=>x.toolName==='show_widget')?.id)
+  const path='/api/items/'+item+'/widget',outer=await req(path)
+  assert.ok(outer.headers['content-security-policy'].includes('frame-src http://'+ip+':'+port+';'))
+  const once=path+'?inner='+/\)\("([0-9a-f]{32})"\)/.exec(outer.text)[1],bare=path=>rawRequest(port,{path})
+  assert.match((await bare(once)).text,/演示/)
+  for(const p of [once,path,path+'?inner=x','/api/threads?inner='+'a'.repeat(32)])assert.ok([401,403].includes((await bare(p)).status),p)
+})
+
+test('手机取网页和列表时压缩，没说能解压的、实时推送和别的电脑不压；存过的文件不重发',async t=>{
+  const {port,browser,hub}=await app(t),zip={'accept-encoding':'gzip, br'}
+  const req=(path,headers)=>rawRequest(port,{path,headers})
+  for(const path of ['/app.js','/api/threads']){
+    assert.equal((await req(path,{...browser.headers,...zip})).headers['content-encoding'],'gzip',path)
+    assert.equal((await req(path,browser.headers)).headers['content-encoding'],undefined)
+    assert.equal((await req(path,{...hub.headers,...zip})).headers['content-encoding'],undefined)
+  }
+  const page=await req('/',browser.headers),src=/src="(\/entry\.js\?v=[0-9a-f]{12})"/.exec(page.text)[1]
+  const full=await req(src,browser.headers),etag=full.headers.etag
+  assert.match(full.headers['cache-control'],/immutable/)
+  assert.doesNotMatch((await req('/entry.js?v=0',browser.headers)).headers['cache-control'],/immutable/,'指纹对不上的不能长期存')
+  const again=await req('/entry.js',{...browser.headers,'if-none-match':etag})
+  assert.deepEqual([again.status,again.text],[304,''])
+  const map=JSON.parse(/<script type="importmap">(.+?)<\/script>/.exec(page.text)[1]).imports
+  assert.equal((await req(map['/app.js'],browser.headers)).status,200)
+  const hash=createHash('sha256').update(JSON.stringify({imports:map})).digest('base64')
+  assert.ok(page.headers['content-security-policy'].includes("'sha256-"+hash+"'"))
 })

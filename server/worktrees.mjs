@@ -8,7 +8,7 @@ import {isMainThread} from 'node:worker_threads'
 import {randomUUID,randomInt} from 'node:crypto'
 import {HubError,folderKey} from './snapshot.mjs'
 import {mainBranch} from './lanes.mjs'
-import {board} from './activity.mjs'
+import {activity} from './activity.mjs'
 
 const exec=promisify(execFile)
 const key=p=>process.platform==='win32'?path.resolve(p).toLowerCase():path.resolve(p)
@@ -209,11 +209,11 @@ export class Worktrees{
       return seen.get(cwd)
     }
     const rows=c.db.prepare('SELECT thread_id,provider,native_id,cwd FROM natives WHERE cwd IS NOT NULL').all().filter(n=>here(n.cwd))
-    const ids=new Set(rows.map(n=>n.thread_id)),now=board(c.db,c)
+    const ids=new Set(rows.map(n=>n.thread_id)),now=activity(c.db,c)
     if([...c.active.values()].some(r=>here(r.o.cwd))||
       [...ids].some(id=>c.reviews.jobs.has(id)||c.reviews.waiting.has(id))||
       now.running.some(r=>(r.members??[r.threadId]).some(id=>ids.has(id)))||
-      now.waiting.some(r=>r.outside&&ids.has(r.threadId)))block('running')
+      now.asking.some(r=>r.outside&&ids.has(r.threadId)))block('running')
     if(c.db.prepare('SELECT cwd FROM schedules').all().some(r=>here(r.cwd)))block('schedule')
     return rows
   }

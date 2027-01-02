@@ -1,3 +1,4 @@
+import path from 'node:path'
 import {uid} from './db.mjs'
 
 export const modes=['ask','read','full','plan']
@@ -12,7 +13,8 @@ export class Approvals {
     const {threadId,id:runId,o:{provider}}=run
     const {scope,...visible}=data
     const item={...visible,id:uid(),threadId,runId,provider,at:Date.now()}
-    const key=JSON.stringify([provider,item.tool,item.command!=null?['command',item.command]:item.request!=null?['request',item.request]:scope??['input',item.detail]])
+    // 换了文件夹，同一条命令做的可能是另一回事，要再问
+    const key=JSON.stringify([provider,item.tool,item.request!=null?'':path.resolve(item.cwd??''),item.command!=null?['command',item.command]:item.request!=null?['request',item.request]:scope??['input',item.detail]])
     if(this.grants.get(threadId)?.has(key))return 'allow'
     return new Promise(resolve=>{
       this.pending.set(item.id,{item,key,run,resolve})

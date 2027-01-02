@@ -111,6 +111,7 @@ export class DesktopSync{
   }
   async drain(){
     const {chat}=this,{signal}=this.quit,tried=new Set()
+    let listed // 桌面版的登记表要翻一遍文件夹，一批只翻一次
     for(;;){
       if(!chat.settings.values.desktopSync)return
       const next=this.pending().find(x=>!tried.has(x.thread))
@@ -122,9 +123,11 @@ export class DesktopSync{
       if(chat.active.has(thread))continue
       const n=this.sql("SELECT native_id id,cwd FROM natives WHERE thread_id=? AND provider='claude' AND state!='missing' ORDER BY rowid LIMIT 1").get(thread)
       if(!n||!uuid.test(n.id)||!fs.statSync(n.cwd??'',{throwIfNoEntry:false})?.isDirectory()){this.set(thread,'skip');continue}
-      if(claudeListed(chat.sourceHome).has(n.id)){this.set(thread,'done');continue}
+      listed??=claudeListed(chat.sourceHome)
+      if(listed.has(n.id)){this.set(thread,'done');continue}
       try{
         await (await chat.runner('claude')).release?.({nativeId:n.id}) // 总管留着等下一句的进程也算「在别的终端里开着」，会被它拒绝
+        if(chat.active.has(thread)||chat.sending?.has(thread))continue // 放开的当口又接着聊了，下次再登记
         await chat.apps.register({cmd:chat.cmd('claude'),id:n.id,cwd:n.cwd,signal})
         this.set(thread,'done')
       }catch(e){

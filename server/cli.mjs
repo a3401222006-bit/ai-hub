@@ -76,7 +76,9 @@ export function find(id){
   const shim=win&&onPath('codex.cmd'),js=shim&&path.join(path.dirname(shim),'node_modules','@openai','codex','bin','codex.js')
   return js&&fs.existsSync(js)?[process.execPath,js]:undefined
 }
-const listening=port=>new Promise(done=>{
+let heard // 没开代理时每次都要等满 300 毫秒才知道，几秒内问过就不再问
+const listening=port=>heard&&Date.now()-heard.at<5000?heard.on:(heard={at:Date.now(),on:knock(port)}).on
+const knock=port=>new Promise(done=>{
   const s=net.connect({port,host:'127.0.0.1'}),end=v=>{s.destroy();done(v)}
   s.once('connect',()=>end(true)).once('error',()=>end(false)).setTimeout(300,()=>end(false))
 })

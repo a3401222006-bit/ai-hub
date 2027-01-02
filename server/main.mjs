@@ -36,7 +36,7 @@ export async function start({
   let server
   const root=path.dirname(import.meta.dirname),version=socket?process.env.AI_HUB_VERSION:versionOf(root)
   const remotes=socket?null:new Remotes({home,ssh,...link,root,port:()=>server.address()?.port})
-  const gate=socket?null:new Gate({home,hub:()=>server.address()?.port,version,...options})
+  const gate=socket?null:new Gate({home,hub:()=>server?.address()?.port,version,...options})
   const update=socket?null:new Update({root,home,auto:()=>chat.settings.values.autoUpdate,...updating})
   const app=api(db,chat,home,{port:()=>server.address()?.port,restored,restoreError,backupNow:()=>stopBackup.now(),remotes,gate,socket,parents,update,version})
   server=createServer(app.handle)
@@ -44,7 +44,7 @@ export async function start({
     if(process.platform!=='win32')fs.rmSync(socket,{force:true}) // 上次没退干净留下的；锁在手里，不会删到别人的
     server.listen(socket)
   }else server.listen(port,'127.0.0.1')
-  try{await once(server,'listening')}catch(e){gate?.close();update?.close();app.stop();await remotes?.close();await chat.close();db.close();lock.close();throw e}
+  try{await once(server,'listening')}catch(e){gate?.close();update?.close();await app.stop();await remotes?.close();await chat.close();db.close();lock.close();throw e}
   const stopImport=keep(()=>new Worker(new URL('./importer.mjs',import.meta.url),{workerData:{home,sourceHome}}),{
     onMessage:data=>data.claudeFile?chat.checkDesktop(data.claudeFile):app.update(data),
     onLost:again=>app.update({scanning:false,filesDone:0,filesTotal:0,stuck:again?'retry':'stopped'})

@@ -83,7 +83,7 @@ test('三家档位、低置信度和安全保底',async t=>{
 test('只升不降、短句不分类、额度优先但不破安全保底',async t=>{
   const env=isolate(t),db=open(env.home)
   t.after(()=>{db.close();env.cleanup()})
-  db.exec("INSERT INTO threads(id,machine) VALUES('t','m'); INSERT INTO runs(id,thread_id,cwd,status,model,effort,started_at) VALUES('r','t','w','done','opus','high',1)")
+  db.exec("INSERT INTO threads(id,machine) VALUES('t','m'); INSERT INTO runs(id,thread_id,provider,cwd,status,model,effort,started_at) VALUES('r','t','claude','w','done','opus','high',1),('other','t','codex','w','done','b','low',2); INSERT INTO runs(id,thread_id,provider,cwd,status,model,effort,started_at,sent) VALUES('failed','t','claude','w','error','sonnet','low',3,0)")
   let calls=0
   const chat={db,classify:()=>{calls++;return features},list:async()=>[{id:'opus'}],settings:{values:{lowQuota:70}}}
   const pick=text=>auto(chat,{threadId:'t',provider:'claude',text})

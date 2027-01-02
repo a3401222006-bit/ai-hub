@@ -10,7 +10,7 @@ async function claude(cmd){
     const r=await new Promise((ok,no)=>{
       setTimeout(()=>no(new Error('超时')),30000).unref()
       p.exited.then(()=>no(new Error('无响应')))
-      p.onMessage(m=>{if(m.type==='control_response')ok(m.response.response?.rate_limits)})
+      p.onMessage(m=>{if(m.type==='control_response')ok(m.response?.response?.rate_limits)})
       p.send({type:'control_request',request_id:'usage',request:{subtype:'get_usage'}})
     })
     return [['five_hour','300m'],['seven_day','10080m']].filter(([k])=>r?.[k]?.utilization!=null).map(([k,w])=>['claude/'+w,r[k].utilization,Date.parse(r[k].resets_at)||null])

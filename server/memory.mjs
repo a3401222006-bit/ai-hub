@@ -263,7 +263,7 @@ async function resolveDirAllowedLink(dir){
   }catch{return null}
 }
 
-export function memoryApi(db,{home,sourceHome=os.homedir(),emit=()=>{}}={}){
+export function memoryApi(db,{home,sourceHome=os.homedir(),emit=()=>{},lock=()=>()=>{}}={}){
   const backupRoot=path.join(home,'memory-backup')
   const P=s=>db.prepare(s)
 
@@ -595,6 +595,17 @@ export function memoryApi(db,{home,sourceHome=os.homedir(),emit=()=>{}}={}){
     return job
   }
 
+  // AI 正在这个项目里干活时先别存：会和它的改动混在一起，撤回那一轮时也会一起没
+  async function held(cwd,fn){
+    let unlock
+    try{unlock=lock(cwd)}catch(e){
+      if(e.code==='folder_busy')throw new HubError(409,e.code,'AI 正在修改文件，请等它停止后再保存')
+      throw e
+    }
+    try{return await fn()}finally{unlock()}
+  }
+  const write=(entry,cur,data)=>entry.group==='project'?held(entry.baseReal,()=>replace(entry,cur,data)):replace(entry,cur,data)
+
   function conflictError(cur){
     const e=new HubError(409,'changed','这份文件刚在别处被改过，请先核对磁盘上的新版。')
     e.payload={
@@ -619,7 +630,10 @@ export function memoryApi(db,{home,sourceHome=os.homedir(),emit=()=>{}}={}){
   }
 
   async function get(id){
-    const {entry}=await locate(id,{withGit:true})
+    return view((await locate(id,{withGit:false})).entry)
+  }
+  async function view(entry){
+    await fillGit([entry])
     const cur=await readSafe(entry.baseReal,entry.relFromBase)
     const est=estimateContext(cur.text??'')
     return [200,{
@@ -643,9 +657,9 @@ export function memoryApi(db,{home,sourceHome=os.homedir(),emit=()=>{}}={}){
     const result=Buffer.concat([cur.data.subarray(0,cur.bom),encoded])
     if(result.length>MAX_BYTES)throw new HubError(413,'too_large','保存后超过了 1 MB，请精简后再保存。')
     await writeBackup(entry,cur.data,false)
-    await replace(entry,cur,result)
+    await write(entry,cur,result)
     emit('memory',{})
-    return await get(id)
+    return await view(entry)
   }
 
   async function history(id,q){
@@ -731,9 +745,9 @@ export function memoryApi(db,{home,sourceHome=os.homedir(),emit=()=>{}}={}){
       if(cur.readOnly)throw new HubError(403,'read_only',cur.why)
       if(cur.hash!==body.hash)throw conflictError(cur)
       await writeBackup(entry,cur.data,false)
-      await replace(entry,cur,backupBytes)
+      await write(entry,cur,backupBytes)
       emit('memory',{})
-      return await get(id)
+      return await view(entry)
     }
     if(state.rejected.has(id))throw denied()
     // 文件已被删（只允许恢复记忆文件）
@@ -791,8 +805,10 @@ export function memoryApi(db,{home,sourceHome=os.homedir(),emit=()=>{}}={}){
         }
       }
       try{
-        const h=await fs.open(fullTarget,'wx')
-        try{await h.writeFile(bytes)}finally{await h.close()}
+        await held(proj.real,async()=>{
+          const h=await fs.open(fullTarget,'wx')
+          try{await h.writeFile(bytes)}finally{await h.close()}
+        })
       }catch(e){
         if(e.code==='EEXIST')throw new HubError(409,'exists','这份规则文件已经存在了。')
         throw e

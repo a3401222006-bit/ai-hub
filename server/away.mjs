@@ -75,7 +75,7 @@ export class Away{
         if(w.active.has(threadId)===!!active)return
         if(active)w.active.add(threadId);else w.active.delete(threadId)
       }catch{return}
-    }else if(!['thread.updated','resync','approvals','compare','decisions','schedules','progress','settings'].includes(w.type))return
+    }else if(!['thread.updated','run','resync','approvals','compare','decisions','schedules','progress','settings'].includes(w.type))return
     this.tell(id,w,w.type==='thread.updated')
   }
   async list(id){

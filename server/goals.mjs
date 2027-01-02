@@ -10,8 +10,8 @@ const brief=text=>'【目标模式】\n目标：'+safe(text)+'\n\n总管会一�
   '- 遇到只有用户能定的事（花钱、删除、发布、要账号、方向不清），写清要定什么，最后一行单独写：【等你决定】\n'+
   '- 还没做完就正常收尾，不写这两个标记，总管会接着叫你。\n【目标模式到此】\n\n'
 const said=answer=>{
-  const last=(answer??'').trim().split('\n').at(-1).replace(/[\s*_`#>]/g,'')
-  return last.startsWith('【目标达成】')?'done':last.startsWith('【等你决定】')?'ask':null
+  const last=(answer??'').trim().split('\n').at(-1).replace(/[\s*_`#>。.！!]/g,'') // 后面还带着话的，多半是在解释这个标记，不算
+  return last==='【目标达成】'?'done':last==='【等你决定】'?'ask':null
 }
 export class Goals{
   constructor(chat){
@@ -49,7 +49,10 @@ export class Goals{
       return false
     }
     if(status==='error'){this.pause(id,'error');return false}
-    if(run.queue.length)return false // 用户还有话排着，先做那句，做完再看
+    if(run.queue.length){ // 用户还有话排着，先做那句，做完再看；轮数用完了就别再带着目标
+      if(g.rounds>=g.max_rounds)this.pause(id,'limit')
+      return false
+    }
     if(run.stopped||status!=='done'){this.pause(id,'stopped');return false}
     const end=said(answer)
     if(end){this.set(id,end);return false}

@@ -435,6 +435,7 @@ async function input(i){
       const call=o.tool_calls[Number(i.native_key.split(':c')[1])]
       return call?.args??call?.arguments
     }
+    if(o.type==='tool')return o.input // 外接 AI 的聊天记录是总管自己写的
     return o.message.content.find(b=>b.id===i.native_key)?.input
   }finally{await fd.close()}
 }
@@ -570,7 +571,13 @@ function history(db,chat,id,box,preview,diffs){
       a.trees=refs.map(v=>v.slice(0,40))
       const key=a.trees.join(':')
       if(!diffs.has(key)){
-        const raw=(await git([...diffArgs,'--raw','--numstat','-z',...a.trees])).split('\0')
+        let raw
+        try{raw=(await git([...diffArgs,'--raw','--numstat','-z',...a.trees])).split('\0')}catch(e){
+          if(!/bad object|not a tree|unable to read|not a valid object/i.test(e.message))throw e
+          a.source='tools' // 快照被删或坏了：别让一轮拖垮整页，改从操作记录还原
+          delete a.trees
+          return load(a)
+        }
         const states=new Map()
         let i=0
         while(raw[i]?.startsWith(':')){

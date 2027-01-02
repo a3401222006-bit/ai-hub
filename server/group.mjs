@@ -35,7 +35,9 @@ export function validate(chat,g,old){
 }
 
 export function route(chat,grp,b){
-  const names=chat.agents.names(),list=mentions(b.text,names)
+  const all=chat.agents.names()
+  const names={...Object.fromEntries(grp.members.map(id=>[id,all[id]])),...all} // 有重名时先认群里的
+  const list=mentions(b.text,names)
   if(!list.length)list.push(grp.host)
   for(const id of list){
     if(!grp.members.includes(id))throw bad(names[id]+' 不在群里。')
@@ -43,7 +45,7 @@ export function route(chat,grp,b){
   }
   const multi=list.length>1
   const relay={n:0,from:null,multi}
-  const tail=list.slice(1).map(to=>({to,relay:{...relay,hidden:true},text:b.text,images:b.images,force:b.force===true,auto:b.auto===true,pick:null,model:null,effort:null}))
+  const tail=list.slice(1).map(to=>({to,relay:{...relay,hidden:true},text:b.text,images:b.images,decisions:b.decisions,force:b.force===true,auto:b.auto===true,pick:null,model:null,effort:null}))
   return {...b,provider:list[0],role:null,model:null,effort:null,grp,to:list[0],relay,tail}
 }
 

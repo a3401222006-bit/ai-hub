@@ -51,7 +51,7 @@ async function readContext(db,id,chat,quick){
   const P=s=>db.prepare(s)
   const n=P('SELECT n.* FROM threads t LEFT JOIN natives n ON n.id=t.current_ref WHERE t.id=?').get(id)
   if(!n)return
-  const turn=P('SELECT context_used used,context_limit "limit",model FROM turns WHERE native_ref=? AND context_used IS NOT NULL ORDER BY started_at DESC,rowid DESC LIMIT 1').get(n.id)
+  const turn=P('SELECT context_used used,context_limit "limit" FROM turns WHERE native_ref=? AND context_used IS NOT NULL ORDER BY started_at DESC,rowid DESC LIMIT 1').get(n.id)
   const busy=()=>chat.active?.has(id)||chat.sending?.has(id)
   if(!quick&&n.provider==='claude'&&!busy()&&n.state!=='missing'){
     const job=async()=>{
@@ -69,15 +69,15 @@ async function readContext(db,id,chat,quick){
     const data=await job().catch(()=>null)
     if(data)return data
   }
-  const mark=P(`SELECT ord,created_at FROM items WHERE thread_id=? AND
+  const mark=P(`SELECT ord,created_at FROM items WHERE thread_id=? AND native_ref=? AND
     ((kind='notice' AND text='上下文已压缩') OR
      (author='user' AND (text LIKE 'This session is being continued from a previous conversation%'
        OR text LIKE '<artifact-content-authored-by-others/>%This session is being continued from a previous conversation%')))
-    ORDER BY ord DESC LIMIT 1`).get(id)
+    ORDER BY ord DESC LIMIT 1`).get(id,n.id)
   const rows=P(`SELECT CASE kind WHEN 'tool' THEN 'tools' WHEN 'notice' THEN 'attach' WHEN 'unknown' THEN 'other' ELSE 'chat' END id,
     tool_name name,sum(length(coalesce(text,''))+length(coalesce(tool_input,''))+length(coalesce(tool_output,''))) chars,
     sum(octet_length(coalesce(text,''))+octet_length(coalesce(tool_input,''))+octet_length(coalesce(tool_output,''))) bytes
-    FROM items WHERE thread_id=? AND ord>? GROUP BY 1,2`).all(id,mark?.ord??-1)
+    FROM items WHERE thread_id=? AND native_ref=? AND ord>? GROUP BY 1,2`).all(id,n.id,mark?.ord??-1)
   const totals=new Map()
   for(const row of rows){
     row.tokens=(row.chars+1.5*(row.bytes-row.chars))/4
@@ -86,6 +86,6 @@ async function readContext(db,id,chat,quick){
   const sum=rows.reduce((s,r)=>s+r.tokens,0),used=turn?.used??Math.round(sum)
   const top=rows.filter(r=>r.id==='tools'&&r.name).sort(sort).slice(0,5).map(r=>({name:r.name,tokens:Math.round(r.tokens*used/(sum||1))}))
   if(!sum)totals.set('other',1)
-  return {used,limit:turn?.limit??null,model:turn?.model??null,at:Date.now(),exact:false,
+  return {used,limit:turn?.limit??null,model:P('SELECT model FROM usage WHERE native_ref=? AND model IS NOT NULL ORDER BY at DESC LIMIT 1').get(n.id)?.model??null,at:Date.now(),exact:false,
     parts:scale(Array.from(totals,([id,tokens])=>({id,tokens})),used),top,files:[],compactAt:null,compactedAt:mark?.created_at??null}
 }

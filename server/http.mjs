@@ -49,6 +49,7 @@ import {widgetText} from '../web/widget-markers.js'
 const web=fileURLToPath(new URL('../web/',import.meta.url))
 const types={'.webmanifest':'application/manifest+json','.json':'application/json','.html':'text/html','.js':'text/javascript','.mjs':'text/javascript','.css':'text/css','.svg':'image/svg+xml','.png':'image/png','.ico':'image/x-icon'}
 import {modes} from './approvals.mjs'
+import {home as homePage,mark} from './assets.mjs'
 async function readBody(req,max){
   const chunks=[]
   let size=0
@@ -197,7 +198,7 @@ export function api(db,chat,home,{port,platform=process.platform,launch=spawn,re
   const lanes=createLanes({db,worktrees:chat?.trees,changed:()=>emit('lanes',{})})
   const laneTimer=setTimeout(()=>lanes.list().catch(()=>{}),5000).unref() // 先备好，第一次点开状态台就不用等
   const dataHome=home??(chat&&path.dirname(chat.settings.file))
-  const memory=dataHome&&memoryApi(db,{home:dataHome,sourceHome:chat?.sourceHome,emit})
+  const memory=dataHome&&memoryApi(db,{home:dataHome,sourceHome:chat?.sourceHome,emit,lock:cwd=>chat?.lock(cwd)??(()=>{})})
   // 远程界面只许嵌在本机总管的窗口里，端口由 remote-agent 记下来
   const parents=()=>{
     if(!socket)return "'none'"
@@ -286,14 +287,18 @@ export function api(db,chat,home,{port,platform=process.platform,launch=spawn,re
       try{
         const file=fs.realpathSync(path.join(web,name))
         if(!file.startsWith(fs.realpathSync(web)+path.sep))return send(404)
-        const data=fs.readFileSync(file)
-        res.writeHead(200,{'Content-Type':types[path.extname(file)]||'application/octet-stream',
-          'Content-Security-Policy':"default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: http://127.0.0.1:*; media-src 'self' http://127.0.0.1:*; frame-src http://127.0.0.1:* http://localhost:* https: 'self'; frame-ancestors "+(name==='index.html'&&q.has('only')?"'self' "+parents().replace("'none'",''):parents())+"",
-          'X-Content-Type-Options':'nosniff'})
+        const front=name==='index.html'?homePage(web):null,tag=front?null:mark(file)
+        const headers={'Content-Type':types[path.extname(file)]||'application/octet-stream',
+          'Cache-Control':tag&&q.get('v')===tag?'private, max-age=31536000, immutable':'no-cache',...tag&&{ETag:'"'+tag+'"'},
+          'Content-Security-Policy':"default-src 'self'; "+(front?"script-src 'self' "+front.script+'; ':'')+"style-src 'self' 'unsafe-inline'; img-src 'self' data: http://127.0.0.1:*; media-src 'self' http://127.0.0.1:*; frame-src http://127.0.0.1:* http://localhost:* https: 'self'; frame-ancestors "+(name==='index.html'&&q.has('only')?"'self' "+parents().replace("'none'",''):parents())+"",
+          'X-Content-Type-Options':'nosniff'}
+        if(tag&&req.headers['if-none-match']===headers.ETag){res.writeHead(304,headers);return res.end()}
+        const data=front?front.html:fs.readFileSync(file)
+        res.writeHead(200,headers)
         return res.end(data)
       }catch{return send(404)}
     }
-    const demo=get&&action==='widget'&&req.headers['sec-fetch-dest']==='iframe'&&demos.delete(q.get('inner')) // 套着外壳的演示，里层算外站来的，凭外壳刚发的一次性口令进
+    const demo=get&&action==='widget'&&(req.headers['sec-fetch-dest']==='iframe'||req.headers['x-ai-hub-gate'])&&demos.delete(q.get('inner')) // 套着外壳的演示，里层算外站来的，凭外壳刚发的一次性口令进
     if(!demo&&['cross-site','same-site'].includes(req.headers['sec-fetch-site']))return send(403) // 别的网页连查询也不给，免得被拿来反复启动命令行
     if(route==='attachments'&&chat&&action===undefined)return attachment(req,res,send,chat.attachDir,id)
     const reviewStop=route==='threads'&&id&&action==='review'&&extra==='stop'&&pathname.split('/').length===6
@@ -557,7 +562,7 @@ export function api(db,chat,home,{port,platform=process.platform,launch=spawn,re
       let thread
       tx(db,()=>{
         if(P('UPDATE threads SET '+sets.join(',')+' WHERE id=?').run(...values,id).changes){
-          if(['read','ask','plan'].includes(body.permission))chat.approvals.grants.delete(id)
+          if(['read','ask','plan'].includes(body.permission)){chat.approvals.grants.delete(id);panelAi?.threads.get(id)?.seen.clear()}
           event(db,id)
           thread=P(threadSQL+' WHERE t.id=?').get(id)
         }
@@ -778,11 +783,11 @@ export function api(db,chat,home,{port,platform=process.platform,launch=spawn,re
     if(route==='options'&&chat)return send(200,{...await chat.options(),terminal:localTerminal&&platform==='linux'})
     if(route==='threads'&&action==='card'&&chat){
       try{
-        const text=chat.cardText(id,{provider:q.get('provider'),branch:q.get('branch')==='1',upto:q.get('upto')})
+        const plan=q.get('branch')==='1'&&P('SELECT 1 FROM threads WHERE id=?').get(id)?chat.branchPlan(id,q.get('provider'),q.get('upto')):null
+        const text=plan?.forkFrom?'':chat.cardText(id,{provider:q.get('provider'),branch:!!plan,upto:q.get('upto')}) // 原样分支用不上接力卡，别白算
         if(text==null)return send(404)
-        if(q.get('branch')!=='1')return send(200,{text})
-        const plan=chat.branchPlan(id,q.get('provider'),q.get('upto'))
-        return send(200,{text:plan.forkFrom?'':text,version:plan.version,reason:plan.reason,native:!!plan.forkFrom})
+        if(!plan)return send(200,{text})
+        return send(200,{text,version:plan.version,reason:plan.reason,native:!!plan.forkFrom})
       }catch(e){
         if(!e.status)throw e
         return send(e.status,{error:e.code,message:e.message})
@@ -808,6 +813,6 @@ export function api(db,chat,home,{port,platform=process.platform,launch=spawn,re
       for(const res of clients.keys())res.write('event: progress\ndata: '+JSON.stringify(p)+'\n\n')
       flush()
     },
-    stop(){terminals.stop();clearTimeout(laneTimer);clearInterval(timer);clearInterval(phoneTimer);bark?.stop();pendingOpen=null;windows.clear();for(const res of clients.keys())res.end();return Promise.all([usage.stop(),files?.stop()])}
+    stop(){terminals.stop();clearTimeout(laneTimer);clearInterval(timer);clearInterval(phoneTimer);bark?.stop();away?.close();pendingOpen=null;windows.clear();for(const res of clients.keys())res.end();return Promise.all([usage.stop(),files?.stop()])}
   }
 }

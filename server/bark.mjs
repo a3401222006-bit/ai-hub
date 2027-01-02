@@ -167,11 +167,11 @@ export class Bark{
       for(const id of ids)this.pending.delete(id)
       jobs.push(this.deliver(notice(items,summary,this.words),true,false,ids))
     }
-    if(held.length)dispatch(held,true)
+    if(held.length)dispatch(held,held.length>1)
     // 同一分钟里已经发出去的收不回来，超过三条后把剩下的攒到这一分钟结束。
     if(this.windowStart!==null&&now-this.windowStart>=60000){
       if(ready.length&&this.sentCount+ready.length>3){
-        dispatch(ready,true)
+        dispatch(ready,ready.length>1)
         ready.length=0
       }
       this.windowStart=null

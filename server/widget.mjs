@@ -2,6 +2,7 @@ import fs from 'node:fs'
 import {randomBytes} from 'node:crypto'
 import os from 'node:os'
 import path from 'node:path'
+import {mask} from './mask.mjs'
 import {showWidget,splitWidgets} from '../web/widget-markers.js'
 
 const limit=1024*1024
@@ -88,6 +89,7 @@ export function widget(i,n,dark,line){
     }finally{fs.closeSync(fd)}
   }else if(i?.provider==='codex'&&i.kind==='message'&&i.author==='codex')code=codex(i,n)
   if(typeof code!=='string'||!code.trim()||Buffer.byteLength(code)>limit)return
+  code=mask(code)
   const tabler=code.includes('ti ti-')?'<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@tabler/icons-webfont@3/dist/tabler-icons.min.css">':''
   const lucide=code.includes('data-lucide')?'<script src="https://unpkg.com/lucide@latest/dist/umd/lucide.min.js"></script><script>window.lucide?.createIcons({attrs:{width:16,height:16}})</script>':''
   const arrow=code.includes('url(#arrow)')&&!/(?:^|\s)id\s*=\s*["']?arrow(?:["'\s>])/.test(code)?

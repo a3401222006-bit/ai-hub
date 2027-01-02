@@ -372,10 +372,13 @@ export class Remotes{
       p.stdout.on('data',b=>{out=Buffer.concat([out,b]).subarray(-1048576)})
       p.stderr.on('data',b=>{err=Buffer.concat([err,b]).subarray(-8192)})
       p.stdin.on('error',()=>{})
-      p.on('error',()=>{problem=Error('本机启动 SSH 失败，请检查安装。')})
+      const end=()=>{clearTimeout(timer);signal.removeEventListener('abort',kill)}
+      p.on('error',()=>{ // 没启动起来的进程不一定再有 close
+        problem=Error('本机启动 SSH 失败，请检查安装。')
+        if(p.pid===undefined){end();resolve({out:'',error:problem})}
+      })
       p.once('close',code=>{
-        clearTimeout(timer)
-        signal.removeEventListener('abort',kill)
+        end()
         const error=code!==0||!command?failure(h,err.toString(),!command):null
         resolve({out:out.toString(),error:problem??error})
       })
@@ -408,11 +411,12 @@ export class Remotes{
   }
   async connect(h,task,install,stop){
     const {signal}=task
-    let retries=0,connected=false
+    let retries=0,connected=false,app
     while(!signal.aborted){
       try{
         if(h.state!=='checking')this.change(h,'checking')
-        const app=bundle(this.root),tag='HUB_'+hex()+'_'
+        app??=bundle(this.root)
+        const tag='HUB_'+hex()+'_'
         const out=await this.command(h,signal,probe(app.version,tag),40000)
         signal.throwIfAborted()
         const info=Object.create(null)

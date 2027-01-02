@@ -2,6 +2,8 @@ import {open} from 'node:fs/promises'
 import {existsSync} from 'node:fs'
 import {strip} from './card.mjs'
 
+// 正在写的最后一行可能只有半行，跳过它
+const parse=s=>{try{return s.trim()?JSON.parse(s):null}catch{return null}}
 // 从后往前拼完整行，再解码，免得切在汉字中间
 async function* backwards(file){
   const f=await open(file)
@@ -16,7 +18,8 @@ async function* backwards(file){
       for(let i=b.lastIndexOf(10);i>=0;i=i?b.lastIndexOf(10,i-1):-1){
         rest.push(b.subarray(i+1,end))
         const s=Buffer.concat(rest.reverse()).toString()
-        if(s.trim())yield JSON.parse(s)
+        const row=parse(s)
+        if(row)yield row
         rest=[]
         end=i
       }
@@ -24,7 +27,8 @@ async function* backwards(file){
     }
     if(!pos&&rest.length){
       const s=Buffer.concat(rest.reverse()).toString()
-      if(s.trim())yield JSON.parse(s)
+      const row=parse(s)
+      if(row)yield row
     }
   }finally{await f.close()}
 }

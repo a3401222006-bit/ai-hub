@@ -431,8 +431,11 @@ export function board(db,chat,now=Date.now()){
   }
 
   // 把 AI 提问合并进 waiting，避免同一会话既在 needs_you 又重复出现
-  const waitIds=new Set(waiting.map(w=>w.threadId))
-  for(const a of asking)if(!waitIds.has(a.threadId))waiting.push(a)
+  for(const a of asking){
+    const at=waiting.findIndex(w=>w.threadId===a.threadId)
+    if(at<0)waiting.push(a)
+    else if(waiting[at].quiet)waiting[at]=a // 收件箱只知道它停着，这里知道它在等什么
+  }
 
   waiting.sort((a,b)=>b.at-a.at)
   done.sort((a,b)=>b.at-a.at)

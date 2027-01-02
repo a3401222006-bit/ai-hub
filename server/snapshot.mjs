@@ -168,7 +168,7 @@ export class Snapshots{
     for(const name of refs.trim().split('\n').filter(Boolean)){
       const ref=name.slice('refs/keep/'.length)
       if(!refName.test(ref))return
-      if(!keep.has(ref)&&files.get(path.join(dir,name))<cutoff)updates.push('delete '+name)
+      if(!keep.has(ref)&&files.get(path.join(dir,name))<Date.now()-86400000)updates.push('delete '+name)
     }
     if(updates.length)await git(['update-ref','--stdin'],updates.join('\n')+'\n')
     // prune 也读当前索引，不用 read-tree 换掉下轮扫描要用的索引

@@ -50,7 +50,7 @@ async function proxied(){
     const {stdout}=await run('reg.exe',['query',key],{windowsHide:true,timeout:5000})
     const on=/ProxyEnable\s+REG_DWORD\s+0x1\b/.test(stdout),raw=/ProxyServer\s+REG_SZ\s+(\S+)/.exec(stdout)?.[1]
     const host=raw&&(/(?:^|;)https=([^;]+)/.exec(raw)?.[1]??(raw.includes('=')?null:raw))
-    if(on&&host)env.HTTPS_PROXY=env.HTTP_PROXY=/^https?:/.test(host)?host:'http://'+host
+    if(on&&host)Object.assign(env,{HTTPS_PROXY:/^https?:/.test(host)?host:'http://'+host,NO_PROXY:[env.NO_PROXY,'127.0.0.1,localhost'].filter(Boolean).join(',')}) // 下载期间整个后台都走它，别把本机的也带走
   }catch{}
   return env
 }

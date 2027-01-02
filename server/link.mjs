@@ -5,7 +5,7 @@ import {lookup} from 'node:dns/promises'
 import {once} from 'node:events'
 import {setTimeout as wait} from 'node:timers/promises'
 import {Transform} from 'node:stream'
-import {addresses,tail} from './gate.mjs'
+import {allowed,addresses,tail} from './gate.mjs'
 import {load,save,drop} from './keys.mjs'
 
 const local='127.0.0.1'
@@ -13,7 +13,6 @@ const offline='这台电脑的 Tailscale 未连接'
 const silent='那台电脑无响应：可能已休眠、关机，或 Tailscale 未连接'
 const outside='这不是 Tailscale 地址，未发起连接。请填写那台电脑的 Tailscale IP（以 100 开头）。'
 const removed='那台电脑已经移除了这台设备，请重新连接配对'
-const allowed=['accept','content-type','content-length','range','last-event-id','x-ai-hub','if-none-match']
 const returned=['content-type','content-length','content-range','accept-ranges','cache-control','etag','last-modified',
   'content-disposition','content-security-policy','x-content-type-options','referrer-policy','clear-site-data']
 const device=/^d[a-f0-9]{24}$/
@@ -212,7 +211,10 @@ export class Link{
       if(!auto)this.checkLocal()
       if(this.h.saving)await this.h.saving
       this.signal.throwIfAborted()
-      try{this.auth=await load(this.r.home,this.id)}catch{fail('读取设备凭证失败，请重新配对。')}
+      try{this.auth=await load(this.r.home,this.id)}catch{
+        if(auto)fail('读取设备凭证失败，请重新配对。')
+        this.auth=null // 自己点的连接：旧凭证读不出来就当没配过，往下重新配对
+      }
       this.signal.throwIfAborted()
       if(this.auth){
         const [auth,ip]=this.auth.split('@'),[id,token,extra]=auth.split('.')
@@ -291,7 +293,8 @@ export class Link{
       }
     }catch{return reject(res,400)}
     const first=parts[0]?.toLowerCase()
-    if(!slot&&(first==='gate'||first==='preview'||first==='api'&&['cross-site','same-site'].includes(h['sec-fetch-site'])))return reject(res,403)
+    const demo=method==='GET'&&/^\/api\/items\/[^/?]+\/widget\?(?:.*&)?inner=[0-9a-f]{32}(?:&|$)/.test(url) // 演示的里层，一次性口令由那头查
+    if(!slot&&!demo&&(first==='gate'||first==='preview'||first==='api'&&['cross-site','same-site'].includes(h['sec-fetch-site'])))return reject(res,403)
     if(this.signal.aborted||this.h.state!=='connected')return reject(res,502)
     const headers={authorization:'Bearer '+this.auth,'x-ai-hub-base':String(this.h.base)}
     for(const name of allowed)if(name in h)headers[name]=h[name]
@@ -312,9 +315,11 @@ export class Link{
         const value=reply.headers[name]
         if(value&&!String(value).includes(token))out[name]=value
       }
-      const csp=out['content-security-policy'],parent=this.r.port()
+      // 里外两层的演示和预览，里层地址写的是那台电脑的端口，换成这边的
+      const parent=this.r.port(),csp=out['content-security-policy']?.replace(/frame-src http:\/\/127\.0\.0\.1:\d+;/,'frame-src http://'+h.host+';')
+      if(csp)out['content-security-policy']=csp
       if(csp&&!slot)out['content-security-policy']=csp.replace(/(^|;)\s*frame-ancestors\b[^;]*/gi,
-        '$1 frame-ancestors http://127.0.0.1:'+parent+' http://localhost:'+parent)
+        "$1 frame-ancestors 'self' http://127.0.0.1:"+parent+' http://localhost:'+parent)
       res.writeHead(reply.statusCode,out)
       res.flushHeaders()
       reply.pipe(filter(Buffer.from(token))).pipe(res)

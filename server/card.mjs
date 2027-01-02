@@ -131,7 +131,8 @@ export function card(db,threadId,{names=defaults,to,since=0,upto=null,branch=fal
   }
   const runs=P(`SELECT id,relay,sent,provider,text,answer,started_at,ended_at,changed_files,undone_at FROM runs
     WHERE thread_id=? AND (sent=1 OR json_extract(relay,'$.given')=1) AND started_at>=? AND started_at<=? ORDER BY started_at,rowid`).all(threadId,since||-1,upto==null?Number.MAX_SAFE_INTEGER:until??-1)
-  const flat=s=>mask(s).replace(/\s+/g,''),imported=rounds.filter(x=>x.text),used=new Set()
+  const flat=s=>mask(s).replace(/\s+/g,''),imported=rounds.filter(x=>x.text),used=new Set(),brief=new Map()
+  const short=x=>{if(!brief.has(x))brief.set(x,flat(x.text));return brief.get(x)}
   for(const r of runs){
     if(since&&(r.provider===to||r.started_at===since&&!t.grp))continue
     if(r.undone_at==null)for(const file of JSON.parse(r.changed_files)){
@@ -149,7 +150,8 @@ export function card(db,threadId,{names=defaults,to,since=0,upto=null,branch=fal
     if(!text)continue
     if(!r.sent)text+='（这句当时没答完，别当成现在的要求）'
     // 插过话的一轮，runs 里是几句拼在一起的，所以看包不包含；时间再对一下，免得认成以前说过的同一句
-    const known=imported.findLast(x=>!used.has(x)&&flat(text).includes(flat(x.text))&&x.provider===r.provider&&x.at>=r.started_at-1000&&x.at<=(r.ended_at??Infinity))
+    let whole
+    const known=imported.findLast(x=>!used.has(x)&&x.provider===r.provider&&x.at>=r.started_at-1000&&x.at<=(r.ended_at??Infinity)&&(whole??=flat(text)).includes(short(x)))
     if(known){used.add(known);known.answer=strip(r.answer)||known.answer;continue} // 可能只导进了中间那段发言
     rounds.push({text,answer:strip(r.answer),provider:r.provider,at:r.started_at,review:feedback(text),report:asked(r.text)})
   }

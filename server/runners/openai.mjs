@@ -100,6 +100,8 @@ export async function run(o){
     timer=setTimeout(()=>{timeout=true;control.abort()},120000)
   }
   const proc={kill,exited:null,errorText:()=>error}
+  let made // 会话登记好（或没登记成）才交回句柄，不然调用的人会找不到这个会话
+  const ready=new Promise(r=>{made=r})
   const done=(async()=>{
     let turn
     try{
@@ -112,6 +114,7 @@ export async function run(o){
       messages.push({role:'user',content})
       turn=writer(o)
       turn.put({type:'user',id:turn.id,text})
+      made()
       const result=await stream(request,{model:model||agent.model,messages,stream:true},agent,signal,pulse,turn,images.length)
       return turn.finish(stopped?{status:'interrupted'}:result)
     }catch(err){
@@ -124,5 +127,6 @@ export async function run(o){
   proc.exited=done.then(r=>{error=r.error??''})
   active.add(proc)
   onProc?.(proc)
+  await Promise.race([ready,done])
   return {steer:()=>false,stop:kill,kill,done}
 }

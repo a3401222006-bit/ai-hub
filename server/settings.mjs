@@ -141,7 +141,7 @@ export class Settings{
     const next=merge(this.values,body)
     if(!next)return null
     const allowed=(id,old)=>id===''||id===old||builtin(id)||this.agents?.known(id)
-    if(!allowed(next.reviewer,this.values.reviewer)||Object.entries(next.roles).some(([key,x])=>!allowed(x.provider,this.values.roles[key].provider)))return null
+    if(next.reviewer!=='auto'&&!allowed(next.reviewer,this.values.reviewer)||Object.entries(next.roles).some(([key,x])=>!allowed(x.provider,this.values.roles[key].provider)))return null
     if(next.customRoles.some(r=>!allowed(r.provider,this.values.customRoles.find(old=>old.id===r.id)?.provider)))return null
     const diff=Object.fromEntries(Object.entries(next).filter(([k,v])=>!isDeepStrictEqual(v,defaults[k])))
     const tmp=this.file+'.'+randomUUID()

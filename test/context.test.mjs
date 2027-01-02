@@ -53,17 +53,21 @@ test('压缩前的工具不计入，已知用量按中英文权重分配',async 
     CREATE TABLE threads(id,current_ref);
     CREATE TABLE natives(id,provider);
     CREATE TABLE turns(native_ref,context_used,context_limit,model,started_at);
-    CREATE TABLE items(thread_id,ord,kind,author,text,tool_name,tool_input,tool_output,created_at);
+    CREATE TABLE items(thread_id,ord,kind,author,text,tool_name,tool_input,tool_output,created_at,native_ref DEFAULT 'n');
+    CREATE TABLE usage(native_ref,model,at);
+    INSERT INTO usage VALUES('n','model',3);
     INSERT INTO threads VALUES('t','n');
     INSERT INTO natives VALUES('n','codex');
     INSERT INTO turns VALUES('n',100,200,'model',3);
-    INSERT INTO items VALUES
+    INSERT INTO items(thread_id,ord,kind,author,text,tool_name,tool_input,tool_output,created_at) VALUES
       ('t',1,'tool','codex','','old','','old',1),
       ('t',2,'notice','system','上下文已压缩',NULL,NULL,NULL,2),
       ('t',3,'message','user','好',NULL,NULL,NULL,3),
       ('t',4,'tool','codex','','Bash','','abcd',4);
   `)
+  db.exec("INSERT INTO items(thread_id,ord,kind,author,text,tool_name,created_at,native_ref) VALUES('t',5,'tool','claude','别家的很长很长','Read',5,'other')") // 换过 AI：别家的不算
   const data=await threadContext(db,'t',{})
+  assert.equal(data.model,'model')
   assert.equal(data.compactedAt,2)
   assert.equal(data.exact,false)
   assert.deepEqual(data.top,[{name:'Bash',tokens:50}])

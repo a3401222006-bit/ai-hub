@@ -61,7 +61,7 @@ export function beforeUpgrade(home,v){
   let job
   try{
     job=prepare(home,`before-v${v}.db`,fs.statfsSync)
-    const db=new DatabaseSync(job.source,{readOnly:true})
+    const db=new DatabaseSync(job.source,{readOnly:true,timeout:5000})
     try{db.prepare('VACUUM INTO ?').run(job.tmp)}finally{db.close()}
     publish(job,before,1)
   }catch(e){report(e);if(job)discard(job)}
@@ -75,7 +75,7 @@ export async function check(home,stopped=()=>false,statfs=fs.statfsSync,manual=f
     const now=Date.now(),last=list(directory(home),file=>daily.test(file))[0]
     if(!manual&&last&&now-last.at<=86400000)return
     job=prepare(home,`hub-${new Date(now).toISOString().slice(0,10)}-${now}.db`,statfs)
-    const db=new DatabaseSync(job.source,{readOnly:true})
+    const db=new DatabaseSync(job.source,{readOnly:true,timeout:5000})
     try{
       // 读事务固定 WAL 快照，否则每次导入写库都可能让分步复制从头开始
       db.exec('BEGIN; SELECT 1 FROM sqlite_schema')

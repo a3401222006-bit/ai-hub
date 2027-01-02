@@ -8,6 +8,7 @@ import readline from 'node:readline'
 import {DatabaseSync} from 'node:sqlite'
 import {find} from './cli.mjs'
 import {mask} from './mask.mjs'
+import {kept} from './db.mjs'
 
 const all=['claude','codex','antigravity']
 export function members(findFn=find){
@@ -59,7 +60,7 @@ export function overlay(db,pending,now=Date.now(),providers=[...all]){
   // 不是从总管发的，比如 Claude 应用里正在跑的：看记录里最后一条是不是还没说完
   for(const r of P(`SELECT t.id,t.title,n.provider,i.kind,i.author,i.tool_status status,i.created_at at FROM threads t
     JOIN natives n ON n.id=t.current_ref AND n.origin!='review'
-    JOIN items i ON i.rowid=(SELECT rowid FROM items WHERE thread_id=t.id ORDER BY ord DESC LIMIT 1) WHERE t.updated_at>?
+    JOIN items i ON i.rowid=(SELECT rowid FROM items WHERE thread_id=t.id ORDER BY ord DESC LIMIT 1) WHERE ${kept} AND t.kind!='compare' AND t.updated_at>?
     AND NOT EXISTS (SELECT 1 FROM runs r WHERE r.rowid=(SELECT rowid FROM runs WHERE thread_id=t.id ORDER BY started_at DESC,rowid DESC LIMIT 1)
       AND r.status!='running' AND r.ended_at>=i.created_at)`).all(now-10*MIN)){
     if(mine.has(r.id))continue
@@ -68,7 +69,7 @@ export function overlay(db,pending,now=Date.now(),providers=[...all]){
   }
   // 正在等别家回话的派活，一等可能十几分钟
   for(const r of P(`SELECT i.thread_id id,i.tool_name name,t.title,n.provider FROM items i JOIN threads t ON t.id=i.thread_id JOIN natives n ON n.id=i.native_ref
-    WHERE i.kind='tool' AND i.tool_name IN (?,?) AND i.created_at>? AND i.tool_status='running'
+    WHERE ${kept} AND i.kind='tool' AND i.tool_name IN (?,?) AND i.created_at>? AND i.tool_status='running'
     AND NOT EXISTS (SELECT 1 FROM runs r WHERE r.thread_id=i.thread_id AND r.ended_at>=i.created_at AND r.status!='running')
     AND NOT EXISTS (SELECT 1 FROM items u WHERE u.thread_id=i.thread_id AND u.ord>i.ord AND u.kind='message' AND u.author='user')`).all(...Object.keys(ASK),now-30*MIN)){
     add(r.id,r.provider,r.title)
@@ -142,8 +143,7 @@ export function detail(db,state,provider,now=Date.now()){
   // 新会话开在这家最近用的文件夹（还在的那个），卡片上写明是哪
   const folder=db.prepare(`SELECT v.cwd FROM natives v JOIN threads t ON t.current_ref=v.id WHERE v.provider=? AND v.origin='app' AND v.cwd IS NOT NULL AND v.cwd NOT LIKE '%.chatgpt-projects%'
     GROUP BY v.cwd ORDER BY max(t.updated_at) DESC`).iterate(provider).map(r=>r.cwd).find(d=>fs.existsSync(d))??os.homedir()
-  return {folder,provider,model:state.running.find(r=>r.provider===provider&&r.model)?.model??model??
-    db.prepare('SELECT model FROM turns JOIN natives ON natives.id=native_ref WHERE provider=? AND model IS NOT NULL ORDER BY started_at DESC LIMIT 1').get(provider)?.model??null,
+  return {folder,provider,model:state.running.find(r=>r.provider===provider&&r.model)?.model??model??null,
     tasks,recent,days,last:tasks[0]?.threadId??recent[0]?.threadId??null}
 }
 
@@ -220,7 +220,7 @@ if(import.meta.main){
       if(req.do)s=await action(hub,req)
       else if(online){
         if(Date.now()-asked>3000)inbox()
-        db??=new DatabaseSync(path.join(process.env.AI_HUB_HOME||path.join(os.homedir(),'.ai-hub'),'hub.db'),{readOnly:true})
+        db??=new DatabaseSync(path.join(process.env.AI_HUB_HOME||path.join(os.homedir(),'.ai-hub'),'hub.db'),{readOnly:true,timeout:500})
         s={...overlay(db,pending,now,providers),agents,meters}
         const key=s.running.map(r=>r.provider+r.threadId).join()
         if(key!==busy){busy=key;refresh=Math.min(refresh,now+3000)} // 刚说完一轮，花费过几秒就更新

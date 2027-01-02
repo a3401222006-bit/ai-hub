@@ -28,7 +28,7 @@ function markdown(i){
 }
 
 export async function exportThread(main,res,t,format){
-  const db=new DatabaseSync(main.location(),{readOnly:true}) // 单独一个只读连接，导出途中会话被重新导入也不会串
+  const db=new DatabaseSync(main.location(),{readOnly:true,timeout:5000}) // 单独一个只读连接，导出途中会话被重新导入也不会串
   try{
   db.exec('BEGIN')
   const max=db.prepare('SELECT max(ord) m FROM items WHERE thread_id=?').get(t.id).m??0
