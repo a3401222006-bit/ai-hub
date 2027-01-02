@@ -36,8 +36,8 @@ test('只保留最近 50 份状态，按 UTF-8 字节限制，草稿接在后面
   assert.equal(appendWidgetPrompt('','a'.repeat(3000)),'a'.repeat(2000))
 })
 
-test('桥接脚本先就绪，只接收父页初始化，换主题时保留操作',async()=>{
-  const events=[],hello=[],sent=[],vars={},turn=()=>new Promise(r=>setTimeout(r,20))
+test('桥接脚本先就绪，只接收父页初始化，换主题时保留操作',async t=>{
+  const events=[],hello=[],sent=[],vars={},until=async ok=>{for(let i=0;i<500&&!ok();i++)await new Promise(r=>setTimeout(r,10))} // 机器慢时消息到得晚，等到为止
   const parent={postMessage:(d,_,ports)=>hello.push([d,ports[0]])}
   const root={dataset:{mode:'light'},style:{setProperty:(k,v)=>vars[k]=v}}
   const window={}
@@ -49,8 +49,9 @@ test('桥接脚本先就绪，只接收父页初始化，换主题时保留操�
   assert.equal(hello.length,1)
   assert.equal(hello[0][0].type,'ready')
   const port=hello[0][1]
+  t.after(()=>port.close()) // 不关的话，失败后进程退不出去
   port.onmessage=e=>sent.push(e.data)
-  const init=async extra=>{port.postMessage({type:'init',vars:{'--bg':'#000'},dark:true,...extra});await turn()}
+  const init=async extra=>{port.postMessage({type:'init',vars:{'--bg':'#000'},dark:true,...extra});const n=events.length;await until(()=>events.length>n)}
   const api=window.openai
   assert.equal(api.widgetState,null)
   await init({state:'saved'})
@@ -66,10 +67,9 @@ test('桥接脚本先就绪，只接收父页初始化，换主题时保留操�
   window.sendPrompt('a')
   await api.sendFollowUpMessage({prompt:'b'})
   window.openLink('https://example.com/')
-  await turn()
+  await until(()=>sent.length>=4)
   assert.deepEqual(sent.map(d=>d.type),['state','prompt','prompt','link'])
   assert.equal(sent[0].state,'"new"')
-  port.close()
 })
 
 test('演示只取对应原文件，沙箱隔离，拒绝越界文件和其他条目',async t=>{
