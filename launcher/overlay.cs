@@ -1612,6 +1612,8 @@ class Settings {
     public bool modern;
     public bool vertical {get;set;}
     public bool animate=true;
+    public static readonly double[] Sizes={.75,1,1.3,1.6};
+    public double size=1;
     public List<string> order;
 }
 
@@ -1651,7 +1653,9 @@ class Overlay : Board {
             object saved;
             bool modern=raw.TryGetValue("cells",out saved);
             raw.Remove("cells");
+            object big; raw.TryGetValue("size",out big); raw.Remove("size");
             var v=js.ConvertToType<Settings>(raw);
+            if(big is int || big is decimal || big is double) v.size=Settings.Sizes.OrderBy(a=>Math.Abs(a-Convert.ToDouble(big))).First();
             v.modern=modern;
             if(visible is bool) v.showFish=(bool)visible;
             // 新字段一旦出现就优先采用，损坏时避免旧开关遮住默认小鱼。
@@ -1766,6 +1770,19 @@ class Overlay : Board {
             menu.Opening+=delegate { sub.Visible=water.drops.Any(d=>d.id==id); };
         }
         menu.Items.Add(fish);
+        var sizes=new ToolStripMenuItem(L.T("大小")){Tag="大小"};
+        foreach(double size in Settings.Sizes) {
+            string label=size<1?"小":size==1?"标准":size<1.5?"大":"特大";
+            var item=new ToolStripMenuItem(L.T(label)){Tag=label,Checked=size==prefs.size};
+            item.Click+=delegate {
+                if(water.tucked) Expand();
+                prefs.size=size;
+                foreach(ToolStripMenuItem entry in sizes.DropDownItems) entry.Checked=entry==item;
+                MonitorAt(Center()); water.Fit(); Save(); Render();
+            };
+            sizes.DropDownItems.Add(item);
+        }
+        menu.Items.Add(sizes);
         var rowItem=Item(menu,"横向排列",null,delegate { Line(false); });
         var columnItem=Item(menu,"纵向排列",null,delegate { Line(true); });
         menu.Items.Add(new ToolStripSeparator());
@@ -1858,7 +1875,7 @@ class Overlay : Board {
         try {
             Directory.CreateDirectory(Path.GetDirectoryName(config));
             File.WriteAllText(config,new JavaScriptSerializer().Serialize(new {
-                prefs.x,prefs.y,prefs.cells,prefs.animate,prefs.free,prefs.push,prefs.tuck,prefs.inside,prefs.showFish,prefs.names,prefs.fish
+                prefs.x,prefs.y,prefs.cells,prefs.animate,prefs.free,prefs.push,prefs.tuck,prefs.inside,prefs.showFish,prefs.names,prefs.fish,prefs.size
             }));
         } catch(IOException) {} catch(UnauthorizedAccessException) {}
     }
@@ -1875,11 +1892,13 @@ class Overlay : Board {
     void Line(bool column) { if(water.tucked) Expand(); water.Mode(false); water.Layout(column); water.Fit(); Save(); Render(); }
     [DllImport("user32.dll")] static extern IntPtr MonitorFromPoint(Point p,int flags);
     [DllImport("shcore.dll")] static extern int GetDpiForMonitor(IntPtr m,int kind,out uint x,out uint y);
+    double dpi=1; // 屏幕缩放；水滴再乘用户选的大小，卡片上的字不跟着变
     void MonitorAt(Point p) {
-        double z=water.Scale;
+        double z=dpi;
         uint x,y;
         try { if(GetDpiForMonitor(MonitorFromPoint(p,2),0,out x,out y)==0 && x>0) z=x/96.0; }
         catch(EntryPointNotFoundException) {} catch(DllNotFoundException) {}
+        dpi=z; z*=prefs.size;
         area=Screen.FromPoint(p).WorkingArea;
         double f=water.Scale/z;
         water.L=area.Left/z+20; water.R=area.Right/z-20; water.T=area.Top/z+33; water.B=area.Bottom/z-20;
@@ -1969,7 +1988,7 @@ class Overlay : Board {
     void OverviewRows() {
         L.Fresh();
         if(feed!=null) feed.want=null;
-        card.Present(water.data,water.drops,null,false,water.Scale,new Rectangle(overviewPoint,new Size(1,(int)(90*water.Scale))),
+        card.Present(water.data,water.drops,null,false,dpi,new Rectangle(overviewPoint,new Size(1,(int)(90*water.Scale))),
             water.drops.Select(BallBounds).ToArray(),motion);
     }
     void Check(object sender,EventArgs e) {
@@ -2145,7 +2164,7 @@ class Overlay : Board {
         if(!water.drops.Contains(d)) { Dismiss(); return; }
         L.Fresh();
         if(feed!=null && feed.want!=d.id) { feed.want=d.id; feed.Refresh(); }
-        card.Present(water.data,water.drops,d,tip,water.Scale,BallBounds(d),water.drops.Where(a=>a!=d).Select(BallBounds).ToArray(),motion);
+        card.Present(water.data,water.drops,d,tip,dpi,BallBounds(d),water.drops.Where(a=>a!=d).Select(BallBounds).ToArray(),motion);
         if(!outside.Enabled) { Native.GetAsyncKeyState(27); outside.Start(); }
     }
 
@@ -2373,6 +2392,7 @@ class Overlay : Board {
             Require(!w.Travel && w.drops.All(d=>d.fade==0),"instant");
         }
         Require(Parse("{\"x\":1,\"y\":2}").tuck,"legacy tuck");
+        Require(Parse("{\"x\":1,\"y\":2}").size==1 && Parse("{\"x\":1,\"y\":2,\"size\":1.3}").size==1.3 && Parse("{\"x\":1,\"y\":2,\"size\":99}").size==1.6 && Parse("{\"x\":1,\"y\":2,\"tuck\":false,\"size\":\"错\"}").tuck==false,"size");
         Console.WriteLine("PASS idle, edges, hover, travel limits, free return, hotkey");
     }
     static void V4() {
