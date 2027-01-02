@@ -13,7 +13,9 @@ const EN={
  "这张图片太大了": "This image is too large",
  "放大": "Enlarge",
  "截图": "Screenshot",
- "没读到": "Not loaded",
+ "没读到，点一下再试": "Not loaded. Click to retry",
+ "没删掉，再试一次": "Not deleted. Try again",
+ "有新内容，点这里显示": "New feedback. Click to show",
  "点一下去掉": "Click to remove",
  "要发的截图，点一下去掉": "Screenshot to send, click to remove",
  "最多三张图": "Three images at most",
@@ -60,9 +62,9 @@ if(en){document.documentElement.lang='en';document.title='GluB feedback';for(con
 const API='https://vkhqzybldluqbvvsxwhz.supabase.co/rest/v1/rpc/',KEY='sb_publishable_LZ60RibDTLUFjC6qe_njFg_wC1GWHFN' // 公开用的钥匙，只能调下面几个函数
 const $=s=>document.querySelector(s),mk=(t,c,x)=>{const e=document.createElement(t);if(c)e.className=c;if(x!=null)e.textContent=x;return e}
 const store={get(k){try{return JSON.parse(localStorage.getItem('glub-'+k))}catch{return null}},set(k,v){try{localStorage.setItem('glub-'+k,JSON.stringify(v))}catch{}}}
-async function call(name,body={}){
+async function call(name,body={},wait=30000){
   let r
-  try{r=await fetch(API+name,{method:'POST',headers:{apikey:KEY,'content-type':'application/json'},body:JSON.stringify(body),signal:AbortSignal.timeout(30000)})}
+  try{r=await fetch(API+name,{method:'POST',headers:{apikey:KEY,'content-type':'application/json'},body:JSON.stringify(body),signal:AbortSignal.timeout(wait)})}
   catch{throw Error(tr('没连上，检查一下网络再试'))}
   const data=await r.json().catch(()=>null)
   if(!r.ok)throw Error(data?.code==='P0001'?tr(data.message):tr('出错了，过一会儿再试'))
@@ -71,6 +73,7 @@ async function call(name,body={}){
 const NAMES={new:tr('等作者看'),ok:tr('会改'),done:tr('已改好'),hold:tr('先放着'),no:tr('这次不做')}
 const when=t=>new Date(t).toLocaleString(en?'en-GB':'zh-CN',{month:'numeric',day:'numeric',hour:'2-digit',minute:'2-digit'})
 const fromUrl=new URLSearchParams(location.hash.slice(1)).get('k')
+addEventListener('hashchange',()=>{if(location.hash.includes('k='))location.reload()}) // 已经开着这页时再贴审核链接
 if(fromUrl){store.set('key',fromUrl);history.replaceState(null,'',location.pathname+location.search)}
 let key=store.get('key'),owner=false,posts=[],show='all',seen=''
 let token=store.get('token');if(!token){token=crypto.randomUUID()+crypto.randomUUID();store.set('token',token)}
@@ -91,10 +94,14 @@ const big=$('#big');big.onclick=()=>big.close()
 const loaded=new Map()
 function picture(id){
   const b=mk('button'),i=mk('img');b.type='button';b.title=tr('放大');i.alt=tr('截图')
-  if(!loaded.has(id))loaded.set(id,call('picture',{p_id:id}))
-  loaded.get(id).then(src=>{if(/^data:image\/jpeg;base64,/.test(src??''))i.src=src},()=>{loaded.delete(id);b.textContent=tr('没读到')})
-  b.append(i);b.onclick=()=>{if(i.src){big.firstChild.src=i.src;big.showModal()}};return b
+  const fetchIt=()=>{
+    b.replaceChildren(i);if(!loaded.has(id))loaded.set(id,call('picture',{p_id:id}))
+    loaded.get(id).then(src=>{if(/^data:image\/jpeg;base64,/.test(src??''))i.src=src},()=>{loaded.delete(id);b.textContent=tr('没读到，点一下再试')})
+  }
+  b.append(i);b.onclick=()=>{if(i.src){big.firstChild.src=i.src;big.showModal()}else fetchIt()};b.fetchIt=fetchIt;near.observe(b);return b
 }
+// 滚到附近才下载，省流量
+const near=new IntersectionObserver(es=>{for(const e of es)if(e.isIntersecting){near.unobserve(e.target);e.target.fetchIt()}},{rootMargin:'300px'})
 
 // 发意见
 const form=$('#form'),FIELDS=['name','body','stuck','expected','habit'],draft=store.get('draft')??{};let shots=[],busy=0
@@ -108,17 +115,18 @@ form.ondragover=e=>e.preventDefault();form.ondrop=e=>{if(e.dataTransfer.files.le
 const keep=id=>{mine.add(id);store.set('mine',[...mine])}
 form.onsubmit=async e=>{
   e.preventDefault();if(busy)return;busy=1;$('#send').disabled=true;tell(tr('正在发…'),true)
+  const sent=[...shots],lock=on=>{for(const f of FIELDS)$('#'+f).readOnly=on};lock(true) // 发的时候不让改，不然后写的会被一起清掉
   try{
-    keep(await call('say',{p_name:$('#name').value,p_body:$('#body').value,p_token:token,p_stuck:$('#stuck').value,p_expected:$('#expected').value,p_habit:$('#habit').value,p_images:shots}))
+    keep(await call('say',{p_name:$('#name').value,p_body:$('#body').value,p_token:token,p_stuck:$('#stuck').value,p_expected:$('#expected').value,p_habit:$('#habit').value,p_images:sent},120000))
     for(const f of FIELDS)if(f!=='name'){$('#'+f).value='';draft[f]=''}
-    store.set('draft',draft);shots=[];paintShots();show='all';tell(tr('收到了，谢谢！就在下面。'),true);load()
+    store.set('draft',draft);shots=shots.filter(s=>!sent.includes(s));paintShots();show='all';tell(tr('收到了，谢谢！就在下面。'),true);load()
   }catch(err){tell(err.message+tr('。写的内容还在。'))}
-  busy=0;$('#send').disabled=false
+  lock(false);busy=0;$('#send').disabled=false
 }
 
 // 每条意见的框只建一次，重读时只换里面会变的，正在写的补充不会丢
 const cards=new Map()
-const sure=(b,go)=>{b.onclick=async()=>{if(!b.dataset.sure){const t=b.textContent;b.dataset.sure=1;b.textContent=tr('确定删掉？');setTimeout(()=>{delete b.dataset.sure;b.textContent=t},3000);return}b.disabled=true;try{await go()}catch{}b.disabled=false;load()}}
+const sure=(b,go)=>{b.onclick=async()=>{if(!b.dataset.sure){const t=b.textContent;b.dataset.sure=1;b.textContent=tr('确定删掉？');setTimeout(()=>{delete b.dataset.sure;if(!b.disabled&&b.textContent===tr('确定删掉？'))b.textContent=t},3000);return}b.disabled=true;let ok=false;try{ok=await go()}catch{}b.disabled=false;if(ok)load();else b.textContent=tr('没删掉，再试一次')}}
 function text(p){
   const box=mk('div'),top=mk('div','top');top.append(mk('b','',p.name),mk('span','',when(p.at)))
   if(!p.parent)top.append(mk('span','tag '+p.status,NAMES[p.status]??''))
@@ -135,15 +143,15 @@ function card(p){
   box.onsubmit=async e=>{
     e.preventDefault();if(send.disabled||!area.value.trim())return
     if(!$('#name').value.trim()){msg.textContent=tr('先在最上面填个称呼');return}
-    send.disabled=true
-    try{keep(await call('say',{p_name:$('#name').value,p_body:area.value,p_token:token,p_parent:p.id}));area.value='';msg.textContent='';open.onclick();load()}catch(err){msg.textContent=err.message}
-    send.disabled=false
+    send.disabled=area.readOnly=true
+    try{keep(await call('say',{p_name:$('#name').value,p_body:area.value,p_token:token,p_parent:p.id},120000));area.value='';msg.textContent='';open.onclick();load()}catch(err){msg.textContent=err.message}
+    send.disabled=area.readOnly=false
   }
-  el.append(view,open,box);c={el,view};cards.set(p.id,c)
+  el.append(view,open,box);c={el,view,note:p.note};cards.set(p.id,c)
   if(owner){
     const j=mk('div','judge'),row=mk('div','bar'),note=mk('textarea'),say=mk('span','msg');c.marks=[]
-    note.rows=1;note.maxLength=1000;note.placeholder=tr('想补一句就写，朋友看得到');note.setAttribute('aria-label',tr('给这条写一句'));note.value=p.note;say.setAttribute('role','status')
-    const save=async(status)=>{say.textContent='';try{if(!await call('judge',{p_key:key,p_id:p.id,p_status:status,p_note:note.value,p_seen:c.last}))throw Error(tr('没存上，用审核链接重新打开一次'));say.textContent=tr('存好了');say.className='msg good';load()}catch(e){say.className='msg';say.textContent=e.message}}
+    note.rows=1;note.maxLength=1000;note.placeholder=tr('想补一句就写，朋友看得到');note.setAttribute('aria-label',tr('给这条写一句'));c.area=note;say.setAttribute('role','status')
+    const save=async(status)=>{say.textContent='';try{if(!await call('judge',{p_key:key,p_id:p.id,p_status:status,p_note:note.value===c.note?null:note.value,p_seen:c.last}))throw Error(tr('没存上，用审核链接重新打开一次'));say.textContent=tr('存好了');say.className='msg good';load()}catch(e){say.className='msg';say.textContent=e.message}}
     for(const [s,n] of [['ok',tr('通过')],['hold',tr('先放着')],['no',tr('不做')]]){const b=mk('button','btn plain small',n);b.type='button';b.onclick=()=>save(s);c.marks.push([s,b]);row.append(b)}
     const del=mk('button','link',tr('删掉'));del.type='button';sure(del,()=>call('judge',{p_key:key,p_id:p.id,p_delete:true}))
     note.onchange=()=>save(null);row.append(del,say);j.append(row,note);el.append(j)
@@ -164,6 +172,7 @@ function paint(){
     const c=card(p),ks=kids(p.id),sig=JSON.stringify([p,ks])
     if(c.sig!==sig){
       c.sig=sig;c.last=Math.max(p.id,...ks.map(k=>k.id)) // 只认已经显示出来的
+      if(c.area){if(c.sig0==null||c.area.value===c.note)c.area.value=p.note;c.sig0=1;c.note=p.note} // 没动过才换成新的
       const v=text(p)
       const undo=(k,at)=>{if(mine.has(k.id)&&(k.parent?!(p.seen>=k.id):p.status==='new'&&ks.every(x=>mine.has(x.id)))){const b=mk('button','link',tr('删掉我写的'));b.type='button';sure(b,()=>call('take_back',{p_id:k.id,p_token:token}));at.append(b)}}
       undo(p,v)
@@ -176,11 +185,13 @@ function paint(){
   $('#state').textContent=tops.length?list.length?'':tr('这里没有了。'):tr('还没人写，你来第一个。')
 }
 let turn=0
-async function load(){
+const fresh=mk('button','btn plain small',tr('有新内容，点这里显示'));fresh.type='button';fresh.hidden=true;fresh.onclick=()=>load();$('#list').before(fresh)
+// auto=自己定时刷新。作者审核时不自动换内容，免得按钮挪位点错、没看过的也算看过
+async function load(auto){
   const my=++turn
-  try{const got=await call('feed');if(my!==turn)return;posts=got;const s=JSON.stringify(got);if(s!==seen){seen=s;paint()}else if($('#state').dataset.bad)paint();delete $('#state').dataset.bad}
+  try{const got=await call('feed');if(my!==turn)return;const s=JSON.stringify(got);if(auto&&owner&&seen&&s!==seen){fresh.hidden=false;return}fresh.hidden=true;posts=got;if(s!==seen){seen=s;paint()}else if($('#state').dataset.bad)paint();delete $('#state').dataset.bad}
   catch(e){if(my===turn){$('#state').dataset.bad=1;$('#state').textContent=posts.length?tr('刚才没刷新成功，下面是上一次读到的。'):e.message+(en?'.':'。')}}
 }
 if(key)try{owner=await call('judge',{p_key:key});if(owner)show='todo';else if(fromUrl)tell(tr('审核链接不对'))}catch{}
 $('#owner').hidden=!owner
-load();setInterval(()=>{if(!document.hidden)load()},30000);document.addEventListener('visibilitychange',()=>{if(!document.hidden)load()})
+load();setInterval(()=>{if(!document.hidden)load(true)},30000);document.addEventListener('visibilitychange',()=>{if(!document.hidden)load(true)})

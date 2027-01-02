@@ -23,9 +23,18 @@ alter table fb.settings enable row level security;
 alter table fb.posts enable row level security;
 alter table fb.images enable row level security;
 
+-- 谁什么时候发过，只用来限次数：发了再删也算
+create table fb.sent(who text not null, at timestamptz not null default now());
+create index on fb.sent(at);
+alter table fb.sent enable row level security;
+
 create function fb.hash(x text) returns text language sql immutable set search_path='' as $$ select encode(sha256(convert_to(x,'utf8')),'hex') $$;
 create function fb.is_owner(p_key text) returns boolean language sql stable set search_path='' as $$
   select exists(select 1 from fb.settings where k='owner' and v=fb.hash(coalesce(p_key,''))) $$;
+
+-- 去掉看不见的字符：不然作者看着正常点了通过，里面却能藏话给 AI 看
+create function fb.clean(x text) returns text language sql immutable set search_path='' as $$
+  select btrim(regexp_replace(coalesce(x,''),'[\u0001-\u0008\u000B-\u001F\u007F-\u009F\u00AD\u061C\u180E\u200B\u200C\u200E\u200F\u202A-\u202E\u2060-\u206F\uFE00-\uFE0E\uFEFF\uFFF9-\uFFFB\U000E0000-\U000E0FFF]','','g'),E' \n\t') $$;
 
 create function public.feed() returns jsonb language sql stable security definer set search_path='' as $$
   with top as (select * from fb.posts where parent is null order by id desc limit 300),
@@ -43,24 +52,31 @@ declare h json:=nullif(current_setting('request.headers',true),'')::json; w text
 begin
   w:=fb.hash(coalesce(h->>'cf-connecting-ip',split_part(h->>'x-forwarded-for',',',1),'?')||(select v from fb.settings where k='salt'));
   if length(coalesce(p_token,''))<32 then raise exception '页面版本旧了，刷新一下再发'; end if;
-  if btrim(coalesce(p_name,''))='' then raise exception '先填个称呼'; end if;
-  if btrim(coalesce(p_body,''))='' then raise exception '还没写内容'; end if;
+  -- 能在拿锁之前查的都先查，免得有人拖住别人
+  if greatest(length(p_name),length(p_body),length(p_stuck),length(p_expected),length(p_habit))>8000 then raise exception '太长了，删短一点'; end if;
+  p_name:=fb.clean(p_name);p_body:=fb.clean(p_body);p_stuck:=fb.clean(p_stuck);p_expected:=fb.clean(p_expected);p_habit:=fb.clean(p_habit);p_images:=coalesce(p_images,'{}');
+  if p_name='' then raise exception '先填个称呼'; end if;
+  if p_body='' then raise exception '还没写内容'; end if;
   if char_length(p_name)>20 or char_length(p_body)>2000 or greatest(char_length(p_stuck),char_length(p_expected),char_length(p_habit))>500 then raise exception '太长了，删短一点'; end if;
-  if coalesce(array_length(p_images,1),0)>3 then raise exception '最多三张图'; end if;
-  perform pg_advisory_xact_lock(4777);
-  -- 网不好重发的同一条，只留一份
-  select id into n from fb.posts where token_hash=fb.hash(p_token) and body=btrim(p_body) and parent is not distinct from p_parent and at>now()-interval '10 minutes' limit 1;
-  if found then return n; end if;
-  if (select count(*) from fb.posts where who=w and at>now()-interval '10 minutes')>=10 then raise exception '发得太快了，过十分钟再发'; end if;
-  if (select count(*) from fb.posts where at>now()-interval '1 day')>=150 then raise exception '今天收到的太多了，明天再发'; end if;
-  if p_parent is not null and not exists(select 1 from fb.posts where id=p_parent and parent is null) then raise exception '这条意见已经删掉了'; end if;
-  if array_length(p_images,1)>0 and pg_total_relation_size('fb.images')>250000000 then raise exception '图片存满了，先只发文字'; end if;
-  insert into fb.posts(parent,name,body,stuck,expected,habit,token_hash,who)
-    values(p_parent,btrim(p_name),btrim(p_body),btrim(coalesce(p_stuck,'')),btrim(coalesce(p_expected,'')),btrim(coalesce(p_habit,'')),fb.hash(p_token),w) returning id into n;
-  foreach i in array coalesce(p_images,'{}') loop
+  if cardinality(p_images)>3 then raise exception '最多三张图'; end if;
+  foreach i in array p_images loop
     if i is null or length(i)>600000 or i !~ '^data:image/jpeg;base64,[A-Za-z0-9+/]+=*$' then raise exception '这张图片传不了，换一张'; end if;
-    insert into fb.images(post,data) values(n,i);
   end loop;
+  perform pg_advisory_xact_lock(4777);
+  -- 网不好重发的同一条，只留一份。字和图都一样才算
+  select p.id into n from fb.posts p where p.token_hash=fb.hash(p_token) and p.at>now()-interval '10 minutes' and p.parent is not distinct from p_parent
+    and (p.name,p.body,p.stuck,p.expected,p.habit)=(p_name,p_body,p_stuck,p_expected,p_habit)
+    and array(select md5(m.data) from fb.images m where m.post=p.id order by 1)=array(select md5(x) from unnest(p_images) x order by 1) limit 1;
+  if found then return n; end if;
+  delete from fb.sent where at<now()-interval '1 day';
+  if (select count(*) from fb.sent where who=w and at>now()-interval '10 minutes')>=10 then raise exception '发得太快了，过十分钟再发'; end if;
+  if (select count(*) from fb.sent)>=150 or (select count(*) from fb.sent where who=w)>=40 then raise exception '今天收到的太多了，明天再发'; end if;
+  if p_parent is not null and not exists(select 1 from fb.posts where id=p_parent and parent is null) then raise exception '这条意见已经删掉了'; end if;
+  if cardinality(p_images)>0 and pg_total_relation_size('fb.images')>250000000 then raise exception '图片存满了，先只发文字'; end if;
+  insert into fb.posts(parent,name,body,stuck,expected,habit,token_hash,who)
+    values(p_parent,p_name,p_body,p_stuck,p_expected,p_habit,fb.hash(p_token),w) returning id into n;
+  insert into fb.sent(who) values(w);
+  insert into fb.images(post,data) select n,x from unnest(p_images) x;
   return n;
 end $$;
 
