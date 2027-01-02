@@ -13,8 +13,9 @@ export function popup(trigger, rows, x, y) {
   }
   function close() {
     if (active !== close) return;
+    const now = document.activeElement, mine = now === document.body || stack.some(m => m.contains(now)); // 点了别处关的，焦点留在那儿
     active = null; trim(0); trigger.classList.remove('menu-on'); head?.classList.remove('menu-open');
-    trigger.focus({ preventScroll: true });
+    if (mine) trigger.focus({ preventScroll: true });
   }
   active = close;
   trigger.classList.add('menu-on'); head?.classList.add('menu-open');

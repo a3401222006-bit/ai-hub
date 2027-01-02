@@ -57,7 +57,7 @@ export function noteOf(i) {
 const VERB = { read: t('读取#step'), edit: t('编辑#step'), run: t('运行#step'), look: t('搜索#step'), web: t('查网页'), browser: t('浏览器'), plan: t('制定计划') };
 export const stepLabel = i => i.kind === 'thinking' ? t('思考#step') : VERB[kindOf(i.toolName)] || tool(i.toolName);
 // 上下文明细里按用途归类，单说「跑」「改」看不懂
-const USE = { read: t('读取文件'), edit: t('编辑文件'), run: t('运行命令中'), look: t('搜索文件'), web: t('查网页'), browser: t('操作浏览器'), plan: t('制定计划') };
+const USE = { read: t('读取文件'), edit: t('编辑文件'), run: t('运行命令'), look: t('搜索文件'), web: t('查网页'), browser: t('操作浏览器'), plan: t('制定计划') };
 export function toolUse(name) {
   const kind = kindOf(name), server = /^mcp__(.+?)__/.exec(name)?.[1];
   if (USE[kind]) return USE[kind];

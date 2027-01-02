@@ -1,11 +1,13 @@
 const keywords = new Set(('as async await break case catch class const continue def default delete do else elif end enum except export extends false finally fn for from func function if import in interface let match new null None of pass private public raise return self static struct switch this throw true try type var void while with yield int float string bool package use select where insert into update set values create table join on by order group and or not is begin then fi echo param foreach').split(' '))
 
+const patterns = new Map() // 每种注释写法一条，逐行画代码时不用重编
 // 只返回文字片段，渲染时由调用者创建文本节点。
 export function tokens(line, path) {
   const ext = path.split('.').pop().toLowerCase()
   const comment = /^(py|sh|ps1|yaml|yml|toml|rb)$/.test(ext) ? '#.*' :
     ext === 'sql' ? '--.*' : ext === 'm' ? '%.*' : ext === 'json' ? '(?!)' : '//.*'
-  const pattern = new RegExp('(' + comment + String.raw`|\/\*.*?(?:\*\/|$)|<!--.*?(?:-->|$))|("(?:\\.|[^"\\])*"?|'(?:\\.|[^'\\])*'?|\x60[^\x60]*\x60?)|(\b(?:0x[\da-f]+|\d+(?:\.\d+)?)\b)|([a-z_$][\w$-]*)`, 'ig')
+  const pattern = patterns.get(comment) ?? new RegExp('(' + comment + String.raw`|\/\*.*?(?:\*\/|$)|<!--.*?(?:-->|$))|("(?:\\.|[^"\\])*"?|'(?:\\.|[^'\\])*'?|\x60[^\x60]*\x60?)|(\b(?:0x[\da-f]+|\d+(?:\.\d+)?)\b)|([a-z_$][\w$-]*)`, 'ig')
+  patterns.set(comment, pattern)
   const parts = []
   let start = 0
   for (const m of line.matchAll(pattern)) {

@@ -31,11 +31,12 @@ enum Backend {
   // 正在干的活有几件；后台没开算 0，开着却问不到是 nil
   static func busy() async -> Int? {
     guard let got = await ask("api/inbox") else {
-      do { _ = try await web.data(from: base); return nil } catch { return (error as? URLError)?.code == .cannotConnectToHost ? 0 : nil }
+      return await gone() ? 0 : nil
     }
     let d = json(got)
     return ((d["running"] as? [Any])?.count ?? 0) + (d["shellCount"] as? Int ?? 0)
   }
+  static func gone() async -> Bool { do { _ = try await web.data(from: base); return false } catch { return (error as? URLError)?.code == .cannotConnectToHost } }
   static var starting = false
   // 没开就拉起来，最多等 20 秒；返回 nil 表示好了，否则是原因
   @MainActor static func ensure() async -> String? {
@@ -47,7 +48,8 @@ enum Backend {
     guard let node else { return L("没找到 Node.js。装好 24 或更新的版本再打开。", "Node.js not found. Install version 24 or newer, then reopen.") }
     guard files.fileExists(atPath: root + "/server/main.mjs") else { return L("找不到 \(root)。代码文件夹搬走了的话，到新位置重新运行 launcher/mac/build.sh。", "\(root) is missing. If you moved the folder, run launcher/mac/build.sh there again.") }
     try? files.createDirectory(atPath: home, withIntermediateDirectories: true)
-    let log = home + "/server.log"; files.createFile(atPath: log, contents: nil)
+    let log = home + "/server.log"; let old = home + "/server.log.1"
+    try? files.removeItem(atPath: old); try? files.moveItem(atPath: log, toPath: old); files.createFile(atPath: log, contents: nil) // 上一份留着，出事了还查得到
     let p = Process(); p.executableURL = URL(fileURLWithPath: node); p.arguments = ["--no-warnings", root + "/server/main.mjs"]; p.currentDirectoryURL = URL(fileURLWithPath: root)
     p.environment = env.merging(["AI_HUB_HOME": home, "AI_HUB_PORT": String(port)]) { $1 }
     p.standardInput = FileHandle.nullDevice; p.standardOutput = FileHandle(forWritingAtPath: log); p.standardError = p.standardOutput
@@ -109,7 +111,14 @@ constructor(title,o={}){const id=String(++n);notes.set(id,this);send({cmd:'note'
   // 后台意外没了，切回来时补上
   func applicationDidBecomeActive(_ n: Notification) { if loaded { connect() } }
   func applicationShouldHandleReopen(_ a: NSApplication, hasVisibleWindows v: Bool) -> Bool { window.makeKeyAndOrderFront(nil); return true }
-  func windowShouldClose(_ w: NSWindow) -> Bool { NSApp.hide(nil); w.orderOut(nil); return false } // 和别的 Mac 软件一样：关窗口不退出
+  func windowWillClose(_ n: Notification) { // 小窗关了就整个丢掉，不然网页和实时连接还在后面挂着
+    guard let w = n.object as? NSWindow, w != window else { return }
+    w.contentView = nil; sides.removeAll { $0.window == w }
+  }
+  func windowShouldClose(_ w: NSWindow) -> Bool {
+    if w != window { return true }
+    NSApp.hide(nil); w.orderOut(nil); return false // 和别的 Mac 软件一样：关窗口不退出
+  }
   func applicationShouldTerminate(_ a: NSApplication) -> NSApplication.TerminateReply {
     if leaving { return .terminateNow }
     Task {
@@ -123,6 +132,7 @@ constructor(title,o={}){const id=String(++n);notes.set(id,this);send({cmd:'note'
         if r == .alertFirstButtonReturn { return NSApp.reply(toApplicationShouldTerminate: true) }
       }
       _ = await Backend.ask("api/quit", "POST")
+      for _ in 0..<60 { if await Backend.gone() { break }; try? await Task.sleep(nanoseconds: 250_000_000) } // 端口空出来才算停好，不然马上重开会撞上它
       NSApp.reply(toApplicationShouldTerminate: true)
     }
     return .terminateLater
@@ -143,14 +153,14 @@ constructor(title,o={}){const id=String(++n);notes.set(id,this);send({cmd:'note'
     case "folder":
       let p = NSOpenPanel(); p.canChooseDirectories = true; p.canChooseFiles = false; p.canCreateDirectories = true
       if !s("path").isEmpty { p.directoryURL = URL(fileURLWithPath: s("path")) }
-      p.beginSheetModal(for: window) { if $0 == .OK, let u = p.url { self.say(["event": "folder", "path": u.path]) } }
+      p.beginSheetModal(for: m.webView?.window ?? window) { if $0 == .OK, let u = p.url { self.say(["event": "folder", "path": u.path], to: m.webView) } }
     case "terminal":
       var dir: ObjCBool = false; let at = files.fileExists(atPath: s("cwd"), isDirectory: &dir) && dir.boolValue ? s("cwd") : NSHomeDirectory()
       if let t = NSWorkspace.shared.urlForApplication(withBundleIdentifier: "com.apple.Terminal") { NSWorkspace.shared.open([URL(fileURLWithPath: at)], withApplicationAt: t, configuration: NSWorkspace.OpenConfiguration()) }
     case "reveal": if files.fileExists(atPath: s("path")) { NSWorkspace.shared.activateFileViewerSelecting([URL(fileURLWithPath: s("path"))]) }
     case "dictate": NSApp.sendAction(Selector(("startDictation:")), to: nil, from: nil)
     case "find": find()
-    case "drop": if !web.dropped.isEmpty { say(["event": "paths", "paths": web.dropped]); web.dropped = [] }
+    case "drop": if let w = m.webView as? Web, !w.dropped.isEmpty { say(["event": "paths", "paths": w.dropped], to: w); w.dropped = [] }
     case "note": note(s("id"), s("tag"), s("title"), s("body"))
     case "prefs":
       if let on = b["autostart"] as? Bool { do { if on { try SMAppService.mainApp.register() } else { try SMAppService.mainApp.unregister() } } catch { NSAlert(error: error).runModal() } }
@@ -171,13 +181,14 @@ constructor(title,o={}){const id=String(++n);notes.set(id,this);send({cmd:'note'
     let w = NSWindow(contentRect: NSRect(x: f.maxX - (wide ? 840 : 440) - step, y: f.minY + step, width: wide ? 820 : 420, height: wide ? 760 : 560), styleMask: [.titled, .closable, .miniaturizable, .resizable], backing: .buffered, defer: false)
     w.title = wide ? L("会话", "Chat") : L("侧边会话", "Side chat"); w.titlebarAppearsTransparent = true; w.isReleasedWhenClosed = false; w.minSize = NSSize(width: 320, height: 300)
     w.backgroundColor = window.backgroundColor; w.appearance = window.appearance; w.contentView = v
-    sides.append((id, w)); v.load(URLRequest(url: URL(string: "?only=" + id, relativeTo: base)!)); w.makeKeyAndOrderFront(nil)
+    sides.append((id, w)); w.delegate = self; v.load(URLRequest(url: URL(string: "?only=" + id, relativeTo: base)!)); w.makeKeyAndOrderFront(nil)
   }
   func paint(_ bg: String) {
     guard bg.range(of: "^#[0-9a-fA-F]{6}$", options: .regularExpression) != nil, let v = Int(bg.dropFirst(), radix: 16) else { return }
     let r = CGFloat(v >> 16) / 255, g = CGFloat(v >> 8 & 255) / 255, b = CGFloat(v & 255) / 255
     window.backgroundColor = NSColor(srgbRed: r, green: g, blue: b, alpha: 1); web.underPageBackgroundColor = window.backgroundColor
     window.appearance = NSAppearance(named: r * 0.3 + g * 0.59 + b * 0.11 < 0.5 ? .darkAqua : .aqua)
+    for (_, w) in sides { w.backgroundColor = window.backgroundColor; w.appearance = window.appearance; (w.contentView as? WKWebView)?.underPageBackgroundColor = window.backgroundColor }
     UserDefaults.standard.set(bg, forKey: "bg")
   }
   func note(_ id: String, _ tag: String, _ title: String, _ body: String) {
@@ -216,16 +227,21 @@ constructor(title,o={}){const id=String(++n);notes.set(id,this);send({cmd:'note'
   func webView(_ w: WKWebView, decidePolicyFor r: WKNavigationResponse) async -> WKNavigationResponsePolicy { r.canShowMIMEType ? .allow : .download }
   func outside(_ u: URL?) { if let u, ["http", "https", "mailto"].contains(u.scheme ?? "") { NSWorkspace.shared.open(u) } }
   func webView(_ w: WKWebView, createWebViewWith c: WKWebViewConfiguration, for a: WKNavigationAction, windowFeatures f: WKWindowFeatures) -> WKWebView? { outside(a.request.url); return nil }
-  func webViewWebContentProcessDidTerminate(_ w: WKWebView) { w.reload() }
+  var crashes: [Date] = []
+  func webViewWebContentProcessDidTerminate(_ w: WKWebView) { // 一分钟崩三次就不再自己重来，免得没完没了
+    crashes = crashes.filter { $0.timeIntervalSinceNow > -60 } + [Date()]
+    if crashes.count <= 3 { w.reload() }
+  }
   func webView(_ w: WKWebView, navigationAction a: WKNavigationAction, didBecome d: WKDownload) { d.delegate = self }
   func webView(_ w: WKWebView, navigationResponse r: WKNavigationResponse, didBecome d: WKDownload) { d.delegate = self }
   func download(_ d: WKDownload, decideDestinationUsing r: URLResponse, suggestedFilename name: String) async -> URL? {
-    let dir = files.urls(for: .downloadsDirectory, in: .userDomainMask)[0], n = name as NSString
-    var u = dir.appendingPathComponent(name), i = 2
+    let dir = files.urls(for: .downloadsDirectory, in: .userDomainMask)[0], n = (name as NSString).lastPathComponent as NSString
+    var u = dir.appendingPathComponent(n as String), i = 2
     while files.fileExists(atPath: u.path) { u = dir.appendingPathComponent("\(n.deletingPathExtension) \(i)" + (n.pathExtension.isEmpty ? "" : "." + n.pathExtension)); i += 1 }
     saved[ObjectIdentifier(d)] = u; return u
   }
   var saved: [ObjectIdentifier: URL] = [:]
+  func download(_ d: WKDownload, didFailWithError e: Error, resumeData: Data?) { saved.removeValue(forKey: ObjectIdentifier(d)) }
   func downloadDidFinish(_ d: WKDownload) { if let u = saved.removeValue(forKey: ObjectIdentifier(d)) { NSWorkspace.shared.activateFileViewerSelecting([u]) } }
   func webView(_ w: WKWebView, runJavaScriptAlertPanelWithMessage m: String, initiatedByFrame f: WKFrameInfo) async { let a = NSAlert(); a.messageText = m; _ = await a.beginSheetModal(for: window) }
   func webView(_ w: WKWebView, runJavaScriptConfirmPanelWithMessage m: String, initiatedByFrame f: WKFrameInfo) async -> Bool {
@@ -243,19 +259,24 @@ constructor(title,o={}){const id=String(++n);notes.set(id,this);send({cmd:'note'
   @objc func bigger() { web.pageZoom = min(3, web.pageZoom + 0.1) }
   @objc func smaller() { web.pageZoom = max(0.5, web.pageZoom - 0.1) }
   @objc func normal() { web.pageZoom = 1 }
+  var updating = false
   @objc func update() {
+    if updating { return }
+    updating = true
     Task {
-      if await Backend.busy() != 0 { let a = NSAlert(); a.messageText = L("还有活在干，等它们干完再更新。", "Something is still running. Update when it finishes."); a.runModal(); return }
+      if await Backend.busy() != 0 { let a = NSAlert(); a.messageText = L("还有活在干，等它们干完再更新。", "Something is still running. Update when it finishes."); a.runModal(); updating = false; return }
       let p = Process(), log = home + "/update.log"; files.createFile(atPath: log, contents: nil)
       p.executableURL = URL(fileURLWithPath: "/bin/bash"); p.arguments = [root + "/launcher/mac/update.sh", info["HubCommit"] as? String ?? ""]
       p.standardOutput = FileHandle(forWritingAtPath: log); p.standardError = p.standardOutput
+      p.environment = env.merging(["AI_HUB_APPS": (Bundle.main.bundlePath as NSString).deletingLastPathComponent]) { $1 } // 装在哪儿就更新哪儿
       p.terminationHandler = { p in Task { @MainActor in
+        self.updating = false
         if p.terminationStatus == 0 { return self.again() }
         let a = NSAlert(); a.messageText = p.terminationStatus == 3 ? L("已是最新版本。", "Already up to date.") : L("没更新成，原来的照常能用。", "The update failed. The current version still works.")
         if p.terminationStatus != 3 { a.informativeText = (try? String(contentsOfFile: log, encoding: .utf8)).map { String($0.suffix(400)) } ?? "" }
         a.runModal()
       } }
-      do { try p.run() } catch { NSAlert(error: error).runModal() }
+      do { try p.run() } catch { updating = false; NSAlert(error: error).runModal() }
     }
   }
   // 停掉后台、退出，等自己没了再打开新的

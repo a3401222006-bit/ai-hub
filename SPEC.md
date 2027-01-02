@@ -25,7 +25,7 @@
 ## API（JSON，时间 UTC 毫秒）
 - `GET /api/state` → `{version, seq, scanning, filesTotal, filesDone, sources:[{provider,origin,files,threads,errors,unknown}]}`
 - `GET /api/threads?all=0|1` → `{threads:[{id,title,project,provider,origin,updatedAt,messageCount,pinned,archived}]}`；没有发言的不列；all=0 时不含 origin≠app 和 archived；按 updatedAt 倒序。
-- `GET /api/threads/:id/items?before=<ord>&around=<ord>&limit=100` → `{thread, items:[{id,ord,kind,author,text,toolName,toolStatus,toolInput,toolOutput,truncated,createdAt}], hasOlder, hasNewer}`；默认最新一页，items 按 ord 升序；limit ≤ 300。支持 `after=<ord>`。
+- `GET /api/threads/:id/items?before=<ord>&around=<ord>&limit=100`（打开会话时界面先取 20 条，不够两屏自动补，往上滚再补） → `{thread, items:[{id,ord,kind,author,text,toolName,toolStatus,toolInput,toolOutput,truncated,createdAt}], hasOlder, hasNewer}`；默认最新一页，items 按 ord 升序；limit ≤ 300。支持 `after=<ord>`。
 - `GET /api/items/:id/full` → `{text,toolInput,toolOutput}`，按 raw_offset/output_offset 回原文件取全文；原文件没了返回 410。
 - `GET /api/search?q=` → `{results:[{itemId,threadId,ord,title,provider,origin,author,snippet,createdAt}]}`，≤ 50 条；≥3 字用 FTS（用户输入当普通短语，正确转义），更短用 LIKE（转义 % _）。
 - `PATCH /api/threads/:id` 体 `{title?,pinned?,archived?}` → 更新后的 thread；体 ≤ 64 KB，字段校验，写 event。
@@ -828,3 +828,24 @@ nextAt 四种规则（跨月、跨年、周几、夏令时两头；用注入的�
 - 项目 = 会话所在文件夹往上、有 `.git` 或 `CLAUDE.md` 的最外面那层；都没有就是文件夹本身。单独的工作树不往上并。
 - 没选文件夹的归「没有项目」：用户主目录、Codex 自动建的 `Documents/Codex/<日期>/…`、Claude 的 `scratch-…`。这些文件夹也不进选文件夹的列表。
 - 程序一次性发起的会话（来源 `exec`）不进主列表，只在「全部」里看得到，只读：GPT 认 `codex_exec`；Claude 认 `sdk-cli` 且各句开头都一样；Gemini 认命令行发的、没有标题的，和它自己派的子会话。总管发过消息的、置顶的、改过名的不算。之后接着聊了会自动放回来。原始文件都不动。
+
+## 网页文件怎么缓存、怎么传（2027-01-02，`server/assets.mjs`）
+
+- 首页里的 js、css 地址带 `?v=指纹`（文件内容算出来的），其余模块由 importmap 换成带指纹的地址。指纹对得上就让浏览器长期留着，文件一改地址就变；对不上或没带指纹的每次都问，没变回 304。
+- 手机网页来取文字类内容时压缩了再传；实时推送、跨电脑的连接不压缩。
+- 输入框高度由浏览器自己算（`field-sizing`），不支持的浏览器才用脚本量。
+- 切会话时先把别的都画好，最后才换上对话内容，少排版几遍。别在 `open()` 里把 `mount()` 挪回前面。
+- 互动演示快滚到才去取。
+
+## 几条容易改坏的（2027-01-02 整个软件复核后定）
+
+- 「本会话都允许」还要看文件夹：换了文件夹，同一条命令要再问。右侧网页的「允许一次」只管这一轮、同一页。计划模式不能操作网页。
+- 新会话页选过的权限没发就离开，不带到下一个新会话。
+- 手机和别的电脑看互动演示：外层页面有登录，里层靠一次性口令取，只能用一次。
+- 目标模式的标记要单独占一行才算。到了轮数还有排队的话，先停下来。
+- 快照没了或坏了，改动页改从操作记录还原，不整页报错；超时和没装 git 照样报。
+- 记忆页存项目规则时先拿项目的锁再留备份，AI 正在改就不让存；规则里导入的、项目外面的文件不归这把锁管。
+- 别的电脑的凭证一时读不出来不能删，只有对方明确不认了才删。
+- `later()` 停下来才做，但最多等四倍时间，AI 一直在写时左栏也会刷新。
+- 后台提速：改动页数过的行数记住（记录没变就不重读），`items_turn` 索引按轮次找操作记录；AI 协作页的分支图先给上次存下的（`~/.ai-hub/lanes.json`），后台再扫新的。加按轮次查的语句时确认走得到索引。
+- 补载更早内容时，无头浏览器偶尔会整页滚不动（新旧版都有），真窗口没有，别当成产品毛病追。

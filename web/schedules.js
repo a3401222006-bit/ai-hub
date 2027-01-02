@@ -256,7 +256,7 @@ export function schedulesFeature({
     else if (paused) head.append(el('span', 's-badge', tr('已暂停')));
 
     const acts = el('div', 's-acts');
-    const playBtn = iconBtn(tr('即将运行'), 'play', () => runNow(item, playBtn));
+    const playBtn = iconBtn(tr('立即运行'), 'play', () => runNow(item, playBtn));
     playBtn.disabled = item.running;
     acts.append(
       playBtn,

@@ -604,7 +604,13 @@ export function memoryApi(db,{home,sourceHome=os.homedir(),emit=()=>{},lock=()=>
     }
     try{return await fn()}finally{unlock()}
   }
-  const write=(entry,cur,data)=>entry.group==='project'?held(entry.baseReal,()=>replace(entry,cur,data)):replace(entry,cur,data)
+  // 先拿到锁再留备份：没存成的也留，会把真正的旧版挤掉。规则里导入的文件可能在项目外面，不归这把锁管
+  async function write(entry,cur,data){
+    const put=async()=>{await writeBackup(entry,cur.data,false);await replace(entry,cur,data)}
+    const root=entry.group==='project'&&entry.cwd&&await fs.realpath(entry.cwd).catch(()=>null)
+    const rel=root&&path.relative(root,path.join(entry.baseReal,entry.relFromBase))
+    return rel&&!rel.startsWith('..')&&!path.isAbsolute(rel)?held(root,put):put()
+  }
 
   function conflictError(cur){
     const e=new HubError(409,'changed','这份文件刚在别处被改过，请先核对磁盘上的新版。')
@@ -656,7 +662,6 @@ export function memoryApi(db,{home,sourceHome=os.homedir(),emit=()=>{},lock=()=>
     if(cur.encoding==='utf-16be')encoded.swap16()
     const result=Buffer.concat([cur.data.subarray(0,cur.bom),encoded])
     if(result.length>MAX_BYTES)throw new HubError(413,'too_large','保存后超过了 1 MB，请精简后再保存。')
-    await writeBackup(entry,cur.data,false)
     await write(entry,cur,result)
     emit('memory',{})
     return await view(entry)
@@ -744,7 +749,6 @@ export function memoryApi(db,{home,sourceHome=os.homedir(),emit=()=>{},lock=()=>
       const cur=await readSafe(entry.baseReal,entry.relFromBase)
       if(cur.readOnly)throw new HubError(403,'read_only',cur.why)
       if(cur.hash!==body.hash)throw conflictError(cur)
-      await writeBackup(entry,cur.data,false)
       await write(entry,cur,backupBytes)
       emit('memory',{})
       return await view(entry)

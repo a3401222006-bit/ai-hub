@@ -47,7 +47,7 @@ export function splitUi({ $, el, cleanTitle, thread, current, open, flush, rerea
   function drop() {
     if (!frame) return true;
     let pics;
-    try { pics = frame.contentWindow.hubFlush?.() } catch { return false }
+    try { pics = frame.contentWindow.hubFlush?.() } catch { } // 那边已经打不开，没有草稿可留，照样关
     if (!confirmUploadLoss(pics)) return false;
     frame.remove(); frame = null;
     reread(id, pics?.filter(p => p.id || p.error).map(({ id, error }) => ({ id, error })));
@@ -74,7 +74,11 @@ export function splitUi({ $, el, cleanTitle, thread, current, open, flush, rerea
     if (!a) { if (close()) return open(b); return }
     if (!confirmUploadLoss(flush(a)) || !drop()) return;
     id = '';
-    Promise.resolve(open(b)).then(() => { if (current() === b) put(a) });
+    const then = () => {
+      if (current() === b) return put(a);
+      right = false; storeLocal('right', ''); paint(); changed(); // 没换成，别留一块空的
+    };
+    Promise.resolve(open(b)).then(then, then);
   }
   function focus() { use(true); frame?.contentWindow.focus() }
   function popOut(next) {

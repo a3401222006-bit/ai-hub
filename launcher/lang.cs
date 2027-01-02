@@ -11,16 +11,18 @@ static class L {
   static string root, home; static DateTime seen;
   public static void Load(string r, string h) { root = r; home = h; Load(); }
   public static void Load() {
-    dict = new Dictionary<string, object>();
     try {
+      var now = new Dictionary<string, object>(); var at = Stamp();
       string code = "auto", file = Path.Combine(home, "settings.json"); object v;
       if (File.Exists(file) && Read(file).TryGetValue("language", out v)) code = v as string ?? code;
       if (code == "auto") code = Pick(System.Globalization.CultureInfo.CurrentUICulture.Name);
-      if (code != "zh-CN") dict = Read(Path.Combine(root, "web", "lang", Path.GetFileName(code) + ".json"));
-    } catch { }
+      if (code != "zh-CN") now = Read(Path.Combine(root, "web", "lang", Path.GetFileName(code) + ".json"));
+      dict = now; seen = at;
+    } catch { } // 正被占着读不了：先用着原来的，下次再读
   }
   // 设置文件变过才重读；水滴每次弹卡片、菜单时问一下
-  public static void Fresh() { if (home == null) return; var at = File.GetLastWriteTimeUtc(Path.Combine(home, "settings.json")); if (at != seen) { seen = at; Load(); } }
+  static DateTime Stamp() { return File.GetLastWriteTimeUtc(Path.Combine(home, "settings.json")); }
+  public static void Fresh() { if (home != null && Stamp() != seen) Load(); }
   static Dictionary<string, object> Read(string f) { return new JavaScriptSerializer { MaxJsonLength = int.MaxValue }.Deserialize<Dictionary<string, object>>(File.ReadAllText(f, Encoding.UTF8)); }
   // 和 web/i18n.js 的 pick 一致
   static string Pick(string c) {

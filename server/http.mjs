@@ -14,7 +14,7 @@ import {meters} from './meter.mjs'
 import {fileURLToPath} from 'node:url'
 import {createHmac,randomBytes} from 'node:crypto'
 import {mask} from './mask.mjs'
-import {tx,event} from './db.mjs'
+import {tx,event,LATEST_QUOTAS} from './db.mjs'
 import {flows} from './flows.mjs'
 import {attachment} from './attach.mjs'
 import {exportThread,readItems} from './export.mjs'
@@ -195,7 +195,7 @@ export function api(db,chat,home,{port,platform=process.platform,launch=spawn,re
     return boolThread(row)
   }
   const decisions=decisionsApi(db,emit,chat?.agents,chat?.trees)
-  const lanes=createLanes({db,worktrees:chat?.trees,changed:()=>emit('lanes',{})})
+  const lanes=createLanes({db,file:home&&path.join(home,'lanes.json'),worktrees:chat?.trees,changed:()=>emit('lanes',{})})
   const laneTimer=setTimeout(()=>lanes.list().catch(()=>{}),5000).unref() // 先备好，第一次点开状态台就不用等
   const dataHome=home??(chat&&path.dirname(chat.settings.file))
   const memory=dataHome&&memoryApi(db,{home:dataHome,sourceHome:chat?.sourceHome,emit,lock:cwd=>chat?.lock(cwd)??(()=>{})})
@@ -798,7 +798,7 @@ export function api(db,chat,home,{port,platform=process.platform,launch=spawn,re
       return r?send(200,r):send(404)
     }
     if(route==='art'&&!id&&chat)return send(200,{art:chat.agents.arts()})
-    if(route==='quotas'&&!id)return send(200,{resetCards:chat?.resetCards??null,meters:chat?meters(db,chat.agents.meters()):{},members:chat?.members(),agents:chat?.agents.summary(),quotas:P('SELECT provider,pool,used_pct usedPct,resets_at resetsAt,max(taken_at) takenAt FROM quotas GROUP BY provider,pool').all().map(q=>({...q,takenAt:Math.max(q.takenAt,chat?.readAt?.[q.provider]??0)}))})
+    if(route==='quotas'&&!id)return send(200,{resetCards:chat?.resetCards??null,meters:chat?meters(db,chat.agents.meters()):{},members:chat?.members(),agents:chat?.agents.summary(),quotas:P(LATEST_QUOTAS).all().map(q=>({...q,takenAt:Math.max(q.takenAt,chat?.readAt?.[q.provider]??0)}))})
     send(404)
   }
   return {

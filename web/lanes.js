@@ -70,9 +70,10 @@ export function lanesView({data,faces,onOpen,onFiles,open,onToggle,trees}){
     function draw(){
       const top=rows[0].track.getBoundingClientRect()
       if(!top.width)return
+      for(const {track} of rows)track.querySelector('.lane-line')?.remove() // 表情球也是 svg，别删错
+      const boxes=rows.map(r=>r.track.getBoundingClientRect()) // 先一起量完再画，不来回重排
       for(const [i,{track,b}] of rows.entries()){
-        track.querySelector('.lane-line')?.remove() // 表情球也是 svg，别删错
-        const box=track.getBoundingClientRect(),y=box.top-top.top,w=box.width-8
+        const box=boxes[i],y=box.top-top.top,w=box.width-8
         const svg=document.createElementNS('http://www.w3.org/2000/svg','svg')
         svg.setAttribute('aria-hidden','true')
         svg.setAttribute('class','lane-line')

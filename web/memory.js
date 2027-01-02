@@ -607,12 +607,6 @@ export function memoryPage({ $, el, api, NAME, markdown, enter, notify, storeLoc
       updateStats();
       updateDirtyUI();
     };
-    editorEl.onkeydown = e => {
-      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 's') {
-        e.preventDefault();
-        if (!e.repeat) saveCurrent();
-      }
-    };
 
     previewBox = el('div', 'm-preview');
     const syncMode = () => {

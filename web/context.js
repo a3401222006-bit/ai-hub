@@ -26,7 +26,7 @@ export function bindContext({api, el, tr, tool, squeeze}) {
     card.style.setProperty('--right', Math.max(8, innerWidth - rect.right) + 'px');
     card.style.setProperty('--top', rect.bottom + 6 + 'px');
   }
-  window.addEventListener('resize', position);
+  window.addEventListener('resize', () => { if (card.matches(':popover-open')) position() });
   function render(data, state) {
     const {used, limit} = data;
     const fmt = n => language === 'zh-CN' && n >= 10000 ? tr('{0} 万', +(n / 10000).toFixed(1)) :
@@ -45,7 +45,7 @@ export function bindContext({api, el, tr, tool, squeeze}) {
     }
     card.append(bar);
     if (state === 'loading') return;
-    const share = n => (n / (limit || used) * 100).toFixed(1) + '%';
+    const share = n => (n / (limit || used || 1) * 100).toFixed(1) + '%';
     // 有明细的能点开，看是哪几样
     function row(name, tokens, color, inner = []) {
       const line = el(inner.length ? 'summary' : 'div', 'ctx-line'), dot = el('i');
@@ -113,14 +113,15 @@ export function bindContext({api, el, tr, tool, squeeze}) {
     card.showPopover({source:button});
     button.setAttribute('aria-expanded','true');
     const url = '/api/threads/' + encodeURIComponent(current.id) + '/context';
-    let done = false;
-    api(url + '?quick').then(r => { if (version === token && !done) render(r) }, () => {}); // 精确的要等几秒，先给估算
+    let done = false, rough = false;
+    api(url + '?quick').then(r => { if (version === token && !done) { rough = true; render(r) } }, () => {}); // 精确的要等几秒，先给估算
     try {
       const result = await api(url);
       done = true;
       if (version === token) render(result);
     } catch {
-      if (version === token) render(current.context ?? {}, 'error');
+      done = true;
+      if (version === token && !rough) render(current.context ?? {}, 'error'); // 估算已经摆出来了就留着
     }
   };
   function drawContext(thread, lang) {

@@ -564,7 +564,13 @@ function history(db,chat,id,box,preview,diffs){
     for(const a of all)a.range=ranges.get(a.turn)
     return all.sort((a,b)=>b.at-a.at).slice(0,30)
   }
-  async function load(a){
+  const remember=(key,files)=>{
+    if(diffs.size>=2000)diffs.delete(diffs.keys().next().value)
+    diffs.set(key,files.map(f=>({...f})))
+  }
+  // brief：只要文件名和行数，不要逐行内容
+  async function load(a,brief){
+    if(a.source==='snapshot'&&brief&&diffs.has('gone:'+a.runId))a.source='tools' // 找过了，快照已经没了
     if(a.source==='snapshot'){
       const refs=[a.r.before_ref,a.r.after_ref]
       if(!refs.every(v=>/^[a-f0-9]{40}-[a-f0-9]{8}$/.test(v)))throw absent()
@@ -573,10 +579,11 @@ function history(db,chat,id,box,preview,diffs){
       if(!diffs.has(key)){
         let raw
         try{raw=(await git([...diffArgs,'--raw','--numstat','-z',...a.trees])).split('\0')}catch(e){
-          if(!/bad object|not a tree|unable to read|not a valid object/i.test(e.message))throw e
+          if(!e.git)throw e // 超时、没装 git 照样报
+          diffs.set('gone:'+a.runId,[])
           a.source='tools' // 快照被删或坏了：别让一轮拖垮整页，改从操作记录还原
           delete a.trees
-          return load(a)
+          return load(a,brief)
         }
         const states=new Map()
         let i=0
@@ -589,8 +596,7 @@ function history(db,chat,id,box,preview,diffs){
           try{relative(file)}catch{continue}
           a.files.push({path:file,status:states.get(file),add:Number(add)||0,del:Number(del)||0})
         }
-        if(diffs.size>=400)diffs.delete(diffs.keys().next().value)
-        diffs.set(key,a.files)
+        remember(key,a.files)
       }
       a.files=diffs.get(key).map(f=>({...f}))
       a.canUndo=!!a.files.length&&!a.undone
@@ -602,15 +608,26 @@ function history(db,chat,id,box,preview,diffs){
         const records=P(`SELECT i.*,v.path log FROM items i JOIN natives v ON i.native_ref=v.id
           WHERE i.thread_id=? AND ${where} AND i.tool_name IN ('Edit','MultiEdit','Write','FileChange')
           AND coalesce(i.tool_status,'') NOT IN ('failed','error','declined') ORDER BY ord`).all(id,...a.range??[a.turn])
+        // 记录没变，数出来的行数就不会变；长的参数要回原始记录里读，别每次都读
+        const key=JSON.stringify([box.root,a.turn,...records.map(i=>[i.id,i.tool_status,i.truncated,i.tool_input?.length])])
+        if(brief&&diffs.has(key)){
+          a.files=diffs.get(key).map(f=>({...f}))
+          return marked(a)
+        }
+        let whole=true
         for(const i of records){
           try{
             const x=await input(i)
             if(x)tools(a.details,i,x,box)
-          }catch{}
+          }catch{whole=false}
         }
+        a.files=[...a.details.values()].map(stats)
+        if(whole)remember(key,a.files)
       }
-      a.files=[...a.details.values()].map(stats)
     }
+    return marked(a)
+  }
+  function marked(a){
     const reverted=new Set(P("SELECT path FROM reverts WHERE run_id=? AND part='' AND back_at IS NULL").all(a.runId).map(x=>x.path))
     for(const f of a.files)if(reverted.has(f.path))f.reverted=true
     return a
@@ -619,7 +636,7 @@ function history(db,chat,id,box,preview,diffs){
     const result=[]
     const all=rounds()
     for(let i=0;i<all.length;i+=3){
-      const group=await Promise.all(all.slice(i,i+3).map(load))
+      const group=await Promise.all(all.slice(i,i+3).map(a=>load(a,true)))
       for(const {r,turn,range,trees,details,...row} of group)result.push(row)
     }
     return result

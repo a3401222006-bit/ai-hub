@@ -58,7 +58,7 @@ for(const provider of ['claude','codex','antigravity'])test(provider+' 一轮接
   assert.equal((await g.view()).goal,undefined)
 })
 test('要用户定就停下，回一句接着做；正文里提到标记不算',async t=>{
-  const g=await goal(t,['写不写【目标达成】要看结果，先继续','用哪个库？\n【等你决定】'])
+  const g=await goal(t,['写不写【目标达成】要看结果，先继续\n【目标达成】还没到','用哪个库？\n【等你决定】'])
   assert.equal((await g.until('ask')).goal.rounds,2)
   g.script(['好了\n【目标达成】'])
   assert.equal((await g.send({text:'用第一个'})).status,202)

@@ -83,6 +83,24 @@ test('线路图只读扫描、会话刷新和改名路径',async t=>{
   assert.equal(told,1)
   assert.equal((await lazy.list()).repos[0].lanes[0].behind,2)
 
+  // 重开后先给上次扫好的，不等 git；后台再补新的
+  const file=path.join(tmp,'lanes.json')
+  const reopen=()=>createLanes({db,file,skip:()=>false,changed:()=>told++,git:async(cwd,args)=>{
+    await new Promise(ok=>setTimeout(ok,slow))
+    return execFileSync('git',args,{cwd,encoding:'utf8'})
+  }})
+  slow=0;await reopen().list()
+  for(let i=0;i<100&&!(fs.existsSync(file)&&fs.readFileSync(file,'utf8').endsWith(']'));i++)await new Promise(ok=>setTimeout(ok,20))
+  git('commit','--allow-empty','-m','关着的时候又走一步')
+  slow=100;told=0
+  const again=reopen(),t1=performance.now()
+  assert.equal((await again.list()).repos[0].lanes[0].behind,2)
+  assert.ok(performance.now()-t1<90)
+  for(let i=0;i<600&&!told;i++)await new Promise(ok=>setTimeout(ok,50))
+  assert.equal((await again.list()).repos[0].lanes[0].behind,3)
+  fs.writeFileSync(file,'{坏的');slow=0
+  assert.equal((await reopen().list()).repos[0].lanes[0].behind,3)
+
   // 正在运行的会话排在前八条之外
   fs.unlinkSync(path.join(tree,'草稿'))
   git('-C',tree,'reset','--hard','main')

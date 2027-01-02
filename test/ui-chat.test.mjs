@@ -36,7 +36,7 @@ function chat() {
     renderPending:noop,todo:stub,loadRun:()=>new Promise(()=>{}),renderItems:noop,renderModels:noop,
     renderLive:noop,renderRunFoot:noop,markSeen:noop,latest:noop,setThread:noop,window:win,AbortController,
     api(url) { const r=Promise.withResolvers(); requests.push({url,...r}); return r.promise },
-    stickEnd:()=>{m.scrollTop=600}, atEnd:()=>m.scrollTop >= 480, itemsVersion:0,itemsReady:-1}
+    stickEnd:()=>{m.scrollTop=600}, atEnd:()=>m.scrollTop >= 480, itemsVersion:0,itemsReady:-1,reloading:0}
   const code = [part('let endWatch, openingWatch;', 'function stickEnd('), fn('open'),
     part('let refreshSeq =', 'const draftKey =')].join('\n')
   const actions = runInNewContext(code + '\n({open,refresh,watchEnd,watch:()=>openingWatch})',ui)

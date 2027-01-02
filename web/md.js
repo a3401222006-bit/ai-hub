@@ -35,11 +35,11 @@ export const localPath = to => {
   const s = to.replace(/^<|>$/g, '').trim();
   return /^(?!file:|[a-z]:[\\/])[a-z][\w+.-]*:/i.test(s) ? '' : s.replace(/^file:\/+/i, '').replace(/^\/+(?=[a-z]:)/i, '');
 };
-export const links = s => [...s.matchAll(new RegExp(INLINE, 'g'))].filter(m => m[4]).map(m => [m[3], localPath(m[4])]);
+const EACH = new RegExp(INLINE, 'g'); // matchAll 每次自带一份位置，套着用也不乱
+export const links = s => [...s.matchAll(EACH)].filter(m => m[4]).map(m => [m[3], localPath(m[4])]);
 function inline(parent, s) {
-  const re = new RegExp(INLINE, 'g');
-  let last = 0, m;
-  while ((m = re.exec(s))) {
+  let last = 0;
+  for (const m of s.matchAll(EACH)) {
     if (m.index > last) parent.append(s.slice(last, m.index));
     if (m[6] != null) parent.append(mathNode(m[6]));
     else if (m[1] != null) parent.append(el('code', m[1]));
@@ -47,7 +47,7 @@ function inline(parent, s) {
     else if (m[4] && localPath(m[4])) { const c = el('code', m[3]); c.title = localPath(m[4]); parent.append(c) } // 网页打不开本地文件，由右侧面板认出路径来开
     else if (m[4] && !/^<?https?:/i.test(m[4])) parent.append(m[0]); // 别的协议一律当文字
     else { const a = el('a', m[3] ?? m[5]); a.href = m[4]?.replace(/^<|>$/g, '') ?? m[5]; a.target = '_blank'; a.rel = 'noopener noreferrer'; parent.append(a) }
-    last = re.lastIndex;
+    last = m.index + m[0].length;
   }
   if (last < s.length) parent.append(s.slice(last));
 }

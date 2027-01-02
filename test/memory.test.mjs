@@ -4,7 +4,8 @@ import { fileURLToPath } from 'node:url'
 import { createHash } from 'node:crypto'
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { extractImports, parseMeta, estimateContext as serverEstimate } from '../server/memory.mjs'
+import { extractImports, parseMeta, estimateContext as serverEstimate, memoryApi } from '../server/memory.mjs'
+import { open } from '../server/db.mjs'
 import { estimateContext, diffLines } from '../web/memory.js'
 import { makeEnv, writeFile, writeLines, claudePath, startApp } from './helper.mjs'
 
@@ -475,4 +476,30 @@ test('有密钥只读不泄露、搜索、纯函数核对', async t => {
 
 test('仅用回车换行的记忆优先显示描述', () => {
   assert.equal(parseMeta('---\rdescription: 发布步骤\r---\r# 正文'), '发布步骤')
+})
+
+test('AI 正在改这个项目时不让存规则，也不多留备份；项目外面导入的文件照常能存', async t => {
+  const env = makeEnv('ai-hub-mem-lock-'), proj = path.join(env.root, 'proj')
+  writeFile(path.join(proj, 'CLAUDE.md'), '规则\n@~/shared.md')
+  writeFile(path.join(env.sourceHome, 'shared.md'), '共用')
+  seedProjectSession(env.sourceHome, proj)
+  await (await startApp(env, { cli: makeCli() })).close()
+  const db = open(env.home)
+  t.after(() => { db.close(); env.cleanup() })
+  let busy = true
+  const locked = [], api = memoryApi(db, { home: env.home, sourceHome: env.sourceHome, lock: dir => {
+    locked.push(dir)
+    if (busy) throw Object.assign(Error(), { code: 'folder_busy' })
+    return () => {}
+  } })
+  const { files } = (await api.list())[1]
+  const rule = files.find(f => f.path.endsWith('CLAUDE.md')), shared = files.find(f => f.path.endsWith('shared.md'))
+  const save = async (f, text) => api.patch(f.id, { text, hash: (await api.get(f.id))[1].hash })
+  await assert.rejects(save(rule, '新\n@~/shared.md'), { code: 'folder_busy' })
+  assert.equal((await api.history(rule.id))[1].items.length, 0)
+  assert.equal((await save(shared, '新共用'))[0], 200)
+  assert.deepEqual(locked, [fs.realpathSync(proj)])
+  busy = false
+  assert.equal((await save(rule, '新'))[0], 200)
+  assert.equal((await api.history(rule.id))[1].items.length, 1)
 })

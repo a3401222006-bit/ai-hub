@@ -54,6 +54,9 @@ test('命令精确匹配，不能跨会话，停止清空并拒绝',async()=>{
   a.resolve(a.list()[0].id,'allow-session')
   assert.equal(await first,'allow-session')
   assert.equal(a.ask(run,request),'allow')
+  const there=a.ask(run,{...request,cwd:'/别处'}) // 换了文件夹要再问
+  a.resolve(a.list()[0].id,'deny')
+  assert.equal(await there,'deny')
   const more=a.ask(run,{...request,command:'ls x'})
   const other={...run,threadId:'two',id:'other'}
   const second=a.ask(other,request)

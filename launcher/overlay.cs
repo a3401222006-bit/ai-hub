@@ -1418,6 +1418,11 @@ class Feed {
                 }
             } catch(AggregateException) {} catch(IOException) {} catch(System.ComponentModel.Win32Exception) {} catch(ArgumentException) {} catch(InvalidOperationException) {}
             previous=null;
+            while(true) { // 助手没起来，等着的都回一声，不然卡片一直停在「发送中」
+                Tuple<object,Action<Reply>> job;
+                lock(queue) { if(queue.Count==0) break; job=queue.Dequeue(); }
+                job.Item2(new Reply{message=L.T("未收到确认，请查看 AI 总管")});
+            }
             try { send(new State{offline=true,providers=null}); } catch(InvalidOperationException) { return; } // 窗口已经关了
             wake.WaitOne(5000);
         }
@@ -1438,7 +1443,6 @@ class Native {
     [DllImport("user32.dll")] public static extern bool SetProcessDpiAwarenessContext(IntPtr context);
     [DllImport("shcore.dll")] public static extern int SetProcessDpiAwareness(int mode);
     [DllImport("user32.dll")] public static extern bool SetProcessDPIAware();
-    [DllImport("user32.dll")] public static extern uint GetDpiForWindow(IntPtr window);
     [DllImport("user32.dll")] public static extern bool SystemParametersInfo(int action,int param,out bool value,int flags);
     [DllImport("user32.dll")] public static extern IntPtr GetForegroundWindow();
     [DllImport("user32.dll")] public static extern bool GetWindowRect(IntPtr handle,out Box box);
@@ -1446,12 +1450,6 @@ class Native {
     [DllImport("user32.dll")] public static extern short GetAsyncKeyState(int key);
     [DllImport("user32.dll")] public static extern IntPtr WindowFromPoint(Point p);
     [DllImport("user32.dll")] public static extern bool SetForegroundWindow(IntPtr handle);
-    [DllImport("user32.dll")] public static extern bool ShowWindow(IntPtr handle,int how);
-    [DllImport("user32.dll")] public static extern bool IsIconic(IntPtr handle);
-    [DllImport("user32.dll")] static extern bool IsWindowVisible(IntPtr handle);
-    [DllImport("user32.dll",CharSet=CharSet.Unicode)] static extern int GetWindowText(IntPtr handle,System.Text.StringBuilder text,int count);
-    delegate bool Each(IntPtr handle,IntPtr data);
-    [DllImport("user32.dll")] static extern bool EnumWindows(Each each,IntPtr data);
     public static bool Full(Rectangle mine) {
         var h=GetForegroundWindow();
         var name=new System.Text.StringBuilder(256);
@@ -1676,7 +1674,7 @@ class Overlay : Board {
         };
         card.act=delegate(string op,string id) {
             if(op=="hub") { Open(); return; }
-            if(op=="page") { if(id!=null && id.StartsWith("https://")) Process.Start(id); Dismiss(); return; }
+            if(op=="page") { if(id!=null && id.StartsWith("https://")) try { Process.Start(id); } catch(System.ComponentModel.Win32Exception) {} Dismiss(); return; }
             if(op=="select") { selected=water.drops.FirstOrDefault(a=>a.id==id); overview=false; if(selected!=null) PanelFor(selected,false); return; }
             if(id==null) return;
             card.request(new { @do=op,id },delegate(Reply r) {
@@ -2711,7 +2709,7 @@ class Overlay : Board {
         try { if(stop!=null) waits.Add(EventWaitHandle.OpenExisting(stop)); } catch(WaitHandleCannotBeOpenedException) { Environment.Exit(0); }
         try {
             if(parent!=0) { boss=Process.GetProcessById(parent); waits.Add(new ManualResetEvent(false){SafeWaitHandle=new Microsoft.Win32.SafeHandles.SafeWaitHandle(boss.Handle,false)}); }
-        } catch(ArgumentException) { Environment.Exit(0); }
+        } catch(ArgumentException) { Environment.Exit(0); } catch(InvalidOperationException) { Environment.Exit(0); } catch(System.ComponentModel.Win32Exception) { Environment.Exit(0); } // 刚好退了
         var handle=form.Handle;
         var thread=new Thread(delegate() {
             WaitHandle.WaitAny(waits.ToArray());

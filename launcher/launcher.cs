@@ -155,7 +155,7 @@ class Shell : Form {
   readonly Shell parent;
   Shell panel;
   string channel;
-  bool committed, lost;
+  bool committed, lost; DateTime asked = DateTime.MaxValue;
   readonly string side; // 侧边会话的小窗，装的是哪个会话；关掉就是关掉，不用放回哪里
   readonly List<Shell> sides = new List<Shell>();
   Shell(Shell owner, string thread = null, bool wide = false) {
@@ -437,7 +437,8 @@ class Shell : Form {
             if (Str(m,"op") == "type" && (await Script(c, new object[] { m["index"], Str(m,"label"), "", true, Str(m,"kind"), true.Equals(m["submit"]) })).Count > 0) error = "input";
             else if (Str(m,"op") == "type") {
               await Key(c, "a", 65, 2); // 先全选，新写的替掉旧的
-              await c.CallDevToolsProtocolMethodAsync("Input.insertText", "{\"text\":" + json.Serialize(text) + "}");
+              if (text == "") await Key(c, "Backspace", 8, 0); // 写空字不会删掉选中的
+              else await c.CallDevToolsProtocolMethodAsync("Input.insertText", "{\"text\":" + json.Serialize(text) + "}");
               if (m.ContainsKey("enter") && true.Equals(m["enter"])) await Key(c, "Enter", 13, 0);
             }
           }
@@ -450,8 +451,8 @@ class Shell : Form {
     return c.CallDevToolsProtocolMethodAsync("Input.dispatchMouseEvent", "{\"type\":\"" + type + "\",\"x\":" + x.ToString(System.Globalization.CultureInfo.InvariantCulture) + ",\"y\":" + y.ToString(System.Globalization.CultureInfo.InvariantCulture) + more + "}");
   }
   static async Task Key(CoreWebView2 c, string key, int code, int mods) {
-    var at = "\"key\":\"" + key + "\",\"code\":\"" + (code == 13 ? "Enter" : "KeyA") + "\",\"windowsVirtualKeyCode\":" + code + ",\"modifiers\":" + mods;
-    await c.CallDevToolsProtocolMethodAsync("Input.dispatchKeyEvent", "{\"type\":\"" + (code == 13 ? "keyDown\",\"text\":\"\\r" : "rawKeyDown\",\"commands\":[\"selectAll\"],\"unmodifiedText\":\"") + "\"," + at + "}");
+    var at = "\"key\":\"" + key + "\",\"code\":\"" + (code == 65 ? "KeyA" : key) + "\",\"windowsVirtualKeyCode\":" + code + ",\"modifiers\":" + mods;
+    await c.CallDevToolsProtocolMethodAsync("Input.dispatchKeyEvent", "{\"type\":\"" + (code == 13 ? "keyDown\",\"text\":\"\\r" : "rawKeyDown\",\"commands\":[\"" + (code == 8 ? "deleteBackward" : "selectAll") + "\"],\"unmodifiedText\":\"") + "\"," + at + "}");
     await c.CallDevToolsProtocolMethodAsync("Input.dispatchKeyEvent", "{\"type\":\"keyUp\"," + at + "}");
   }
   async void StartPage(Page p) {
@@ -653,7 +654,7 @@ class Shell : Form {
       string script = "Set-Location -LiteralPath '" + cwd.Replace("'", "''") + "'";
       string args = "-NoExit -EncodedCommand " + Convert.ToBase64String(Encoding.Unicode.GetBytes(script));
       try { Process.Start(new ProcessStartInfo(ps, args) { UseShellExecute = true, Verb = "runas" }); }
-      catch (System.ComponentModel.Win32Exception e) { if (e.NativeErrorCode != 1223) throw; }
+      catch (System.ComponentModel.Win32Exception) { } // 用户点了「否」，或系统不许提权
       return;
     }
     foreach (var t in new[] { new[] { wt, "-d ." }, new[] { ps, "-NoLogo" } }) // 都写全路径，免得开到那个文件夹里的同名程序；文件夹走工作目录，不拼进命令行
@@ -736,7 +737,8 @@ class Shell : Form {
     Remember(); prefs.Save(home);
     if (side != null) { ClosePages(); base.OnFormClosing(e); return; }
     if (parent != null) {
-      if (!quitting && !lost && e.CloseReason != CloseReason.WindowsShutDown) {
+      if (!quitting && !lost && e.CloseReason != CloseReason.WindowsShutDown && DateTime.Now < asked) { // 点过叉、等了 3 秒还没收，就是网页卡死了：再点直接关
+        if (asked == DateTime.MaxValue) asked = DateTime.Now.AddSeconds(3);
         e.Cancel = true;
         if (committed) Say(new { @event = "dock" });
         else parent.Say(new { @event = "cancelpanel" });
@@ -827,7 +829,7 @@ static class Launcher {
       string f = Path.Combine(root, "launcher", "webview2", new AssemblyName(e.Name).Name + ".dll");
       return File.Exists(f) ? Assembly.LoadFrom(f) : null;
     };
-    string url = Arg(args, "--url", "http://127.0.0.1:4777/");
+    string url = Arg(args, "--url", "http://127.0.0.1:4777/").TrimEnd('/') + "/";
     string home = Arg(args, "--home", Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), ".ai-hub"));
     if (Array.IndexOf(args, "--swap") >= 0) { int pid; int.TryParse(Arg(args, "--parent", ""), out pid); L.Load(Arg(args, "--root", ""), home); return Updater.Run(Arg(args, "--root", ""), Arg(args, "--exe", ""), home, url, pid, Array.IndexOf(args, "--tray") >= 0, "Local\\" + Key(home)); }
     L.Load(root, home);

@@ -1,7 +1,8 @@
 import {execFile} from 'node:child_process'
 import {promisify} from 'node:util'
 import {createHash} from 'node:crypto'
-import {stat} from 'node:fs/promises'
+import {readFileSync} from 'node:fs'
+import {stat,writeFile} from 'node:fs/promises'
 import os from 'node:os'
 import path from 'node:path'
 
@@ -35,7 +36,7 @@ function changes(raw,committed){
 }
 
 export const mainBranch=(heads,origin,first)=>heads.get(origin)??heads.get('main')??heads.get('master')??heads.get(first)
-export function createLanes({db,worktrees,now=Date.now,ttl=15000,days=7,git=read,changed,
+export function createLanes({db,file,worktrees,now=Date.now,ttl=15000,days=7,git=read,changed,
   skip=p=>inside(key(os.tmpdir()),key(p))}){
   const rows=db.prepare("SELECT t.id threadId,t.title,n.provider,n.cwd,t.updated_at updatedAt,"+
     " EXISTS(SELECT 1 FROM runs r WHERE r.thread_id=t.id AND r.status='running') running"+
@@ -117,12 +118,20 @@ export function createLanes({db,worktrees,now=Date.now,ttl=15000,days=7,git=read
     return (await Promise.all(repos.values())).filter(Boolean).sort((a,b)=>newest(b)-newest(a)||(a.id<b.id?-1:1))
   }
 
+  let saved=''
   async function list(force=false){
+    if(!cache&&file)try{ // 刚打开：先给上次关掉前扫好的，后面照常重扫
+      saved=readFileSync(file,'utf8')
+      const old=JSON.parse(saved)
+      if(Array.isArray(old)&&old.every(r=>r.id&&r.main&&r.rest&&r.trees))cache=old
+    }catch{}
     if(now()>=expires){
       const old=cache
       pending??=scan().then(result=>{
         cache=result
         expires=now()+ttl
+        const text=JSON.stringify(result)
+        if(file&&text!==saved)writeFile(file,saved=text).catch(()=>{})
         if(old&&!force&&JSON.stringify(result)!==JSON.stringify(old))changed?.()
       }).finally(()=>{pending=null})
       // 有上次的就先给上次的，扫完有变化再通知界面；一次都没扫过才等

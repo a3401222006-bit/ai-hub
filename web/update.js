@@ -9,7 +9,7 @@ export function updateUi({ api, el, $ }) {
   const post = (action, b) => {
     if (b) b.disabled = true;
     return api('/api/update/' + action, {}, 'POST').then(r => { if (r.version) update(r); return true })
-      .catch(e => { box.append(el('p', 'explain bad', ts(e.data?.message) || t('操作失败，请重试。'))) });
+      .catch(e => { if (b) b.disabled = false; box.querySelector(':scope>.bad')?.remove(); box.append(el('p', 'explain bad', ts(e.data?.message) || t('操作失败，请重试。'))) });
   };
   // Windows 的窗口自己停后台、换文件、再打开；忙着的时候它会先问
   const swap = b => v?.platform === 'win32' ? ask('update') : post('apply', b).then(ok => {

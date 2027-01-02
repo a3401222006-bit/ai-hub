@@ -207,12 +207,14 @@ export class Link{
     }
   }
   async connect(auto){
+    let unread=false
     try{
       if(!auto)this.checkLocal()
       if(this.h.saving)await this.h.saving
       this.signal.throwIfAborted()
       try{this.auth=await load(this.r.home,this.id)}catch{
         if(auto)fail('读取设备凭证失败，请重新配对。')
+        unread=true
         this.auth=null // 自己点的连接：旧凭证读不出来就当没配过，往下重新配对
       }
       this.signal.throwIfAborted()
@@ -229,7 +231,7 @@ export class Link{
       }
       if(!this.auth||!await this.hello()){
         this.signal.throwIfAborted()
-        drop(this.r.home,this.id)
+        if(!unread)drop(this.r.home,this.id) // 只是一时没读出来就留着，配好会盖掉
         this.auth=null
         await this.resolve()
         await this.pair()

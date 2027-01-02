@@ -94,7 +94,7 @@ export class Snapshots{
         code!==0?reject(Object.assign(new Error(Buffer.concat(err).toString().slice(0,500)),{git:true})):resolve(Buffer.concat(out).toString(encoding))
       })
       p.stdin.end(input)
-    }).catch(e=>{throw e.git?noSnapshot(e.message.trim().split('\n').at(-1)):e})
+    }).catch(e=>{throw e.git?Object.assign(noSnapshot(e.message.trim().split('\n').at(-1)),{git:true}):e})
   }
   async clean(db,days,lock){
     if(!Number.isInteger(days)||days<1||days>365)return

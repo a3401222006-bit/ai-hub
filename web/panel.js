@@ -1176,14 +1176,15 @@ export function sidePanel({ attachShot, $, el, api, NAME, markdown, undoRun, rea
   }
   // 对话里的文件链接和文件树共用；open 表示右边能打开
   function revealFile(path) {
+    const whole = (mac?/^\//:/^([a-z]:|[\\/]{2})/i).test(path)?path:[folder(),path].filter(Boolean).join(mac?'/':'\\')
     if (inApp) {
       if (menu.matches(':popover-open')) menu.hidePopover()
-      desktopAsk('reveal',{path:(mac?/^\//:/^([a-z]:|[\\/]{2})/i).test(path)?path:[folder(),path].filter(Boolean).join(mac?'/':'\\')})
+      desktopAsk('reveal',{path:whole})
       return
     }
     menu.replaceChildren(hint(trr('在资源管理器地址栏粘贴这个路径：')))
     const address = field(trr('文件路径'))
-    address.value = [folder(),path].filter(Boolean).join('\\').replaceAll('/','\\')
+    address.value = whole.replaceAll('/','\\')
     menu.append(address)
     if (!menu.matches(':popover-open')) menu.showPopover()
     address.select()
@@ -1334,7 +1335,7 @@ export function sidePanel({ attachShot, $, el, api, NAME, markdown, undoRun, rea
     }),button(trr('覆盖磁盘版本'), () => save(s,d,latest.hash)))
   }
   async function save(s,d,hash = d.data.hash) {
-    if (d.saving || !d.dirty || !opened || s !== current) return
+    if (d.saving || !d.dirty && hash === d.data.hash || !d.editor || !opened || s !== current) return
     if (s.docs.get(d.path) !== d) return
     const text = d.editor.value
     d.saving = true
@@ -1492,7 +1493,7 @@ export function sidePanel({ attachShot, $, el, api, NAME, markdown, undoRun, rea
     ask.hidden = true
     const sel = getSelection()
     if (!sel?.rangeCount) return
-    const node = sel.getRangeAt(0).startContainer.parentElement
+    const from = sel.getRangeAt(0).startContainer, node = from.nodeType === 1 ? from : from.parentElement // 三击选整行时起点是那一行本身
     const source = node?.closest('[data-path]')
     ask.hidden = true
     if (!source || !root.contains(source) || sel.isCollapsed) return
@@ -1814,10 +1815,12 @@ export function sidePanel({ attachShot, $, el, api, NAME, markdown, undoRun, rea
     },'target')
   }
   function paintProducts(s) {
-
+    const shown = s.items.slice(0,s.expanded.has('products') ? undefined : 4), now = new Date()
+    const sig = JSON.stringify([s.items.length,shown,shown.map(p => productTime(p.at,now))])
+    if (s.gallerySig === sig) return // 没变就不重画，缩略图也不用再取
+    s.gallerySig = sig
     const active = document.activeElement
     const focusKey = s.gallery.contains(active) && active.parentElement.querySelector('[data-key]')?.dataset.key
-    const now = new Date()
 
     function productRow(p) {
       const key = productKey(p,folder() || '')
@@ -1840,7 +1843,7 @@ export function sidePanel({ attachShot, $, el, api, NAME, markdown, undoRun, rea
     }
     s.gallery.replaceChildren(head(trr('生成结果')))
     const grid = el('div','panel-grid')
-    grid.append(...s.items.slice(0,s.expanded.has('products') ? undefined : 4).map(productRow))
+    grid.append(...shown.map(productRow))
     s.gallery.append(grid)
     more(s,'products',s.gallery,s.items.length)
     if (focusKey) {
@@ -1908,9 +1911,9 @@ export function sidePanel({ attachShot, $, el, api, NAME, markdown, undoRun, rea
 
     if (!changed) return
     const selection = document.getSelection()
-    const busy = t.area.contains(document.activeElement) || t.area.matches(':active') ||
+    const busy = t.area.scrollTop || t.area.firstElementChild?.scrollTop || t.area.contains(document.activeElement) || t.area.matches(':active') ||
       (!selection.isCollapsed && (t.area.contains(selection.anchorNode) || t.area.contains(selection.focusNode)))
-    if (t.box.hidden && (!t.ready || autoRefresh(t.kind,busy))) reloadProduct(s,t)
+    if (t.box.hidden && !t.ready || autoRefresh(t.kind,busy)) reloadProduct(s,t) // 正选着字或读到一半就只提示
     else if (!t.box.querySelector('.product-refresh')) {
       const refresh = button(trr('有新版本，点击刷新'),() => reloadProduct(s,t))
       refresh.className = 'product-refresh'
@@ -2008,7 +2011,7 @@ export function sidePanel({ attachShot, $, el, api, NAME, markdown, undoRun, rea
     visiblePage = null
   }
   function placePage() {
-    if (!opened || !pages || pendingFrame) return
+    if (!opened || !pages || pendingFrame || !visiblePage && !current?.opened.get(current.tab)?.page) return
     pendingFrame = requestAnimationFrame(() => {
       pendingFrame = null
       const page = current?.opened.get(current.tab)?.page

@@ -129,6 +129,7 @@ start() {
   if ready; then
     local code=0
     swap || code=$?
+    if [[ $code == 0 && -x $root/runtime/node ]]; then node=$root/runtime/node; fi # 原来认的那份可能刚从 stage 搬走
     if [[ $code == 0 ]] && (launch 300); then
       settled
       exec 9>&-
@@ -138,7 +139,7 @@ start() {
       (stop) >/dev/null 2>&1 || true
       restore
       echo '新版没打开成功，已经退回原来的版本，聊天记录没动。' >&2
-    else rm -f -- "$up/ready.json"; fi
+    fi # 还没动手就停了（比如硬盘不够），下好的留着，下次再换
   fi
   exec 9>&-
   launch 15

@@ -554,8 +554,8 @@ export function initSettings(api, $, el, changed, show, providers, openMemory, s
       for (const v of list) effort.append(new Option(v, v));
       effort.value = list.includes(r.effort) ? r.effort : '';
       effort.disabled = !list.length;
-      read.disabled = key === 'review' || (!!r.provider && !canRead(r.provider) && !r.readOnly);
-      read.checked = r.readOnly;
+      read.disabled = key === 'review' || key === 'advise' || (!!r.provider && !canRead(r.provider) && !r.readOnly);
+      read.checked = r.readOnly || key === 'advise';
       if (document.activeElement !== prompt && prompt.value !== r.prompt) prompt.value = r.prompt;
     }
     return { box, name, draw };
@@ -660,7 +660,7 @@ export function initSettings(api, $, el, changed, show, providers, openMemory, s
   backupNow.onclick = () => backup('/now');
   backupFolder.onclick = () => backup('/folder');
   all.onclick = () => $('reset-settings').showModal();
-  $('reset-ok').onclick = () => save(Object.fromEntries(Object.keys(original).filter(key => key !== 'sidebar').map(key => [key, null])));
+  $('reset-ok').onclick = () => { try { localStorage.removeItem('fontSize') } catch { } return save(Object.fromEntries(Object.keys(original).filter(key => key !== 'sidebar').map(key => [key, null]))) };
   all.disabled = true;
   function accept(data) {
     original = data.defaults || original;
@@ -682,15 +682,19 @@ export function initSettings(api, $, el, changed, show, providers, openMemory, s
     Object.assign(settings, preview(saved, pending, original));
     try { settings.fontSize = localStorage.fontSize || 'normal' } catch { }
     settings.roles = { ...original.roles, ...settings.roles };
-    for (const draw of editors) draw();
-    $('auto-review').checked = !!settings.autoReview;
     for (const key of ['style', 'fontSize', 'density']) {
       root[key] = key === 'style' ? styleNow(settings.style) : settings[key];
       try { localStorage[key] = settings[key] } catch { }
     }
+    if (!page.hidden) draw();
+    changed();
+  }
+  // 设置页没开着就不画，打开时再画
+  function draw() {
+    for (const draw of editors) draw();
+    $('auto-review').checked = !!settings.autoReview;
     for (const draw of controls) draw();
     filter();
-    changed();
   }
   light?.addEventListener('change', () => { root.style = styleNow(settings.style) });
   async function reload() {
@@ -783,7 +787,7 @@ export function initSettings(api, $, el, changed, show, providers, openMemory, s
     if (!pending.length) error.hidden = true;
     page.hidden = false;
     if (target === health || target === agents || target === roleSection) search.value = '';
-    filter();
+    draw();
     $('settings-btn').setAttribute('aria-current', 'true');
     document.title = t('设置 · AI 总管');
     page.scrollTop = 0;

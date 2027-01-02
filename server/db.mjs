@@ -165,9 +165,17 @@ const INDEXES={
   quotas_pool_time:'quotas(provider,pool,taken_at)',
   items_msg:"items(thread_id) WHERE kind='message'",
   items_msg_time:"items(created_at) WHERE kind='message'",
+  items_turn:'items(turn_id,ord) WHERE turn_id IS NOT NULL',
   items_native_time:'items(native_ref,created_at)',
   items_tool_time:"items(tool_name,created_at) WHERE kind='tool'"
 }
+// 每家每池最新一条。逐个往后跳着找，不扫历史记录（一天攒几百条）
+export const LATEST_QUOTAS=`WITH RECURSIVE k(provider,pool) AS (
+  SELECT * FROM (SELECT provider,pool FROM quotas ORDER BY provider,pool LIMIT 1)
+  UNION ALL SELECT q.provider,q.pool FROM k JOIN quotas q ON q.rowid=(
+    SELECT rowid FROM quotas WHERE (provider,pool)>(k.provider,k.pool) ORDER BY provider,pool LIMIT 1))
+  SELECT q.provider,q.pool,q.used_pct usedPct,q.resets_at resetsAt,q.taken_at takenAt FROM k JOIN quotas q ON q.rowid=(
+    SELECT rowid FROM quotas WHERE provider=k.provider AND pool=k.pool ORDER BY taken_at DESC,rowid DESC LIMIT 1)`
 export function quotaInsert(db){
   const insert=db.prepare(`INSERT INTO quotas
     SELECT $id,$provider,$pool,$used,$resets,$at,$source

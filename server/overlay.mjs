@@ -8,7 +8,7 @@ import readline from 'node:readline'
 import {DatabaseSync} from 'node:sqlite'
 import {find} from './cli.mjs'
 import {mask} from './mask.mjs'
-import {kept} from './db.mjs'
+import {kept,LATEST_QUOTAS} from './db.mjs'
 
 const all=['claude','codex','antigravity']
 export function members(findFn=find){
@@ -77,7 +77,7 @@ export function overlay(db,pending,now=Date.now(),providers=[...all]){
     add(r.id,ASK[r.name],r.title,{from:r.provider})
     link(r.provider,ASK[r.name])
   }
-  const quotas=P('SELECT provider,pool,used_pct usedPct,resets_at resetsAt,max(taken_at) takenAt FROM quotas GROUP BY provider,pool').all()
+  const quotas=P(LATEST_QUOTAS).all()
   pending=pending.map(p=>providers.includes(p.provider)?p:{...p,provider:providers[0]})
   return {providers,quotas,running,links,pending}
 }
@@ -136,7 +136,7 @@ export function detail(db,state,provider,now=Date.now()){
   const recent=db.prepare(`SELECT t.id threadId,t.title,t.updated_at at,coalesce(s.at,0)<t.updated_at unread,
     (SELECT status FROM runs WHERE thread_id=t.id ORDER BY started_at DESC,rowid DESC LIMIT 1) status
     FROM threads t JOIN natives n ON n.id=t.current_ref LEFT JOIN seen s ON s.thread_id=t.id
-    WHERE n.provider=? AND n.origin IN ('app','hub','scheduled') AND t.kind='single' AND t.archived=0 AND t.updated_at IS NOT NULL
+    WHERE ${kept} AND n.provider=? AND n.origin IN ('app','hub','scheduled') AND t.kind='single' AND t.archived=0 AND t.updated_at IS NOT NULL
     ORDER BY t.updated_at DESC LIMIT ?`).all(provider,tasks.length+3)
     .filter(r=>!tasks.some(a=>a.threadId===r.threadId)).slice(0,3)
     .map(({status,unread,...r})=>({...r,unread:!!unread,kind:status==='done'?'done':['error','interrupted'].includes(status)?'error':'chat'}))

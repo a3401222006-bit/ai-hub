@@ -99,7 +99,13 @@ export function widgetNode(url, { wide, title, key }) {
   };
   const src = new URL(url, location.href);
   src.searchParams.set('dark', theme().dark ? '1' : '0');
-  fetch(src).then(res => {
+  // 快滚到了才取：长会话里演示多，一打开就全取太慢
+  const near = new IntersectionObserver(seen => {
+    if (!seen.some(e => e.isIntersecting)) return;
+    near.disconnect(); load();
+  }, { rootMargin: '1200px' });
+  near.observe(figure);
+  const load = () => fetch(src).then(res => {
     res.body?.cancel().catch(() => {});
     if (!res.ok || !res.headers.get('Content-Type')?.startsWith('text/html')) throw Error();
     frame.src = src.href;

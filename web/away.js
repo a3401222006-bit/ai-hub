@@ -12,7 +12,6 @@ export function awayUi({ api, el, $, readLocal, storeLocal, cleanTitle, enter, l
   $('main').append(box);
   const shown = h => h.state !== 'off' && h.state !== 'pairing' && h.state !== 'confirm';
   const host = id => hosts.find(h => h.id === id);
-  const name = id => host(id)?.name || '';
   function recall(id) { // 那台睡着时也列得出来，只是灰的
     const was = (key, no) => { try { return JSON.parse(readLocal(key + id)) || no } catch { return no } };
     return { threads: was('away:', []), order: was('away-order:', []), running: [], items: [] };
@@ -70,6 +69,7 @@ export function awayUi({ api, el, $, readLocal, storeLocal, cleanTitle, enter, l
     const [id, real] = [current.slice(0, current.indexOf('~')), current.slice(current.indexOf('~') + 1)], h = host(id);
     if (!h || !shown(h)) return leave();
     head();
+    if (h.state === 'error') { frame?.remove(); frame = null } // 不再重连了，旧页面不留着
     if (h.url && frame?.dataset.url !== h.url + real) {
       frame?.remove();
       frame = el('iframe');

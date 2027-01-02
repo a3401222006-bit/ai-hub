@@ -19,7 +19,7 @@ export default function claude(o,off,{S,add,res,turn,ign,unk,ctx,end,turnGet,n,q
         else if(b.type==='text'&&!o.isMeta&&!note&&command(b.text))add(k,'message','user',command(b.text),off,t)
         else if(b.type==='text')add(k,o.isMeta||note?'notice':'message',o.isMeta||note?'system':peer?'peer':'user',b.text,off,t);
         else if(b.type==='image'||b.type==='document')add(k,o.isMeta||note?'notice':'message',o.isMeta||note?'system':peer?'peer':'user',b.type==='image'?'[图片]':'[document]',off,t);else unk('user/'+b.type,off)})}
-    else if(o.type==='assistant'){const u=o.message.usage;if(u&&S.turn)ctx.run((u.input_tokens||0)+(u.cache_read_input_tokens||0)+(u.cache_creation_input_tokens||0),null,S.turn);
+    else if(o.type==='assistant'){const u=o.message.usage;if(u&&S.turn&&o.message.model!=='<synthetic>')ctx.run((u.input_tokens||0)+(u.cache_read_input_tokens||0)+(u.cache_creation_input_tokens||0),null,S.turn);
       o.message.content.forEach((b,i)=>{const k=o.uuid+':'+i;
         if(b.type==='text'&&o.message.model==='<synthetic>'&&b.text==='No response requested.')ign('synthetic')
         else if(b.type==='text')add(k,'message','claude',b.text,off,t);

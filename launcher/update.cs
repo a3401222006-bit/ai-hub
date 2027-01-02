@@ -84,7 +84,7 @@ static class Updater {
         var b = new Button { Text = L.T("知道了"), FlatStyle = FlatStyle.Flat, ForeColor = fg, BackColor = Mix(bg, fg, .1), AutoSize = true, Padding = new Padding(S(14), S(3), S(14), S(3)), Cursor = Cursors.Hand };
         b.FlatAppearance.BorderSize = 0; b.FlatAppearance.MouseOverBackColor = Mix(bg, fg, .18); b.Click += delegate { Close(); };
         Controls.Add(b); AcceptButton = CancelButton = b; b.Location = new Point((w - b.PreferredSize.Width) / 2, ClientSize.Height - b.PreferredSize.Height - S(20));
-      } else { tick.Tick += delegate { Invalidate(new Rectangle(0, 0, Width, S(72))); }; tick.Start(); }
+      } else { tick.Tick += delegate { Invalidate(new Rectangle(0, 0, Width, S(72))); }; Load += delegate { tick.Start(); }; } // 计时器认线程，要在跑画面的那个线程上开
     }
     static Color Mix(Color a, Color b, double p) { return Color.FromArgb((int)(a.R + (b.R - a.R) * p), (int)(a.G + (b.G - a.G) * p), (int)(a.B + (b.B - a.B) * p)); }
     protected override void OnHandleCreated(EventArgs e) { base.OnHandleCreated(e); Native.Round(Handle); }

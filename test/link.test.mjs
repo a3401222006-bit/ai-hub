@@ -63,6 +63,18 @@ test('旧凭证失效后按当前地址配对',async t=>{
   assert.deepEqual(seen,['127.0.0.2',ip])
 })
 
+test('凭证一时读不出来，手动连接没配成也留着',async t=>{
+  const env=makeEnv()
+  t.after(()=>env.cleanup())
+  writeFile(path.join(env.home,'keys','link-h123abc.bin'),'x')
+  const l=new Link({home:env.home,addresses,allow:()=>true,change(){}},{id:'h123abc',target:ip})
+  let asked=0
+  l.pair=async()=>{asked++;throw Error()}
+  await l.connect(false)
+  assert.equal(asked,1)
+  assert.equal(has(env.home,'link-h123abc'),true)
+})
+
 test('只连指定的门，过滤重定向、Cookie 和分块回显的凭证，立即探活并关闭旧流',async t=>{
   const c=await client(t,{beat:60000,delays:[500]})
   const token=randomBytes(32).toString('base64url')

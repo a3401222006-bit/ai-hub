@@ -247,6 +247,22 @@ test('影子仓库的增删、中文对比、历史图片和行数上限',async 
   }
 })
 
+test('快照没了，改动页从操作记录还原，不整页报错',async t=>{
+  const {req,cwd,env,id,put}=await project(t)
+  const snaps=new Snapshots(path.join(env.home,'snapshots'),env.sourceHome)
+  const before=await snaps.take(cwd)
+  put('中文.txt','新文\n')
+  const after=await snaps.take(cwd)
+  const db=open(env.home)
+  try{
+    db.prepare("INSERT INTO runs(id,thread_id,cwd,status,started_at,ended_at,provider,before_ref,after_ref,answer) VALUES('r',?,?,'done',1e13,1e13+1,'claude',?,?,'完成')").run(id,cwd,before,after)
+  }finally{db.close()}
+  fs.rmSync(path.join(env.home,'snapshots'),{recursive:true,force:true})
+  const r=await req('changes')
+  assert.equal(r.status,200)
+  assert.equal(r.json().changes.find(x=>x.runId==='r').source,'tools')
+})
+
 test('删除任务后，没返回编号的新任务保留已有任务',async t=>{
   const env=makeEnv(),cwd=path.join(env.root,'tasks')
   writeFile(path.join(cwd,'a.txt'),'a')

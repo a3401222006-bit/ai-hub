@@ -116,8 +116,8 @@ export function mergedPrefs(sidebar, key) {
   return { ...sidebar.view, ...Object.hasOwn(sidebar.projects, key) && sidebar.projects[key] };
 }
 export function projectOrder(sidebar, keys) {
-  const order = new Set(sidebar.order || []);
-  return [...new Set([...keys.filter(k => Object.hasOwn(sidebar.projects, k) && sidebar.projects[k].top), ...order, ...keys])].filter(k => keys.includes(k));
+  const order = new Set(sidebar.order || []), have = new Set(keys);
+  return [...new Set([...keys.filter(k => Object.hasOwn(sidebar.projects, k) && sidebar.projects[k].top), ...order, ...keys])].filter(k => have.has(k));
 }
 // 只有别的机器才有、又没拖过的项目：按最近活动插进拖好的顺序里，不然全沉到最底下看不见
 export function slipIn(keys, loose, latest, top = () => false) {
