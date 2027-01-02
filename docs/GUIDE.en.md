@@ -18,7 +18,7 @@ The interface is available in 10 languages. It follows your system language by d
 - **Roles (optional)**: Write instructions for the AI under Settings → Roles (设置 → 角色), or start with an example such as a reviewer or examiner. Choose a role when starting a session, or change it to the left of the input box mid-chat. Leave it blank to have the current provider answer. You can also just chat normally.
 - **Hand work off**: When one provider's quota runs out, pass a summary to another to continue.
 - **Group chat**: Put several providers in one session. One answers first and uses @ to call on another. You can ask another to review the answer.
-- **More than three providers**: Add Grok, Qwen, Kimi, DeepSeek, and others under Settings → Add an AI (设置 → 加一家 AI). They work the same way. For one not on the list, give [ADDING-AI.md](../ADDING-AI.md) to your AI. It will follow the instructions to add it; review the result and click Allow (允许).
+- **More than three providers**: Add Grok, Qwen, Kimi, DeepSeek, and others under Settings → Add an AI (设置 → 添加 AI). They work the same way. For one not on the list, give [ADDING-AI.md](../ADDING-AI.md) to your AI. It will follow the instructions to add it; review the result and click Allow (允许).
 - **Compare answers**: Send the same question to two or three providers, view their answers side by side, and choose one to continue with.
 - **See what it's doing**: Get a plain-language sentence explaining which file changed or which test ran. You can undo an entire turn, accept or reject individual files or small sections, and leave a comment on a line for the AI to address (Git must be installed). Other consequences of commands cannot be undone, such as deleting things outside the folder or pushing code.
 - **Plan first or keep going until it's done**: Plan mode writes a plan before starting and waits for your approval. Goal mode keeps working turn by turn until it reaches the goal or needs your decision. You can stop it anytime.
@@ -96,12 +96,12 @@ Installations made with npm are recognized too. The Windows version does not rec
 
 ## Connect to another machine
 
-Under Settings → Other machines (设置 → 别的机器), enter `username@address` to have an AI work on another Mac or Linux machine while you watch and chat here. It uses the AI tools installed and accounts signed in on that machine, and keeps working if you close AI Hub here. Once connected, that machine's sessions also appear in the left sidebar, where you can switch between machines. (This feature was just built and has not been tested on many machines.)
+Under Settings → Other machines (设置 → 其他机器), enter `username@address` to have an AI work on another Mac or Linux machine while you watch and chat here. It uses the AI tools installed and accounts signed in on that machine, and keeps working if you close AI Hub here. Once connected, that machine's sessions also appear in the left sidebar, where you can switch between machines. (This feature was just built and has not been tested on many machines.)
 
 - You must be able to sign in to that machine with an SSH key. On a Mac, first enable Remote Login (远程登录) under System Settings → General → Sharing (系统设置 → 通用 → 共享). The software neither asks for nor stores passwords. On the first connection, you must check the fingerprint yourself in a terminal.
 - AI Hub asks first, then places a background service in `~/.ai-hub-remote` on that machine. If Node 24 is missing, it downloads the official version from nodejs.org and verifies the checksum. No administrator privileges are needed. The remote service opens no network port and is accessible only through SSH.
 - Install the command-line tools on the remote machine: use `curl -fsSL https://claude.ai/install.sh | bash` for Claude and `npm install -g @openai/codex` for GPT.
-- To uninstall, select Stop remote service (停掉那边的后台) in settings, then delete `~/.ai-hub-remote` on the remote machine.
+- To uninstall, select Stop remote service (停止远程后台) in settings, then delete `~/.ai-hub-remote` on the remote machine.
 - Current limitations: file dragging, dictation, and system notifications are available only in the local interface; remote Windows is not supported.
 
 ## Close and uninstall
@@ -125,7 +125,7 @@ Chat history is automatically backed up to `backups` in the data folder: one per
 - Each additional provider in a group chat, comparison, or review uses that provider's quota. Scheduled tasks use quota even when nobody is watching.
 - Group chats, comparisons, and handoffs send the same content to the providers involved. Think carefully before using company or sensitive data.
 - The interface accepts only local connections (`127.0.0.1:4777`); other web pages cannot call it, but other programs on your computer are not blocked. Keys with common patterns are masked when displayed, but not every key is guaranteed to be recognized. The local index is not encrypted.
-- The three command-line tools update quickly. If chat stops working properly, first check Self-check (自检) in the bottom left.
+- The three command-line tools update quickly. If chat stops working properly, first check Self-check (检测) in Settings.
 - This is a personal project and is not affiliated with Anthropic, OpenAI, or Google.
 
 ## Run from source
