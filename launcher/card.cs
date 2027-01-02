@@ -112,7 +112,7 @@ class LayoutCard {
                 if(bill!=null) {
                     Add("right",238,y+6,82,18,L.T("今天"),Dim);
                     Add("right",238,y+24,82,18,bill.days.Length==0?"—":Spent(bill,bill.days.Last()),Fg);
-                } else { Ring(row.hour,240,y+6,36); Ring(row.week,282,y+6,36); }
+                } else { if(row.hour!=null||row.week==null) Ring(row.hour,240,y+6,36); if(row.week!=null||row.hour==null) Ring(row.week,282,y+6,36); }
                 foreach(var b in parts.Skip(parts.Count-2)) { b.action="select"; b.id=row.id; }
                 y+=50;
             }
@@ -161,7 +161,7 @@ class LayoutCard {
         }
         if(tip) {
             if(meter!=null) Add("small",16,y,304,30,(meter.Priced?L.T("今日预估 {0}",days.Length==0?"—":Spent(meter,days.Last())):L.T("今日已用 {0}",days.Length==0?"—":Spent(meter,days.Last())))+"　·　"+L.T("本月 {0}",Spent(meter,meter.month)),Dim);
-            else Add("small",16,y,304,30,L.T("5 小时剩余 {0}",Left(d.hour))+"　·　"+L.T("每周剩余 {0}",Left(d.week)),Dim);
+            else Add("small",16,y,304,30,String.Join("　·　",new[]{d.hour==null&&d.week!=null?null:L.T("5 小时剩余 {0}",Left(d.hour)),d.week==null&&d.hour!=null?null:L.T("每周剩余 {0}",Left(d.week))}.Where(x=>x!=null)),Dim);
             size=new Size(U(336),U(y+8+30)); return;
         }
         y+=4;
@@ -172,7 +172,9 @@ class LayoutCard {
             if(meter.page!=null) Add("small",16,y+68,156,18,L.T("查看账单余额"),accent,"page",meter.page);
         } else for(int i=0;i<2;i++) {
             var q=i==0?d.hour:d.week;
-            int x=10+82*i;
+            bool one=(d.hour==null)!=(d.week==null); // 有的套餐只有每周额度（比如 GPT Pro），没有的那个不画
+            if(one&&q==null) continue;
+            int x=one?51:10+82*i;
             Add("center",x,y,82,18,i==0?L.T("5 小时"):L.T("每周"),Dim);
             Ring(q,x+18,y+19,46);
             Add("center",x,y+66,82,20,Reset(q),Dim);
@@ -473,7 +475,7 @@ static class CardChecks {
     static void Check(bool pass,string name) { if(!pass) throw new Exception("card "+name); }
     public static void Run(string dir) {
         if(dir!=null) Directory.CreateDirectory(dir);
-        var names=new[]{"busy","help","wait","idle","low","empty","missing","offline","long","hover","overview","metered","metered-hover","tokens"};
+        var names=new[]{"busy","help","wait","idle","low","empty","missing","offline","long","hover","overview","weekly","weekly-hover","weekly-overview","metered","metered-hover","tokens"};
         foreach(double z in new[]{1.0,1.5}) foreach(string name in names) {
             var drops=new State().providers.Select(id=>new Drop(id)).ToArray();
             var d=drops[1];
@@ -496,13 +498,14 @@ static class CardChecks {
                 row.hour=new Quota{usedPct=name=="low"?88:name=="empty"?100:32,resetsAt=now+7200000};
                 row.week=new Quota{usedPct=name=="low"?96:name=="empty"?100:56,resetsAt=now+259200000};
             }
+            if(name.StartsWith("weekly")) d.hour=null;
             if(name.StartsWith("metered")||name=="tokens"||name=="overview") {
                 var last=drops[2]; last.id="dsh"; last.name="DeepSeek"; last.color=0x4a86ff; last.hour=last.week=null;
                 state.meters["dsh"]=new Meter{unit=name=="tokens"?null:"¥",page=name=="tokens"?null:"https://platform.deepseek.com/usage",month=new Day{cost=12.4,tokens=3400000,count=86},
                     days=new[]{.4,1.2,0,.08,2.6,.9,.004}.Select((v,i)=>new Day{day=DateTime.Today.AddDays(i-6).ToString("yyyy-MM-dd"),cost=v,tokens=(long)(v*210000),count=i}).ToArray()};
                 if(name!="overview") { d=last; info.provider="dsh"; info.model="deepseek-official/deepseek-flash"; info.tasks=new Work[0]; state.running=new Item[0]; }
             }
-            var page=new LayoutCard(state,drops,name=="overview"?null:d,name=="hover"||name=="metered-hover",z,new Draft(),name=="long"?3:1);
+            var page=new LayoutCard(state,drops,name.EndsWith("overview")?null:d,name.EndsWith("hover"),z,new Draft(),name=="long"?3:1);
             var bounds=new Rectangle(Point.Empty,page.size);
             foreach(var b in page.parts) {
                 Check(bounds.Contains(b.box),name+" bounds "+b.kind);
@@ -538,6 +541,6 @@ static class CardChecks {
             }
             foreach(var row in drops) row.Dispose();
         }
-        Console.WriteLine("PASS cards: layout, bounds, long titles, placement, actions (28 frames)");
+        Console.WriteLine("PASS cards: layout, bounds, long titles, placement, actions (34 frames)");
     }
 }

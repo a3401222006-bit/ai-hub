@@ -2,11 +2,10 @@ import { t, LANGS, lang, ts, pageLanguage } from './i18n.js';
 import { relang } from './relang.js';
 import { NAME, BUILTINS, PROVIDERS, canRead } from './roster.js';
 import { agentPanel } from './agents.js';
-export const styles = {
-  auto: t('跟随系统'), 'claude-dark': t('深色'), 'claude-light': t('浅色'), kanagawa: t('神奈川'),
-  catppuccin: t('猫布奇诺'), 'rose-pine': t('玫瑰松'), tokyonight: t('东京夜'),
-  terminal: t('终端'), rack: t('机架'), chart: t('夜图'), nord: t('北境'), gruvbox: t('暖木'),
-  day: t('白昼'), dawn: t('晨曦'), latte: t('拿铁'), celadon: t('青瓷')
+export const styles = { // 深色、浅色各一排，每种一个颜色；加新的先看有没有撞色
+  auto: t('跟随系统'), 'claude-dark': t('深色'), 'claude-light': t('浅色'), terminal: t('终端'), gruvbox: t('暖木'),
+  wine: t('酒红'), forest: t('松林'), chart: t('夜图'), ocean: t('深海'), grape: t('葡萄'),
+  sakura: t('樱粉'), cream: t('奶油'), celadon: t('青瓷'), sky: t('晴空'), lavender: t('薰衣草')
 };
 const light = globalThis.matchMedia?.('(prefers-color-scheme: light)');
 const styleNow = style => style === 'auto' ? light?.matches ? 'claude-light' : 'claude-dark' : style;

@@ -14,6 +14,17 @@ test('手改设置存成带 BOM 的 UTF-8，重启后仍生效',t=>{
   assert.equal(fs.existsSync(path.join(env.home,'settings.bad.json')),false)
 })
 
+test('用着已删掉的风格，换成最像的，别的设置不丢',t=>{
+  const env=makeEnv(),file=path.join(env.home,'settings.json')
+  t.after(()=>env.cleanup())
+  for(const [old,now] of Object.entries({tokyonight:'ocean',dawn:'sakura',rack:'claude-dark'})){
+    fs.writeFileSync(file,JSON.stringify({style:old,snapshotDays:0}))
+    const {values}=new Settings(env.home)
+    assert.deepEqual([values.style,values.snapshotDays],[now,0])
+  }
+  assert.equal(fs.existsSync(path.join(env.home,'settings.bad.json')),false)
+})
+
 test('坏设置留底，改设置要全部合法，恢复默认后文件只留差异',async t=>{
   const env=makeEnv(),file=path.join(env.home,'settings.json')
   fs.writeFileSync(file,'{')

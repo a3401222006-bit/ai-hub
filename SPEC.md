@@ -81,7 +81,7 @@ server/main.mjs（启动、打印网址，不自动开浏览器；`export async 
 - `PATCH /api/settings` 体 `{项:值,…}` → 同上；有不认识的项或值不对就 400 `bad_request` 且一项都不改；值为 null 表示恢复默认。成功后 SSE 发 `event: settings`，data=`{}`。
 | 项 | 取值（默认在前） |
 |---|---|
-| style | claude-dark, claude-light, kanagawa, catppuccin, rose-pine, tokyonight, terminal, rack, chart, day |
+| style | 现在的名单看 `web/settings.js` 的 styles；删掉的旧名字在 `server/settings.mjs` 的 renamed 里换成最像的 |
 | fontSize | normal, small, large, xlarge |
 | density | comfy, compact |
 | sendKey | enter, ctrl-enter |

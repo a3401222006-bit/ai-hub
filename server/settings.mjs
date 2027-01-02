@@ -91,12 +91,14 @@ const choices={
   sidebar:[{projects:{},sections:[]}],
   bark:[false,true],barkWhen:['away','always'],barkEvents:['all','wait'],quietFrom:[''],quietTo:[''],
   roles:[roles],customRoles:[[]],
-  style:['claude-dark','claude-light','kanagawa','catppuccin','rose-pine','tokyonight','terminal','rack','chart','day','auto','nord','gruvbox','dawn','latte','celadon'],
+  style:['claude-dark','claude-light','auto','terminal','gruvbox','wine','forest','chart','ocean','grape','sakura','cream','celadon','sky','lavender'],
   fontSize:['normal','small','large','xlarge'],density:['comfy','compact'],sendKey:['enter','ctrl-enter'],
   busyMode:['steer','queue','interrupt'],autoPick:[true,false],claudePick:['fixed','auto'],lowQuota:[70],snapshotDays:[30],
   notify:[false,true],delegate:[false,true],autoReview:[false,true],reviewer:['auto'],
   defaultPermission:['ask','read','auto','full'],decisionHint:[true,false],suggest:[true,false],autoUpdate:[true,false],desktopSync:[true,false]
 }
+// 删掉的风格换成最像的，不然整份设置会被当成坏文件
+const renamed={kanagawa:'claude-dark',rack:'claude-dark',catppuccin:'grape','rose-pine':'grape',tokyonight:'ocean',nord:'ocean',day:'claude-light',dawn:'sakura',latte:'lavender'}
 const defaults=Object.fromEntries(Object.entries(choices).map(([k,v])=>[k,v[0]]))
 function valid(k,v){
   if(k==='sidebar')return validSidebar(v)
@@ -129,7 +131,9 @@ export class Settings{
     this.file=path.join(home,'settings.json')
     this.values=structuredClone(defaults)
     try{
-      const values=merge(structuredClone(defaults),JSON.parse(fs.readFileSync(this.file,'utf8').replace(/^\uFEFF/,'')))
+      const saved=JSON.parse(fs.readFileSync(this.file,'utf8').replace(/^\uFEFF/,''))
+      if(Object.hasOwn(renamed,saved?.style))saved.style=renamed[saved.style]
+      const values=merge(structuredClone(defaults),saved)
       if(!values)throw Error()
       this.values=values
     }catch(e){
