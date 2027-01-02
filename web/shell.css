@@ -138,7 +138,7 @@ button.fold:hover{background:transparent;color:var(--tx)}
   & #side-scroll{display:contents}
   & #side header{flex-direction:column;height:auto;padding:10px 0 6px;gap:4px}
   & #side header strong,& #lens,& .list-head,& #quota,& #health-link,& #filter-now,& #busy-line,& #list,& #status{display:none}
-  & #side :is(#newchat,#side-scroll #pal-btn,#settings-btn){width:36px;height:36px;padding:0;font-size:0;gap:0;justify-content:center;align-self:center}
+  & #side :is(#newchat,#side-scroll #pal-btn,#settings-btn,#update-btn){width:36px;height:36px;padding:0;font-size:0;gap:0;justify-content:center;align-self:center}
   & #nav{grid-template-columns:36px;justify-content:center;padding:4px 0 10px}
   & #nav button{position:relative;width:36px;height:36px;padding:0;font-size:0;gap:0;justify-content:center}
   & #nav button::before{width:18px;height:18px}

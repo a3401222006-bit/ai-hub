@@ -121,8 +121,10 @@ class Face : InkLayer, IDisposable {
     }
     public void Reset() { ready=false; idle=change=pulse=x=y=hit=done=age=0; }
     public bool Moving {
-        get { return change>0 || pulse>0 || x!=0 || y!=0 || state>=Mood.Hit && state<=Mood.Work; }
+        get { return change>0 || pulse>0 || x!=0 || y!=0 || state>=Mood.Hit && state<=Mood.Work && !Waiting; }
     }
+    // 等你定可能一等很久：先动 6 秒，之后只在换脸时动
+    bool Waiting { get { return state==Mood.Wait && next==Mood.Wait && age>6; } }
     public bool Look(double a,double b) {
         double n=Water.Len(a,b);
         double u=n>0 && n<180?a/n:0,v=n>0 && n<180?b/n:-1;
@@ -136,6 +138,11 @@ class Face : InkLayer, IDisposable {
             hit=Math.Max(0,hit-seconds);
             done=Math.Max(0,done-seconds);
             return refresh && (hit==0 && state==Mood.Hit || done==0 && state==Mood.Done);
+        }
+        if(Waiting && change<=0) {
+            hold+=seconds;
+            if(hold<=7) return false;
+            hold=0; swap=true; change=.18; return true;
         }
         double was=idle;
         if(next==Mood.Idle && (idle+=seconds)>180) return true;

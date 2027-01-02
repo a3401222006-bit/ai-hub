@@ -1,4 +1,4 @@
-param([switch]$NoShortcut)
+﻿param([switch]$NoShortcut)
 # 编译「AI 总管.exe」并在桌面放快捷方式。只用 Windows 自带的编译器。
 $ErrorActionPreference = 'Stop'
 $root = Split-Path $PSScriptRoot

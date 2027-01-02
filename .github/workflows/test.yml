@@ -61,7 +61,7 @@ jobs:
             for(const id of ['claude','codex']){const i=items.find(x=>x.id===id);if(!i.version||!/没登录/.test(i.message))throw Error(id+' 没认出来')}})"
           timeout 40 google-chrome --headless=new --no-sandbox --window-size=1280,800 --timeout=8000 --screenshot=linux.png http://127.0.0.1:4791/ 2>/dev/null || true # 只是留张图看看
           "$hub" stop
-          ! systemctl --user is-active ai-hub
+          if systemctl --user is-active ai-hub; then exit 1; fi
           "$hub" autostart off
           test ! -e ~/.config/systemd/user/ai-hub.service
       - if: always()

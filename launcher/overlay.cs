@@ -400,6 +400,7 @@ class Water {
         foreach(var d in drops) {
             d.x=d.tx; d.y=d.ty; d.vx=d.vy=0;
             d.fade=tucked && !d.wait?1:0;
+            d.start=d.level=d.target; d.ease=1; Swim(d,true);
         }
         if(returning) {
             FinishTravel();
@@ -522,7 +523,7 @@ class Water {
     }
     public bool Moving {
         get {
-            return settle>0 || returning || Math.Abs(lift-Lift)>.02 || block || held!=null || drops.Any(d=>d.busy && !d.dry && !data.offline || faces && animateFish && !tucked && d.face.Moving || Live(d) && d.fish.moving || d.bounce>0 || d.peek>0 || d.bubbles.Count>0 ||
+            return settle>0 || returning || Math.Abs(lift-Lift)>.02 || block || held!=null || drops.Any(d=>animateFish && d.busy && !d.dry && !data.offline || faces && animateFish && !tucked && d.face.Moving || Live(d) && d.fish.moving || d.bounce>0 || d.peek>0 || d.bubbles.Count>0 ||
                 Len(d.vx,d.vy)>.15 || ((!Rolling || d.joined && !d.glued) && Len(d.x-d.tx,d.y-d.ty)>.1));
         }
     }
@@ -1114,7 +1115,7 @@ class Water {
     }
     void Bubbles(Drop d) {
         d.next-=dt;
-        if(d.busy && !d.dry && !data.offline && d.stir>.3 && d.next<=0) {
+        if(animateFish && d.busy && !d.dry && !data.offline && d.stir>.3 && d.next<=0) {
             double x=Rand(-8.5,8.5),y=Math.Sqrt(400-x*x)-2;
             int n=random.NextDouble()<.3?3:1;
             bool mouth=showFish && d.fish!=null;
@@ -1647,7 +1648,7 @@ class Overlay : Board {
             foreach(var id in mapCells.Keys) {
                 var a=mapCells[id] as object[];
                 if(!builtin.Contains(id) && (a==null || !System.Text.RegularExpressions.Regex.IsMatch(id,"^[a-z][a-z0-9-]{1,23}$"))) continue;
-                if(a==null || a.Length!=2 || !a.All(i=>i is int && (int)i>=-8 && (int)i<=8)) return v;
+                if(a==null || a.Length!=2 || !a.All(i=>i is int && (int)i>=-64 && (int)i<=64)) return v;
                 cells[id]=a.Cast<int>().ToArray();
             }
             if(Water.Connected(cells.Values.Select(a=>new Point(a[0],a[1])))) v.cells=cells;
@@ -1810,6 +1811,7 @@ class Overlay : Board {
                 try { BeginInvoke(new Action(delegate { if(!ready) return;
                     waiting=false;
                     if(s.providers==null) s.providers=real.providers;
+                    if(demo && s.art==null) s.art=real.art; // 画稿只在变了时来一次，演示期间别丢
                     real=s;
                     if(!demo) UpdateState(s); })); }
                 catch(InvalidOperationException) {}
@@ -1942,6 +1944,7 @@ class Overlay : Board {
     }
     Point overviewPoint;
     void OverviewRows() {
+        L.Fresh();
         if(feed!=null) feed.want=null;
         card.Present(water.data,water.drops,null,false,water.Scale,new Rectangle(overviewPoint,new Size(1,(int)(90*water.Scale))),
             water.drops.Select(BallBounds).ToArray(),motion);
@@ -2052,7 +2055,7 @@ class Overlay : Board {
         if(water.Travel) { if(water.tucked && Hit()!=null) Expand(); return; }
         if(e.Button!=MouseButtons.Left) return;
         if(e.Clicks==2) { Open(); return; }
-        source=b; down=Cursor.Position; dragging=false; grabbed=Hit(); pressed=true;
+        source=b; down=Cursor.Position; dragging=false; grabbed=!water.free && water.drops.Length==1?null:Hit(); pressed=true; // 只有一颗时没处换格，拖它就是挪整组
         samples.Clear(); Sample(down); hover.Stop(); b.Capture=true;
     }
     protected override void OnMouseMove(MouseEventArgs e) {
@@ -2517,7 +2520,7 @@ class Overlay : Board {
             w.Apply(new State{providers=new[]{"codex","qwen"},agents=new[]{new Agent{id="qwen",name="Qwen Code",color=0x123456}}},true);
             Require(w.drops[1].name=="Qwen Code" && w.drops[1].color==0x123456 && w.drops[1].unknown,"agent name");
             w.Apply(new State(),true); w.Layout(false);
-            var bad=Parse(@"{""x"":1,""y"":2,""animate"":false,""cells"":{""codex"":[9,0]}}");
+            var bad=Parse(@"{""x"":1,""y"":2,""animate"":false,""cells"":{""codex"":[99,0]}}");
             Require(bad.cells==null && bad.x==1 && bad.y==2 && !bad.animate,"bad cells");
             var settings=new Settings{x=1,y=2,cells=w.Cells(),free=true};
             settings.tuck=false;

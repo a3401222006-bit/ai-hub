@@ -152,6 +152,7 @@ export class Update{
     const r=readJson(this.at('ready.json'))
     if(r&&newer(r.version,this.version)&&versionOf(this.at('stage'))===r.version){this.latest=r.version;this.state='ready';return}
     for(const f of ['ready.json','stage','package.part','try'])fs.rm(this.at(f),{recursive:true,force:true},()=>{})
+    if(newer(this.saved.failed,this.version))this.latest=this.saved.failed // 刚退回旧版，不等下次检查就说明白
   }
   view(){
     const {version,mode,state,latest,error,percent}=this
@@ -246,7 +247,8 @@ export class Update{
   apply(){
     if(this.applying||this.state!=='ready'||this.platform!=='linux')return false
     const script=path.join(this.root,'ai-hub')
-    const [cmd,args]=process.env.INVOCATION_ID?['systemd-run',['--user','--collect','--setenv=AI_HUB_HOME='+this.home,'--setenv=AI_HUB_PORT='+(process.env.AI_HUB_PORT??4777),script,'update']]:[script,['update']]
+    // KillMode=process：脚本退了别把它刚拉起来的新后台一起杀掉
+    const [cmd,args]=process.env.INVOCATION_ID?['systemd-run',['--user','--collect','-p','KillMode=process','--setenv=AI_HUB_HOME='+this.home,'--setenv=AI_HUB_PORT='+(process.env.AI_HUB_PORT??4777),script,'update']]:[script,['update']]
     this.applying=true
     const bad=()=>{
       this.applying=false
