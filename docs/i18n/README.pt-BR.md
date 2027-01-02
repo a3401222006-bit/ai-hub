@@ -51,7 +51,7 @@ Não há certificado pago de assinatura de código, então o Windows exibe “O 
 
 ## O que saber antes
 
-- Por padrão, as IAs perguntam antes de editar arquivos ou executar comandos. Com Acesso total, elas têm as mesmas permissões da sua própria conta. **O chat em grupo é a exceção: lá, as IAs agem sem perguntar.**
+- Por padrão, as IAs perguntam antes de editar arquivos ou executar comandos. Com Acesso total, elas têm as mesmas permissões da sua própria conta. **No chat em grupo, todas as IAs seguem as permissões que você escolher, inclusive quando uma passa a vez para outra.**
 - Chats em grupo, comparações e repasses enviam o mesmo conteúdo para cada IA participante, e cada uma usa a própria cota.
 - Este é um projeto pessoal, sem vínculo com a Anthropic, a OpenAI, o Google ou qualquer outro provedor de IA.
 

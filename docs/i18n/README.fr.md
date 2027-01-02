@@ -51,7 +51,7 @@ Il n'y a pas de certificat payant de signature de code, donc Windows affiche « 
 
 ## À savoir avant de commencer
 
-- Par défaut, les IA demandent avant de modifier des fichiers ou d'exécuter des commandes. Avec Accès complet, elles ont les mêmes autorisations que votre propre compte. **La discussion de groupe fait exception : là, les IA agissent sans demander.**
+- Par défaut, les IA demandent avant de modifier des fichiers ou d'exécuter des commandes. Avec Accès complet, elles ont les mêmes autorisations que votre propre compte. **Dans une discussion de groupe, toutes les IA respectent les autorisations choisies, même quand elles se passent la parole.**
 - Les discussions de groupe, les comparaisons et les passages de relais envoient le même contenu à chaque IA participante, et chacune utilise son propre quota.
 - C'est un projet personnel, non affilié à Anthropic, OpenAI, Google ni à aucun autre fournisseur d'IA.
 

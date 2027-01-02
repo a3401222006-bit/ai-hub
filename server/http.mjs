@@ -546,7 +546,7 @@ export function api(db,chat,home,{port,platform=process.platform,launch=spawn,re
       for(const [key,value] of Object.entries(body)){
         if(key==='permission'&&modes.includes(value)&&!chat?.sideOf(id)){
           sets.push('permission=?')
-          values.push(value)
+          values.push(value==='plan'&&chat?.current(id)?.grp?'read':value)
         }else if(key==='title'&&typeof value==='string'&&value.trim()){
           sets.push('title=?','title_by_user=1')
           values.push(value.trim())

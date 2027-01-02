@@ -134,7 +134,8 @@ Chat history is automatically backed up to `backups` in the data folder: one per
 
 ## What you should know
 
-- **Switch AI permissions below the input box**: Read-only, Ask first (default), and Full access. With Full access, the AI can edit files and run commands directly with the same permissions as your own account, not limited to the selected folder. Try it on a Git-tracked folder first. Side-by-side comparisons, reviews, and scheduled tasks are read-only by default. This setting does not apply to group chats: in group chats, AI will directly edit files and run commands without asking first.
+- **Switch AI permissions below the input box.** Choose Read-only, Plan, Ask first (default), Auto-approve, or Full access. With Full access, the AI can edit files and run commands anywhere your account can. Try it on a Git-tracked folder first. Side-by-side comparisons, reviews, and scheduled tasks are read-only by default.
+- **Group chats** use your default permission for new chats. Plan is unavailable, so a Plan default becomes Read-only. Each AI follows the current setting when its turn starts. With Auto-approve, Gemini and external AIs still ask first. Each approval card names the AI asking. Switching to Full access immediately approves pending file edits and commands.
 - Each additional provider in a group chat, comparison, or review uses that provider's quota. Scheduled tasks use quota even when nobody is watching.
 - Group chats, comparisons, and handoffs send the same content to the providers involved. Think carefully before using company or sensitive data.
 - The interface accepts only local connections (`127.0.0.1:4777`); other web pages cannot call it, but other programs on your computer are not blocked. Keys with common patterns are masked when displayed, but not every key is guaranteed to be recognized. The local index is not encrypted.

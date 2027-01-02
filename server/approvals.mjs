@@ -23,6 +23,7 @@ export class Approvals {
     if(this.grants.get(threadId)?.has(key))return 'allow'
     return new Promise(resolve=>{
       this.pending.set(item.id,{item,key,run,resolve})
+      run.quietAt=null
       run.approval??=item
       this.emit('run',{threadId,quiet:runId})
       this.emit('approvals',{threadId})
@@ -38,6 +39,7 @@ export class Approvals {
     }
     this.pending.delete(id)
     run.approval=this.list().find(x=>x.runId===item.runId)
+    if(!run.approval)run.approvalEnd=Date.now()
     resolve(choice)
     this.emit('approvals',{threadId:item.threadId})
     this.emit('run',{threadId:item.threadId})

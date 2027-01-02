@@ -211,11 +211,12 @@ test('跑到一半改权限：放宽直接插话，收紧或只读才排队',()=
   for(const [running,now,want] of [['ask','ask',true],['ask','full',true],['auto','full',true],['ask','auto',true],['full','ask',false],['full','read',false],['auto','ask',false],['read','full',false],['plan','full',false]])
     assert.equal(liveSwitch(running,now),want,running+'→'+now)
 })
-for(const provider of ['claude','codex'])test(provider+' 跑到一半放开成完全权限：等批的马上放行，改回来又照问',async()=>{
+for(const who of ['claude','codex','群聊'])test(who+' 跑到一半放开成完全权限：等批的马上放行，改回来又照问',async()=>{
+  const provider=who==='群聊'?'claude':who,grp=who==='群聊'?{members:['claude','codex'],host:provider}:undefined
   const env=makeEnv(),log=path.join(env.root,'cli.log'),cwd=path.join(env.root,'work');fs.mkdirSync(cwd)
   const app=await startApp(env,{cli:makeCli(log)})
   try{
-    const {threadId:id}=(await post(app,'/api/chats',{provider,cwd,permission:'ask',text:'APPROVE_ME'})).json(),url='/api/threads/'+id
+    const {threadId:id}=(await post(app,'/api/chats',{provider,grp,cwd,permission:'ask',text:'APPROVE_ME'})).json(),url='/api/threads/'+id
     const pending=async()=>(await app.req({path:'/api/approvals'})).json().items
     const idle=()=>waitUntil(async()=>!(await app.req({path:url+'/run'})).json().active,{label:'跑完'})
     const patch=permission=>app.req({method:'PATCH',path:url,headers:{'x-ai-hub':'1'},body:{permission}})
@@ -229,6 +230,7 @@ for(const provider of ['claude','codex'])test(provider+' 跑到一半放开成�
     await post(app,url+'/send',{text:'APPROVE_ME',force:true})
     const item=await waitUntil(async()=>(await pending())[0],{label:'又来问'})
     await post(app,'/api/approvals/'+item.id+'/resolve',{choice:'deny'});await idle()
+    if(grp)assert.equal((await patch('plan')).json().permission,'read')
   }finally{await app.close();env.cleanup()}
 })
 test('没有自带审核的几家，自动确认按需确认走',()=>{
@@ -238,7 +240,7 @@ test('没有自带审核的几家，自动确认按需确认走',()=>{
 
 for(const [kind,flags] of Object.entries({
   scheduled:{scheduleId:'s'},review:{reviewId:'r',round:1,readOnly:true},
-  compare:{compare:'c'},group:{grp:{members:['claude','codex'],host:'claude'},relay:{hidden:true}}
+  compare:{compare:'c'}
 }))test(kind+' 不启动交互批准',async t=>{
   const env=makeEnv(),db=open(env.home),log=path.join(env.root,'log'),cli=makeCli(log)
   const chat=new Chat(db,{...env,cli})

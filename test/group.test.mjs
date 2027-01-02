@@ -32,7 +32,7 @@ function rig(t,delegate=true){
   chat.snaps.patch=async()=>''
   assert.equal(chat.settings.values.delegate,false)
   chat.settings.patch({delegate})
-  const start=async(text='做完',group=grp)=>(await chat.create({text,cwd,grp:group}))[1].threadId
+  const start=async(text='做完',options={})=>(await chat.create({text,cwd,grp,...options}))[1].threadId
   const end=async(text,status)=>{
     const call=calls.at(-1)
     const run=await waitUntil(()=>{
@@ -43,8 +43,91 @@ function rig(t,delegate=true){
     await run.finished
   }
   const next=async n=>waitUntil(()=>calls[n-1],{timeoutMs:2000})
-  return {chat,db,env,start,end,calls,next}
+  return {chat,db,env,cwd,start,end,calls,next}
 }
+
+test('群聊默认计划存为只读，首轮、两次接力和重启续聊都只读',async t=>{
+  const {chat,db,env,start,end,calls,next}=rig(t)
+  chat.settings.values.defaultPermission='plan'
+  const id=await start()
+  assert.equal(db.prepare('SELECT permission FROM threads WHERE id=?').get(id).permission,'read')
+  await end('【@GPT】检查');await next(2)
+  await end('【@Gemini】总结');await next(3);await end('好')
+  await chat.close()
+  const disk=open(env.home),reopened=new Chat(disk,{...env,cli:chat.cli,runners:chat.runners})
+  reopened.snaps=chat.snaps
+  try{
+    await reopened.send(id,{text:'继续'})
+    assert.deepEqual(calls.map(o=>o.provider),[...grp.members,'claude'])
+    for(const o of calls)assert.deepEqual([o.permission,o.readOnly,o.approve],['read',true,undefined])
+  }finally{await reopened.close();disk.close()}
+})
+
+test('旧群按库里的 ask 审批，拒绝后继续接力，批准后才写，等批时可停止',async t=>{
+  const {chat,cwd,end,calls,next}=rig(t)
+  chat.register('old',{provider:'claude',grp},cwd,Date.now())(uid())
+  chat.settings.patch({defaultPermission:'full'})
+  await chat.send('old',{text:'开始'})
+  const file=path.join(cwd,'a.txt')
+  for(const [i,choice] of ['deny','allow'].entries()){
+    const o=await next(i+1)
+    assert.equal(o.permission,'ask')
+    const write=o.approve({tool:'Write',title:file}).then(result=>{if(result==='allow')fs.writeFileSync(file,o.provider)})
+    const [card]=chat.approvals.list()
+    assert.equal(card.provider,grp.members[i])
+    assert.equal(fs.existsSync(file),false)
+    assert.ok(chat.approvals.resolve(card.id,choice))
+    await write
+    await end(i?'写好了':'没有改\n【@GPT】接着看')
+  }
+  assert.equal(fs.readFileSync(file,'utf8'),'codex')
+  await chat.send('old',{text:'@Claude @GPT 再看'})
+  const run=chat.active.get('old'),pending=calls[2].approve({tool:'Bash',command:'pwd'})
+  run.proc={at:run.startedAt}
+  chat.checkQuiet(run.startedAt+660000)
+  assert.equal(chat.view('old').active.waitingApproval,true)
+  assert.ok(!run.quietAt)
+  await chat.stop('old');await run.finished
+  assert.equal(await pending,'deny')
+  assert.deepEqual(chat.approvals.list(),[])
+  assert.equal(calls.length,3)
+})
+
+test('群聊完全权限不问，接力和同家插话排队后都按新档位，预热与发送一致',async t=>{
+  const {chat,db,start,end,calls,next}=rig(t),warm=[]
+  chat.runners.codex.warm=o=>warm.push(o)
+  chat.settings.patch({defaultPermission:'full'})
+  const id=await start()
+  assert.equal(chat.permission(id),'full')
+  assert.deepEqual([calls[0].permission,calls[0].approve],['full',undefined])
+  const change=mode=>db.prepare('UPDATE threads SET permission=? WHERE id=?').run(mode,id)
+  change('auto')
+  await end('【@GPT】查');assert.equal((await next(2)).permission,'auto')
+  await end('【@Gemini】看');assert.equal((await next(3)).permission,'ask')
+  assert.equal(typeof calls[2].approve,'function')
+  change('read')
+  assert.ok((await chat.send(id,{text:'@Gemini 补充'}))[1].queued)
+  await end('收到');assert.equal((await next(4)).readOnly,true);await end('好')
+  for(const [mode,provider,name,want] of [['read','codex','GPT','read'],['auto','antigravity','Gemini','ask']]){
+    change(mode)
+    warm.length=0
+    await chat.warm(id,{provider,model:'ignored',effort:'high'})
+    assert.equal(warm.length,1)
+    await chat.send(id,{text:'@'+name+' 再看'})
+    const params=o=>[o.permission,!!o.readOnly,o.nativeId,o.model,o.effort,!!o.suggest]
+    assert.equal(calls.at(-1).permission,want)
+    assert.deepEqual(warm.map(params),[params(calls.at(-1)),params(calls.at(-1))])
+    await end('好')
+  }
+})
+
+test('只读设备开不了群聊，也发不进去',async t=>{
+  const {chat,start,end,calls}=rig(t)
+  await assert.rejects(start('手机',{limit:'read',permission:'full'}),{message:'此设备仅支持查看和只读对话。'})
+  const id=await start('电脑');await end('好')
+  await assert.rejects(chat.send(id,{text:'手机',limit:'read'}),{code:'device_level'})
+  assert.equal(calls.length,1)
+})
 
 test('后台点名：顺序、大小写、去重、代码、邮箱、包名和边界',()=>{
   assert.deepEqual(mentions('找@GpT，@Claude 和 @GPT、@GEMINI'),['codex','claude','antigravity'])

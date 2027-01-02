@@ -51,7 +51,7 @@ No hay un certificado de firma de código de pago, así que Windows muestra “W
 
 ## Ten esto en cuenta primero
 
-- Por defecto, las IAs preguntan antes de editar archivos o ejecutar comandos. Con Acceso total, tienen los mismos permisos que tu propia cuenta. **El chat grupal es la excepción: allí, las IAs actúan sin preguntar.**
+- Por defecto, las IAs preguntan antes de editar archivos o ejecutar comandos. Con Acceso total, tienen los mismos permisos que tu propia cuenta. **En un chat grupal, todas las IA respetan los permisos que elijas, incluso cuando se pasan el turno.**
 - Los chats grupales, las comparaciones y los traspasos envían el mismo contenido a cada IA participante, y cada una usa su propia cuota.
 - Este es un proyecto personal, sin afiliación con Anthropic, OpenAI, Google ni ningún otro proveedor de IA.
 

@@ -2595,12 +2595,13 @@ function renderStandIn() {
 const warmAt = new Map();
 // 换了答的人或模型：提前把命令行备好（失败不用管，同一会话同一选择 60 秒内只叫一次）
 function warm() {
-  const id = S.cur;
-  if (groupInfo() || S.newChat || !id || !S.thread || !S.options || S.run?.canSend === false || S.run?.active) return;
-  const { provider, role } = target(selected()); if (!providerInfo(provider)?.ok) return;
+  const id = S.cur, grp = groupInfo();
+  if (S.newChat || !id || !S.thread || !S.options || S.run?.canSend === false || S.run?.active || S.level === 'chat' || S.level === 'view') return;
+  if (grp && $('input').value.includes('@')) return; // 点名由后台解析，确定轮到谁时再预热
+  const { provider, role } = target(grp ? 'group' : selected()); if (!providerInfo(provider)?.ok) return;
   const model = $('model').value, effort = $('effort').hidden ? '' : $('effort').value;
-  const body = { provider, role: role || undefined, model: model && model !== 'auto' ? model : undefined, effort: effort || undefined };
-  const key = JSON.stringify([id, body]), now = Date.now();
+  const body = grp ? { provider } : { provider, role: role || undefined, model: model && model !== 'auto' ? model : undefined, effort: effort || undefined };
+  const key = JSON.stringify([id, body, selectedMode()]), now = Date.now();
   if (now - (warmAt.get(key) || 0) < 60000) return;
   warmAt.set(key, now);
   if (warmAt.size > 50) for (const [k, t] of warmAt) if (now - t > 60000) warmAt.delete(k);
@@ -2793,16 +2794,17 @@ setInterval(renderQuiet, 30000);
 let dismissedRun;
 const permissionModes = () => [
   ['read', tr('只读'), tr('仅查看文件，不做修改')],
-  ['plan', tr('计划'), tr('先生成计划，经你确认后再执行')],
+  ...groupInfo() ? [] : [['plan', tr('计划'), tr('先生成计划，经你确认后再执行')]],
   ['ask', tr('需确认'), tr('修改文件或运行命令前先确认')],
-  ...canAuto() ? [['auto', tr('自动确认'), tr('由 AI 自动审核，有风险的操作会拦下或先问你')]] : [],
+  ...groupInfo() || canAuto() ? [['auto', tr('自动确认'), tr('由 AI 自动审核，有风险的操作会拦下或先问你')]] : [],
   ['full', tr('完全权限'), tr('允许直接修改文件和运行命令')]
 ];
-const canAuto = () => ['claude', 'codex'].includes(target(selected()).provider); // 别家没有自带的审核，选了也按「需确认」走
+const canAuto = (provider = curProvider()) => ['claude', 'codex'].includes(provider); // 别家没有自带的审核，选了也按「需确认」走
 let draftPermission, approvals = [], approvalVersion = 0;
 const defaultMode = () => settings.defaultPermission || 'ask';
 const selectedMode = () => {
   const mode = S.newChat ? draftPermission || defaultMode() : S.thread?.permission || 'ask';
+  if (groupInfo()) return mode === 'plan' ? 'read' : mode;
   return mode === 'auto' && !canAuto() ? 'ask' : mode;
 };
 // 从手机等别的设备放开完全权限，多问一句
@@ -2847,9 +2849,10 @@ $('goal-on').onclick = () => {
 function renderPermission() {
   renderGoal();
   const button = $('permission'), mode = S.level === 'chat' ? 'read' : selectedMode(), active = S.run?.active;
-  button.hidden = S.newChat ? comparing() || selected() === 'group' : !S.thread || !!S.thread.grp;
+  button.hidden = S.newChat ? comparing() : !S.thread;
   button.textContent = permissionModes().find(([id]) => id === mode)[1];
-  if (active?.permission && active.permission !== mode && !(mode === 'full' && ['ask', 'auto'].includes(active.permission))) button.textContent += ' · ' + tr('下一轮生效');
+  const effective = mode === 'auto' && active && !canAuto(active.provider) ? 'ask' : mode;
+  if (active?.permission && active.permission !== effective && !(mode === 'full' && ['ask', 'auto'].includes(active.permission))) button.textContent += ' · ' + tr('下一轮生效');
   button.dataset.mode = mode;
   button.disabled = S.level === 'chat' || S.thread?.side && !S.newChat; // 侧边会话一直只读
 }
@@ -3072,6 +3075,7 @@ async function send(e, card) {
   const picked = sent.picked;
   const choice = grp ? {} : model === 'auto' ? { auto: true } : { model, effort };
   const isNew = S.newChat, targetId = S.cur, token = S.token;
+  const permission = S.level === 'chat' ? 'read' : selectedMode();
   const tree = isNew && !providers && treeProbe?.ok && $('tree-on').checked;
   const cwd = isNew ? $('cwd').value.trim() : '';
   if (isNew && !cwd) { setErr(tr('请先选择一个文件夹。')); $('folder-pop').showPopover({ source: $('folder-btn') }); $('cwd').focus(); return }
@@ -3109,7 +3113,7 @@ async function send(e, card) {
     const changes = grp ? {} : { provider, role }; // 每次都写明：别的窗口可能已经换过人
     const carried = { ...decisionIds.length && { decisions: decisionIds }, ...goal && { goal: true } };
     const res = providers ? await api('/api/compares', { providers, cwd, text, images }, 'POST')
-      : await withForce(force => isNew ? api('/api/chats', { ...(grp ? { grp } : { ...changes, permission: S.level === 'chat' ? 'read' : selectedMode() }), ...(tree && { tree: true }), cwd, text, images, ...carried, ...choice, ...(force && { force: true }) }, 'POST')
+      : await withForce(force => isNew ? api('/api/chats', { ...(grp ? { grp } : changes), permission, ...(tree && { tree: true }), cwd, text, images, ...carried, ...choice, ...(force && { force: true }) }, 'POST')
       : api(`/api/threads/${targetId}/send`, { text, images, ...changes, ...carried, ...choice, ...(mode && { mode }), ...(sent.standIn && { standIn: true }), ...(sent.stay && { standIn: false }), ...(force && { force: true }) }, 'POST'), words => putBack(key, words.join('\n\n')));
     if (res != null) {
       confirmed = true;

@@ -51,7 +51,7 @@ Es gibt kein kostenpflichtiges Code-Signing-Zertifikat, daher zeigt Windows „D
 
 ## Das solltest du vorher wissen
 
-- Standardmäßig fragen KIs nach, bevor sie Dateien bearbeiten oder Befehle ausführen. Mit Vollzugriff haben sie dieselben Rechte wie dein eigenes Konto. **Der Gruppenchat ist die Ausnahme: Dort handeln KIs, ohne zu fragen.**
+- Standardmäßig fragen KIs nach, bevor sie Dateien bearbeiten oder Befehle ausführen. Mit Vollzugriff haben sie dieselben Rechte wie dein eigenes Konto. **Im Gruppenchat gelten die gewählten Berechtigungen für alle Mitglieder, auch wenn sie einander das Wort übergeben.**
 - Gruppenchats, Vergleiche und Übergaben senden denselben Inhalt an jede beteiligte KI, und jede nutzt dabei ihr eigenes Kontingent.
 - Dies ist ein privates Projekt und steht in keiner Verbindung zu Anthropic, OpenAI, Google oder einem anderen KI-Anbieter.
 

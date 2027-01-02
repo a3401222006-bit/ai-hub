@@ -51,7 +51,7 @@ There is no paid code-signing certificate, so Windows shows “Windows protected
 
 ## Know this first
 
-- By default, AIs ask before editing files or running commands. With Full access, they have the same permissions as your own account. **Group chat is the exception: there, AIs act without asking.**
+- By default, AIs ask before editing files or running commands. With Full access, they have the same permissions as your own account. **Every AI in a group chat follows the permissions you choose, including when one hands off to another.**
 - Group chats, comparisons and handoffs send the same content to every AI taking part, and each one uses its own quota.
 - This is a personal project, not affiliated with Anthropic, OpenAI, Google or any other AI provider.
 

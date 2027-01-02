@@ -39,7 +39,7 @@ server/main.mjs（启动、打印网址，不自动开浏览器；`export async 
 
 ## 硬规则
 1. 每发一句话启动一次原厂命令行，这一轮结束就退出（不留常驻进程，避免原厂 app 里接着聊之后这边拿着旧上下文）。原始会话文件仍只由原厂程序写，总管只读。
-2. 全程免确认（用户定）。兜底：每轮改动前后各存一次快照，可一键撤回。快照存不了（文件夹太大、是家目录或盘符根目录、超时）时返回 409 `no_snapshot`，用户确认后带 `force:true` 重发。
+2. 单聊和群聊都按会话权限执行，默认改文件、跑命令前先问（见「AI 权限」）。每轮改动前后各存一次快照，可一键撤回。快照存不了（文件夹太大、是家目录或盘符根目录、超时）时返回 409 `no_snapshot`，用户确认后带 `force:true` 重发。
 3. 快照放 `~/.ai-hub/snapshots/`，用独立的 git 目录，不碰项目自己的 .git。遵守 .gitignore，所以被忽略的文件（.env、node_modules）不在快照里，撤回也不动它们；内嵌的其他 git 仓库同样不在内。不管文件夹以外的改动和联网操作。
 4. 同一个文件夹（含上下级）同时只能有一轮在跑，否则 409 `folder_busy`。
 5. 撤回只还原这一轮改过的文件；之后又被改过的文件返回 409 `changed_since` 和文件清单，带 `force:true` 才覆盖。撤回前先存一份当前状态。
@@ -48,7 +48,7 @@ server/main.mjs（启动、打印网址，不自动开浏览器；`export async 
 
 ## API（非 GET 都要 `x-ai-hub: 1`，错误体 `{error:'代码', message:'中文说明', files?:[]}`，message 可直接给用户看）
 - `GET /api/options` → `{providers:[{id:'claude'|'codex'|'antigravity', ok, message, models:[{id,name,efforts:[string]}]}], folders:[{name,cwd}]}`。models 里没有“默认”项，界面自己加（发送时不带 model/effort）。efforts 可能为空数组。首次可能要几秒。
-- `POST /api/chats` `{provider,cwd,text,model?,effort?,force?}` → 202 `{threadId,runId}`
+- `POST /api/chats` `{provider?,grp?,cwd,text,permission?,model?,effort?,force?}` → 202 `{threadId,runId}`。单聊指定 provider，群聊指定 grp。
 - `POST /api/threads/:id/send` `{text,model?,effort?,mode?,force?}` → 202 `{runId, queued?:bool, steered?:bool}`。空闲时直接开始。正在跑时 mode：`steer`（插话，默认）/ `queue`（排队）/ `interrupt`（打断并改做这句）。Antigravity 不支持插话，steer 会变成排队（queued:true）。
 - `POST /api/threads/:id/stop` → 200 `{}`，同时清空排队。
 - `GET /api/threads/:id/run` → `{canSend, reason, active:null|{runId,startedAt,status:'starting'|'running'|'stopping',live:[{kind:'user'|'text'|'tool',text}],queued:[string]}, runs:[{id,model,effort,status:'done'|'interrupted'|'error',error,startedAt,endedAt,changedFiles:[{status:'A'|'M'|'D',path}],canUndo,undone}]}`，runs 最新在前，≤ 20 条。
@@ -258,6 +258,8 @@ Claude、Gemini 各出方案后合并（2026-12-26）。群聊就是一条普通
 - 被叫时发的正文：`【群里 · Claude 叫你】\n它交代的那句\n【交代到此】`，前面照旧带交接卡。遮盖、截断（2000 字）、防伪造结束标记照「请帮忙」。交接卡里不当成用户的话。
 - 群规：第一次轮到某家时发一次（群里有谁、谁主持、怎么叫人、没必要别叫、不要客套），成员或主持人变了才重发。和角色说明用同一套 role_key 办法。
 - 群聊里不自动复核、不「请帮忙」；手动复核照旧能点。
+- 新群和已有群都在打字框下选权限。新群沿用新会话默认权限，存进 `threads.permission`。群聊不提供「计划」，遇到 plan 存 read。旧群的 ask 继续有效，无需迁移。
+- 首轮、续聊、多人点名、AI 接力和排队的插话都在每一棒开始时取当前权限，预热与发送用同一档。审批卡写明是哪家在问。拒绝只拒这次操作，答完仍可接力。等审批时不报太久没动静，停止会撤掉待批卡并取消后续接力。
 
 ### 界面
 - 新会话页：「谁来答」多一项「群聊」，选了就出现已装的几家勾选（默认全选，至少两家）和主持人（默认 Claude）。
@@ -740,7 +742,8 @@ nextAt 四种规则（跨月、跨年、周几、夏令时两头；用注入的�
 
 - 只读（read）只允许查看，改前先问（ask）在 AI 请求改文件或执行命令时显示待批卡，全放行（full）允许直接改文件和执行命令。
 - 可查看目录、命令、修改前后和完整参数，再允许一次或拒绝。「本会话都允许」只记住当前会话中同一 AI、同一工具的相同命令或请求，改文件的按同一个文件记，其他工具按完整参数记，另开会话不继承。切回改前先问或只读、重启后台都会清除授权。
-- 定时任务、复核、同题对比、群聊和互相请教沿用各自的权限；但帮忙或复核的意见发回原会话的那轮，照会话自己的权限走：只读就不改，改前先问就先问。配对设备看里程碑 19 的权限。
+- 群聊的每一棒都遵守会话权限。「自动确认」（auto）由 Claude 和 GPT 自带的审核判断，Gemini 和外接 AI 按「需确认」走。切到「完全权限」时，正在跑的需确认或自动确认轮次也立即放行文件修改和命令。
+- 定时任务、复核、同题对比和互相请教沿用各自的权限；但帮忙或复核的意见发回原会话的那轮，照会话自己的权限走：只读就不改，改前先问就先问。配对设备看里程碑 19 的权限。
 
 **右侧网页里下载**（2027-01-01）：交给默认浏览器。带 `download` 的链接不算跳转，所以另问浏览器「刚刚有没有人点过」（隔离环境里问，网页造不了假）；没人点过的一律拦下，10 秒最多一次。网页自己生成的文件（blob）改成在默认浏览器打开这一页。
 

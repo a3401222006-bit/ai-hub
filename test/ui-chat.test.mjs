@@ -14,6 +14,27 @@ const stub = new Proxy({}, {get: () => noop})
 const fn = name => source.match(new RegExp('(?:async )?function ' + name + '\\([^]*?\\n}', 'm'))[0]
 const tick = () => new Promise(resolve => setImmediate(resolve))
 
+test('新群和已有群显示权限，不提供计划，自动确认不随主持人降档，只读设备不能切换', () => {
+  const button = { dataset: {} }, S = { newChat: true }, settings = { defaultPermission: 'plan' }
+  const ui = runInNewContext(part('const permissionModes =', 'const sureFull =') + fn('renderPermission') +
+    '\n({ renderPermission, permissionModes })', { S, settings, $: () => button, tr: x => x, groupInfo: () => true,
+    curProvider: () => 'antigravity', comparing: () => false, renderGoal: noop })
+  ui.renderPermission()
+  assert.equal(button.hidden, false)
+  assert.equal(button.dataset.mode, 'read')
+  assert.deepEqual(Array.from(ui.permissionModes(), x => x[0]), ['read', 'ask', 'auto', 'full'])
+  S.newChat = false
+  S.thread = { grp: {}, permission: 'auto' }
+  S.run = { active: { provider: 'antigravity', permission: 'ask' } }
+  ui.renderPermission()
+  assert.equal(button.hidden, false)
+  assert.equal(button.textContent, '自动确认')
+  S.level = 'chat'
+  ui.renderPermission()
+  assert.equal(button.dataset.mode, 'read')
+  assert.equal(button.disabled, true)
+})
+
 test('压缩不取输入框的图', () => {
   const call = runInNewContext(part('const syncContext =', '\n\n') + '\nsyncContext', {
     bindContext: opts => opts.squeeze, api:noop, el:noop, tr:noop, steps:{}, Event,

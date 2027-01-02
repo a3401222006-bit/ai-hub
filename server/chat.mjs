@@ -130,7 +130,8 @@ export class Chat{
     if(now-(this.quietTick??now)>120000)this.wokeAt=now // 电脑睡过一觉，睡着的时间不算
     this.quietTick=now
     for(const run of this.active.values()){
-      const last=Math.max(run.startedAt,run.proc?.at??now) // 没有进程的（直连 API）自己有超时
+      if(run.approval)continue
+      const last=Math.max(run.startedAt,run.proc?.at??now,run.approvalEnd??0) // 没有进程的（直连 API）自己有超时
       if(run.quietAt&&run.status==='running'&&last<=run.quietAt)continue // 提醒过了，睡醒也不再响一次
       const at=Math.max(last,this.wokeAt??0)
       const quiet=run.status==='running'&&now-at>=QUIET_MS?at:null
@@ -354,6 +355,7 @@ export class Chat{
     if(parent&&b.version!=null&&b.version!==plan.version)throw new HubError(409,'moved','该消息位置已变更，请刷新后重新选择。')
     const before=parent&&!plan.forkFrom&&card(this.db,parent,{names:this.agents.names(),to:b.provider,upto:this.spot(parent,b.upto),branch:true})
     const options={threadId,side:b.side,permission:b.permission??this.settings.values.defaultPermission,provider:b.provider,cmd,role:b.role,card:before||null,forkFrom:plan?.forkFrom,...this.turn(b),...this.pick(b)}
+    if(b.grp&&options.permission==='plan')options.permission='read'
     if(b.tree!=null&&typeof b.tree!=='boolean')throw bad('请选择是否使用独立副本。')
     const tree=b.tree===true&&!parent?await this.trees.create(cwd):null
     if(tree)cwd=tree.cwd
@@ -449,7 +451,7 @@ export class Chat{
           .run(threadId,title,b.title?1:0,projectOf(this.home,cwd),hostname(),now,now,ref,parent)
         this.db.prepare("INSERT INTO natives(id,thread_id,provider,origin,native_id,machine,cwd,adapter_version,state) VALUES(?,?,?,?,?,?,?,0,'detached')")
           .run(ref,threadId,b.provider,origin,nativeId,hostname(),cwd)
-        if(origin==='app'&&!b.grp)this.db.prepare('UPDATE threads SET permission=? WHERE id=?').run(b.permission??this.settings.values.defaultPermission,threadId)
+        if(origin==='app')this.db.prepare('UPDATE threads SET permission=? WHERE id=?').run(b.permission??this.settings.values.defaultPermission,threadId)
         if(b.goal===true)this.goals.begin(threadId,b.text)
         if(b.side)this.db.prepare("UPDATE threads SET side=1 WHERE id=?").run(threadId)
         if(origin==='compare')this.db.prepare("UPDATE threads SET kind='compare' WHERE id=?").run(threadId)
@@ -541,7 +543,7 @@ export class Chat{
       }
       let steered=false
       if(mode==='steer'&&b.limit&&!run.o.limit)mode='queue' // 那一轮可能带着右侧栏工具
-      if(mode==='steer'&&!run.o.grp&&!liveSwitch(run.o.permission,b.limit??permissionFor(run.o.provider,this.permission(id))))mode='queue'
+      if(mode==='steer'&&!liveSwitch(run.o.permission,b.limit??permissionFor(run.o.provider,this.permission(id))))mode='queue'
       if(mode==='steer'){
         // 已接收的插话仍要记下，停止只拦住没送到的那句。
         try{steered=await run.handle.steer((b.decisions||'')+b.text,b.images)}finally{if(!steered)checkStop()}
@@ -682,12 +684,12 @@ export class Chat{
   }
   sideOf(id){return this.db.prepare('SELECT side FROM threads WHERE id=?').get(id)?.side===1}
   permission(id){
-    const t=this.db.prepare('SELECT permission,side FROM threads WHERE id=?').get(id)
-    return t?.side?'read':t?.permission??'ask'
+    const t=this.db.prepare('SELECT permission,side,grp FROM threads WHERE id=?').get(id)
+    return t?.side||t?.grp&&t.permission==='plan'?'read':t?.permission??'ask'
   }
   async launch(o,queue){
-    if(o.direct)o.permission=o.limit??this.permission(o.threadId)
-    if(o.grp||o.compare||o.scheduleId||o.reviewId||o.job||o.help)o.permission=o.reviewId&&!o.readOnly?this.permission(o.threadId):undefined // 意见发回来那轮照会话自己的权限走
+    if(o.direct||o.grp&&o.chained)o.permission=o.limit??this.permission(o.threadId)
+    if(o.compare||o.scheduleId||o.reviewId||o.job||o.help)o.permission=o.reviewId&&!o.readOnly?this.permission(o.threadId):undefined // 意见发回来那轮照会话自己的权限走
     // 侧边会话只问不改：一直只读，也就不用等文件夹空出来
     const side=o.side||this.sideOf(o.threadId)
     if(side)o.limit=o.permission='read'
@@ -1151,14 +1153,14 @@ export class Chat{
       if(this.closing||this.active.has(id)||!b||typeof b!=='object'||b.provider!==undefined&&!builtin(b.provider)&&!external(b.provider))return [202,{}]
       const now=this.native(id)
       if(!now||this.reason(now))return [202,{}]
-      b=this.forRole(b,now)
+      b=now.grp?{provider:b.provider??JSON.parse(now.grp).host,role:null}:this.forRole(b,now)
       const provider=b.provider??now.provider,n=provider!==now.provider?this.other(id,provider):now
       if(n?.provider==='claude'&&n.native_id&&!await ours(n.path))return [202,{}]
       const from=n??now
       if(!from.cwd&&from.provider==='antigravity')return [202,{}] // 要先开命令行才查得到文件夹，不为备机去做这件事
       const role=b.role===undefined?now.role:b.role,def=roleOf(this.settings.values,role)
       const ok=x=>typeof x==='string'&&/^[\w.:[\]/@-]{1,80}$/.test(x)?x:null
-      const permission=now.grp||this.compares.idOf(id)||now.origin==='scheduled'? undefined:permissionFor(provider,this.permission(id))
+      const permission=this.compares.idOf(id)||now.origin==='scheduled'? undefined:permissionFor(provider,this.permission(id))
       this.warmUp({threadId:id,permission,provider,cwd:await this.cwdOf(from),cmd:this.cmd(provider),nativeId:n?.native_id,desktop:n?this.desktop(n):false,grp:now.grp,compare:this.compares.idOf(id),scheduleId:now.origin==='scheduled'},ok(b.model),ok(b.effort),readsOnly(provider,permission,role,def))
     }catch{}
     return [202,{}]
