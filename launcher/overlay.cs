@@ -809,8 +809,24 @@ class Water {
             }
         }
     }
+    // 抱成一团又有人在忙时，整团慢慢晃、一胀一缩，不然看着像被定住了。没人忙就停，省电。
+    public double drift;
+    void Drift() {
+        bool alive=animateFish && !Travel && !data.offline && drops.Any(d=>d.joined && d.busy && !d.dry);
+        drift+=((alive?1:0)-drift)*dt*1.5;
+        if(!alive && drift<.02) drift=0;
+        if(drift==0 || !Rolling || held!=null) return;
+        var group=drops.Where(d=>d.glued && d.joined).ToArray();
+        if(group.Length<2) return;
+        double mx=0,my=0;
+        for(int pass=0;pass<2;pass++) for(int i=0;i<group.Length;i++) { // 先算平均，再减掉，整团才不会漂走
+            double x=Math.Sin(time*.83+i*2.3)+.5*Math.Sin(time*1.37+i*4.1),y=Math.Cos(time*.71+i*2.9)+.5*Math.Sin(time*1.19+i*1.7);
+            if(pass==0) { mx+=x/group.Length; my+=y/group.Length; }
+            else { group[i].vx+=(x-mx)*55*drift*dt; group[i].vy+=(y-my)*55*drift*dt; }
+        }
+    }
     void RestGroup() {
-        if(held!=null || drops.Any(d=>d.glued && Len(d.vx,d.vy)>=3)) return;
+        if(drift>0 || held!=null || drops.Any(d=>d.glued && Len(d.vx,d.vy)>=3)) return;
         var group=drops.Where(d=>d.glued).ToArray();
         if(group.Length==0) return;
         // 过早截断低速会把弹簧卡在受力位置。
@@ -1024,6 +1040,7 @@ class Water {
             if(!drops.Any(d=>d.glued)) Attract();
             Springs(false); Trail();
         }
+        Drift();
         Faces(dt);
         lift+=(Lift-lift)*Math.Min(1,dt*10);
         time+=dt; settle-=dt; glow+=((!free && (near || block || held!=null)?1:0)-glow)*dt*10;
@@ -1036,11 +1053,17 @@ class Water {
             bool join=d.joined && !Travel;
             double k=join?30:40,c=join?8.2:9;
             double gx=d.tx,gy=d.ty;
+            if(join && !free && !block && drift>0) {
+                double turn=(.24*Math.Sin(time*.55)+.08*Math.Sin(time*1.27))*drift,swell=1+.08*Math.Sin(time*1.1+i*2.1)*drift;
+                double x=(gx-centerX)*swell,y=(gy-centerY)*swell;
+                gx=centerX+x*Math.Cos(turn)-y*Math.Sin(turn)+1.3*Math.Sin(time*.83+i*1.9)*drift;
+                gy=centerY+x*Math.Sin(turn)+y*Math.Cos(turn)+1.3*Math.Cos(time*.71+i*2.7)*drift;
+            }
             if(d==held) { // 紧跟手指，跑得快时顺着方向拉长一点
                 gx=hx; gy=hy; k=520; c=38;
                 d.v2+=Math.Max(-1,Math.Min(1,(Math.Abs(d.vx)-Math.Abs(d.vy))/500))*20*dt;
             } else if(block) { k=520; c=38; }
-            else if(held!=null) { k=120; c=17; }
+            else if(held!=null) { k=join?55:120; c=join?8.5:17; } // 抱着的跟得软一点，让位时带点晃
             double range=Len(gx-d.x,gy-d.y);
             if(Rolling && (!d.joined || d.glued) && d!=held) {
                 // 像台球：快的时候滑得远，慢下来就干脆停住。
@@ -2206,6 +2229,30 @@ class Overlay : Board {
             w.Apply(new State(),false);
             for(int i=0;i<120;i++) w.Step();
             Require(w.drops.All(d=>w.drops.All(e=>d==e || Water.Len(d.x-e.x,d.y-e.y)>40)),"split");
+        }
+        // 抱团在忙：一直在动，但不散、不漂走、不出格；忙完要停下来。
+        foreach(bool free in new[]{true,false}) foreach(int scene in new[]{2,3,4,5}) {
+            w=new Water{ax=900,ay=600,right=2560}; w.Resize(1); w.Apply(State.Demo(scene,0),true); w.Mode(free);
+            for(int i=0;i<1200;i++) w.Step();
+            var team=w.drops.Where(d=>d.joined).ToArray();
+            double cx=team.Average(d=>d.x),cy=team.Average(d=>d.y),far=0,fast=0;
+            var box=team.Select(d=>new[]{d.x,d.x,d.y,d.y}).ToArray();
+            for(int i=0;i<7200;i++) {
+                w.Step();
+                for(int n=0;n<team.Length;n++) {
+                    var d=team[n]; var q=box[n];
+                    q[0]=Math.Min(q[0],d.x); q[1]=Math.Max(q[1],d.x); q[2]=Math.Min(q[2],d.y); q[3]=Math.Max(q[3],d.y);
+                    fast=Math.Max(fast,Water.Len(d.vx,d.vy));
+                    Require(team.Where(e=>e!=d).Min(e=>Water.Len(e.x-d.x,e.y-d.y))<50,"drift apart "+scene);
+                }
+                far=Math.Max(far,Water.Len(team.Average(d=>d.x)-cx,team.Average(d=>d.y)-cy));
+            }
+            double least=box.Min(q=>Math.Max(q[1]-q[0],q[3]-q[2])),most=box.Max(q=>Math.Max(q[1]-q[0],q[3]-q[2]));
+            Console.WriteLine("drift {0} {1}: moves {2:F1}-{3:F1}, center {4:F1}, speed {5:F1}",free?"free":"docked",scene,least,most,far,fast);
+            Require(least>3 && most<90 && far<12 && fast<60,"drift "+scene);
+            w.Apply(new State{providers=w.data.providers,links=w.data.links},false);
+            for(int i=0;i<1800;i++) w.Step();
+            Require(!w.Moving,"drift rest "+scene);
         }
         // 从各个角度开始拖，跟着的那颗都要绕到身后。
         double slowest=0;
