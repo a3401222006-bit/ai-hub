@@ -9,7 +9,7 @@ import {open} from '../server/db.mjs'
 import {createLanes} from '../server/lanes.mjs'
 
 test('线路图只读扫描、会话刷新和改名路径',async t=>{
-  const tmp=fs.mkdtempSync(path.join(os.tmpdir(),'hub-lanes-'))
+  const tmp=fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(),'hub-lanes-')))
   const db=open(path.join(tmp,'db'))
   t.after(()=>{
     db.close()
