@@ -17,7 +17,7 @@
 <body>
 <header class="band">
   <a class="name" href="#top"><img src="{{base}}icon.svg" alt="" width="32" height="32">{{name}}</a>
-  <nav><a href="#trust">{{navTrust}}</a><a href="#get">{{navGet}}</a><a href="{{repo}}">GitHub</a><a href="{{otherHref}}" lang="{{otherLang}}">{{other}}</a></nav>
+  <nav><a href="#trust">{{navTrust}}</a><a href="#get">{{navGet}}</a><a href="{{feedback}}">{{navSay}}</a><a href="{{repo}}">GitHub</a><a href="{{otherHref}}" lang="{{otherLang}}">{{other}}</a></nav>
 </header>
 <main id="top">
 <section class="hero">
@@ -99,10 +99,11 @@
       <div id="mac"><h3>Mac</h3><p>{{macP}}</p><a class="btn" href="{{guide}}#mac">{{macB}}</a></div>
     </div>
     <p><a href="{{guide}}">{{guideB}}</a></p>
+    <p>{{sayP}} <a href="{{feedback}}">{{sayB}}</a></p>
   </div>
 </section>
 </main>
-<footer class="band"><p>{{foot}}</p><p><a href="{{repo}}">GitHub</a><a href="{{repo}}/issues">{{issues}}</a><a href="{{repo}}/blob/main/LICENSE">MIT</a></p></footer>
+<footer class="band"><p>{{foot}}</p><p><a href="{{repo}}">GitHub</a><a href="{{feedback}}">{{navSay}}</a><a href="{{repo}}/issues">{{issues}}</a><a href="{{repo}}/blob/main/LICENSE">MIT</a></p></footer>
 <script type="application/json" id="demo">{{demo}}</script>
 <script type="module" src="{{base}}site.js"></script>
 </body>

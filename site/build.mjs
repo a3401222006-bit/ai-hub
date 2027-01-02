@@ -45,7 +45,7 @@ for (const [id, t] of Object.entries(texts)) {
   fs.mkdirSync(path.dirname(file), { recursive: true }); fs.writeFileSync(file, html)
 }
 fs.writeFileSync(path.join(out, 'art.js'), `export const FISH = ${JSON.stringify(fish)}\nexport const ART = ${JSON.stringify({ deepseek: dsh })}\n`)
-put('site/feedback.html', 'feedback/index.html') // 试用意见页，主页上不放入口
+put('site/feedback.html', 'feedback/index.html') // 试用意见页，英文主页带 ?lang=en 点进来
 for (const f of ['site.css', 'site.js', 'drops.js', 'feedback.js']) put('site/' + f, f)
 put('web/faces.js', 'faces.js'); put('web/icon.svg', 'icon.svg')
 for (const f of ['board.jpg', 'compare.jpg']) put('docs/' + f, 'img/' + f)

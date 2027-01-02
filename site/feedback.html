@@ -3,7 +3,6 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<meta name="robots" content="noindex">
 <meta name="referrer" content="no-referrer">
 <title>GluB 试用意见</title>
 <link rel="icon" href="../icon.svg">
@@ -41,24 +40,24 @@ dialog{border:0;padding:0;background:none;max-width:96vw}dialog::backdrop{backgr
 </style>
 </head>
 <body>
-<header><a class="name" href="../"><img src="../icon.svg" alt="" width="32" height="32">GluB</a><nav><a href="../">这是什么软件</a></nav></header>
+<header><a class="name" href="../"><img src="../icon.svg" alt="" width="32" height="32">GluB</a><nav><a href="../" data-en="What is GluB">这是什么软件</a></nav></header>
 <main>
-<h1>用着哪里不顺？写在这</h1>
-<p style="margin-top:12px">说难听的最有用。哪怕只是「我找不到那个按钮」，也请写下来。</p>
-<p class="tip" style="margin-top:6px">写的内容和截图，拿到这个网址的人都能看到。别写真名、账号和密码，截图前看一眼有没有聊天隐私。</p>
-<p id="owner" class="judge" hidden>审核模式：每条下面都有「通过」按钮，只有你看得到。别把这一页截图带着网址发出去。</p>
+<h1 data-en="What feels wrong? Tell me here">用着哪里不顺？写在这</h1>
+<p style="margin-top:12px" data-en="Blunt is best. Even &quot;I could not find that button&quot; helps.">说难听的最有用。哪怕只是「我找不到那个按钮」，也请写下来。</p>
+<p class="tip" style="margin-top:6px" data-en="Everyone who opens this page can read your words and see your screenshots. Leave out real names, accounts and passwords, and check screenshots for private chats.">写的内容和截图，拿到这个网址的人都能看到。别写真名、账号和密码，截图前看一眼有没有聊天隐私。</p>
+<p id="owner" class="judge" hidden data-en="Review mode: only you see the Accept buttons. Do not share this page with its link.">审核模式：每条下面都有「通过」按钮，只有你看得到。别把这一页截图带着网址发出去。</p>
 <form id="form">
-  <label for="name">怎么称呼你</label><input type="text" id="name" maxlength="20" autocomplete="nickname" required>
-  <label for="body">哪里不好用，或者想要什么</label><textarea id="body" maxlength="2000" required></textarea>
-  <label for="stuck">第一次卡住是在哪一步<small>可以不填</small></label><textarea id="stuck" rows="1" maxlength="500"></textarea>
-  <label for="expected">你以为它会怎样，结果怎样<small>可以不填</small></label><textarea id="expected" rows="1" maxlength="500"></textarea>
-  <label for="habit">这件事你平时用什么做<small>可以不填</small></label><textarea id="habit" rows="1" maxlength="500"></textarea>
+  <label for="name"><span data-en="Your nickname">怎么称呼你</span></label><input type="text" id="name" maxlength="20" autocomplete="nickname" required>
+  <label for="body"><span data-en="What is hard to use, or what do you want">哪里不好用，或者想要什么</span></label><textarea id="body" maxlength="2000" required></textarea>
+  <label for="stuck"><span data-en="Where did you first get stuck">第一次卡住是在哪一步</span><small data-en="optional">可以不填</small></label><textarea id="stuck" rows="1" maxlength="500"></textarea>
+  <label for="expected"><span data-en="What did you expect, and what happened">你以为它会怎样，结果怎样</span><small data-en="optional">可以不填</small></label><textarea id="expected" rows="1" maxlength="500"></textarea>
+  <label for="habit"><span data-en="What do you normally use for this">这件事你平时用什么做</span><small data-en="optional">可以不填</small></label><textarea id="habit" rows="1" maxlength="500"></textarea>
   <div class="pics" id="pics"></div><input type="file" id="file" accept="image/*" multiple hidden>
-  <div class="bar"><button class="btn" id="send">发出去</button><button type="button" class="btn plain" id="pick">加截图</button><span class="msg" id="msg" role="status"></span></div>
+  <div class="bar"><button class="btn" id="send" data-en="Send">发出去</button><button type="button" class="btn plain" id="pick" data-en="Add screenshot">加截图</button><span class="msg" id="msg" role="status"></span></div>
 </form>
-<h2>大家写的</h2>
+<h2 data-en="What people wrote">大家写的</h2>
 <div id="filter" role="group" aria-label="筛选"></div>
-<p id="state" role="status">正在读取…</p>
+<p id="state" role="status" data-en="Loading…">正在读取…</p>
 <div id="list"></div>
 </main>
 <dialog id="big"><img alt="放大的截图"></dialog>
