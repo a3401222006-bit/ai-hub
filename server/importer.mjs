@@ -15,7 +15,7 @@ import {titles,retitle,claudeNest} from './names.mjs'
 
 const adapters={claude,codex,antigravity}
 import {preview} from './output.mjs'
-const VERSIONS={claude:3,codex:4,antigravity:2} // 转换规则改了就加 1，那一家的旧数据会自动重导
+const VERSIONS={claude:4,codex:5,antigravity:2} // 转换规则改了就加 1，那一家的旧数据会自动重导
 const machine=hostname()
 const cut=value=>{
   const s=value==null?null:typeof value==='string'?value:JSON.stringify(value)

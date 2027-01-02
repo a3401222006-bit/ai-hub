@@ -431,3 +431,35 @@ test('Claude 的「/」命令：还原成用户打的那句，结果算它的回
   user('普通一句，提到 <command-name>/x</command-name>');
   assert.deepEqual(got, [['message', 'user', '/context'], ['message', 'claude', '用了 9%'], ['message', 'user', '/pdf 看 a.pdf'], ['message', 'claude', '前面的对话已经压成摘要。'], ['message', 'user', '普通一句，提到 <command-name>/x</command-name>']]);
 });
+
+test('系统提示贴在用户那句开头时切出来，只留用户说的', async () => {
+  const { split } = await import('../server/adapters/notes.mjs')
+  const r = '<system-reminder>\nLinked sessions now\n</system-reminder>\n\n', v = '<artifact-view-context artifact="a">\n{"x":1}\n<artifact-content-authored-by-others/>\n</artifact-view-context>\n\n'
+  assert.deepEqual(split(r + r + '我看看'), { said: '我看看', notes: [r.trim(), r.trim()] })
+  assert.equal(split(v + '改这里').said, '改这里')
+  assert.equal(split('@"E:\\a b.txt"\n' + v + '看数据').said, '@"E:\\a b.txt"\n看数据')
+  assert.equal(split('<brand-new-event id="1">x</brand-new-event>好').said, '好')
+  assert.equal(split(r).said, '')
+  for (const own of ['为什么显示 ' + r, '\n\n<pasted_content id="c">\n' + r + '</pasted_content id="c">\n这是谁发的', '<system-reminder> 是什么', '<el-button>确定</el-button> 不好看', '  前面有空格'])
+    assert.deepEqual(split(own), { said: own, notes: [] })
+})
+
+test('Claude 记录里的系统提示不算用户说的，标题也不取它', () => {
+  const env = makeEnv('ai-hub-note-'), r = '<system-reminder>\nLinked sessions now\n</system-reminder>\n\n'
+  let db
+  try {
+    writeLines(claudePath(env.sourceHome, 'proj-note', 'sess-note.jsonl'), [
+      { type: 'user', uuid: 'n1', cwd: 'C:\\work\\a', timestamp: '2026-01-01T00:00:00.000Z', origin: { kind: 'human' }, message: { content: [{ type: 'text', text: r }, { type: 'text', text: '第一句' }] } },
+      { type: 'user', uuid: 'n2', timestamp: '2026-01-01T00:00:01.000Z', message: { content: r + '第二句' } },
+      { type: 'attachment', uuid: 'n3', timestamp: '2026-01-01T00:00:02.000Z', attachment: { type: 'queued_command', commandMode: 'prompt', origin: { kind: 'human' }, prompt: [{ type: 'text', text: r }, { type: 'text', text: '第三句' }] } },
+    ])
+    db = open(env.home)
+    scan(db, env.sourceHome)
+    assert.deepEqual(db.prepare('SELECT kind,author,text FROM items ORDER BY ord').all().map(x => [x.kind, x.author, x.text.trim()]), [
+      ['notice', 'system', r.trim()], ['message', 'user', '第一句'],
+      ['notice', 'system', r.trim()], ['message', 'user', '第二句'],
+      ['notice', 'system', r.trim()], ['message', 'user', '第三句'],
+    ])
+    assert.equal(db.prepare('SELECT title FROM threads').get().title, '第一句')
+  } finally { db?.close(); env.cleanup() }
+})
