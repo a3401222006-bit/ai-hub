@@ -97,8 +97,6 @@ pre code{background:none;padding:0}
 .who-tag{display:inline-flex;align-items:center;gap:4px;color:var(--tx)}
 .who-tag .dot{margin:0}
 .flow-stat{margin-left:auto;white-space:nowrap}
-.flow-top{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:16px}
-.flow-top button{font-size:.8667rem}
 .flow-tree{position:relative}
 .flow-tree::before{content:"";position:absolute;left:6px;top:12px;bottom:14px;width:2px;background:var(--bd)}
 .flow-root,.flow-step{position:relative;padding-left:24px}
@@ -135,7 +133,7 @@ pre code{background:none;padding:0}
 .flow-sub{position:relative;margin-top:10px}
 .flow-sub::before{content:"";position:absolute;left:6px;top:21px;bottom:14px;width:2px;background:var(--bd)}
 .flow-sub::after{content:"";position:absolute;left:-18px;top:-6px;width:25px;height:28px;border-left:2px solid var(--bd);border-bottom:2px solid var(--bd);border-bottom-left-radius:10px;pointer-events:none}
-@media(max-width:759px){.msg.user{margin-left:6%}#msgs,#flows,#settings{padding:14px 12px 48px}}
+@media(max-width:759px){#flows{padding:14px 12px 48px}}
 @media(max-width:759px),(pointer:coarse){button,select,#cwd{min-height:36px}.f-more{min-height:28px}}
 
 .review-actions{display:flex;align-items:center;flex-wrap:wrap;gap:8px}

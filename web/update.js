@@ -2,14 +2,19 @@ import { t, ts } from './i18n.js';
 import { inApp, ask } from './desktop.js';
 
 // 软件更新：设置里的一栏，加左下角那个「换上新版」
-export function updateUi({ api, el, $ }) {
+export function updateUi({ api, el, $, notify }) {
   const box = el('div', 'update-box'), pill = $('update-btn'), gear = $('settings-btn');
   let v;
   const refresh = () => api('/api/update').then(update).catch(() => update(null));
   const post = (action, b) => {
     if (b) b.disabled = true;
     return api('/api/update/' + action, {}, 'POST').then(r => { if (r.version) update(r); return true })
-      .catch(e => { if (b) b.disabled = false; box.querySelector(':scope>.bad')?.remove(); box.append(el('p', 'explain bad', ts(e.data?.message) || t('操作失败，请重试。'))) });
+      .catch(e => {
+        const why = ts(e.data?.message) || t('操作失败，请重试。');
+        if (b) b.disabled = false;
+        if (b === pill) return void notify(why);
+        box.querySelector(':scope>.bad')?.remove(); box.append(el('p', 'explain bad', why));
+      });
   };
   // Windows 的窗口自己停后台、换文件、再打开；忙着的时候它会先问
   const swap = b => v?.platform === 'win32' ? ask('update') : post('apply', b).then(ok => {
@@ -36,7 +41,7 @@ export function updateUi({ api, el, $ }) {
     pill.hidden = !v || v.state !== 'ready' || !canSwap();
     gear.classList.toggle('has-new', !!v && v.state === 'available' && !v.failed);
     if (!v) return box.replaceChildren();
-    if (!pill.hidden) pill.title = t('更新至 {0}', v.latest);
+    if (!pill.hidden) { pill.title = t('更新至 {0}', v.latest); pill.disabled = false; pill.textContent = t('立即更新') }
     const row = el('div', 'preference'), copy = el('div'), acts = el('div', 'choice');
     copy.append(el('strong', '', t('当前版本：{0}', v.version)), el('div', 'explain', words()));
     copy.lastChild.setAttribute('role', 'status');

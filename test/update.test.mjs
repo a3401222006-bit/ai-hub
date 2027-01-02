@@ -176,6 +176,7 @@ test('退回过的那一版不再自动下，自己点才再试',async t=>{
   fs.mkdirSync(path.join(root,'.update'))
   fs.writeFileSync(path.join(root,'.update','state.json'),'{"failed":"1.1.0"}')
   const u=make({send:serve('1.1.0',b)})
+  assert.equal(u.view().failed,'1.1.0') // 一打开就说上次没更新成
   await u.tick()
   assert.equal(u.view().state,'available')
   assert.equal(u.view().failed,'1.1.0')

@@ -1,7 +1,8 @@
 /* 手指点的界面：能点的都不小于 44px，图标和侧栏的字也放大。放在最后，盖过各处给鼠标定的尺寸 */
 @media(max-width:759px),(pointer:coarse){
  :is(button,select,#cwd,.act>summary):not(.row,.row-more,.f-more,.tools *,.s-dot,.face){min-height:44px}
- :is(button.ico,#head button.ico,#add-pic,.page-top .mob-back,#list .project-head .ico,#filter-btn){width:44px;height:44px;min-width:44px;--ico:22px}
+ :is(button.ico,#head button.ico,#add-pic,.page-top .mob-back,#list .project-head .ico,#filter-btn){width:44px;height:44px;min-width:44px}
+ :is(button.ico,#add-pic,#filter-btn)[data-icon]::before{width:22px;height:22px}
  #compose #send,#compose #stop{width:44px;height:44px;min-height:44px}
  .act>summary{display:flex;align-items:center}
  input[type=checkbox]:not([role=switch]){width:22px;height:22px}
@@ -13,7 +14,7 @@
  #lens button{width:44px;height:44px;min-height:44px}
  #lens .face{width:34px;height:34px}
  #side :is(#newchat,#pal-btn,nav button){min-height:48px;font-size:1.1333rem;gap:14px}
- #side :is(#newchat,#pal-btn,nav button)>svg{width:22px;height:22px}
+ #side :is(#newchat,#pal-btn,nav button)[data-icon]::before{width:22px;height:22px}
  .row{padding:10px 6px 10px 10px}
  .row b{min-height:32px;gap:12px}
  .row .t-name{font-size:1.0667rem}

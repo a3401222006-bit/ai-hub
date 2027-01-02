@@ -33,7 +33,7 @@ export function arrivals({ el, api, NAME, PROVIDERS, onReady, start }) {
     n.append(el('span', 'arr-state', !i ? t('正在检测…') : ok ? t('已就绪') : i.version ? t('需要登录') : i.state === 'warn' ? t('检测失败') : t('未安装')));
     if (ok) n.append(el('small', '', i.name + ' ' + (i.version || '')));
     else if (i) {
-      n.append(el('small', '', i.version ? t('点击下方命令复制，在「终端」中粘贴并按回车，按提示登录：') : i.state === 'warn' ? ts(i.message) : t('点击下方命令复制，在「终端」中粘贴并按回车即可安装：')));
+      n.append(el('small', '', i.version ? t('点击下方命令复制，在「终端」中粘贴并按回车，按提示登录：') : i.state === 'warn' || !i.fix ? ts(i.message) : t('点击下方命令复制，在「终端」中粘贴并按回车即可安装：')));
       if (i.fix) n.append(command(i.fix));
     }
     return n;

@@ -4679,7 +4679,7 @@ document.addEventListener('visibilitychange', markSeen);
 document.addEventListener('visibilitychange', () => { if (!document.hidden) askGuess() });
 const standalone = !desktop.embedded && !desktop.panelOnly;
 const devices = !standalone ? null : devicesUi({ api, el });
-const updates = !standalone ? null : updateUi({ api, el, $ });
+const updates = !standalone ? null : updateUi({ api, el, $, notify });
 if (standalone) away = awayUi({ api, el, $, readLocal, storeLocal, cleanTitle, highlight: highlightCurrent, changed: () => { if (S.loaded) { updateMarks(); renderFilters() } if (S.newChat) renderPlaces() }, leave: () => openNewChat(),
   enter(id, top) { if (!enterFlows('away', id)) return false; pageHead(top); renderHead(); return true } });
 const machines = !standalone ? null : hostsUi({ api, el, $, changed: list => away?.update(list), picked: id => { S.host = id; $('list').classList.toggle('one-host', !!id); renderList() } });

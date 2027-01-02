@@ -72,7 +72,7 @@ final class Web: WKWebView {
 
 // 让网页以为在 Windows 的外壳里：同一套命令，两边共用一份界面
 let bridge = """
-(()=>{const hands=[],send=m=>webkit.messageHandlers.hub.postMessage(m),notes=new Map();let n=0
+(()=>{const hands=[],send=m=>webkit.messageHandlers.hub.postMessage(m),notes=new Map();let n=Date.now()
 Object.defineProperty(window,'chrome',{value:{webview:{postMessage:send,postMessageWithAdditionalObjects:send,addEventListener:(k,f)=>{if(k==='message')hands.push(f)}}}})
 Object.defineProperty(window,'hubSay',{value:d=>{if(d.event==='note'){notes.get(d.id)?.onclick?.();return}for(const f of hands)f({data:d})}})
 window.Notification=class{static permission='granted';static async requestPermission(){return'granted'}
@@ -268,7 +268,8 @@ constructor(title,o={}){const id=String(++n);notes.set(id,this);send({cmd:'note'
       let p = Process(), log = home + "/update.log"; files.createFile(atPath: log, contents: nil)
       p.executableURL = URL(fileURLWithPath: "/bin/bash"); p.arguments = [root + "/launcher/mac/update.sh", info["HubCommit"] as? String ?? ""]
       p.standardOutput = FileHandle(forWritingAtPath: log); p.standardError = p.standardOutput
-      p.environment = env.merging(["AI_HUB_APPS": (Bundle.main.bundlePath as NSString).deletingLastPathComponent]) { $1 } // 装在哪儿就更新哪儿
+      let node = ((info["HubNode"] as? String ?? "") as NSString).deletingLastPathComponent // 用 nvm 之类装的 Node 不在系统目录里
+      p.environment = env.merging(["AI_HUB_APPS": (Bundle.main.bundlePath as NSString).deletingLastPathComponent, "PATH": (env["PATH"] ?? "/usr/bin:/bin:/usr/sbin:/sbin") + (node.isEmpty ? "" : ":" + node)]) { $1 } // 装在哪儿就更新哪儿
       p.terminationHandler = { p in Task { @MainActor in
         self.updating = false
         if p.terminationStatus == 0 { return self.again() }

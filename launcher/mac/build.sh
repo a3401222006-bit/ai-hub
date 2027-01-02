@@ -7,7 +7,8 @@ node=$(command -v node || true); for n in /opt/homebrew/bin/node /usr/local/bin/
 [[ -n $node ]] && "$node" -e 'process.exit(process.versions.node.split(".")[0]>=24?0:1)' || { echo '要装 Node.js 24 或更新的版本。'; exit 1; }
 dest=${AI_HUB_APPS:-/Applications}; [[ -w $dest ]] || { dest=$HOME/Applications; mkdir -p "$dest"; }
 tmp=$(mktemp -d); trap 'rm -rf -- "$tmp"' EXIT
-cc -O2 -Wall -o "$tmp/pty" pty.c && mv -f "$tmp/pty" "$root/launcher/pty" # 右侧栏的终端
+cc -O2 -Wall -o "$tmp/pty" pty.c # 右侧栏的终端
+mv -f "$tmp/pty" "$root/launcher/pty"
 app="$tmp/AI 总管.app"; mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources" "$tmp/app.iconset"
 swiftc -O -swift-version 5 -o "$app/Contents/MacOS/ai-hub" app.swift
 # 图标：和 web/icon.svg 同一个图案，按苹果的习惯四周留边
