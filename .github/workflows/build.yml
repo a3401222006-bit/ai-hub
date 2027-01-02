@@ -15,6 +15,9 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 24
+      - name: 先编译终端助手，测试要用
+        shell: powershell
+        run: ./launcher/pty.ps1
       - name: 测试
         run: npm test
         env: # 默认的临时目录是 RUNNER~1 这种短路径，和真实路径对不上
