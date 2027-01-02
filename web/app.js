@@ -4231,10 +4231,10 @@ async function archive(t) {
     notify(tr('已归档'), { label: tr('撤销'), action: () => patch({ archived: false }, id), ms: 8000 });
   }
 }
-let dragging, hoverHead, hoverTimer, sorting;
+let dragging, hoverHead, hoverLine, hoverTimer, sorting;
 function clearDrop() {
   clearTimeout(hoverTimer);
-  hoverHead?.classList.remove('drop-on', 'drop-before', 'drop-after'); hoverHead = null;
+  hoverHead?.classList.remove('drop-on'); hoverLine?.classList.remove('drop-before', 'drop-after'); hoverHead = hoverLine = null;
 }
 const dragList = $('list');
 dragList.onpointerdown = e => {
@@ -4245,18 +4245,20 @@ dragList.onpointerdown = e => {
 };
 const sortKind = head => head.classList.contains('section-head') ? 's' : head.dataset.group?.startsWith('p:') ? 'p' : '';
 const sortHeads = head => sortKind(head) ? [...dragList.querySelectorAll('h2')].filter(h => sortKind(h) === sortKind(head)) : [];
-// 拖标题时先把会话收起来，只剩标题，好对准；被拖的那个留在鼠标底下
-function startSort(head) {
-  if (sorting !== head) return;
-  const box = $('side-scroll'), y = head.getBoundingClientRect().top;
-  dragList.classList.add('sorting'); head.classList.add('sort-from');
-  box.scrollTop += head.getBoundingClientRect().top - y;
-  dragList.style.marginTop = Math.max(0, y - head.getBoundingClientRect().top) + 'px';
+// 拖标题时列表原样不动。指着标题或它下面的会话，都算指着这一组
+function sortOver(node, all) {
+  let n = node.closest('#list>*');
+  while (n && n.tagName !== 'H2') n = n.previousElementSibling;
+  return n !== sorting && all.includes(n) ? n : null;
+}
+function groupEnd(head) {
+  let end = head;
+  for (let n = head.nextElementSibling; n && n.tagName !== 'H2'; n = n.nextElementSibling) if (n.offsetHeight) end = n;
+  return end;
 }
 function endSort() {
   const key = sorting?.dataset.group;
   sorting?.classList.remove('sort-from'); sorting = null;
-  dragList.classList.remove('sorting'); dragList.style.marginTop = '';
   if (key) listCache.get(key)?.node.scrollIntoView({ block: 'nearest' });
 }
 dragList.ondragstart = e => {
@@ -4264,7 +4266,7 @@ dragList.ondragstart = e => {
   if (head?.draggable) {
     sorting = head; closeMenu();
     e.dataTransfer.setData('text/plain', head.querySelector('.fold span')?.textContent || ''); e.dataTransfer.effectAllowed = 'move';
-    return void setTimeout(startSort, 0, head); // 当场改布局，浏览器会取消拖动
+    return void setTimeout(() => sorting === head && head.classList.add('sort-from')); // 晚一步再变淡，跟着鼠标的那份才清楚
   }
   const row = e.target.closest('.row[data-id]');
   if (!row || !row.draggable) return;
@@ -4274,13 +4276,15 @@ dragList.ondragstart = e => {
 };
 dragList.ondragover = e => {
   if (sorting) {
-    const all = sortHeads(sorting), over = e.target.closest('h2');
-    if (over && over !== sorting && all.includes(over)) {
-      if (over !== hoverHead) {
-        clearDrop(); hoverHead = over;
-        over.classList.add(all.indexOf(over) < all.indexOf(sorting) ? 'drop-before' : 'drop-after');
+    const all = sortHeads(sorting), over = e.target === dragList ? hoverHead : sortOver(e.target, all);
+    if (over !== hoverHead) {
+      clearDrop();
+      if (over) {
+        const before = all.indexOf(over) < all.indexOf(sorting);
+        hoverHead = over; hoverLine = before ? over : groupEnd(over);
+        hoverLine.classList.add(before ? 'drop-before' : 'drop-after');
       }
-    } else if (over) clearDrop();
+    }
     if (hoverHead) { e.preventDefault(); e.dataTransfer.dropEffect = 'move' }
     return;
   }
@@ -4302,7 +4306,7 @@ dragList.ondragend = () => { clearDrop(); dragging = null; split?.dragEnd(); if 
 dragList.ondrop = e => {
   if (sorting && hoverHead) {
     e.preventDefault();
-    const from = sorting.dataset.group, to = hoverHead.dataset.group, after = hoverHead.classList.contains('drop-after');
+    const from = sorting.dataset.group, to = hoverHead.dataset.group, after = hoverLine.classList.contains('drop-after');
     if (sortKind(sorting) === 'p') placeProject(from.slice(2), to.slice(2), after);
     else editSections(sidebar => {
       const at = id => sidebar.sections.findIndex(s => s.id === id);
