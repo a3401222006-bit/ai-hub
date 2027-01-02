@@ -370,7 +370,7 @@ class Card : QuietForm {
         if(b==null || b.action==null) return;
         if(b.action=="edit") Edit();
         else if(b.action=="new") {
-            draft.chosen=true; draft.thread=null; draft.status=""; refresh();
+            draft.chosen=true; draft.thread=null; draft.status=""; refresh(); Edit(); // 本来就是新建时，光改目标看不出变化，所以直接让你打字
         } else if(b.action=="toggle") {
             if(b.id==null) PinTarget(layout.previous);
             else { draft.chosen=true; draft.thread=null; }
@@ -379,9 +379,12 @@ class Card : QuietForm {
     }
     protected override void OnMouseMove(MouseEventArgs e) {
         var b=layout.Hit(e.Location);
-        if(hot!=b) { hot=b; Cursor=b!=null&&b.action!=null?Cursors.Hand:Cursors.Default; Invalidate(); }
+        if(hot!=b) {
+            bool plus=b!=null&&b.action=="new";
+            if(plus) reason.Show(L.T("新会话"),this,b.box.Left,b.box.Bottom+4,3000); else if(hot!=null&&hot.action=="new") reason.Hide(this);
+            hot=b; Cursor=b!=null&&b.action!=null?Cursors.Hand:Cursors.Default; Invalidate(); }
     }
-    protected override void OnMouseLeave(EventArgs e) { hot=null; Invalidate(); }
+    protected override void OnMouseLeave(EventArgs e) { if(hot!=null&&hot.action=="new") reason.Hide(this); hot=null; Invalidate(); }
     protected override void OnPaint(PaintEventArgs e) {
         if(layout!=null) layout.Draw(e.Graphics,hot,input.Visible,Math.Sin(Environment.TickCount*.004));
     }
