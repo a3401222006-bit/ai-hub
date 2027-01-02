@@ -1,7 +1,7 @@
 import {execFile} from 'node:child_process'
 import {promisify} from 'node:util'
 import {createHash} from 'node:crypto'
-import {readFileSync} from 'node:fs'
+import {readFileSync,realpathSync} from 'node:fs'
 import {stat,writeFile} from 'node:fs/promises'
 import os from 'node:os'
 import path from 'node:path'
@@ -36,8 +36,10 @@ function changes(raw,committed){
 }
 
 export const mainBranch=(heads,origin,first)=>heads.get(origin)??heads.get('main')??heads.get('master')??heads.get(first)
+// Mac 的临时文件夹是个链接，两种写法都要认
+const temps=[os.tmpdir(),realpathSync(os.tmpdir())].map(key)
 export function createLanes({db,file,worktrees,now=Date.now,ttl=15000,days=7,git=read,changed,
-  skip=p=>inside(key(os.tmpdir()),key(p))}){
+  skip=p=>temps.some(d=>inside(d,key(p)))}){
   const rows=db.prepare("SELECT t.id threadId,t.title,n.provider,n.cwd,t.updated_at updatedAt,"+
     " EXISTS(SELECT 1 FROM runs r WHERE r.thread_id=t.id AND r.status='running') running"+
     " FROM natives n JOIN threads t ON t.id=n.thread_id WHERE t.archived=0 AND n.machine=?"+
