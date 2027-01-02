@@ -1,0 +1,66 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="robots" content="noindex">
+<meta name="referrer" content="no-referrer">
+<title>GluB 试用意见</title>
+<link rel="icon" href="../icon.svg">
+<style>
+:root{color-scheme:light;--ink:#211b18;--claude:#ee9573;--codex:#55c79d;--sun:#ffd95c}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:#fff;color:var(--ink);font:17px/1.65 "Segoe UI","PingFang SC","Microsoft YaHei UI",system-ui,sans-serif;overflow-x:clip}
+h1,h2,p{margin:0}h1,h2{line-height:1.16;font-weight:800;text-wrap:balance}a{color:inherit;text-underline-offset:4px}
+:focus-visible{outline:3px solid var(--ink);outline-offset:3px}
+header{display:flex;align-items:center;justify-content:space-between;gap:16px;max-width:780px;margin:auto;padding:14px max(5vw,18px)}
+.name{display:flex;align-items:center;gap:10px;font-weight:800;font-size:18px;text-decoration:none}nav a{display:block;padding:10px 0}
+.btn{display:inline-flex;align-items:center;min-height:46px;padding:9px 22px;border:2px solid var(--ink);border-radius:23px;background:var(--ink);color:#fff;font-weight:700}.btn.plain{background:none;color:var(--ink)}
+main{max-width:780px;margin:auto;padding:10px max(5vw,18px) 80px}
+h1{font-size:clamp(30px,5vw,44px)}h2{font-size:26px;margin:44px 0 12px}
+.tip{color:#6b615b;font-size:15px}
+form{margin-top:22px}label{display:block;font-weight:700;margin:18px 0 6px}label small{font-weight:400;color:#6b615b;font-size:14px;margin-left:8px}
+input[type=text],textarea{display:block;width:100%;font:inherit;color:inherit;background:#fff;border:2px solid #b9aea8;border-radius:12px;padding:10px 14px}
+input:focus,textarea:focus{border-color:var(--ink);outline:0}
+textarea{resize:vertical;field-sizing:content;min-height:48px}#body{min-height:120px}#name{max-width:260px}
+button{font:inherit;color:inherit;cursor:pointer}button:disabled{opacity:.5;cursor:default}
+.bar{display:flex;flex-wrap:wrap;gap:10px;align-items:center;margin-top:14px}.btn.small{min-height:40px;padding:5px 16px;font-size:15px}
+.msg{font-size:15px;color:#a8361a}.msg.good{color:#1c6e4f}
+.pics{display:flex;flex-wrap:wrap;gap:8px;margin-top:10px}.pics:empty{display:none}.pics button{padding:0;border:1px solid #ddd3cd;border-radius:10px;overflow:hidden;background:#f6f2ef;min-width:70px;height:92px}.pics img{height:90px;width:auto;max-width:190px;object-fit:cover}
+#filter{display:flex;flex-wrap:wrap;gap:8px;margin:0 0 8px}#filter button{border:2px solid #ddd3cd;background:none;border-radius:20px;min-height:40px;padding:4px 14px;font-size:15px}#filter button[aria-pressed=true]{border-color:var(--ink);background:var(--ink);color:#fff}
+.post{border-top:2px solid #eae2dd;padding:20px 0}.post p{white-space:pre-wrap;overflow-wrap:anywhere}
+.top{display:flex;flex-wrap:wrap;gap:4px 10px;align-items:center;font-size:15px;margin-bottom:6px;color:#6b615b}.top b{color:var(--ink);font-size:17px}
+.tag{border-radius:12px;padding:1px 11px;font-size:14px;color:var(--ink);background:#eee7e2;margin-left:auto}.tag.ok{background:var(--sun)}.tag.done{background:var(--codex)}.tag.new{background:#dce8ff}
+.more{margin:8px 0 0;font-size:16px}.more b{display:block;font-size:14px;color:#6b615b;font-weight:400}
+.kid,.answer{margin:12px 0 0 6px;padding-left:16px;border-left:3px solid #ddd3cd}.answer{border-color:var(--codex)}.kid.fresh{border-color:var(--claude)}
+.link{border:0;background:none;padding:8px 0;min-height:40px;text-decoration:underline;text-underline-offset:4px;font-size:15px;color:#6b615b}
+.judge{background:#f8f4f1;border-radius:14px;padding:12px 14px;margin-top:14px}.judge .bar{margin-top:0}.judge textarea{margin-top:10px;border-width:1px}
+.judge .btn[aria-pressed=true]{background:var(--ink);color:#fff}
+dialog{border:0;padding:0;background:none;max-width:96vw}dialog::backdrop{background:#000c}dialog img{max-width:96vw;max-height:92vh}
+[hidden]{display:none!important}
+</style>
+</head>
+<body>
+<header><a class="name" href="../"><img src="../icon.svg" alt="" width="32" height="32">GluB</a><nav><a href="../">这是什么软件</a></nav></header>
+<main>
+<h1>用着哪里不顺？写在这</h1>
+<p style="margin-top:12px">说难听的最有用。哪怕只是「我找不到那个按钮」，也请写下来。</p>
+<p class="tip" style="margin-top:6px">写的内容和截图，拿到这个网址的人都能看到。别写真名、账号和密码，截图前看一眼有没有聊天隐私。</p>
+<p id="owner" class="judge" hidden>审核模式：每条下面都有「通过」按钮，只有你看得到。别把这一页截图带着网址发出去。</p>
+<form id="form">
+  <label for="name">怎么称呼你</label><input type="text" id="name" maxlength="20" autocomplete="nickname" required>
+  <label for="body">哪里不好用，或者想要什么</label><textarea id="body" maxlength="2000" required></textarea>
+  <label for="stuck">第一次卡住是在哪一步<small>可以不填</small></label><textarea id="stuck" rows="1" maxlength="500"></textarea>
+  <label for="expected">你以为它会怎样，结果怎样<small>可以不填</small></label><textarea id="expected" rows="1" maxlength="500"></textarea>
+  <label for="habit">这件事你平时用什么做<small>可以不填</small></label><textarea id="habit" rows="1" maxlength="500"></textarea>
+  <div class="pics" id="pics"></div><input type="file" id="file" accept="image/*" multiple hidden>
+  <div class="bar"><button class="btn" id="send">发出去</button><button type="button" class="btn plain" id="pick">加截图</button><span class="msg" id="msg" role="status"></span></div>
+</form>
+<h2>大家写的</h2>
+<div id="filter" role="group" aria-label="筛选"></div>
+<p id="state" role="status">正在读取…</p>
+<div id="list"></div>
+</main>
+<dialog id="big"><img alt="放大的截图"></dialog>
+<script type="module" src="../feedback.js"></script>
+</body></html>

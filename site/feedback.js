@@ -1,0 +1,127 @@
+// 试用意见页：朋友写，作者带着钥匙（网址 # 后面的 k）来审核。规则都在数据库那边把关，这里只管显示
+const API='https://vkhqzybldluqbvvsxwhz.supabase.co/rest/v1/rpc/',KEY='sb_publishable_LZ60RibDTLUFjC6qe_njFg_wC1GWHFN' // 公开用的钥匙，只能调下面几个函数
+const $=s=>document.querySelector(s),mk=(t,c,x)=>{const e=document.createElement(t);if(c)e.className=c;if(x!=null)e.textContent=x;return e}
+const store={get(k){try{return JSON.parse(localStorage.getItem('glub-'+k))}catch{return null}},set(k,v){try{localStorage.setItem('glub-'+k,JSON.stringify(v))}catch{}}}
+async function call(name,body={}){
+  let r
+  try{r=await fetch(API+name,{method:'POST',headers:{apikey:KEY,'content-type':'application/json'},body:JSON.stringify(body),signal:AbortSignal.timeout(30000)})}
+  catch{throw Error('没连上，检查一下网络再试')}
+  const data=await r.json().catch(()=>null)
+  if(!r.ok)throw Error(data?.code==='P0001'?data.message:'出错了，过一会儿再试')
+  return data
+}
+const NAMES={new:'等作者看',ok:'会改',done:'已改好',hold:'先放着',no:'这次不做'}
+const when=t=>new Date(t).toLocaleString('zh-CN',{month:'numeric',day:'numeric',hour:'2-digit',minute:'2-digit'})
+const fromUrl=new URLSearchParams(location.hash.slice(1)).get('k')
+if(fromUrl){store.set('key',fromUrl);history.replaceState(null,'',location.pathname)}
+let key=store.get('key'),owner=false,posts=[],show='all',seen=''
+let token=store.get('token');if(!token){token=crypto.randomUUID()+crypto.randomUUID();store.set('token',token)}
+const mine=new Set(store.get('mine')??[])
+
+// 截图缩到一千六以内再传，原图太大
+async function shrink(file){
+  const img=await createImageBitmap(file).catch(()=>{throw Error('这张图片读不出来，换一张')})
+  for(let side=1600,q=.82;side>300;side*=.75,q=.7){
+    const k=Math.min(1,side/Math.max(img.width,img.height)),c=document.createElement('canvas')
+    c.width=Math.max(1,Math.round(img.width*k));c.height=Math.max(1,Math.round(img.height*k))
+    const g=c.getContext('2d');g.fillStyle='#fff';g.fillRect(0,0,c.width,c.height);g.drawImage(img,0,0,c.width,c.height)
+    const url=c.toDataURL('image/jpeg',q);if(url.length<590000)return url
+  }
+  throw Error('这张图片太大了')
+}
+const big=$('#big');big.onclick=()=>big.close()
+const loaded=new Map()
+function picture(id){
+  const b=mk('button'),i=mk('img');b.type='button';b.title='放大';i.alt='截图'
+  if(!loaded.has(id))loaded.set(id,call('picture',{p_id:id}))
+  loaded.get(id).then(src=>{if(/^data:image\/jpeg;base64,/.test(src??''))i.src=src},()=>{loaded.delete(id);b.textContent='没读到'})
+  b.append(i);b.onclick=()=>{if(i.src){big.firstChild.src=i.src;big.showModal()}};return b
+}
+
+// 发意见
+const form=$('#form'),FIELDS=['name','body','stuck','expected','habit'],draft=store.get('draft')??{};let shots=[],busy=0
+for(const f of FIELDS){$('#'+f).value=draft[f]??'';$('#'+f).oninput=e=>{draft[f]=e.target.value;store.set('draft',draft)}}
+const tell=(t,good)=>{$('#msg').textContent=t;$('#msg').classList.toggle('good',!!good)}
+function paintShots(){$('#pics').replaceChildren(...shots.map((s,n)=>{const b=mk('button'),i=mk('img');b.type='button';b.title='点一下去掉';i.src=s;i.alt='要发的截图，点一下去掉';b.append(i);b.onclick=()=>{shots.splice(n,1);paintShots()};return b}));$('#pick').hidden=shots.length>=3}
+async function add(files){for(const f of [...files].filter(f=>f.type.startsWith('image/'))){if(shots.length>=3){tell('最多三张图');break}try{const s=await shrink(f);if(shots.length<3)shots.push(s);tell('')}catch(e){tell(e.message)}paintShots()}}
+$('#pick').onclick=()=>$('#file').click();$('#file').onchange=e=>{add(e.target.files).then(()=>{e.target.value=''})}
+form.onpaste=e=>{if(e.clipboardData.files.length){e.preventDefault();add(e.clipboardData.files)}}
+form.ondragover=e=>e.preventDefault();form.ondrop=e=>{if(e.dataTransfer.files.length){e.preventDefault();add(e.dataTransfer.files)}}
+const keep=id=>{mine.add(id);store.set('mine',[...mine])}
+form.onsubmit=async e=>{
+  e.preventDefault();if(busy)return;busy=1;$('#send').disabled=true;tell('正在发…',true)
+  try{
+    keep(await call('say',{p_name:$('#name').value,p_body:$('#body').value,p_token:token,p_stuck:$('#stuck').value,p_expected:$('#expected').value,p_habit:$('#habit').value,p_images:shots}))
+    for(const f of FIELDS)if(f!=='name'){$('#'+f).value='';draft[f]=''}
+    store.set('draft',draft);shots=[];paintShots();show='all';tell('收到了，谢谢！就在下面。',true);load()
+  }catch(err){tell(err.message+'。写的内容还在。')}
+  busy=0;$('#send').disabled=false
+}
+
+// 每条意见的框只建一次，重读时只换里面会变的，正在写的补充不会丢
+const cards=new Map()
+const sure=(b,go)=>{b.onclick=async()=>{if(!b.dataset.sure){const t=b.textContent;b.dataset.sure=1;b.textContent='确定删掉？';setTimeout(()=>{delete b.dataset.sure;b.textContent=t},3000);return}b.disabled=true;try{await go()}catch{}b.disabled=false;load()}}
+function text(p){
+  const box=mk('div'),top=mk('div','top');top.append(mk('b','',p.name),mk('span','',when(p.at)))
+  if(!p.parent)top.append(mk('span','tag '+p.status,NAMES[p.status]??''))
+  box.append(top,mk('p','',p.body))
+  for(const [k,n] of [['stuck','第一次卡在'],['expected','以为会怎样，结果怎样'],['habit','平时用']])if(p[k]){const m=mk('p','more');m.append(mk('b','',n),p[k]);box.append(m)}
+  const pics=mk('div','pics');pics.append(...p.images.map(picture));box.append(pics)
+  return box
+}
+function card(p){
+  let c=cards.get(p.id);if(c)return c
+  const el=mk('article','post'),view=mk('div'),open=mk('button','link','补充一句'),box=mk('form'),area=mk('textarea'),bar=mk('div','bar'),send=mk('button','btn small','发出去'),msg=mk('span','msg')
+  open.type='button';box.hidden=true;area.maxLength=2000;area.setAttribute('aria-label','补充一句');msg.setAttribute('role','status');bar.append(send,msg);box.append(area,bar)
+  open.onclick=()=>{box.hidden=!box.hidden;open.textContent=box.hidden?'补充一句':'收起';if(!box.hidden)area.focus()}
+  box.onsubmit=async e=>{
+    e.preventDefault();if(send.disabled||!area.value.trim())return
+    if(!$('#name').value.trim()){msg.textContent='先在最上面填个称呼';return}
+    send.disabled=true
+    try{keep(await call('say',{p_name:$('#name').value,p_body:area.value,p_token:token,p_parent:p.id}));area.value='';msg.textContent='';open.onclick();load()}catch(err){msg.textContent=err.message}
+    send.disabled=false
+  }
+  el.append(view,open,box);c={el,view};cards.set(p.id,c)
+  if(owner){
+    const j=mk('div','judge'),row=mk('div','bar'),note=mk('textarea'),say=mk('span','msg');c.marks=[]
+    note.rows=1;note.maxLength=1000;note.placeholder='想补一句就写，朋友看得到';note.setAttribute('aria-label','给这条写一句');note.value=p.note;say.setAttribute('role','status')
+    const save=async(status)=>{say.textContent='';try{if(!await call('judge',{p_key:key,p_id:p.id,p_status:status,p_note:note.value}))throw Error('没存上，用审核链接重新打开一次');say.textContent='存好了';say.className='msg good';load()}catch(e){say.className='msg';say.textContent=e.message}}
+    for(const [s,n] of [['ok','通过'],['hold','先放着'],['no','不做']]){const b=mk('button','btn plain small',n);b.type='button';b.onclick=()=>save(s);c.marks.push([s,b]);row.append(b)}
+    const del=mk('button','link','删掉');del.type='button';sure(del,()=>call('judge',{p_key:key,p_id:p.id,p_delete:true}))
+    note.onchange=()=>save(null);row.append(del,say);j.append(row,note);el.append(j)
+  }
+  return c
+}
+const late=(p,kids)=>p.decided_at&&kids.some(k=>k.at>p.decided_at) // 审完之后又有人补充
+function paint(){
+  const tops=posts.filter(p=>!p.parent).sort((a,b)=>b.id-a.id),kids=id=>posts.filter(p=>p.parent===id)
+  const groups=[['all','全部',()=>true],...(owner?[['todo','要你看',p=>p.status==='new'||late(p,kids(p.id))]]:[]),...Object.entries(NAMES).filter(([k])=>!owner||k!=='new').map(([k,n])=>[k,n,p=>p.status===k])].map(g=>[...g,tops.filter(g[2])]).filter(g=>g[0]==='all'||g[0]==='todo'||g[3].length)
+  if(!groups.some(g=>g[0]===show))show='all'
+  const focus=document.activeElement?.id
+  $('#filter').replaceChildren(...groups.map(([k,n,,l])=>{const b=mk('button','',n+' '+l.length);b.type='button';b.id='f-'+k;b.setAttribute('aria-pressed',show===k);b.onclick=()=>{show=k;paint();$('#f-'+k)?.focus()};return b}))
+  if(focus?.startsWith('f-'))document.getElementById(focus)?.focus()
+  const list=groups.find(g=>g[0]===show)[3],box=$('#list')
+  for(const [id,c] of cards)if(!list.some(p=>p.id===id)){c.el.remove();if(!tops.some(p=>p.id===id))cards.delete(id)}
+  list.forEach((p,n)=>{
+    const c=card(p),ks=kids(p.id),sig=JSON.stringify([p,ks])
+    if(c.sig!==sig){
+      c.sig=sig;const v=text(p)
+      const undo=(k,at)=>{if(mine.has(k.id)&&(k.parent?!(p.decided_at>=k.at):p.status==='new'&&ks.every(x=>mine.has(x.id)))){const b=mk('button','link','删掉我写的');b.type='button';sure(b,()=>call('take_back',{p_id:k.id,p_token:token}));at.append(b)}}
+      undo(p,v)
+      for(const k of ks){const d=mk('div','kid'+(late(p,[k])?' fresh':''));d.append(text(k));undo(k,d);if(owner){const b=mk('button','link','删掉这句');b.type='button';sure(b,()=>call('judge',{p_key:key,p_id:k.id,p_delete:true}));d.append(b)}v.append(d)}
+      for(const [who,t] of [['作者',p.note],['改动说明',p.reply]])if(t){const d=mk('div','answer');d.append(mk('div','top',who),mk('p','',t));v.append(d)}
+      c.view.replaceChildren(v);c.marks?.forEach(([s,b])=>b.setAttribute('aria-pressed',p.status===s))
+    }
+    if(box.children[n]!==c.el)box.insertBefore(c.el,box.children[n]??null)
+  })
+  $('#state').textContent=tops.length?list.length?'':'这里没有了。':'还没人写，你来第一个。'
+}
+let turn=0
+async function load(){
+  const my=++turn
+  try{const got=await call('feed');if(my!==turn)return;posts=got;const s=JSON.stringify(got);if(s!==seen){seen=s;paint()}else if($('#state').dataset.bad)paint();delete $('#state').dataset.bad}
+  catch(e){if(my===turn){$('#state').dataset.bad=1;$('#state').textContent=posts.length?'刚才没刷新成功，下面是上一次读到的。':e.message+'。'}}
+}
+if(key)try{owner=await call('judge',{p_key:key});if(owner)show='todo';else if(fromUrl)tell('审核链接不对')}catch{}
+$('#owner').hidden=!owner
+load();setInterval(()=>{if(!document.hidden)load()},30000);document.addEventListener('visibilitychange',()=>{if(!document.hidden)load()})

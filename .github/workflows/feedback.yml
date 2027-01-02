@@ -1,0 +1,13 @@
+# 试用意见页的数据库太久没人用会被暂停，隔两天去读一次
+name: feedback
+on:
+  schedule:
+    - cron: '17 6 */2 * *'
+  workflow_dispatch:
+permissions: {}
+jobs:
+  read:
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - run: curl -fsS --retry 3 --max-time 40 -o /dev/null -X POST https://vkhqzybldluqbvvsxwhz.supabase.co/rest/v1/rpc/feed -H 'apikey: sb_publishable_LZ60RibDTLUFjC6qe_njFg_wC1GWHFN' -H 'content-type: application/json' -d '{}'

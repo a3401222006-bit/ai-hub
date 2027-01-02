@@ -70,6 +70,41 @@ test('中断派活后残留的工具记录不再点亮水滴',t=>{
   assert.deepEqual(read().links,[])
 })
 
+function caller(db,origin,at){ // 另一家的会话，被叫起来的
+  db.prepare("INSERT INTO threads(id,machine,updated_at) VALUES('g','pc',1000000)").run()
+  db.prepare("INSERT INTO natives(id,thread_id,provider,origin,native_id,machine,adapter_version) VALUES('gn','g','codex',?,'gn','pc',1)").run(origin)
+  db.exec("UPDATE threads SET current_ref='gn' WHERE id='g'")
+  db.prepare("INSERT INTO items(id,thread_id,native_ref,kind,author,ord,created_at) VALUES('gi','g','gn','message','user',1,?)").run(at)
+}
+test('命令行叫起来的别家也连上，答完再连一会儿，没人叫就不连',t=>{
+  const {db,read}=fixture(t)
+  caller(db,'ask_gpt',1000000-4*60000)
+  assert.deepEqual(read().links,[{from:'claude',to:'codex'}]) // 想了四分钟也算在忙
+  assert.deepEqual(read().running.map(r=>r.provider),['codex'])
+  db.exec("UPDATE items SET author='codex',created_at=970000 WHERE id='gi'")
+  assert.deepEqual(read().links,[{from:'claude',to:'codex'}])
+  assert.deepEqual(read().running,[])
+  db.exec("UPDATE items SET created_at=950000 WHERE id='gi'")
+  assert.deepEqual(read().links,[])
+  db.exec("UPDATE natives SET origin='exec' WHERE id='gn'; UPDATE items SET author='user',created_at=999000 WHERE id='gi'")
+  assert.deepEqual(read().links,[]) // 用户自己在命令行跑的
+  db.exec("INSERT INTO items(id,thread_id,native_ref,kind,author,ord,created_at) VALUES('c','t','n','message','user',1,999000)")
+  assert.deepEqual(read().links,[{from:'claude',to:'codex'}])
+  db.exec("UPDATE natives SET origin='app' WHERE id='gn'")
+  assert.deepEqual(read().links,[]) // 两边各聊各的
+})
+
+test('群里接着上一家说的连上，交完棒再连一会儿',t=>{
+  const {db,read}=fixture(t)
+  db.exec(`UPDATE threads SET grp='{"members":["claude","codex"],"host":"claude"}';
+    INSERT INTO runs(id,thread_id,cwd,status,provider,started_at,ended_at) VALUES('r1','t','.','done','codex',900000,910000),('r2','t','.','running','claude',990000,NULL)`)
+  assert.deepEqual(read().links,[{from:'codex',to:'claude'}])
+  db.exec(`UPDATE runs SET status='done',ended_at=980000,relay='{"n":1,"from":"codex","multi":false}' WHERE id='r2'`)
+  assert.deepEqual(read().links,[{from:'codex',to:'claude'}])
+  db.exec("UPDATE runs SET ended_at=950000 WHERE id='r2'")
+  assert.deepEqual(read().links,[])
+})
+
 test('同一会话后续用户消息结束等待，助手消息保留连线',t=>{
   const {db,read}=fixture(t)
   db.exec(`INSERT INTO items(id,thread_id,native_ref,kind,author,ord,created_at,tool_name,tool_status)

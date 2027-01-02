@@ -35,7 +35,8 @@ export function roster(q){
 }
 
 const ASK={mcp__gpt__ask_gpt:'codex',mcp__gemini__ask_gemini:'antigravity'}
-const MIN=60000
+const MIN=60000,TAIL=45000 // 合作刚结束再连一会儿，不然短的一闪就没了
+const CALLED=['ask_gpt','ask_gemini','exec'] // 这几种会话是别的 AI 或程序叫起来的
 
 // 谁在忙、谁在问谁、额度剩多少。每秒会查一次，只用查得快的
 export function overlay(db,pending,now=Date.now(),providers=[...all]){
@@ -48,24 +49,43 @@ export function overlay(db,pending,now=Date.now(),providers=[...all]){
     running.push(row)
   }
   const link=(from,to)=>{if(from&&to&&from!==to&&!links.some(l=>l.from===from&&l.to===to))links.push({from,to})}
-  const mine=new Set()
+  const mine=new Set(),active=[],called=[]
   for(const r of P(`SELECT r.thread_id id,r.provider,r.relay,t.title,r.started_at since,r.model,r.review_id FROM runs r JOIN threads t ON t.id=r.thread_id WHERE r.status='running'`).all()){
     mine.add(r.id)
     const relay=JSON.parse(r.relay??'null')
     add(r.id,r.provider,r.title,{mine:!r.review_id,since:r.since,model:r.model,from:relay&&!relay.multi?relay.from:null})
     if(relay&&!relay.multi)link(relay.from,r.provider) // 群里有人叫它
+    active.push({provider:r.provider,at:r.since})
+  }
+  // 群里接着上一家往下说的
+  for(const r of P(`SELECT r.provider,(SELECT p.provider FROM runs p WHERE p.thread_id=r.thread_id AND p.status='done' AND p.started_at<r.started_at ORDER BY p.started_at DESC,p.rowid DESC LIMIT 1) before
+    FROM runs r JOIN threads t ON t.id=r.thread_id WHERE r.status='running' AND t.grp IS NOT NULL AND r.review_id IS NULL`).all())link(r.before,r.provider)
+  // 刚交完棒、刚复核完的
+  for(const r of P(`SELECT r.provider,r.relay,v.reviewer,n.provider owner FROM runs r JOIN threads t ON t.id=r.thread_id JOIN natives n ON n.id=t.current_ref
+    LEFT JOIN reviews v ON v.id=r.review_id WHERE r.ended_at>? AND r.status='done' AND (r.relay IS NOT NULL OR r.review_id IS NOT NULL)`).all(now-TAIL)){
+    const relay=JSON.parse(r.relay??'null')
+    if(relay&&!relay.multi)link(relay.from,r.provider)
+    link(r.owner,r.reviewer)
   }
   for(const r of P(`SELECT v.thread_id id,v.reviewer,n.provider FROM reviews v JOIN threads t ON t.id=v.thread_id JOIN natives n ON n.id=t.current_ref
     WHERE v.status IN ('reviewing','fixing')`).all()){mine.add(r.id);link(r.provider,r.reviewer)}
   // 不是从总管发的，比如 Claude 应用里正在跑的：看记录里最后一条是不是还没说完
-  for(const r of P(`SELECT t.id,t.title,n.provider,i.kind,i.author,i.tool_status status,i.created_at at FROM threads t
+  for(const r of P(`SELECT t.id,t.title,n.provider,n.origin,i.kind,i.author,i.tool_status status,i.created_at at FROM threads t
     JOIN natives n ON n.id=t.current_ref AND n.origin!='review'
     JOIN items i ON i.rowid=(SELECT rowid FROM items WHERE thread_id=t.id ORDER BY ord DESC LIMIT 1) WHERE ${kept} AND t.kind!='compare' AND t.updated_at>?
     AND NOT EXISTS (SELECT 1 FROM runs r WHERE r.rowid=(SELECT rowid FROM runs WHERE thread_id=t.id ORDER BY started_at DESC,rowid DESC LIMIT 1)
       AND r.status!='running' AND r.ended_at>=i.created_at)`).all(now-10*MIN)){
     if(mine.has(r.id))continue
     const open=r.kind==='tool'&&r.status==='running'
-    if(now-r.at<(open?10:2)*MIN&&(open||r.kind!=='message'||r.author==='user'))add(r.id,r.provider,r.title)
+    const other=CALLED.includes(r.origin),busy=open||r.kind!=='message'||r.author==='user'
+    if(now-r.at<(open?10:other?5:2)*MIN&&busy){ // 被叫来的一想就是几分钟，中间没有记录
+      add(r.id,r.provider,r.title)
+      if(other)called.push(r)
+      else active.push({provider:r.provider,at:r.at})
+    }else if(now-r.at<TAIL){
+      if(other)called.push(r)
+      else active.push({provider:r.provider,at:r.at})
+    }
   }
   // 正在等别家回话的派活，一等可能十几分钟
   for(const r of P(`SELECT i.thread_id id,i.tool_name name,t.title,n.provider FROM items i JOIN threads t ON t.id=i.thread_id JOIN natives n ON n.id=i.native_ref
@@ -76,6 +96,12 @@ export function overlay(db,pending,now=Date.now(),providers=[...all]){
     Object.defineProperty(running.find(x=>x.threadId===r.id&&x.provider===r.provider),'to',{value:ASK[r.name],configurable:true})
     add(r.id,ASK[r.name],r.title,{from:r.provider})
     link(r.provider,ASK[r.name])
+  }
+  // 谁叫的：眼下在动的另一家里最近的那个。命令行起的找不到就不连，可能是用户自己跑的
+  active.sort((a,b)=>b.at-a.at)
+  for(const r of called){
+    if(links.some(l=>l.to===r.provider))continue
+    link(active.find(a=>a.provider!==r.provider)?.provider??(r.origin==='exec'?null:'claude'),r.provider)
   }
   const quotas=P(LATEST_QUOTAS).all()
   pending=pending.map(p=>providers.includes(p.provider)?p:{...p,provider:providers[0]})
