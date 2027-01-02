@@ -8,8 +8,9 @@ const rgb = (c, a = 1) => `rgba(${c.map(round)},${a})`
 const INK = '#211b18', still = matchMedia('(prefers-reduced-motion:reduce)')
 const AIS = [['claude', 'Claude', .62, [217, 119, 87], [67, 43, 38]], ['codex', 'GPT', .74, [77, 184, 146], [33, 60, 53]],
   ['antigravity', 'Gemini', .9, [217, 138, 230], [62, 48, 72]], ['deepseek', 'DeepSeek', .5, [74, 134, 255], [22, 38, 74]]]
-// 相融时各自的位置（以团心为准）、谁和谁连着
-const s = R * .92, RING = { p: [[-s, -s], [s, -s], [s, s], [-s, s]], l: [[0, 1], [1, 2], [2, 3], [3, 0]] }
+// 相融时围着团心坐一圈，坐哪个位子看谁离得近，拖动时会换
+const REACH = R * 1.3, RING = [-.75, -.25, .25, .75].map(a => a * PI) // 四个位子的方向，从左上角顺时针
+const ORDERS = [0, 1, 2, 3].flatMap(a => [0, 1, 2, 3].flatMap(b => [0, 1, 2, 3].filter(c => new Set([a, b, c]).size === 3).map(c => [a, b, c, 6 - a - b - c])))
 const SCENES = { help: { busy: [0, 2, 3, 1], join: RING }, work: { busy: [0, 3] }, wait: { busy: [0], wait: 1 }, done: { done: 2 }, out: { dry: 0 } }
 const MOOD = { help: d => d.talk > .5 ? 'write' : 'listen', work: d => d.busy ? 'think' : 'idle', wait: d => d.bead ? 'wait' : d.busy ? 'think' : 'idle', done: d => d.spinner ? 'done' : 'idle', out: d => d.dry ? 'out' : 'idle' }
 
@@ -25,7 +26,7 @@ function shapes(rows) {
 export function tank(canvas, faces) {
   const G = canvas.getContext('2d'), layer = () => { const c = document.createElement('canvas'); return [c, c.getContext('2d')] }
   const [Mc, M] = layer(), [Ac, A] = layer()
-  let W = 340, H = 130, z = 4, dpr = 1, scene = 'help', t = 0, ph = 0, joined = false, pool = 0, flow = [], mem = [], links = [], level = 0, held = null, showFaces = false, seen = true, last = 0, acc = 0, running = false
+  let W = 340, H = 130, z = 4, dpr = 1, scene = 'help', t = 0, ph = 0, joined = false, pool = 0, flow = [], mem = [], links = [], cast = [], seat = [], hub = { x: 0, y: 0, vx: 0, vy: 0 }, level = 0, held = null, showFaces = false, seen = true, last = 0, acc = 0, running = false
   const D = AIS.map(([id, name, quota, c, k], i) => ({ id, name, quota, q: quota, c, k, i, x: 0, y: 0, vx: 0, vy: 0, hx: 0, hy: 0, m2: 0, v2: 0, sa: 0, m3: 0, v3: 0, lag: 0, h: new Float32Array(N), v: new Float32Array(N), b: [], next: 0, stir: 0, talk: 0,
     fish: { art: shapes(FISH[id][0].shapes), x: 0, y: 4, dir: 1, tilt: 0, p: i * 1.9, hop: 0, air: 0, turn: 0, land: 1, mx: 0, my: 0 }, el: face(id, 'idle', { live: true, key: id }) }))
   for (const d of D) { d.el.classList.add(d.id); faces.append(d.el) }
@@ -53,21 +54,21 @@ export function tank(canvas, faces) {
 
   function step(dt) {
     t += dt; ph += dt
-    const S = SCENES[scene], turns = S.join?.p.length ?? 0, end = 1 + turns * 1.9
+    const S = SCENES[scene], turns = S.join?.length ?? 0, end = 1 + turns * 1.9
+    if (joined && held && mem.includes(held)) ph = min(ph, end - 2.5) // 正玩着，别散；松手后再待三秒多
     if (S.join) {
-      if (!joined && ph > .9 && ph < 1.4) { joined = true; mem = S.busy.map(i => D[i]); links = S.join.l.map(([a, b]) => ({ a: mem[a], b: mem[b], hit: false })) }
-      if (joined && ph > end + 1) { joined = false; for (const d of mem) d.v2 -= .9 }
+      if (!joined && ph > .9 && ph < 1.4) { joined = true; cast = S.busy.map(i => D[i]); mem = [...cast]; seat = [0, 1, 2, 3]; hub = { x: W / 2, y: H / 2, vx: 0, vy: 0 }; links = mem.flatMap((a, i) => mem.slice(i + 1).map(b => ({ a, b, hit: false }))) }
+      if (joined && ph > end + 1 && !held) { joined = false; for (const d of mem) d.v2 -= .9 }
       if (ph > end + 4.5) ph = 0
     } else joined = false
-    const turn = joined ? Math.floor((ph - 1.6) / 1.9) : -1, who = turn >= 0 && turn < turns ? mem[turn] : null
+    const turn = joined ? Math.floor((ph - 1.6) / 1.9) : -1, who = turn >= 0 && turn < turns ? cast[turn] : null
     if (who && pool > .6 && (ph - 1.6) % 1.9 < 1.35 && random() < dt * 11) {
       const to = mem.filter(d => d !== who)[random() * (mem.length - 1) | 0]
       flow.push({ a: who, b: to, u: 0, s: rnd(.55, .85), r: rnd(2.6, 5.6), o: rnd(-7, 7), p: rnd(0, 6) })
     }
-    const lead = joined && held && mem.includes(held) ? held : null, off = lead ? S.join.p[mem.indexOf(lead)] : null
-    const cx = lead ? lead.x - off[0] : W / 2, cy = lead ? lead.y - off[1] : H / 2
+    if (joined) gather(dt)
     for (const d of D) {
-      const j = joined ? mem.indexOf(d) : -1
+      const j = joined ? cast.indexOf(d) : -1, spot = j < 0 ? null : place(j)
       d.busy = !!S.busy?.includes(d.i); d.bead = S.wait === d.i; d.dry = S.dry === d.i; d.spinner = S.done === d.i
       d.talk += ((d === who ? 1 : 0) - d.talk) * dt * 3
       d.q += ((d.dry ? 0 : d.quota) - d.q) * dt * (d.dry ? 1.3 : 2)
@@ -76,9 +77,9 @@ export function tank(canvas, faces) {
         const f = exp(-.9 * dt); d.vx *= f; d.vy *= f
         if (hypot(d.vx, d.vy) < 14) d.free -= dt
       } else {
-        const tx = j < 0 ? d.hx : cx + S.join.p[j][0], ty = j < 0 ? d.hy + sin(t * .9 + d.i * 1.7) * 1.2 : cy + S.join.p[j][1], dx = tx - d.x, dy = ty - d.y, far = hypot(dx, dy)
+        const tx = spot ? spot[0] : d.hx, ty = spot ? spot[1] : d.hy + sin(t * .9 + d.i * 1.7) * 1.2, dx = tx - d.x, dy = ty - d.y, far = hypot(dx, dy)
         if (far > 70) { const v = min(520, 3.2 * far); d.vx += (dx / far * v - d.vx) * 5 * dt; d.vy += (dy / far * v - d.vy) * 5 * dt }
-        else { const k = j < 0 ? 40 : 30, c = j < 0 ? 9 : 8.2; d.vx += (dx * k - d.vx * c) * dt; d.vy += (dy * k - d.vy * c) * dt }
+        else { const k = j < 0 ? 40 : 26, c = j < 0 ? 9 : 5.2; d.vx += (dx * k - d.vx * c) * dt; d.vy += (dy * k - d.vy * c) * dt }
       }
       d.x += d.vx * dt; d.y += d.vy * dt
       for (const [p, v, hi, a] of [['x', 'vx', W, 0], ['y', 'vy', H, PI / 2]]) { // 撞墙
@@ -99,8 +100,12 @@ export function tank(canvas, faces) {
     }
     for (let i = 0; i < D.length; i++) for (let j = i + 1; j < D.length; j++) { // 互撞
       const a = D[i], b = D[j]
-      if (joined && mem.includes(a) && mem.includes(b)) continue
-      const dx = b.x - a.x, dy = b.y - a.y, gap = hypot(dx, dy) || 1, deep = 2 * R - gap
+      const team = joined && mem.includes(a) && mem.includes(b), dx = b.x - a.x, dy = b.y - a.y, gap = hypot(dx, dy) || 1, deep = 2 * R - gap
+      if (team) { // 一团里的可以挤在一起，挤太紧就互相让开
+        const tight = 1.7 * R - gap
+        if (tight > 0) { const p = tight * 150 * dt / gap; if (a !== held) { a.vx -= dx * p; a.vy -= dy * p } if (b !== held) { b.vx += dx * p; b.vy += dy * p } }
+        continue
+      }
       if (deep <= 0) continue
       const nx = dx / gap, ny = dy / gap, wa = a === held ? 0 : b === held ? 1 : .5, v = (a.vx - b.vx) * nx + (a.vy - b.vy) * ny
       a.x -= nx * deep * wa; a.y -= ny * deep * wa; b.x += nx * deep * (1 - wa); b.y += ny * deep * (1 - wa)
@@ -108,13 +113,38 @@ export function tank(canvas, faces) {
       a.vx -= nx * v * 1.8 * wa; a.vy -= ny * v * 1.8 * wa; b.vx += nx * v * 1.8 * (1 - wa); b.vy += ny * v * 1.8 * (1 - wa)
       if (v > 25) { dent(a, atan2(ny, nx), v); dent(b, atan2(-ny, -nx), v); if (v > 60) for (const d of [a, b]) if (d !== held && !d.free) d.free = .5 }
     }
-    for (const l of links) if (joined && !l.hit && hypot(l.a.x - l.b.x, l.a.y - l.b.y) < 2.05 * R) { l.hit = true; for (const d of [l.a, l.b]) { d.v2 += .9; d.v3 += rnd(-.9, .9); push(d, (l.a.x + l.b.x) / 2, -18) } }
-    const near = joined && links.every(l => l.hit)
+    if (mem.length > 2) { const x = mem.reduce((q, d) => q + d.x, 0) / mem.length, y = mem.reduce((q, d) => q + d.y, 0) / mem.length; mem.sort((a, b) => atan2(a.y - y, a.x - x) - atan2(b.y - y, b.x - x)) }
+    for (const l of links) { // 碰上时抖一下，扯开了再碰还会抖
+      const gap = hypot(l.a.x - l.b.x, l.a.y - l.b.y)
+      if (l.hit) { if (gap > 2.75 * R) l.hit = false }
+      else if (joined && gap < 2.05 * R) { l.hit = true; for (const d of [l.a, l.b]) { d.v2 += .9; d.v3 += rnd(-.9, .9); push(d, (l.a.x + l.b.x) / 2, -18) } }
+    }
+    const near = joined && mem.every((d, i) => { const e = mem[(i + 1) % mem.length]; return hypot(d.x - e.x, d.y - e.y) < 2.7 * R })
     pool += ((near ? 1 : 0) - pool) * dt * (near ? 4.5 : 5)
     if (mem.length) { const ys = mem.map(d => d.y), lo = max(...ys) + R, hi = min(...ys) - R; level = lo - (lo - hi) * (.08 + mem.reduce((q, d) => q + d.q, 0) / mem.length * .84) }
     if (!joined && pool < .02) { pool = 0; if (mem.every(d => mem.every(e => d === e || hypot(d.x - e.x, d.y - e.y) > 2.8 * R))) { mem = []; links = [] } }
     for (const f of flow) f.u += f.s * dt
     flow = flow.filter(f => f.u < 1 && joined)
+  }
+
+  // 一团的走法：整团慢慢晃、一胀一缩；拖着其中一颗，近处在团里换位子，拖远了整团跟过来
+  const place = j => {
+    const a = RING[seat[j]] + sin(t * .55) * .3 + sin(t * 1.27) * .1, r = REACH * (1 + sin(t * 1.1 + j * 2.1) * .07) - cast[j].talk * 3
+    return [hub.x + cos(a) * r + sin(t * .83 + j * 1.9) * 2, hub.y + sin(a) * r + cos(t * .71 + j * 2.7) * 2]
+  }
+  function gather(dt) {
+    let tx = W / 2, ty = H / 2
+    if (held && mem.includes(held)) {
+      const dx = held.x - hub.x, dy = held.y - hub.y, far = hypot(dx, dy), pull = max(0, far - R * 1.75) / (far || 1)
+      tx = hub.x + dx * pull; ty = hub.y + dy * pull
+    }
+    const k = held ? 30 : 7, c = held ? 8 : 2.6
+    hub.vx += ((tx - hub.x) * k - hub.vx * c) * dt; hub.vy += ((ty - hub.y) * k - hub.vy * c) * dt
+    hub.x = clamp(hub.x + hub.vx * dt, R, W - R); hub.y = clamp(hub.y + hub.vy * dt, R, H - R)
+    const old = seat, cost = o => { seat = o; return cast.reduce((q, d, j) => { const [x, y] = place(j); return q + ((d.x - x) ** 2 + (d.y - y) ** 2) * (d === held ? 3 : 1) }, 0) }
+    let best = old, low = cost(old) - R * R * .5 // 差得够多才换，免得来回抢
+    if (held) for (const o of ORDERS) { const v = cost(o); if (v < low) { low = v; best = o } }
+    seat = best
   }
 
   function swim(d, dt) {
@@ -167,6 +197,7 @@ export function tank(canvas, faces) {
     if (d > R * 2.7 || d < 1) return null
     const an = atan2(dy, dx), u = d < 2 * r ? Math.acos(d / (2 * r)) : 0, k = .5 * (1 - max(0, (d - 2 * r) / (R * .72)) ** 1.4), q = u + (PI / 2 - u) * k, h = min(1.2, (d - 2 * r * cos(q)) / (2 * r)) * min(1, d / r) * r * .9
     const T = (x, y) => [a.x + x * cos(an) - y * sin(an), a.y + x * sin(an) + y * cos(an)], S = sin(q), c = cos(q), x1 = r * c, y1 = r * S, x2 = d - r * c, P = new Path2D()
+    if (c * h * .75 > y1 * .92) return null // 扯到中间没宽度了，就断开
     P.moveTo(...T(x1, -y1)); P.bezierCurveTo(...T(x1 + S * h, -y1 + c * h), ...T(x2 - S * h, -y1 + c * h), ...T(x2, -y1)); P.lineTo(...T(x2, y1)); P.bezierCurveTo(...T(x2 - S * h, y1 - c * h), ...T(x1 + S * h, y1 - c * h), ...T(x1, y1)); P.closePath(); return P
   }
   const glass = d => showFaces ? d.c.map((v, i) => v * .74 + d.k[i] * .26) : d.k
@@ -185,9 +216,9 @@ export function tank(canvas, faces) {
     const x0 = min(...mem.map(d => d.x)) - R * 1.5, y0 = min(...mem.map(d => d.y)) - R * 1.5, w = max(...mem.map(d => d.x)) + R * 1.5 - x0, h = max(...mem.map(d => d.y)) + R * 1.5 - y0, k = z * dpr
     const X = Math.floor(x0 * k), Y = Math.floor(y0 * k), pw = Math.ceil(w * k) + 1, phh = Math.ceil(h * k) + 1
     for (const [c, g] of [[Mc, M], [Ac, A]]) { if (c.width < pw || c.height < phh) { c.width = max(c.width, pw); c.height = max(c.height, phh) } g.setTransform(1, 0, 0, 1, 0, 0); g.globalCompositeOperation = 'source-over'; g.clearRect(0, 0, c.width, c.height); g.setTransform(k, 0, 0, k, -X, -Y) }
-    const body = mem.map(outline), necks = links.map(l => [neck(l.a, l.b), l]).filter(x => x[0]), avg = f => [0, 1, 2].map(i => mem.reduce((q, d) => q + f(d)[i], 0) / mem.length)
+    const body = mem.map(outline), necks = links.map(l => [neck(l.a, l.b), l]).filter(x => x[0]), ring = mem.every((d, i) => necks.some(([, l]) => l.a === d && l.b === mem[(i + 1) % mem.length] || l.b === d && l.a === mem[(i + 1) % mem.length])), avg = f => [0, 1, 2].map(i => mem.reduce((q, d) => q + f(d)[i], 0) / mem.length)
     let core = null
-    if (necks.length === links.length && mem.length > 2) { core = new Path2D(); mem.forEach((d, i) => i ? core.lineTo(d.x, d.y) : core.moveTo(d.x, d.y)); core.closePath() }
+    if (ring && mem.length > 2) { core = new Path2D(); mem.forEach((d, i) => i ? core.lineTo(d.x, d.y) : core.moveTo(d.x, d.y)); core.closePath() }
     const tint = (g, f) => { g.globalCompositeOperation = 'source-atop'; for (const d of [...mem].sort((a, b) => a.talk - b.talk)) { const r = R * (1.5 + 1.5 * d.talk), m = g.createRadialGradient(d.x, d.y, R * .35, d.x, d.y, r); m.addColorStop(0, rgb(f(d))); m.addColorStop(.42, rgb(f(d), .82)); m.addColorStop(1, rgb(f(d), 0)); g.fillStyle = m; g.fillRect(x0, y0, w, h) } }
     M.fillStyle = rgb(avg(glass)); for (const p of [...body, ...necks.map(n => n[0]), ...core ? [core] : []]) M.fill(p); tint(M, glass)
     const parts = [...mem.map((d, i) => [body[i], x => surf(d, x)]), ...necks.map(([p, { a, b }]) => [p, x => { const u = ease(clamp(abs(b.x - a.x) < 8 ? .5 : (x - a.x) / (b.x - a.x), 0, 1)), A1 = surf(a, x), B1 = surf(b, x), q = (1 - pool) * clamp(abs(b.y - a.y) / R * 1.4 - .3, 0, 1); return (A1 * (1 - u) + B1 * u) * (1 - q) + max(A1, B1) * q }])]
@@ -226,8 +257,9 @@ export function tank(canvas, faces) {
     for (const d of D) if (!merged || !mem.includes(d)) single(d)
     G.textAlign = 'center'; G.fillStyle = INK; G.font = `700 ${max(14, min(19, z * 4.4)) / z}px "Segoe UI","PingFang SC",sans-serif`
     for (const d of D) {
-      const up = mem.includes(d) && joined && mem.indexOf(d) < 2 || d.y > H - R * 1.35
-      G.fillText(d.name, d.x, up ? d.y - R - 3.2 : d.y + R + 6.4)
+      const up = joined && mem.length ? d.y < mem.reduce((q, e) => q + e.y, 0) / mem.length : d.y > H - R * 1.35
+      d.tag = clamp((d.tag ?? 1) + (up ? -.07 : .07), -1, 1) // 名字换到另一边时先淡出再淡入
+      G.globalAlpha = min(1, abs(d.tag) * 1.4); G.fillText(d.name, d.x, d.tag < 0 ? d.y - R - 3.2 : d.y + R + 6.4); G.globalAlpha = 1
       if (d.bead) { const y = d.y - R - 9 + sin(t * 4.2) * 1.6; G.beginPath(); G.arc(d.x, y, 4.4, 0, 7); G.fillStyle = '#ffa800'; G.fill(); G.lineWidth = 1; G.strokeStyle = INK; G.stroke(); G.fillStyle = INK }
       d.el.style.display = showFaces ? '' : 'none'
       if (showFaces) { setMood(d.el, d.id, MOOD[scene](d), d.id); d.el.style.transform = `translate(${(d.x - R) * z}px,${(d.y - R) * z}px) rotate(${d.spinner && ph % 5 < 1.3 ? 0 : clamp(d.vx * .05, -14, 14)}deg)` }
@@ -261,7 +293,7 @@ export function tank(canvas, faces) {
     if (!held) return
     const d = held, a = trail[0], b = trail.at(-1), dt = (b[0] - a[0]) / 1000
     held = null; canvas.style.cursor = ''
-    if (e.type === 'pointerup' && dt > .01 && e.timeStamp - b[0] < 60) { let vx = (b[1] - a[1]) / dt, vy = (b[2] - a[2]) / dt; const v = hypot(vx, vy), cap = min(1, 900 / (v || 1)); if (v > 60 && !still.matches) { d.vx = vx * cap; d.vy = vy * cap; d.free = .6 } }
+    if (e.type === 'pointerup' && dt > .01 && e.timeStamp - b[0] < 60) { let vx = (b[1] - a[1]) / dt, vy = (b[2] - a[2]) / dt; const v = hypot(vx, vy), cap = min(1, 900 / (v || 1)); if (v > 60 && !still.matches) { d.vx = vx * cap; d.vy = vy * cap; if (joined && mem.includes(d)) { hub.vx += d.vx * .5; hub.vy += d.vy * .5 } else d.free = .6 } }
     else if (!dt) { d.v2 += .9; push(d, d.x, -50); d.fish.land = 9 }
     if (still.matches) settle()
   }
