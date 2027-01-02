@@ -1,6 +1,12 @@
 import { face, setMood } from './faces.js'
+import { tank } from './drops.js'
 const $ = (s, el = document) => [...el.querySelectorAll(s)]
-const { names, questions, kept, backed } = JSON.parse(document.getElementById('demo').textContent)
+const { scenes, names, questions, kept, backed } = JSON.parse(document.getElementById('demo').textContent)
+const press = (list, b) => list.forEach(x => x.setAttribute('aria-pressed', x === b))
+const water = tank(document.getElementById('tank'), document.getElementById('faces')), plays = $('[data-scene]'), insides = $('[data-inside]')
+for (const b of plays) b.onclick = () => { press(plays, b); water.play(b.dataset.scene); document.getElementById('say').textContent = scenes[b.dataset.scene] }
+for (const b of insides) b.onclick = () => { press(insides, b); water.inside(!!b.dataset.inside) }
+for (const b of $('[data-fish]')) b.onclick = () => { press($(`[data-fish=${b.dataset.fish}]`), b); water.keep(b.dataset.fish, +b.dataset.n); if (insides[1].ariaPressed === 'true') insides[0].click() }
 for (const box of $('[data-face]')) box.append(face(box.dataset.face, box.dataset.mood, { live: true }))
 
 // 点一个问题：三张脸先想，再各按自己的速度说，说完换表情
@@ -28,7 +34,7 @@ async function answer(col, who, text, i, mine) {
 }
 chips.forEach((chip, k) => chip.onclick = () => {
   const mine = ++round
-  chips.forEach(c => c.setAttribute('aria-pressed', c === chip))
+  press(chips, chip)
   cols.forEach((col, i) => answer(col, questions[k].who[i], questions[k].a[i], i, mine))
 })
 

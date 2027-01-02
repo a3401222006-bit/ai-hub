@@ -10,6 +10,14 @@ AI Hub vereint die KIs, die du nutzt, in einem Fenster. Claude, GPT und Gemini s
 
 <sub>Die gezeigten Sitzungen und Antworten sind Demo-Inhalte.</sub>
 
+## Desktop-Tropfen
+
+![Desktop-Tropfen: wartet auf dich, helfen sich, Kontingent aufgebraucht](../drops.png)
+
+Jede KI bekommt einen Tropfen, der auf dem Desktop schwebt. Der Wasserstand zeigt das restliche Kontingent. Blasen heißen: Sie arbeitet. Eine gelbe Perle heißt: Sie wartet auf dich. Verschmolzene Tropfen helfen sich gegenseitig, ein trockener Tropfen hat kein Kontingent mehr. Du kannst sie ziehen, werfen und zusammenstoßen lassen. Klicke einen an, um zu sehen, was die KI gerade macht, oder um ihr eine Nachricht zu schicken. Innen schwimmt ein Fisch, oder du wechselst zu Gesichtern; hinzugefügte KIs können eigene zeichnen.
+
+Bisher nur unter Windows und standardmäßig aus: in den Einstellungen oder im Tray-Menü einschalten. Auf der [Website](https://a3401222006-bit.github.io/ai-hub/en/) (Englisch) kannst du sie vorher ausprobieren.
+
 ## Was du damit machen kannst
 
 - **Alles an einem Ort sehen**: Sitzungen aller KIs stehen in der linken Seitenleiste. Du kannst sie durchsuchen, anheften und fortsetzen; beim Durchsehen werden die ursprünglichen Sitzungsdateien nicht verändert.
@@ -23,7 +31,7 @@ AI Hub vereint die KIs, die du nutzt, in einem Fenster. Claude, GPT und Gemini s
 - **Vom Handy aus weitermachen**: Verbinde Handy und Computer über Tailscale, dann kannst du im Browser des Handys Sitzungen lesen, Nachrichten senden und Aktionen freigeben. Jedes Gerät bekommt seine eigenen Berechtigungen.
 - **Statusübersicht**: wer beschäftigt ist, wer auf dich wartet und wie viel Kontingent noch übrig ist.
 
-Geplante Aufgaben, Rollen, Nutzungsstatistiken, der Desktop-Tropfen und das Ausführen von KIs auf einem anderen Mac- oder Linux-Rechner werden in der [Anleitung](../GUIDE.en.md) erklärt.
+Geplante Aufgaben, Rollen, Nutzungsstatistiken und das Ausführen von KIs auf einem anderen Mac- oder Linux-Rechner werden in der [Anleitung](../GUIDE.en.md) erklärt.
 
 ![Statusübersicht](board.de.jpg)
 

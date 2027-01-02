@@ -10,6 +10,14 @@ AI Hub réunit les IA que vous utilisez dans une seule fenêtre. Claude, GPT et 
 
 <sub>Les sessions et réponses affichées sont des exemples.</sub>
 
+## Gouttes de bureau
+
+![Gouttes de bureau : en attente de vous, en entraide, quota épuisé](../drops.png)
+
+Chaque IA a sa goutte, qui flotte sur le bureau. Le niveau d'eau indique le quota restant. Des bulles : elle travaille ; une perle ambrée : elle vous attend ; des gouttes fusionnées : elles s'entraident ; une goutte à sec : le quota est épuisé. Vous pouvez les déplacer, les lancer et les entrechoquer. Cliquez sur l'une d'elles pour voir ce qu'elle fait ou lui envoyer un message. À l'intérieur, choisissez un poisson ou un visage ; les IA que vous ajoutez peuvent dessiner les leurs.
+
+Windows uniquement pour l'instant, et désactivé par défaut : activez-les dans Paramètres ou dans le menu de la zone de notification. Vous pouvez d'abord les essayer sur le [site](https://a3401222006-bit.github.io/ai-hub/en/) (en anglais).
+
 ## Ce que vous pouvez faire
 
 - **Tout voir au même endroit** : les sessions de chaque IA sont dans la barre latérale gauche. Recherchez-les, épinglez-les et reprenez-les ; la consultation ne modifie pas les fichiers de session d'origine.
@@ -23,7 +31,7 @@ AI Hub réunit les IA que vous utilisez dans une seule fenêtre. Claude, GPT et 
 - **Continuer depuis votre téléphone** : reliez votre téléphone et votre ordinateur avec Tailscale, puis consultez les sessions, envoyez des messages et approuvez des actions dans le navigateur du téléphone. Chaque appareil a ses propres autorisations.
 - **Tableau de suivi** : qui est occupé, qui vous attend et combien de quota il reste.
 
-Les tâches planifiées, les rôles, les statistiques d'utilisation, la goutte de bureau et l'exécution d'IA sur une autre machine Mac ou Linux sont abordés dans le [guide](../GUIDE.en.md).
+Les tâches planifiées, les rôles, les statistiques d'utilisation et l'exécution d'IA sur une autre machine Mac ou Linux sont abordés dans le [guide](../GUIDE.en.md).
 
 ![Tableau de suivi](board.fr.jpg)
 

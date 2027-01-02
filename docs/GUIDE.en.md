@@ -28,7 +28,7 @@ The interface is available in 10 languages. It follows your system language by d
 - **Status board**: See who is busy, who is waiting on you, and what failed. The map at the bottom shows project branches and folders, and lets you clean up eligible old branches.
 - **Mid-conversation**: Send a follow-up right away while the AI is working; the step checklist and next-step box help you track progress and continue. Type / to use each provider's own commands and skills. Click the context indicator to view usage details, or click "Compact chat" there when the conversation gets too long.
 - **Isolated copy**: New sessions can work in a separate copy of the project without touching the original folder.
-- **Desktop droplet**: In the Windows app, turn it on from Settings or the tray menu to keep an eye on the AI's status on your desktop. Off by default.
+- **Desktop drops**: In the Windows app, turn them on from Settings or the tray menu. Off by default. Each AI gets a drop: the water level is the quota left, bubbles mean it is working, an amber bead means it is waiting on you, merged drops are helping each other, and a dry drop is out of quota. Drag or throw them, click one to see what it is doing or send it a message, and right-click to choose a fish or faces, line them up, or let them roll freely.
 - **Between AIs**: See who delegated work to whom and the results in a separate flowchart, apart from your own sessions.
 - **Quotas and usage**: See each provider's remaining quota, reset time, and daily usage.
 - **Scheduled tasks, decision wall, memory, and rules**.
@@ -79,7 +79,7 @@ bash ~/ai-hub/launcher/mac/build.sh --dock                          # put it in 
 
 - Closing the window doesn't quit the app, and work continues. Choose Quit from the menu to stop the background service. To update, choose “Update to latest” from the menu.
 - If you have the Claude or ChatGPT desktop app, AI Hub uses the command-line tool that comes with it. You sign in to each one once.
-- The browser in the right sidebar is view-only; AIs can't click in it yet. The desktop droplet isn't available either. Both are Windows-only for now.
+- The browser in the right sidebar is view-only; AIs can't click in it yet. Desktop drops aren't available either. Both are Windows-only for now.
 
 ### The three command-line tools
 

@@ -10,6 +10,14 @@ AI Hub reúne en una sola ventana las IAs que usas. Claude, GPT y Gemini vienen 
 
 <sub>Las sesiones y respuestas que se muestran son de demostración.</sub>
 
+## Gotas de escritorio
+
+![Gotas de escritorio: esperándote, ayudándose, sin cuota](../drops.png)
+
+Cada IA tiene una gota que flota en el escritorio. El nivel del agua es la cuota que queda. Si hay burbujas, está trabajando; si tiene una bolita ámbar encima, te está esperando; si se unen, se están ayudando; si está seca, se quedó sin cuota. Puedes arrastrarlas, lanzarlas y hacerlas chocar. Haz clic en una para ver qué hace o enviarle un mensaje. Dentro puede haber un pez o una cara; las IAs que añadas pueden dibujar los suyos.
+
+Por ahora solo en Windows y desactivadas por defecto: actívalas en Ajustes o en el menú de la bandeja. Puedes probarlas antes en la [web](https://a3401222006-bit.github.io/ai-hub/en/) (en inglés).
+
 ## Qué puedes hacer
 
 - **Verlo todo en un solo lugar**: las sesiones de todas las IAs están en la barra lateral izquierda. Búscalas, fíjalas y continúalas; explorarlas no modifica los archivos de sesión originales.
@@ -23,7 +31,7 @@ AI Hub reúne en una sola ventana las IAs que usas. Claude, GPT y Gemini vienen 
 - **Seguir desde el teléfono**: conecta tu teléfono y tu equipo con Tailscale y luego consulta sesiones, envía mensajes y aprueba acciones en el navegador del teléfono. Cada dispositivo tiene sus propios permisos.
 - **Panel de estado**: quién está ocupado, quién te está esperando y cuánta cuota queda.
 
-Las tareas programadas, los roles, las estadísticas de uso, la gota de escritorio y cómo ejecutar IAs en otro equipo Mac o Linux se explican en la [guía](../GUIDE.en.md).
+Las tareas programadas, los roles, las estadísticas de uso y cómo ejecutar IAs en otro equipo Mac o Linux se explican en la [guía](../GUIDE.en.md).
 
 ![Panel de estado](board.es.jpg)
 

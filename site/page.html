@@ -26,14 +26,28 @@
     <div><p>{{lead}}</p>
     <p class="go"><a class="btn" id="dl" href="{{repo}}/releases/latest">{{download}}</a><a class="btn plain" href="{{repo}}">{{source}}</a></p></div>
   </div>
-  <div class="ask band" role="group" aria-label="{{askLabel}}"><span>{{askLabel}}</span><div id="chips">{{chips}}</div></div>
-  <div class="three" id="three" aria-live="off">{{columns}}</div>
-  <p class="band note">{{demoNote}}</p>
+  <div class="ask band" role="group" aria-label="{{sceneLabel}}">{{scenes}}</div>
+  <div class="tank"><canvas id="tank" role="img" aria-label="{{tankAlt}}"></canvas><div id="faces" aria-hidden="true"></div></div>
+  <div class="band under"><p id="say" aria-live="polite">{{sceneNote}}</p>
+    <div role="group" aria-label="{{insideLabel}}"><span>{{insideLabel}}</span><button type="button" data-inside="" aria-pressed="true">{{insideFish}}</button><button type="button" data-inside="1" aria-pressed="false">{{insideFace}}</button></div></div>
+</section>
+
+<section class="fish">
+  <div class="band"><h2>{{fishH}}</h2><p>{{fishP}}</p></div>
+  <div class="shoal">{{shoal}}</div>
+  <p class="band note">{{dropsNote}}</p>
 </section>
 
 <section class="band ais">
   <div><h2>{{moreAiH}}</h2><p>{{moreAiP}}</p><p><a href="{{repo}}/blob/main/ADDING-AI.md">{{moreAiB}}</a></p></div>
   <ul>{{ais}}</ul>
+</section>
+
+<section class="band compare">
+  <h2>{{askH}}</h2>
+  <div class="ask" role="group" aria-label="{{askH}}"><div id="chips">{{chips}}</div></div>
+  <div class="three" id="three" aria-live="off">{{columns}}</div>
+  <p class="note">{{demoNote}}</p>
 </section>
 
 <section class="band scene">

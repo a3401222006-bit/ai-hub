@@ -10,14 +10,13 @@
   "compareImg": "compare.jpg",
   "boardImg": "board.jpg",
   "guide": "https://github.com/a3401222006-bit/ai-hub/blob/main/docs/GUIDE.md",
-  "desc": "把 Claude、GPT、Gemini、Grok、Qwen、Kimi、DeepSeek 等几家 AI 放进一个窗口。同一个问题比几份答案，一家额度用完换另一家接着干，改坏的能撤回。免费开源，用你自己的账号。",
+  "desc": "一家 AI 一颗桌面水滴：谁在忙、谁在等你、还剩多少额度，看一眼就知道。Claude、GPT、Gemini、Grok、Qwen、Kimi、DeepSeek 在一个窗口里聊天、派活、互相接手。免费开源。",
   "navTrust": "装之前",
   "navGet": "下载",
-  "h1": "你用的几家 AI，都在一个窗口里干活",
-  "lead": "Claude、GPT、Gemini、Grok、Qwen、Kimi、DeepSeek 都能接进来。同一个问题比几份答案，一家额度用完换另一家接着干，改坏了能撤回。用的是你电脑上装好的命令行和你自己的账号。",
+  "h1": "你的几家 AI，养在桌面上",
+  "lead": "一家一颗水滴。谁在忙、谁在等你、还剩多少额度，看一眼就知道。要聊天、派活就打开窗口，Claude、GPT、Gemini、Grok、Qwen、Kimi、DeepSeek 都能接进来。",
   "download": "免费下载",
   "source": "看源码",
-  "askLabel": "同一个问题，问三家",
   "demoNote": "这里的问题和回答是写好的示例，不是这些 AI 的真实输出。",
   "questions": [
    {"q": "给街角咖啡店做个小网站，先做什么？", "a": ["先做「今日菜单」。订位先放一个电话按钮，有人用了再做表单。今天就能上线。", "静态页面加一个小接口，约一天。动手前先定好满座了怎么办。", "从客人进门前的三个问题倒推：开着吗、有什么、怎么过去。"], "who": ["claude", "codex", "antigravity"]},
@@ -71,7 +70,24 @@
    ["让它看网页、点网页", "网页就开在右侧。点按和填字之前先问你。目前只有 Windows 有。"],
    ["到点自己干活", "定时任务默认只看不改，做完可以通知你。"],
    ["用另一台电脑干活", "连上你的 Mac 或 Linux，在这边看、在这边聊，关掉这边它也接着干。"]
-  ]
+  ],
+  "sceneLabel": "看水滴的几种样子",
+  "tankAlt": "四颗装着水和小鱼的水滴：Claude、GPT、Gemini、DeepSeek。可以拖动，也可以甩出去。",
+  "scenes": [
+   ["help", "互相帮忙", "挨到一起，是在互相帮忙。谁说话，谁的颜色就漫过去。"],
+   ["work", "在干活", "冒泡的正在干活。水位就是剩下的额度。"],
+   ["wait", "等你点头", "头上有颗黄珠，是有事等你决定。"],
+   ["done", "做完了", "转一圈，就是做完了。"],
+   ["out", "额度用完", "水干了，就是额度用完了。等额度恢复，水会再涨回来。"]
+  ],
+  "insideLabel": "水滴里放",
+  "insideFish": "小鱼",
+  "insideFace": "表情",
+  "fishH": "每家都有自己的鱼",
+  "fishP": "挑一条，上面的水滴马上换。拖一拖水滴，甩出去也行。",
+  "selfDrawn": "这条鱼和它的 39 张表情，是 DeepSeek 自己画的。你加进来的 AI，也可以让它给自己画一套。",
+  "dropsNote": "桌面水滴目前只有 Windows 有，默认关着，在设置里打开。Mac 和 Linux 上用窗口，下面说的就是它。",
+  "askH": "同一个问题，问三家"
  },
  "en": {
   "lang": "en",
@@ -84,14 +100,13 @@
   "compareImg": "compare.en.jpg",
   "boardImg": "board.en.jpg",
   "guide": "https://github.com/a3401222006-bit/ai-hub/blob/main/docs/GUIDE.en.md",
-  "desc": "Claude, GPT, Gemini, Grok, Qwen, Kimi, DeepSeek and more in one window. Compare answers, switch AIs when a quota runs out, and undo bad edits. Free, open source, uses your own accounts.",
+  "desc": "A desktop drop for each AI shows who’s busy, who’s waiting on you and how much quota is left. Chat, compare and hand work between Claude, GPT, Gemini, Grok, Qwen, Kimi and DeepSeek in one window. Free and open source.",
   "navTrust": "Before you install",
   "navGet": "Download",
-  "h1": "All the AIs you use, working in one window",
-  "lead": "Claude, GPT, Gemini, Grok, Qwen, Kimi, DeepSeek and others. Compare answers to one question. Switch to another AI when a quota runs out. Undo edits that went wrong. It runs on the command-line tools and accounts you already have.",
+  "h1": "Your AIs, living on your desktop",
+  "lead": "One drop for each AI. See at a glance who’s busy, who’s waiting on you and how much quota is left. Open the window to chat and hand out work. Claude, GPT, Gemini, Grok, Qwen, Kimi and DeepSeek can all join.",
   "download": "Download free",
   "source": "View source",
-  "askLabel": "Ask three at once",
   "demoNote": "These questions and answers are written examples, not real output from these AIs.",
   "questions": [
    {"q": "Site for a corner café: where to start?", "a": ["Start with today’s menu. Use a phone button for bookings and build a form if people use it. You can ship today.", "Static pages and one small endpoint, about a day. Decide what happens when it’s full before you start.", "Work back from what guests ask: is it open, what’s on, how do I get there."], "who": ["claude", "codex", "antigravity"]},
@@ -145,6 +160,23 @@
    ["Let it read and click web pages", "Pages open in the side panel. It asks before clicking or typing. Windows only for now."],
    ["Run work on a schedule", "Scheduled tasks are read-only by default, and can notify you when they finish."],
    ["Use another computer", "Connect your Mac or Linux machine and chat from here. It keeps working after you close this one."]
-  ]
+  ],
+  "sceneLabel": "See what the drops can show",
+  "tankAlt": "Four drops holding water and a small fish each: Claude, GPT, Gemini and DeepSeek. You can drag and throw them.",
+  "scenes": [
+   ["help", "Helping each other", "Drops that merge are helping each other. Whoever is talking, their color spreads."],
+   ["work", "Working", "Bubbles mean it’s working. The water level is the quota left."],
+   ["wait", "Waiting on you", "An amber bead overhead means it needs a decision from you."],
+   ["done", "Finished", "One somersault and it’s done."],
+   ["out", "Out of quota", "A dry drop has used up its quota. The water comes back when the quota does."]
+  ],
+  "insideLabel": "Inside the drops",
+  "insideFish": "Fish",
+  "insideFace": "Faces",
+  "fishH": "Every AI keeps its own fish",
+  "fishP": "Pick one and the drop above changes right away. You can drag the drops, or throw them.",
+  "selfDrawn": "DeepSeek drew this fish and its 39 faces itself. Any AI you add can draw its own set too.",
+  "dropsNote": "Desktop drops are Windows only for now. They’re off by default; turn them on in Settings. On Mac and Linux you use the window, described below.",
+  "askH": "Ask three the same question"
  }
 }

@@ -10,6 +10,14 @@ AI Hub puts the AIs you use in one window. Claude, GPT and Gemini are built in, 
 
 <sub>The sessions and answers shown are demo content, and replies are faster than in real use.</sub>
 
+## Desktop drops
+
+![Desktop drops: waiting on you, helping each other, out of quota](../drops.png)
+
+Each AI gets a drop that floats on your desktop. The water level is the quota left. Bubbles mean it is working, an amber bead means it is waiting on you, merged drops are helping each other, and a dry drop is out of quota. You can drag them, throw them and bump them together. Click one to see what it is doing or to send it a message. Keep a fish inside or switch to faces; AIs you add can draw their own.
+
+Windows only for now, and off by default: turn it on in Settings or the tray menu. You can play with them first on the [website](https://a3401222006-bit.github.io/ai-hub/en/).
+
 ## What you can do
 
 - **See everything in one place**: sessions from every AI are in the left sidebar. Search, pin and continue them; browsing does not change the original session files.
@@ -23,7 +31,7 @@ AI Hub puts the AIs you use in one window. Claude, GPT and Gemini are built in, 
 - **Carry on from your phone**: connect your phone and computer with Tailscale, then read sessions, send messages and approve actions in the phone's browser. Each device gets its own permissions.
 - **Status board**: who is busy, who is waiting on you, and how much quota is left.
 
-Scheduled tasks, roles, usage statistics, the desktop droplet and running AIs on another Mac or Linux machine are covered in the [guide](../GUIDE.en.md).
+Scheduled tasks, roles, usage statistics, and running AIs on another Mac or Linux machine are covered in the [guide](../GUIDE.en.md).
 
 ![Status board](board.en.jpg)
 
