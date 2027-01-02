@@ -5,7 +5,10 @@ import {mkdtempSync} from 'node:fs'
 import {rm} from 'node:fs/promises'
 import {tmpdir} from 'node:os'
 import path from 'node:path'
+import {spawnSync} from 'node:child_process'
 import {Output,shells} from '../server/shells.mjs'
+
+const elevated=()=>process.platform==='win32'&&spawnSync('fltmc',{windowsHide:true}).status===0 // 这个命令只有管理员能跑
 
 test('大量输出只留最后一兆',()=>{
   const out=new Output()
@@ -44,6 +47,11 @@ test('本机终端、门禁、改尺寸和断线续读',{timeout:45000},async t=
   const opened=await call('',{thread:'a'})
   assert.equal(opened.status,200)
   const {id,key,resize}=await opened.json()
+  if(elevated()){ // GitHub 的 Windows 机器就是管理员：这时故意不给开终端，只查确实没开成
+    const end=await (await call(id+'/output?after=0',undefined,{'x-shell-key':key})).text()
+    assert.equal(end,'event: exit\ndata: 1\n\n')
+    return
+  }
   for(const h of [{},{'x-shell-key':'wrong'}]){
     assert.equal((await call(id+'/output',undefined,h)).status,403)
     assert.equal((await call(id+'/input',{data:'x'},h)).status,403)
