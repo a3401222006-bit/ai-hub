@@ -19,7 +19,7 @@ export function arrivals({ el, api, NAME, PROVIDERS, onReady, start }) {
   box.append(title, el('p', 'arr-sub', t('GluB 用的是你电脑上装好的命令行和你自己的账号，对话直接发给各家官方，不经过我们的服务器。装好一家就能用，另外两家以后再加。')), cards, extra, hint, foot);
   document.body.append(box);
   let last = {}, asking = false, askedAt = 0;
-  const ready = i => i && i.state !== 'bad' && !(i.state === 'warn' && !i.version);
+  const ready = i => i?.loggedIn === true;
 
   function command(text) {
     const copy = el('button', 'arr-cmd', text); copy.type = 'button'; copy.title = t('点击复制'); copy.setAttribute('aria-label', t('复制命令：{0}', text));
@@ -28,12 +28,13 @@ export function arrivals({ el, api, NAME, PROVIDERS, onReady, start }) {
   }
   function card(id) {
     const i = last[id], ok = ready(i), n = el('section', 'arr-card p-' + id + (ok ? ' ok' : ''));
-    const mood = !i ? 'listen' : ok ? 'done' : i.version || i.state === 'warn' ? 'wait' : 'sleep';
+    const login = i?.loggedIn === false;
+    const mood = !i ? 'listen' : ok ? 'done' : login || i.state === 'warn' ? 'wait' : 'sleep';
     n.append(face(id, mood, { size: 72, key: id, live: true }), el('h2', '', NAME[id]));
-    n.append(el('span', 'arr-state', !i ? t('正在检测…') : ok ? t('已就绪') : i.version ? t('需要登录') : i.state === 'warn' ? t('检测失败') : t('未安装')));
+    n.append(el('span', 'arr-state', !i ? t('正在检测…') : ok ? t('已就绪') : login ? t('需要登录') : i.state === 'warn' ? t('检测失败') : t('未安装')));
     if (ok) n.append(el('small', '', i.name + ' ' + (i.version || '')));
     else if (i) {
-      n.append(el('small', '', i.version ? t('点击下方命令复制，在「终端」中粘贴并按回车，按提示登录：') : i.state === 'warn' || !i.fix ? ts(i.message) : t('点击下方命令复制，在「终端」中粘贴并按回车即可安装：')));
+      n.append(el('small', '', login ? t('点击下方命令复制，在「终端」中粘贴并按回车，按提示登录：') : i.state === 'warn' || !i.fix ? ts(i.message) : t('点击下方命令复制，在「终端」中粘贴并按回车即可安装：')));
       if (i.fix) n.append(command(i.fix));
     }
     return n;

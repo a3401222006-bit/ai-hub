@@ -1,10 +1,9 @@
 import path from 'node:path'
-import {latestQuota} from './auto.mjs'
+import {quotaUsed} from './auto.mjs'
 import {uid,tx} from './db.mjs'
 import {HubError} from './snapshot.mjs'
 import {mask} from './mask.mjs'
 
-import {builtin} from './agents.mjs'
 const TIME=/^(?:[01]\d|2[0-3]):[0-5]\d$/
 const GRACE_MS=10*60000
 const TICK_MS=20000
@@ -135,15 +134,6 @@ export function schedulePrefix(readOnly,provider){
 function dateLabel(ms){
   const d=new Date(ms)
   return `${d.getMonth()+1}月${d.getDate()}日`
-}
-
-function quotaUsed(db,provider,now){
-  let max=0
-  for(const w of ['300m','10080m']){
-    const q=latestQuota(db,provider,w)
-    if(q&&q.used_pct!=null&&(!q.resets_at||q.resets_at>now))max=Math.max(max,q.used_pct)
-  }
-  return max
 }
 
 // 跨过停机期间多次错过的，只找最后那次到期和下一次到期
@@ -429,7 +419,6 @@ export class Schedules{
     this.drain()
   }
   lowQuota(provider){
-    if(!builtin(provider))return ""
     const pct=quotaUsed(this.chat.db,provider,this.now())
     return pct>=this.chat.settings.values.lowQuota?`${this.chat.agents.names()[provider]} 额度已达 ${Math.round(pct)}%`:''
   }

@@ -35,10 +35,14 @@ export function latestQuota(db,provider,window){
   if(q?.used_pct!=null)return q
 }
 
-export function used(chat,id){ // 5 小时额度用了多少；过了重置时间的不算
-  if(!builtin(id))return 0
-  const q=latestQuota(chat.db,id,'300m')
-  return q&&(!q.resets_at||q.resets_at>Date.now())?q.used_pct:0
+export function quotaUsed(db,provider,now=Date.now()){
+  if(!builtin(provider))return null
+  let max=null
+  for(const w of ['300m','10080m']){
+    const q=latestQuota(db,provider,w)
+    if(q&&(!q.resets_at||q.resets_at>now))max=Math.max(max??0,q.used_pct)
+  }
+  return max
 }
 const JEV_S=1.2 // 实测 Jev 回 451 要 0.25–0.8 秒；通了的话一般更快。超时就用本地规则，不拖发送
 const RISK=/密码|口令|密钥|令牌|token|secret|api[ _-]?key|passw(?:or)?d|credential|账号|账户|帐号|银行|信用卡|转账|付款|支付|汇款|付费|购买|报税|身份证|护照|删除|刪除|清空|格式化|强制推送|force[ -]?push|rm\s+-rf|drop\s+(?:table|database)|reset\s+--hard|部署|上线|发布|生产环境|线上|deploy|production|提交作业|防火墙|路由器|注册表|\bsudo\b|\bssh\b/i
@@ -107,7 +111,7 @@ async function choose(chat,{provider:id,text,threadId},last){
       reason='沿用上一轮档位，避免重新读取前文'
     }
   }
-  const pct=used(chat,id)
+  const pct=quotaUsed(chat.db,id)
   if(!cut&&pct>=chat.settings.values.lowQuota&&stakes<1.6&&rank(choice)>0){
     choice=table[rank(choice)-1]
     cut=true

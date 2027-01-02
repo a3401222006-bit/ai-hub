@@ -27,7 +27,7 @@
 - `GET /api/threads?all=0|1` → `{threads:[{id,title,project,provider,origin,updatedAt,messageCount,pinned,archived}]}`；没有发言的不列；all=0 时不含 origin≠app 和 archived；按 updatedAt 倒序。
 - `GET /api/threads/:id/items?before=<ord>&around=<ord>&limit=100`（打开会话时界面先取 20 条，不够两屏自动补，往上滚再补） → `{thread, items:[{id,ord,kind,author,text,toolName,toolStatus,toolInput,toolOutput,truncated,createdAt}], hasOlder, hasNewer}`；默认最新一页，items 按 ord 升序；limit ≤ 300。支持 `after=<ord>`。
 - `GET /api/items/:id/full` → `{text,toolInput,toolOutput}`，按 raw_offset/output_offset 回原文件取全文；原文件没了返回 410。
-- `GET /api/search?q=` → `{results:[{itemId,threadId,ord,title,provider,origin,author,snippet,createdAt}]}`，≤ 50 条；≥3 字用 FTS（用户输入当普通短语，正确转义），更短用 LIKE（转义 % _）。
+- `GET /api/search?q=&provider=&offset=` → `{results:[{itemId,threadId,ord,title,provider,origin,author,snippet,createdAt,hits}],next,rest}`。≥3 字用 FTS（普通短语），更短按字面匹配。按会话取最近一处，先按可选的 AI 筛选（群聊看成员），每页最多 50 个会话，`next` 是下页的 offset，末页为 null，筛选时首页的 `rest` 是其他 AI 命中的会话数。面板正文先列 4 个会话，点击「显示更多」或选中后回车每次再列 4 个；会话内仍可单独展开其余匹配。
 - `PATCH /api/threads/:id` 体 `{title?,pinned?,archived?}` → 更新后的 thread；体 ≤ 64 KB，字段校验，写 event。
 - `GET /api/quotas` → `{quotas:[{provider,pool,usedPct,resetsAt,takenAt}]}` 每个 pool 最新一条。
 - `GET /api/events`：SSE。`id:` 用 seq，`event:` 用 type，`data:` 为 `{threadId}`。支持 Last-Event-ID 补发；游标小于 events_pruned_to 时发 `event: resync`。导入进度发 `event: progress`（无 id，不落库）。每 20 秒发注释保活。
@@ -71,7 +71,7 @@ server/main.mjs（启动、打印网址，不自动开浏览器；`export async 
 # 额度
 演示或测试可设 `AI_HUB_ONLY=claude,codex`，逗号分隔，未列出的 AI 按没装处理。`/api/quotas` 和 `/api/options` 的 `members` 按 Claude、GPT、Gemini 排列，全没装时列出三家供报到。
 
-有人开着界面时每 5 分钟、以及每轮结束后，只问已安装的命令行（server/quota.mjs，不花额度），存进 quotas 表，SSE 发 `quota`。界面放右上角（用户 2026-12-24：左下角太挤，要可视化）；左下角只在读取会话或出错时出现。
+有人开着界面时每 5 分钟、以及每轮结束后，只问已安装的命令行（server/quota.mjs，不花额度），存进 quotas 表，SSE 发 `quota`。界面放右上角（用户 2026-12-24：左下角太挤，要可视化）；左下角只在读取会话或出错时出现。自动选档、GPT 猜下一句、选复核人、群聊自动接力和定时任务都取 5 小时和每周窗口各自最新有效读数中的较大值。已过重置时间的窗口不算，没数据不拦。
 
 # 里程碑 3：设置、风格、自动选档、自检、快照期限（2026-12-24）
 
@@ -97,16 +97,16 @@ server/main.mjs（启动、打印网址，不自动开浏览器；`export async 
 - Codex：triage() 的 model/effort。Gemini：geminiTier()（返回 null 时用 gemini-4-neon-high）。Claude 用本项目自己的表，分五档：haiku（无强度）→ sonnet/medium → opus/medium → opus/high → opus/xhigh；难度 <1、<2、<2.8、<3.5、其余；安全等级 ≥1.6 保底 opus/high；kindConfidence 或 difficultyConfidence <0.5 用 opus/medium（保底照样生效）。不用 fable。
 - 选出的模型不在 `list(id)` 的结果里时，不传 model/effort，用默认。
 - 同一会话里只升不降（换模型会让上文缓存失效，更费额度）：拿同一会话里最近一轮 runs 的 model/effort 在本家档位表里的位置比较，比它低就沿用它；不在表里就按新判断。不到 12 个字的话（「继续」「好」）如果上一轮在表里，就直接沿用，不去问 Jev。
-- 额度：这一家 5 小时用量（quotas 表最新一条，已过重置时间算 0）≥ lowQuota 且安全等级 <1.6 时，最终结果降一档（已是最低就不动）；这条优先于「只升不降」；短句沿用时也降，但上一轮已经降过就不再降。
+- 额度：这一家有效窗口的最高用量≥ lowQuota 且安全等级 <1.6 时，最终结果降一档（已是最低就不动）；这条优先于「只升不降」；短句沿用时也降，但上一轮已经降过就不再降。
 - Jev 用不了（没 key、超时、地区限制）时由 GPT 判断（用户 2026-12-25 定）：模型和问法同 model-triage 的 codex 分类器，不留会话，最多等 30 秒，等待时能停止；Jev 失败后 10 分钟内直接走 GPT；GPT 5 小时用量 ≥ lowQuota 时不用它判断。
 - 都判断不了（或没装 model-triage）：有上一轮就沿用，没有就用默认模型，不能因此发不出话。
 - 结果写进 runs.pick（新列，数据库升到 user_version 4）：JSON `{reason:'大白话中文一句，如「难度 2.1，普通写代码」「额度已用 82%，降一档」'}`；手动选的为 null。`/run` 的 runs[] 和 active 都带 `model`、`effort`、`pick`。
 - 测试用注入：`start({cli, classify})`，classify(text)→分类结果。
 
 ## 启动自检（server/health.mjs）
-`GET /api/health`（要 `x-ai-hub: 1`，和 options 一样）→ `{checkedAt, items:[{id:'claude'|'codex'|'antigravity'|'git'|'jev', name, state:'ok'|'warn'|'bad', version, message, fix}]}`；结果缓存 10 分钟，`?fresh=1` 重查；同时来的请求共用一次检查。
+`GET /api/health`（要 `x-ai-hub: 1`，和 options 一样）→ `{checkedAt, items:[{id:'claude'|'codex'|'antigravity'|'git'|'jev', name, state:'ok'|'warn'|'bad', version, loggedIn, message, fix}]}`；结果缓存 10 分钟，`?fresh=1` 重查；同时来的请求共用一次检查。
 - 三家：找得到命令行 → `--version` → 登录：`claude auth status`（JSON 的 loggedIn，不输出里面的邮箱等）、`codex login status`（退出码 0）、`agy usage`（退出码 0 且有输出）。每条命令 20 秒超时，三家并行。（`agy usage` 实测要 10–25 秒，给 60 秒。）
-- 版本和上次记下的不同（meta 表 `cli_version:<id>`）→ warn，说明「从 x 变成 y，聊天不正常时先怀疑它」；24 小时内一直显示，之后算正常。没装、没登录 → bad，fix 写要用户在自己终端里跑的那一条命令。查询超时或出错 → warn「没查成」。
+- 版本和上次记下的不同（meta 表 `cli_version:<id>`）→ warn，说明「从 x 变成 y，聊天不正常时先怀疑它」；24 小时内一直显示，之后算正常。没装、没登录 → bad，fix 写要用户在自己终端里跑的那一条命令。三家 AI 的 `loggedIn` 分别用 true、false、null 表示登录已确认、明确未登录、无法确认。报到只在 true 时显示已就绪（包括版本变更的 warn）。已找到工具但登录检查超时或出错 → warn，说明暂时无法确认并可重新检查。
 - git 没有 → bad（存不了快照、不能撤回）；没有 TYPESAFE_API_KEY → warn（自动选档用不了）。有 key 时真问一次 Jev：它按地区限制（HTTP 451），连不上 → warn，写清原因。不想办法绕地区限制。
 
 ## 快照期限
@@ -132,7 +132,7 @@ Claude、Gemini 各出方案后合并。后面几版：换 AI + 角色 → 受�
 
 ## 复核流程（server/review.mjs，表 reviews，user_version 5）
 - 触发：① 一轮正常结束后，点「请别的 AI 复核」；② 设置 `autoReview`（默认关，输入框旁也有开关），只对 app 会话里改了文件且正常结束、没有排队的话的一轮生效。对同一会话同时只有一个复核在进行。
-- 谁来复核：设置 `reviewer` = `auto`（默认）/ claude / codex / antigravity。auto 顺序：执行者 claude → codex、antigravity；codex → claude、antigravity；antigravity → codex、claude。5 小时额度 ≥ lowQuota 的跳过（没有额度数据算可用）；没装的跳过。都不行就不复核，状态 needs_you，说明原因。指定的那家等于执行者、没装或额度不够时也按 auto 换，并写明原因。模型：codex `gpt-6.2-sol`/medium，claude `opus`/medium，antigravity `gemini-4-neon-high`；列表里没有就用默认模型。
+- 谁来复核：设置 `reviewer` = `auto`（默认）/ claude / codex / antigravity。auto 顺序：执行者 claude → codex、antigravity；codex → claude、antigravity；antigravity → codex、claude。有效窗口的最高用量 ≥ lowQuota 的跳过（没有额度数据算可用）；没装的跳过。都不行就不复核，状态 needs_you，说明原因。指定的那家等于执行者、没装或额度不够时也按 auto 换，并写明原因。模型：codex `gpt-6.2-sol`/medium，claude `opus`/medium，antigravity `gemini-4-neon-high`；列表里没有就用默认模型。
 - 材料（过 mask，不给历史）：用户原话、执行者最后的回答（各截 8000 字）、改动清单、快照之间的文本 diff（最多 40000 字，二进制只列名字，截断要写明）。第 2 次复核接着同一个复核会话，只给执行者的新回答和新 diff。为此 runs 加 `text`、`answer` 两列（旧记录为空时取会话里对应的发言）。
 - 只读：claude 用 `--tools Read,Grep,Glob` 且不免确认；codex 用 `sandbox:'read-only'`，Windows 上给命令行加 `--enable prefer_mxc`（不加沙箱起不来）；antigravity 不带 `--dangerously-skip-permissions`，并用 `session/set_mode` 切到 `plan`（只去掉免确认不够，实测仍会直接写文件；切不成算启动失败），权限请求一律拒绝（选 reject 类选项，没有就 cancelled）。兜底：复核前后照常存快照，期间文件有变动就记 `touched:true`、转 needs_you 并列出文件，**不自动还原**（多半是用户自己在别处改的，2026-12-25 复核后定）；要撤回就到复核会话里撤回那一轮。
 - 主次（2026-12-28）：每条问题行首标【主要】（不改会出错、丢数据、不安全、没做到用户要的）或【次要】。只有次要的写 `【结论：小问题】`，直接算 passed，不再打回去改，界面写「复核通过，有 n 个小问题」并给「让它改小问题」（改一次，不再复核；之后又聊过别的就不提了）。写了小问题却列了主要的，按要改算。第 2 次复核只看主要问题改好没有。
@@ -823,7 +823,7 @@ nextAt 四种规则（跨月、跨年、周几、夏令时两头；用注入的�
 - 用量页「每天」的指标多一项「连重看前文」：总结句、图、占比、排行都把重看的算上，方便和别家页面比。默认仍是「读写量」，因为重看单价低得多，加进去会把真正的花费盖住；一天按本机时区分。
 
 - 接力报告（2027-01-01 用户提）：替了两句以上，用户在原来那家恢复后发下一句时，后台先让替它的那家用只读权限写一份报告（看得见的一轮，最多等 2 分钟），再把用户那句发给原来那家。写失败、替它的那家也没额度、只替了一句，就不写，只带原文；这时点停下，用户那句也不发。
-- 接力时的摘要卡放宽：最多 12 轮、每段 3000 字、总共 24000 字（平时是 3 轮、900 字、6000 字），报告另算 5000 字。原文和报告对不上时以原文为准。
+- 原来那家额度用完时换家（含手动换家）、代答后换回原来那家，预览和发送都用长交接卡：最多 12 轮、每段 3000 字、总共 24000 字（普通换家和分支仍是 3 轮、900 字、6000 字），报告另算 5000 字。原文和报告对不上时以原文为准。
 - 替它的那家留着自己的原厂会话，不删：下次接手直接续上，中间几轮的原文也靠它。
 
 ## 会话归到哪个项目（2027-01-01 用户提）

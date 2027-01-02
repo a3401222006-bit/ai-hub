@@ -60,38 +60,68 @@ test('按住 Ctrl+K 打开面板，重复按键不会立即关闭它', async t =
   assert.equal(box.open, false);
 });
 
-test('等展开结果时移到下一会话，回车仍打开选中的那一处', async t => {
+async function panel(t, api, scope = '') {
   const { commandPalette } = await import('../web/palette.js');
   let box, input, opened;
-  const el = tag => {
+  const rows = [];
+  const el = (tag, cls) => {
     const node = {
       dataset: {}, classList: { add() {} }, querySelector: () => node,
-      append() {}, replaceChildren() {}, setAttribute() {}, removeAttribute() {}, focus() {}, scrollIntoView() {},
+      append() {}, replaceChildren() { if (this.id === 'pal-list') rows.length = 0 }, setAttribute() {}, removeAttribute() {}, focus() {}, scrollIntoView() {},
       showModal() { this.open = true }, close() { this.open = false },
       addEventListener(name, fn) { this[name] = fn }
     };
     if (tag === 'input') input = node;
+    if (cls === 'pal-row') rows.push(node);
     return node;
   };
   globalThis.document = { body: { append(d) { box = d } }, querySelector: () => null, createElementNS: () => el() };
   t.after(() => { delete globalThis.document });
   t.mock.timers.enable({ apis: ['setTimeout'] });
-  const a = { threadId: 'a', hits: 3, ord: 7 }, b = { threadId: 'b', ord: 4 };
   commandPalette({
-    el, NAME: { claude: 'Claude' }, enabled: () => ['claude'], scope: () => '', inLens: () => true,
-    threads: () => [], waiting: () => [], commands: () => [], open: (thread, ord) => { opened = [thread.id, ord] },
-    api: async url => ({ results: url.includes('thread=') ? [a, { ...a, ord: 5 }, { ...a, ord: 1 }] : [a, b] })
+    el, api, NAME: { claude: 'Claude' }, enabled: () => ['claude'], scope: () => scope, inLens: () => true,
+    threads: () => [], waiting: () => [], commands: () => [], open: (thread, ord) => { opened = [thread.id, ord] }
   }).show();
   const press = key => box.keydown({ key, stopPropagation() {}, preventDefault() {} });
-  input.value = '周报';
-  input.oninput();
-  t.mock.timers.tick(180);
-  await Promise.resolve();
+  const search = q => { input.value = q; input.oninput(); t.mock.timers.tick(180) };
+  return { rows, press, search, opened: () => opened };
+}
+test('等展开结果时移到下一会话，回车仍打开选中的那一处', async t => {
+  const a = { threadId: 'a', hits: 3, ord: 7 }, b = { threadId: 'b', ord: 4 };
+  const { press, search, opened } = await panel(t, async url => ({ results: url.includes('thread=') ? [a, { ...a, ord: 5 }, { ...a, ord: 1 }] : [a, b] }));
+  await search('周报');
   press('ArrowDown');
   press('ArrowDown');
   press('Enter');
   press('ArrowDown');
   await Promise.resolve();
   press('Enter');
-  assert.deepEqual(opened, ['b', 4]);
+  assert.deepEqual(opened(), ['b', 4]);
+});
+
+test('点击和回车每次多看四个会话，换词后忽略迟到的下一页', async t => {
+  const calls = [], late = Promise.withResolvers(), hits = Array.from({ length: 8 }, (_, ord) => ({ threadId: String(ord), ord }));
+  const { rows, press, search, opened } = await panel(t, url => {
+    calls.push(url);
+    if (!url.includes('offset=')) return Promise.resolve({ results: hits, next: 8 });
+    return calls.length === 2 ? late.promise : Promise.resolve({ results: [{ threadId: '新', ord: 9 }], next: null });
+  }, 'claude');
+  await search('日报');
+  assert.match(calls[0], /provider=claude/);
+  assert.equal(rows.length, 6); // 4 个会话、显示更多、直接委派
+  rows[4].onclick({});
+  assert.equal(rows.length, 10);
+  for (let i = 0; i < 4; i++) press('ArrowDown');
+  press('Enter');
+  assert.match(calls[1], /offset=8/);
+  await search('周报');
+  late.resolve({ results: [{ threadId: '旧', ord: 99 }], next: null });
+  await Promise.resolve();
+  assert.equal(rows.length, 6);
+  rows[4].onclick({});
+  rows[8].onpointermove();
+  press('Enter');
+  await Promise.resolve();
+  press('Enter');
+  assert.deepEqual(opened(), ['新', 9]);
 });

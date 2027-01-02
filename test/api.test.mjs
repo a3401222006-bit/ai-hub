@@ -77,6 +77,31 @@ test('搜索：中文 2 字与 3 字可命中，含 " % * 的查询返回 200', 
   }
 })
 
+test('正文搜索先按群成员筛选再分页，短词和全文搜索都能看到第 51 个会话', async t => {
+  const env = makeEnv(), app = await startApp(env), db = open(env.home)
+  t.after(async () => { await app.close(); db.close(); env.cleanup() })
+  const thread = db.prepare("INSERT INTO threads(id,machine,grp) VALUES(?,'m',?)")
+  const native = db.prepare("INSERT INTO natives(id,thread_id,provider,origin,native_id,machine,adapter_version) VALUES(?,?,?,'app',?,'m',1)")
+  const item = db.prepare("INSERT INTO items(id,thread_id,ord,kind,author,text,created_at) VALUES(?,?,1,'message','user','搜索分页',?)")
+  for (let i = 0; i <= 100; i++) {
+    const id = String(i)
+    thread.run(id, i === 0 ? JSON.stringify({ members: ['claude','codex'] }) : null)
+    native.run(id, id, i > 0 && i <= 50 ? 'codex' : 'claude', id)
+    db.prepare('UPDATE threads SET current_ref=? WHERE id=?').run(id, id)
+    item.run(id, id, i > 50 ? 2 : i ? 1 : 0)
+  }
+  for (const q of ['搜索', '搜索分页']) {
+    const get = async params => (await app.req({ path: '/api/search?mine=1&q=' + encodeURIComponent(q) + params })).json()
+    const first = await get('&provider=codex')
+    assert.deepEqual([first.results.length, first.next, first.rest], [50, 50, 50])
+    const last = await get('&provider=codex&offset=' + first.next)
+    assert.deepEqual(last.results.map(h => h.threadId), ['0'])
+    assert.equal(last.next, null)
+    const none = await get('&provider=antigravity')
+    assert.deepEqual([none.results.length, none.rest], [0, 101])
+  }
+})
+
 test('mask：遮住常见密钥但不误伤普通词，并经由 threads、items、search、full 全部验证', async () => {
   const fakeSk = 'sk-' + 'abcdefghijklmnopqrstuvwx'
   const fakeGhp = 'ghp_' + '1234567890abcdefghijklmnop'

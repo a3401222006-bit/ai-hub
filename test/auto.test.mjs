@@ -4,19 +4,26 @@ import fs from 'node:fs'
 import path from 'node:path'
 import {makeEnv,writeFile,waitUntil} from './helper.mjs'
 import {start} from '../server/main.mjs'
-import {auto,tier,latestQuota,used} from '../server/auto.mjs'
+import {auto,tier,latestQuota,quotaUsed} from '../server/auto.mjs'
 import {Chat} from '../server/chat.mjs'
 import {open} from '../server/db.mjs'
 
 
-test('同一时间采到的额度取后写的那笔，Antigravity 按 Gemini 窗口读',t=>{
+test('额度取两窗口未过期的较高值，同一时间取后写的，Antigravity 按 Gemini 窗口读',t=>{
   const env=makeEnv(),db=open(env.home)
   t.after(()=>{db.close();env.cleanup()})
   const add=db.prepare("INSERT INTO quotas VALUES(?,'antigravity','gemini/300m',?,0,1,?)")
   add.run('a',10,'a')
   add.run('b',20,'b')
   assert.equal(latestQuota(db,'antigravity','300m').used_pct,20)
-  assert.equal(used({db},'antigravity'),20)
+  assert.equal(quotaUsed(db,'antigravity'),20)
+  assert.equal(quotaUsed(db,'codex'),null)
+  db.exec("INSERT INTO quotas VALUES('w','codex','codex/10080m',88,10,1,'w')")
+  assert.equal(quotaUsed(db,'codex',9),88)
+  db.exec("INSERT INTO quotas VALUES('h','codex','codex/300m',30,20,1,'h')")
+  assert.equal(quotaUsed(db,'codex',9),88)
+  assert.equal(quotaUsed(db,'codex',10),30)
+  assert.equal(quotaUsed(db,'codex',20),null)
 })
 
 const features={difficulty:2.1,stakes:1,kindConfidence:1,difficultyConfidence:1}

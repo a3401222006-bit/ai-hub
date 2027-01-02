@@ -49,6 +49,6 @@ export function searchTerm(db,term,id){
   if(Array.from(term).length>=3)return ['i.n IN (SELECT rowid FROM items_fts WHERE items_fts MATCH ?)','"'+term.replaceAll('"','""')+'"']
   if(!messages.has(db))messages.set(db,load(db))
   // HTTP 不带会话时只要每组最新一条，派活搜索要所有命中。
-  if(id===null)return ['i.n=hit.n',messages.get(db)(term,id)]
+  if(id===null)return [null,messages.get(db)(term,id)]
   return ['i.n IN (SELECT value FROM json_each(?))',messages.get(db)(term,id)]
 }

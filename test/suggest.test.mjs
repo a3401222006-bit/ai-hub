@@ -34,6 +34,7 @@ test('只猜最新两分钟内可发送的普通 GPT 会话，缺轮次也回 20
   c.guesser=async()=>{calls++;return '继续'}
   for(const b of [undefined,{}, {runId:'old'}])assert.deepEqual(await c.guess('t',b),[202,{}])
   for(const sql of ["UPDATE runs SET status='running'","UPDATE runs SET provider='claude'","UPDATE runs SET ended_at=ended_at-121000",
+    "INSERT INTO quotas VALUES('w','codex','codex/10080m',90,NULL,1,'w')",
     "UPDATE runs SET review_id='j'","UPDATE natives SET origin='scheduled'","UPDATE natives SET origin='subagent'",
     "UPDATE natives SET state='missing'","UPDATE threads SET grp='{}'","UPDATE threads SET kind='compare'",
     "INSERT INTO runs(id,thread_id,cwd,status,started_at) VALUES('new','t','w','done',9999999999999)"]){

@@ -9,7 +9,7 @@ const providers={
   antigravity:['Antigravity','agy',['usage'],'agy',win?'winget install Google.AntigravityCLI':''],
   git:['Git','git',null,'',win?'winget install Git.Git':mac?'xcode-select --install':'sudo apt install git']
 }
-const item=(id,state,message,fix='',version=null)=>({id,name:providers[id]?.[0]??'Jev',state,version,message,fix})
+const item=(id,state,message,fix='',version=null,loggedIn=null)=>({id,name:providers[id]?.[0]??'Jev',state,version,message,fix,...providers[id]?.[2]&&{loggedIn}})
 async function jev(real){
   const key=process.env.TYPESAFE_API_KEY,off='自动选择思考强度将改用本地规则判断难度。'
   if(!key)return item('jev','warn','未设置密钥。'+off,'请先设置环境变量 TYPESAFE_API_KEY。')
@@ -41,16 +41,17 @@ async function check(db,cli,id){
     let logged
     try{
       const {stdout}=await run(args,id==='antigravity'?60000:20000) // agy usage 实测要 10–25 秒
-      logged=id==='claude'?JSON.parse(stdout).loggedIn:id==='codex'||!!stdout.trim()
+      if(id==='antigravity'&&!stdout.trim())throw Error()
+      logged=id==='claude'?JSON.parse(stdout).loggedIn:true
     }catch(e){
       // 退出码 1 也可能是断网之类，只有它自己说没登录才算
       if(e.killed)throw e
-      if(id==='claude')logged=JSON.parse(e.stdout).loggedIn
+      if(id==='claude'&&JSON.parse(e.stdout).loggedIn===false)logged=false
       else if(/not (?:logged|signed) in|please (?:log|sign) in|unauthenticated/i.test(e.stdout+' '+e.stderr))logged=false
       else throw e
     }
     if(typeof logged!=='boolean')throw Error()
-    if(!logged)return item(id,'bad','还没登录，在终端里运行下面的命令登录。',login,version)
+    if(!logged)return item(id,'bad','还没登录，在终端里运行下面的命令登录。',login,version,false)
     const key='cli_version:'+id
     const old=db.prepare('SELECT value FROM meta WHERE key=?').get(key)?.value
     let record={version:old}
@@ -60,10 +61,11 @@ async function check(db,cli,id){
       db.prepare('INSERT OR REPLACE INTO meta VALUES(?,?)').run(key,JSON.stringify(record))
     }
     if(record.previous&&Date.now()-record.at<86400000)
-      return item(id,'warn','已从 '+record.previous+' 变为 '+version+'，聊天异常时请优先排查此项','',version)
-    return item(id,'ok','已登录','',version)
+      return item(id,'warn','已从 '+record.previous+' 变为 '+version+'，聊天异常时请优先排查此项','',version,true)
+    return item(id,'ok','已登录','',version,true)
   }catch(e){
-    return e.code==='ENOENT'?missing():item(id,'warn','检测失败，请稍后再试。若问题持续，请在终端中运行一次查看详情。',login??'',version??null)
+    if(version&&args)return item(id,'warn','已找到工具，暂时无法确认登录状态。','',version)
+    return e.code==='ENOENT'?missing():item(id,'warn','检测失败，请稍后再试。若问题持续，请在终端中运行一次查看详情。')
   }
 }
 export function health(db,cli){

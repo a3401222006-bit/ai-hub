@@ -191,7 +191,7 @@ test('最后非空行、不能自叫、三棒上限、安全正文',async t=>{
 test('额度只挡自动接力',async t=>{
   const {chat,db,start,end,calls}=rig(t)
   const id=await start()
-  db.prepare("INSERT INTO quotas VALUES(?,'codex','codex/300m',99,NULL,1,?)").run(uid(),uid())
+  db.prepare("INSERT INTO quotas VALUES(?,'codex','codex/10080m',99,NULL,1,?)").run(uid(),uid())
   await end('【@GPT】来')
   assert.match(chat.view(id).runs[0].error,/额度/)
   await chat.send(id,{text:'@GPT 来'})

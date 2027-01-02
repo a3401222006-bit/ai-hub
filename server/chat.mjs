@@ -14,7 +14,7 @@ import {busy,missing,ours,desktopTail} from './both.mjs'
 import {Settings,roleOf,roleName,roleNames,needsRead,effectiveRole} from './settings.mjs'
 import {card,repair,undoneText,rolePrefix,roleOff,roleKey,sinceFor} from './card.mjs'
 import {validate,route,rules,relay} from './group.mjs'
-import {auto,latestQuota,quotaPool} from './auto.mjs'
+import {auto,latestQuota,quotaPool,quotaUsed} from './auto.mjs'
 import {Goals} from './goals.mjs'
 import {health} from './health.mjs'
 import fs from 'node:fs'
@@ -428,11 +428,15 @@ export class Chat{
       return {version,forkFrom:{parent:n.native_id,uuid}}
     }catch{return summary('source')}
   }
+  roomy(id,now,to){
+    return !now.grp&&(!!this.full(now.provider)||this.standIn(id,now.provider)?.from===to)
+  }
   cardText(id,{provider,branch,upto}){
-    if(!builtin(provider)&&!external(provider)||!this.current(id))return null
+    const now=this.current(id)
+    if(!builtin(provider)&&!external(provider)||!now)return null
     const n=!branch&&this.other(id,provider)
     return card(this.db,id,{names:this.agents.names(),to:provider,since:n?sinceFor(this.db,id,n.id):0,upto:this.spot(id,upto),branch,
-      roomy:!branch&&(!!this.full(this.current(id).provider)||this.standIn(id,this.current(id).provider)?.from===provider)})
+      roomy:!branch&&this.roomy(id,now,provider)})
   }
   // 换来的 AI：原厂会话挂在同一个会话下
   join(o){
@@ -578,7 +582,7 @@ export class Chat{
     let cwd
     try{cwd=await this.cwdOf(n??now)}finally{checkStop()}
     const o={threadId:id,direct:true,provider,cwd,cmd,role:b.role===undefined?now.role:b.role,...this.turn(b),...this.pick({...b,provider})}
-    if(swap)o.card=card(this.db,id,{names:this.agents.names(),to:provider,since:n?sinceFor(this.db,id,n.id):0,roomy:b.standIn===true||this.standIn(id,now.provider)?.from===provider})
+    if(swap)o.card=card(this.db,id,{names:this.agents.names(),to:provider,since:n?sinceFor(this.db,id,n.id):0,roomy:this.roomy(id,now,provider)})
     if(n)Object.assign(o,{nativeId:n.native_id,desktop:this.desktop(n)})
     else o.fresh=this.join(o)
     const r=await this.start(o)
@@ -1095,8 +1099,7 @@ export class Chat{
     const n=this.native(id)
     if(!n||this.reason(n)||this.compares.hidden(id)||this.trees.treeOf(n.cwd)?.gone
       ||!this.canSuggest({grp:n.grp||run.relay,compare:this.compares.idOf(id),scheduleId:n.origin==='scheduled',job:run.review_id}))return [202,{}]
-    const quota=latestQuota(this.db,'codex','300m')
-    if(quota?.resets_at>Date.now()&&quota.used_pct>=this.settings.values.lowQuota)return [202,{}]
+    if(quotaUsed(this.db,'codex',now)>=this.settings.values.lowQuota)return [202,{}]
     const q=this.db.prepare("SELECT text FROM items WHERE thread_id=? AND kind='message' AND author='user' ORDER BY ord DESC LIMIT 1").get(id)?.text??''
     const cmd=this.cmd('codex'),task={id,controller:new AbortController()}
     this.guessed.set(run.id,now)

@@ -51,10 +51,12 @@ test('web roles and optional installs',()=>{
   const original={provider:'codex',model:'example',effort:'high',prompt:'review',readOnly:true}
   assert.deepEqual(visibleRole(original,['antigravity']),{...original,provider:'antigravity',model:'',effort:''})
   assert.equal(visibleRole(original,all),original)
-  const missing={id:'claude',state:'bad'},login={id:'codex',state:'bad',version:'1'}
+  const missing={id:'claude',state:'bad',loggedIn:null},login={id:'codex',state:'bad',version:'1',loggedIn:false}
   const items=[missing,login,{id:'git',state:'bad'}]
   assert.equal(optionalInstalls(items,all).size,0)
-  assert.deepEqual([...optionalInstalls([...items,{id:'antigravity',state:'ok'}],all)],[missing])
+  const installed={id:'antigravity',state:'warn',version:'2',loggedIn:null}
+  assert.equal(optionalInstalls([...items,installed],all).size,0)
+  assert.deepEqual([...optionalInstalls([...items,{...installed,loggedIn:true}],all)],[missing])
 })
 test('members and effective roles',async t=>{
   const {chat}=rig(t)

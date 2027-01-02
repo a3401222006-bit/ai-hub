@@ -55,12 +55,14 @@ test('自动只在打开且有改动时跑，复核期间的改动只提醒不�
   const args=events().find(x=>x.provider==='claude'&&x.event==='start').args
   assert.ok(args.includes('Read,Grep,Glob')&&!args.includes('bypassPermissions'))
 })
-test('Gemini 拒绝权限请求',async t=>{
-  const {create,review,wait,events}=await setup(t,[pass],{reviewer:'antigravity'})
+test('GPT 每周额度不足改请 Gemini，Gemini 拒绝权限请求',async t=>{
+  const {create,review,wait,events,db}=await setup(t,[pass])
+  db.exec("INSERT INTO quotas VALUES('w','codex','codex/10080m',90,NULL,1,'w')")
   const c=await create()
   await review(c)
   const v=await wait(c.threadId,end('passed'))
   assert.equal(v.review.status,'passed',JSON.stringify(v.review))
+  assert.equal(v.review.reviewer,'antigravity')
   assert.ok(!events().some(x=>x.args?.includes('--dangerously-skip-permissions')))
   assert.equal(events().find(x=>x.event==='permission')?.result.outcome.optionId,'no')
   assert.equal(events().find(x=>x.event==='mode')?.params.modeId,'plan')

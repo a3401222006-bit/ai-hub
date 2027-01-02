@@ -18,22 +18,25 @@ export function score(text, q) {
   const words = q.toLowerCase().split(/\s+/).filter(Boolean);
   return words.length > 1 && words.every(w => t.includes(w)) ? 30 : 0;
 }
+const batch = 4;
 // 说得长又找不到东西，多半是在交代活；短词先当成在找
-export function arrange(q, { threads = [], hits = [], commands = [] }) {
+export function arrange(q, { threads = [], hits = [], commands = [], limit = batch, next = null }) {
   const text = q.trim(), only = text[0] === '>' ? 'cmd' : text[0] === '@' ? 'send' : '', k = only ? text.slice(1).trim() : text;
   const rank = (list, get, n) => list.map(x => [score(get(x), k), x]).filter(x => x[0] > 0).sort((a, b) => b[0] - a[0]).slice(0, n).map(x => x[1]);
   if (only === 'cmd') return [{ name: tr('命令'), items: (k ? rank(commands, c => c.title + ' ' + (c.also || ''), 12) : commands).map(command => ({ command })) }];
   if (only === 'send') return [{ name: tr('直接委派'), items: [{ send: k }] }];
   if (!k) return [];
   const found = rank(threads, t => t.title, 5), ids = new Set(found.map(t => t.id));
-  const more = hits.filter(h => !ids.has(h.threadId)).slice(0, 4), cmds = rank(commands, c => c.title + ' ' + (c.also || ''), 4);
+  const more = hits.filter(h => !ids.has(h.threadId)), cmds = rank(commands, c => c.title + ' ' + (c.also || ''), 4);
+  const items = more.slice(0, limit).flatMap(hit => {
+    if (hit.details) return hit.details.map(item => ({ hit: item }));
+    return hit.hits > 1 ? [{ hit }, { expand: hit }] : [{ hit }];
+  });
+  if (more.length > limit || next != null) items.push({ more: true, load: next != null && more.length < limit + batch });
   const groups = [
     { name: tr('会话'), items: found.map(thread => ({ thread })) },
     { name: tr('命令'), items: cmds.map(command => ({ command })) },
-    { name: tr('会话提及'), items: more.flatMap(hit => {
-      if (hit.details) return hit.details.map(item => ({ hit: item }));
-      return hit.hits > 1 ? [{ hit }, { expand: hit }] : [{ hit }];
-    }) }
+    { name: tr('会话提及'), items }
   ];
   const send = { name: tr('直接委派'), items: [{ send: k }] };
   if (Array.from(k).length > 8 && !found.length && !cmds.length) groups.unshift(send); else groups.push(send);
@@ -48,8 +51,8 @@ export function commandPalette({ $, el, api, NAME, enabled, scope, inLens, proje
   list.id = 'pal-list'; list.setAttribute('role', 'listbox');
   box.append(input, list, tip); document.body.append(box);
   let rows = [], at = 0, target = enabled()[0] || 'claude', hits = [], wide = false, timer, asked = 0;
+  let limit = batch, next = null, rest = 0, loading = false;
   const placeholder = input.placeholder;
-  const seen = t => wide || inLens(t.threadId && threads().find(x => x.id === t.threadId) || t); // 搜到的只写了主答那家，群聊要看成员
   const usable = () => usableTargets(enabled());
   const targetName = t => NAME[t] || (t === 'group' ? tr('群聊') : tr('同题对比'));
 
@@ -74,7 +77,7 @@ export function commandPalette({ $, el, api, NAME, enabled, scope, inLens, proje
     return box;
   }
   function draw() {
-    const q = input.value, groups = q.trim() ? arrange(q, { threads: threads().filter(seen), hits: hits.filter(seen), commands: commands() }) : [
+    const q = input.value, groups = q.trim() ? arrange(q, { threads: wide ? threads() : threads().filter(inLens), hits, commands: commands(), limit, next }) : [
       { name: tr('待你确认'), items: waiting().filter(inLens).slice(0, 3).map(thread => ({ thread })) },
       { name: tr('最近'), items: threads().filter(inLens).slice(0, 5).map(thread => ({ thread })) },
       { name: tr('常用'), items: commands().slice(0, 4).map(command => ({ command })) }
@@ -88,6 +91,7 @@ export function commandPalette({ $, el, api, NAME, enabled, scope, inLens, proje
         row.id = 'pal-' + n; row.setAttribute('role', 'option');
         let side = '';
         if (o.thread) { main.append(cleanTitle(o.thread.title), el('small', '', projectName(o.thread.project))); side = shortTime(o.thread.updatedAt) }
+        else if (o.more) main.append(tr('显示更多'));
         else if (o.expand) main.append(tr('查看本会话其余 {0} 处匹配', o.expand.hits - 1));
         else if (o.hit) {
           main.append(cleanTitle(o.hit.title));
@@ -103,10 +107,9 @@ export function commandPalette({ $, el, api, NAME, enabled, scope, inLens, proje
       }
       list.append(sec);
     }
-    const rest = !wide && scope() && !'>@'.includes(input.value.trim()[0]) ? hits.filter(h => !seen(h)).length : 0;
     if (rest) {
       const b = el('button', 'pal-rest', tr('其他 AI 也有 {0} 个相关会话，查看全部', rest)); b.type = 'button';
-      b.onclick = () => { wide = true; draw(); input.focus() };
+      b.onclick = () => { search(true); input.focus() };
       list.append(b);
     }
     if (!rows.length) list.append(el('p', 'pal-none', tr('未找到匹配的命令。')));
@@ -123,6 +126,13 @@ export function commandPalette({ $, el, api, NAME, enabled, scope, inLens, proje
     const o = rows[n]?.o;
     if (!o) return;
     if ('send' in o && !o.send) return;
+    if (o.more) {
+      if (loading) return;
+      at = n;
+      if (o.load) page(next);
+      else { limit += batch; draw() }
+      return;
+    }
     if (o.expand) {
       const query = input.value.trim(), version = asked, id = o.expand.threadId;
       api('/api/search?mine=1&thread=' + encodeURIComponent(id) + '&q=' + encodeURIComponent(query)).then(r => {
@@ -142,21 +152,33 @@ export function commandPalette({ $, el, api, NAME, enabled, scope, inLens, proje
     if (o.thread) open(o.thread); else if (o.hit) open({ id: o.hit.threadId }, o.hit.ord);
     else if (o.command) o.command.run(); else startWith(target, o.send, now);
   }
-  input.oninput = () => {
-    at = 0; hits = []; draw(); clearTimeout(timer);
-    const q = input.value.trim(), n = ++asked;
+  async function page(offset) {
+    const n = asked, provider = !wide && scope();
+    loading = true;
+    try {
+      const r = await api('/api/search?mine=1&q=' + encodeURIComponent(input.value.trim()) +
+        (provider ? '&provider=' + encodeURIComponent(provider) : '') + (offset ? '&offset=' + offset : ''));
+      if (n !== asked || !box.open) return;
+      const keep = rows[at]?.o;
+      if (offset) limit += batch; else rest = r.rest || 0;
+      hits.push(...r.results); next = r.next; draw();
+      const i = rows.findIndex(x => keep && (keep.send != null ? x.o.send != null : keep.thread ? x.o.thread === keep.thread : keep.command && x.o.command === keep.command));
+      if (i >= 0) mark(i);
+    } catch {
+      if (n === asked && offset) {
+        const more = rows.find(r => r.o.more);
+        if (more) more.row.querySelector('.pal-main').textContent = tr('未找到结果，请重试');
+      }
+    } finally { if (n === asked) loading = false }
+  }
+  function search(all = false) {
+    clearTimeout(timer); asked++; wide = all; loading = false;
+    at = rest = 0; hits = []; limit = batch; next = null; draw();
+    const q = input.value.trim();
     if (q.length < 2 || '>@'.includes(q[0])) return;
-    timer = setTimeout(async () => {
-      try {
-        const r = await api('/api/search?mine=1&q=' + encodeURIComponent(q));
-        if (n !== asked || !box.open) return;
-        const keep = rows[at]?.o;
-        hits = r.results; draw();
-        const i = rows.findIndex(x => keep && (keep.send != null ? x.o.send != null : (x.o.thread || x.o.command) === (keep.thread || keep.command)));
-        if (i >= 0) mark(i);
-      } catch { }
-    }, 180);
-  };
+    if (all) page(); else timer = setTimeout(() => page(), 180);
+  }
+  input.oninput = () => search();
   box.addEventListener('keydown', e => {
     e.stopPropagation();
     if (e.isComposing) return;
@@ -175,10 +197,8 @@ export function commandPalette({ $, el, api, NAME, enabled, scope, inLens, proje
       if (box.open || document.querySelector('dialog[open]')) return;
       input.placeholder = scope() ? tr('在 {0} 中搜索', NAME[scope()]) : placeholder;
       input.setAttribute('aria-label', input.placeholder);
-      wide = false;
       if (usable().includes(scope())) target = scope(); else if (!usable().includes(target)) target = usable()[0] || 'claude';
-      input.value = text; at = 0; hits = []; asked++;
-      box.showModal(); draw(); input.focus();
+      input.value = text; box.showModal(); search(); input.focus();
     }
   };
 }

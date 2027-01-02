@@ -150,7 +150,7 @@ export function visibleRole(role, members) {
 }
 export function optionalInstalls(items, ids) {
   const ai = items.filter(i => ids.includes(i.id));
-  return new Set(ai.some(i => i.state === 'ok') ? ai.filter(i => i.state === 'bad' && !i.version) : []);
+  return new Set(ai.some(i => i.loggedIn === true) ? ai.filter(i => i.state === 'bad' && i.loggedIn == null) : []);
 }
 export function initSettings(api, $, el, changed, show, providers, openMemory, shown, recheck, hosts, devices, updates) {
   const page = $('settings'), error = el('div', 'alert'), controls = [];

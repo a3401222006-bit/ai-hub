@@ -726,20 +726,31 @@ export function api(db,chat,home,{port,platform=process.platform,launch=spawn,re
       const term=q.get('q')
       if(!term)return send(200,{results:[]})
       const one=q.get('thread') // 每个会话先给最近一处，长会话才不会占光名额；带 thread 时列它里面的
-      const grouped=!one&&Array.from(term).length<3
       const [where,param]=searchTerm(db,term,one||null)
-      const mine=q.get('mine')==='1'
+      const mine=q.get('mine')==='1',provider=q.get('provider'),offset=Number(q.get('offset'))
+      if(!Number.isSafeInteger(offset)||offset<0)return send(400)
       const hidden=mine?flow.dispatched():new Set()
       const filter=`${kept} AND t.kind!='compare' ${mine?"AND v.origin IN ('app','scheduled')":""} ${hidden.size?'AND t.id NOT IN (SELECT value FROM json_each(:hidden))':''}`
-      const join='JOIN threads t ON t.id=i.thread_id JOIN natives v ON v.id=t.current_ref'
-      // 先选出前 50 个会话，再读正文。
-      const results=P(`SELECT i.id itemId,i.thread_id threadId,i.ord,t.title,v.provider,v.origin,i.author,i.text,${one||grouped?'i.created_at':'max(i.created_at)'} createdAt,${grouped?'hit.hits':one?'1':'count(*)'} hits
-        FROM ${grouped?`(SELECT value->>0 n,value->>1 hits FROM json_each(?) i
-          JOIN threads t ON t.id=(value->>2) JOIN natives v ON v.id=t.current_ref
-          WHERE ${filter} ORDER BY value->>3 DESC LIMIT 50) hit CROSS JOIN`:''} items i ${join}
-        WHERE ${filter} AND i.kind='message' AND ${where}
-        ${one?'AND i.thread_id=?':grouped?'':'GROUP BY i.thread_id'} ORDER BY createdAt DESC LIMIT 50`).all(...hidden.size?[{hidden:JSON.stringify([...hidden])}]:[],param,...one?[one]:[])
+      // 先按会话归并、按群成员筛选，再分页读正文。多取一条判断有没有下一页。
+      const matches=!where?'SELECT value->>0 n,value->>1 hits,value->>2 threadId,value->>3 createdAt FROM json_each(?)':
+        `SELECT i.n,${one?'1':'count(*)'} hits,i.thread_id threadId,${one?'i.created_at':'max(i.created_at)'} createdAt
+         FROM items i WHERE i.kind='message' AND ${where} ${one?'AND i.thread_id=?':'GROUP BY i.thread_id'}`
+      const lens=provider?"CASE WHEN t.grp IS NULL THEN v.provider=:provider ELSE :provider IN (SELECT value FROM json_each(t.grp,'$.members')) END":'1'
+      const count=provider&&!one&&!offset
+      const results=P(`WITH matches AS (${matches}), found AS (
+        SELECT m.*,t.title,v.provider,v.origin,${lens} included FROM matches m
+        JOIN threads t ON t.id=m.threadId JOIN natives v ON v.id=t.current_ref WHERE ${filter}
+      ), page AS (SELECT * FROM found WHERE included ORDER BY createdAt DESC,threadId,n DESC LIMIT 51 OFFSET ?)
+      SELECT i.id itemId,p.threadId,i.ord,p.title,p.provider,p.origin,i.author,i.text,p.createdAt,p.hits${count?',rest':''}
+      FROM ${count?'(SELECT count(*) rest FROM found WHERE NOT included) LEFT JOIN page p ON true':'page p'}
+      LEFT JOIN items i ON i.n=p.n ORDER BY p.createdAt DESC,p.threadId,p.n DESC`)
+        .all({...hidden.size&&{hidden:JSON.stringify([...hidden])},...provider&&{provider}},param,...one?[one]:[],offset)
+      const rest=results[0]?.rest
+      if(count&&results[0].threadId==null)results.pop() // 只有其他 AI 命中时，左连接仍返回计数
+      const next=results.length>50?offset+50:null
+      if(next)results.pop()
       for(const r of results){
+        delete r.rest
         r.title=widgetText(r.title)
         const safe=mask(widgetText(r.text))
         // 长词少留前文，避免截掉命中部分。
@@ -748,7 +759,7 @@ export function api(db,chat,home,{port,platform=process.platform,launch=spawn,re
         r.snippet=safe.slice(pos,pos+200).replace(/^[\uDC00-\uDFFF]|[\uD800-\uDBFF]$/g,'')
         delete r.text
       }
-      return send(200,{results})
+      return send(200,{results,next,rest})
     }
     if(get&&route==='flow-search'&&!id)return send(200,flow.search(q.get('q'),q.get('project')))
     if(route==='flows'&&!action){

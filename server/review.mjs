@@ -1,6 +1,6 @@
 import {kept} from './db.mjs'
 import {uid,event} from './db.mjs'
-import {used} from './auto.mjs'
+import {quotaUsed} from './auto.mjs'
 import {HubError} from './snapshot.mjs'
 import {mask} from './mask.mjs'
 import {safe} from './card.mjs'
@@ -217,7 +217,7 @@ export class Reviews{
           continue
         }
         if(Object.keys(c.cli).length&&!c.cli[p])continue
-        try{c.cmd(p);available[p]={used:used(c,p)}}catch{}
+        try{c.cmd(p);available[p]={used:quotaUsed(c.db,p)}}catch{}
       }
       const {lowQuota,reviewer:setting}=c.settings.values,key=help?r.role:'review'
       const role=roleOf(c.settings.values,key)
