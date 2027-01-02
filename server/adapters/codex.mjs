@@ -1,3 +1,4 @@
+import {split} from './notes.mjs'
 import {image,codexOutput,drawn} from '../output.mjs'
 const str=x=>x==null?null:typeof x==='string'?x:JSON.stringify(x);
 const ms=t=>t==null?null:typeof t==='number'?t:Date.parse(t)||null;
@@ -21,7 +22,8 @@ export default function codex(o,off,{S,add,res,turn,ign,unk,ctx,end,turnGet,n,qu
       for(const w of['primary','secondary']){const r=p.rate_limits?.[w];if(!r)continue;const pool=(p.rate_limits.limit_id||'codex')+'/'+r.window_minutes+'m',v=r.used_percent+'@'+r.resets_at;
         if(S['q'+pool]!==v){S['q'+pool]=v;quota.run(uid(),'codex',pool,r.used_percent,r.resets_at?r.resets_at*1000:null,t??0,nid+':'+off+':'+w)}}}
     else if(p.type==='item_completed'){const x=p.item,k=x.id??'@'+off,T=x.type;
-      if(T==='UserMessage'||T==='AgentMessage')add(k,'message',T==='UserMessage'?'user':'codex',txt(x.content)||x.text||'',off,t);
+      if(T==='UserMessage'){const {said,notes}=split(txt(x.content)||x.text||'');if(notes.length)add(said?k+':s':k,'notice','system',notes.join('\n'),off,t);if(said||!notes.length)add(k,'message','user',said,off,t)}
+      else if(T==='AgentMessage')add(k,'message','codex',txt(x.content)||x.text||'',off,t);
       else if(T==='Plan')x.text?add(k,'message','codex',x.text,off,t,{name:'plan'}):ign('空计划')
       else if(T==='Reasoning'){const s=str(x.summary_text??x.summary);s&&s!=='[]'?add(k,'thinking','codex',s,off,t):ign('空思考')}
       else if(drawn(x)){if(!x.failure)S.drew=(S.drew||0)+1;add(k,'tool','codex',null,off,t,{name:'generate_image',input:{prompt:x.revisedPrompt??''}});res(k,codexOutput(x),x.failure?'failed':x.status??'done',off)}

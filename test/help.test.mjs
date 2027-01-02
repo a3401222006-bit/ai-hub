@@ -197,7 +197,7 @@ test('停止、停止全部、插话和关闭都能停掉正在问或正在发�
     await chat.reviews.idle()
     if(mode==='close'){ // 不是用户停的，下次打开要说明白
       const r=new Reviews(chat).latest(id)
-      assert.equal(r.status,'error');assert.match(r.note,/总管中途退出/)
+      assert.equal(r.status,'error');assert.match(r.note,/GluB ?中途退出/)
       continue
     }
     assert.equal(chat.reviews.latest(id).status,'stopped')

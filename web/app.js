@@ -1900,7 +1900,7 @@ function planReady() {
 function renderPlan() { $('plan-bar').hidden = !planReady() }
 async function startPlan(permission) {
   const id = S.cur;
-  if (!planReady() || !await patch({ permission }) || S.cur !== id || !canShowNext()) return;
+  if (!planReady() || !sureFull(permission) || !await patch({ permission }) || S.cur !== id || !canShowNext()) return;
   renderPermission();
   const input = $('input'), more = input.value.trim();
   input.value = tr('按以上计划执行。') + (more ? '\n' + more : '');
@@ -2795,11 +2795,18 @@ const permissionModes = () => [
   ['read', tr('只读'), tr('仅查看文件，不做修改')],
   ['plan', tr('计划'), tr('先生成计划，经你确认后再执行')],
   ['ask', tr('需确认'), tr('修改文件或运行命令前先确认')],
+  ...canAuto() ? [['auto', tr('自动确认'), tr('由 AI 自动审核，有风险的操作会拦下或先问你')]] : [],
   ['full', tr('完全权限'), tr('允许直接修改文件和运行命令')]
 ];
+const canAuto = () => ['claude', 'codex'].includes(target(selected()).provider); // 别家没有自带的审核，选了也按「需确认」走
 let draftPermission, approvals = [], approvalVersion = 0;
 const defaultMode = () => settings.defaultPermission || 'ask';
-const selectedMode = () => S.newChat ? draftPermission || defaultMode() : S.thread?.permission || 'ask';
+const selectedMode = () => {
+  const mode = S.newChat ? draftPermission || defaultMode() : S.thread?.permission || 'ask';
+  return mode === 'auto' && !canAuto() ? 'ask' : mode;
+};
+// 从手机等别的设备放开完全权限，多问一句
+const sureFull = mode => mode !== 'full' || !S.level || confirm(tr('切换为「完全权限」后，AI 可以不经确认，直接在那台电脑上修改文件和运行命令。确定切换？'));
 // 目标模式：开着「目标」发出去的那句就是目标，后台一轮一轮接着叫它做（server/goals.mjs）
 const goalKeys = new Set();
 function canGoal() {
@@ -2842,12 +2849,13 @@ function renderPermission() {
   const button = $('permission'), mode = S.level === 'chat' ? 'read' : selectedMode(), active = S.run?.active;
   button.hidden = S.newChat ? comparing() || selected() === 'group' : !S.thread || !!S.thread.grp;
   button.textContent = permissionModes().find(([id]) => id === mode)[1];
-  if (active?.permission && active.permission !== mode) button.textContent += ' · ' + tr('下一轮生效');
+  if (active?.permission && active.permission !== mode && !(mode === 'full' && ['ask', 'auto'].includes(active.permission))) button.textContent += ' · ' + tr('下一轮生效');
   button.dataset.mode = mode;
   button.disabled = S.level === 'chat' || S.thread?.side && !S.newChat; // 侧边会话一直只读
 }
 $('permission').onclick = () => popup($('permission'), permissionModes().map(([id, label, hint]) => [
   label, async () => {
+    if (selectedMode() === id || !sureFull(id)) return;
     if (S.newChat) draftPermission = id;
     else if (!await patch({ permission: id })) return;
     renderPermission();
@@ -3893,7 +3901,7 @@ async function patch(body, id = S.cur) {
     }
     await loadThreads().catch(lazyThreads);
     return true;
-  } catch { notify(tr('保存失败，请重试。')) }
+  } catch (e) { notify(['local_only', 'device_level'].includes(e.error) ? e.message : tr('保存失败，请重试。')) }
 }
 
 const syncContext = bindContext({ api, el, tr, tool: steps.toolUse, squeeze: {
@@ -4178,7 +4186,7 @@ $('input').onkeydown = e => {
       e.preventDefault(); if (!e.repeat) nextPrimary.click();
       return;
     }
-    if (settings.sendKey === 'ctrl-enter' && !e.ctrlKey && !e.metaKey) return;
+    if ((settings.sendKey === 'ctrl-enter' || matchMedia('(pointer:coarse)').matches) && !e.ctrlKey && !e.metaKey) return; // 手机键盘上的回车就是换行，发送点按钮
     e.preventDefault(); if (!e.repeat) $('compose').requestSubmit(); // 按住回车不连发，也不留空行
   }
 };
@@ -4881,4 +4889,40 @@ if (desktop.panelOnly) {
       uncover();
     });
   }
+}
+
+// 手机键盘弹出来时，整页缩到键盘上方：系统默认是把页面往上顶，顶栏会跑出屏幕
+if (window.visualViewport && matchMedia('(pointer:coarse) and (max-width:759px)').matches) {
+  const vv = window.visualViewport, root = document.documentElement;
+  const fit = () => {
+    if (vv.scale > 1.01) return;
+    const up = innerHeight - vv.height > 120, m = $('msgs'), top = m.scrollTop, tall = m.clientHeight;
+    root.style.setProperty('--app-h', up ? vv.height + 'px' : '100dvh');
+    root.classList.toggle('keyboard', up);
+    if (tall && m.clientHeight && m.clientHeight !== tall) m.scrollTop = top + tall - m.clientHeight; // 对话跟着键盘上下移，最下面那几句一直看得见
+    if (scrollY || vv.offsetTop) scrollTo(0, 0);
+  };
+  vv.addEventListener('resize', fit); vv.addEventListener('scroll', fit);
+}
+
+// 手指没有「悬停」，浏览器却会把最后碰到的那个一直当成悬停，滑一下列表也会留着底色。
+// 所以触屏上去掉悬停变色，只在真点到的那一下闪一闪。靠悬停才露出来的按钮不动。
+if (matchMedia('(hover:none)').matches) {
+  const calm = rules => {
+    for (const r of rules) {
+      if (r.selectorText?.includes(':hover')) {
+        const s = r.style;
+        if (s.opacity !== '1' && !s.pointerEvents && !s.visibility && !s.display) r.selectorText = r.selectorText.replaceAll(':hover', ':not(*)');
+      }
+      if (r.cssRules?.length) calm(r.cssRules);
+    }
+  };
+  for (const sheet of document.styleSheets) try { calm(sheet.cssRules) } catch { }
+  document.addEventListener('click', e => {
+    const hit = e.target.closest?.('button,.row,summary,[role=button],[role=menuitem]');
+    if (!hit || hit.disabled) return;
+    const on = 'inset 0 0 0 99px color-mix(in srgb,currentColor 22%,transparent)';
+    hit.animate([{ boxShadow: on }, { boxShadow: on, offset: .25 }, { boxShadow: 'inset 0 0 0 99px transparent' }], { duration: 320, easing: 'ease-out' });
+    if (!matchMedia('(prefers-reduced-motion:reduce)').matches) hit.animate([{ scale: .97 }, { scale: 1 }], { duration: 180, easing: 'ease-out' });
+  }, true);
 }

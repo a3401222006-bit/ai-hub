@@ -1,7 +1,12 @@
 import path from 'node:path'
 import {uid} from './db.mjs'
 
-export const modes=['ask','read','full','plan']
+export const modes=['ask','read','full','plan','auto']
+// 自动确认：命令行自己审每一步，只有 Claude、GPT 有；换成别家时按「需确认」走
+export const permissionFor=(provider,permission)=>permission==='auto'&&!['claude','codex'].includes(provider)?'ask':permission
+
+// 一轮跑到一半改了权限：往宽里改不用等下一轮，话照样插得进去；往严里改、或本轮只读，要等下一轮
+export const liveSwitch=(running,now)=>running===now||now==='full'&&['ask','auto'].includes(running)||running==='ask'&&now==='auto'
 
 export class Approvals {
   pending=new Map()
@@ -37,6 +42,10 @@ export class Approvals {
     this.emit('approvals',{threadId:item.threadId})
     this.emit('run',{threadId:item.threadId})
     return true
+  }
+  // 放开成完全权限：已经摆着等批的也一起放行
+  open(threadId){
+    for(const [id,x] of this.pending)if(x.item.threadId===threadId&&liveSwitch(x.run.o.permission,'full')&&!x.run.o.reviewId)this.resolve(id,'allow')
   }
   end(run){
     run.closed=true

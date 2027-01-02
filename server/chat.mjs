@@ -1,7 +1,7 @@
 // 发话、排队、插话、停止、撤回。每轮启动一次原厂命令行，跑完就退。
 import {words} from './lang.mjs'
 import {loose,projectOf} from './place.mjs'
-import {Approvals,modes} from './approvals.mjs'
+import {Approvals,modes,permissionFor,liveSwitch} from './approvals.mjs'
 import {guess} from './suggest.mjs'
 import {createHash} from 'node:crypto'
 import {isSession} from './runners/claude.mjs'
@@ -531,7 +531,7 @@ export class Chat{
       }
       let steered=false
       if(mode==='steer'&&b.limit&&!run.o.limit)mode='queue' // 那一轮可能带着右侧栏工具
-      if(mode==='steer'&&!run.o.grp&&(b.limit??this.permission(id))!==run.o.permission)mode='queue'
+      if(mode==='steer'&&!run.o.grp&&!liveSwitch(run.o.permission,b.limit??permissionFor(run.o.provider,this.permission(id))))mode='queue'
       if(mode==='steer'){
         // 已接收的插话仍要记下，停止只拦住没送到的那句。
         try{steered=await run.handle.steer((b.decisions||'')+b.text,b.images)}finally{if(!steered)checkStop()}
@@ -681,6 +681,7 @@ export class Chat{
     // 侧边会话只问不改：一直只读，也就不用等文件夹空出来
     const side=o.side||this.sideOf(o.threadId)
     if(side)o.limit=o.permission='read'
+    o.permission=permissionFor(o.provider,o.permission)
     if(this.closing)throw new HubError(503,'closing','GluB 正在关闭')
     refuse(o.provider,o.text)
     if(this.active.has(o.threadId))throw new HubError(409,'thread_busy','该会话刚刚开始运行，请稍后再发送。')
@@ -813,7 +814,7 @@ export class Chat{
       if(o.provider==='claude'&&o.nativePath){
         try{run.tail={offset:fs.statSync(o.nativePath).size}}catch{}
       }
-      const approve=!readOnly&&['ask','plan'].includes(o.permission)?data=>this.approvals.ask(run,data):undefined
+      const approve=!readOnly&&['ask','plan','auto'].includes(o.permission)?data=>o.permission!=='plan'&&!o.reviewId&&this.permission(o.threadId)==='full'?'allow':this.approvals.ask(run,data):undefined // 半路放开成完全权限，马上就不再问
       const panel=this.panelFor(o)
       const before=intro+(o.card??'')+undone+(o.decisions??'')+(o.scheduleIntro??'')+(planning&&!['claude','codex'].includes(o.provider)?PLAN:'')+run.goal
       run.handle=await runner.run({...o,approve,panel,slash,text:slash?withCommand(o.text,before):before+o.text,readOnly,live,onProc,onNative:id=>{if(o.provider==='claude')run.sessionId=id;o.fresh(id);if(!saved)save()},
@@ -1147,7 +1148,7 @@ export class Chat{
       if(!from.cwd&&from.provider==='antigravity')return [202,{}] // 要先开命令行才查得到文件夹，不为备机去做这件事
       const role=b.role===undefined?now.role:b.role,def=roleOf(this.settings.values,role)
       const ok=x=>typeof x==='string'&&/^[\w.:[\]/@-]{1,80}$/.test(x)?x:null
-      const permission=now.grp||this.compares.idOf(id)||now.origin==='scheduled'? undefined:this.permission(id)
+      const permission=now.grp||this.compares.idOf(id)||now.origin==='scheduled'? undefined:permissionFor(provider,this.permission(id))
       this.warmUp({threadId:id,permission,provider,cwd:await this.cwdOf(from),cmd:this.cmd(provider),nativeId:n?.native_id,desktop:n?this.desktop(n):false,grp:now.grp,compare:this.compares.idOf(id),scheduleId:now.origin==='scheduled'},ok(b.model),ok(b.effort),readsOnly(provider,permission,role,def))
     }catch{}
     return [202,{}]

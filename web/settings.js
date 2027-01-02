@@ -319,7 +319,7 @@ export function initSettings(api, $, el, changed, show, providers, openMemory, s
   field(look, 'fontSize', t('字号'), t('仅对当前设备生效，电脑与手机端独立设置。'), { small: t('小'), normal: t('标准'), large: t('大'), xlarge: t('特大') });
   field(look, 'density', t('间距'), '', { comfy: t('宽松'), compact: t('紧凑') });
   const chat = section(t('聊天'));
-  field(chat, 'defaultPermission', t('新会话默认权限'), '', { read: t('只读'), ask: t('需确认'), full: t('完全权限') });
+  field(chat, 'defaultPermission', t('新会话默认权限'), '', { read: t('只读'), ask: t('需确认'), auto: t('自动确认'), full: t('完全权限') });
   field(chat, 'sendKey', t('发送快捷键'), '', { enter: 'Enter', 'ctrl-enter': 'Ctrl / ⌘ + Enter' });
   field(chat, 'busyMode', t('AI 运行中发消息'), '', { steer: t('中途补充'), queue: t('排队'), interrupt: t('打断') });
   field(chat, 'decisionHint', t('确认后提醒保存为决定'), t('完成同题对比选择或回答 AI 提问后，在输入框上方提示是否保存为决定。'));

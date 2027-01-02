@@ -26,6 +26,8 @@ using Microsoft.Win32;
 
 static class Native {
   [DllImport("dwmapi.dll")] public static extern int DwmSetWindowAttribute(IntPtr h, int attr, ref int v, int size);
+  [DllImport("uxtheme.dll")] static extern int SetWindowThemeAttribute(IntPtr h, int kind, ref long flags, int size);
+  [DllImport("user32.dll")] static extern bool SetWindowPos(IntPtr h, IntPtr after, int x, int y, int w, int height, uint flags);
   [DllImport("user32.dll")] public static extern bool AllowSetForegroundWindow(int pid);
   [DllImport("user32.dll")] public static extern bool SetForegroundWindow(IntPtr h);
   [DllImport("user32.dll")] public static extern IntPtr GetForegroundWindow();
@@ -45,6 +47,7 @@ static class Native {
   public static bool Dark(Color c) { return c.R * 299 + c.G * 587 + c.B * 114 < 128000; }
   public static void Paint(IntPtr h, Color c) {
     Set(h, 20, Dark(c) ? 1 : 0); Set(h, 35, Bgr(c)); Set(h, 36, Bgr(c)); // 名字左栏里就有，标题栏上不再写一遍
+    long noIcon = 2L << 32 | 2; try { SetWindowThemeAttribute(h, 1, ref noIcon, 8); SetWindowPos(h, IntPtr.Zero, 0, 0, 0, 0, 0x37); } catch { } // 标题栏也不画图标，任务栏照常有
   }
   public static void Round(IntPtr h) { Set(h, 33, 2); }
 }

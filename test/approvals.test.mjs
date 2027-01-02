@@ -3,7 +3,7 @@ import http from 'node:http'
 import {Chat} from '../server/chat.mjs'
 import {api} from '../server/http.mjs'
 import {rawRequest} from './helper.mjs'
-import {Approvals} from '../server/approvals.mjs'
+import {Approvals,permissionFor,liveSwitch} from '../server/approvals.mjs'
 import {open} from '../server/db.mjs'
 
 import {toolInfo,acpChoice} from '../server/approvals.mjs'
@@ -184,6 +184,56 @@ test('配对设备不能查看、批准、改档，socket 可以',async t=>{
     }finally{server.close();await handler.stop()}
   }
   assert.equal(await answer,'allow')
+})
+
+for(const provider of ['claude','codex'])test(provider+' 自动确认：命令行自己审，拿不准的仍来问；切回需确认就换人审',async()=>{
+  const env=makeEnv(),log=path.join(env.root,'cli.log'),cwd=path.join(env.root,'work');fs.mkdirSync(cwd)
+  const app=await startApp(env,{cli:makeCli(log)}),headers={'x-ai-hub':'1'}
+  try{
+    const {threadId:id}=(await post(app,'/api/chats',{provider,cwd,permission:'auto',text:'APPROVE_ME'})).json(),url='/api/threads/'+id
+    const pending=async()=>(await app.req({path:'/api/approvals'})).json().items??[]
+    const done=()=>waitUntil(async()=>!(await app.req({path:url+'/run'})).json().active,{label:'跑完'})
+    const item=await waitUntil(async()=>(await pending())[0],{label:'来问'})
+    await post(app,'/api/approvals/'+item.id+'/resolve',{choice:'deny'});await done()
+    assert.equal((await app.req({method:'PATCH',path:url,headers,body:{permission:'ask'}})).status,200)
+    assert.equal((await post(app,url+'/send',{text:'hello',force:true})).status,202);await done()
+    const events=readLog(log)
+    if(provider==='claude'){
+      const modes=events.filter(x=>x.event==='start'&&x.args.includes('--permission-mode')).map(x=>x.args[x.args.indexOf('--permission-mode')+1])
+      assert.equal(modes[0],'auto');assert.equal(modes.at(-1),'default');assert.ok(!modes.includes('bypassPermissions'))
+    }else{
+      const opts=events.filter(x=>x.event==='sandbox').map(x=>[x.params.sandbox,x.params.approvalPolicy,x.params.approvalsReviewer])
+      assert.deepEqual(opts[0],['workspace-write','on-request','auto_review']);assert.deepEqual(opts.at(-1),['read-only','on-request','user'])
+    }
+  }finally{await app.close();env.cleanup()}
+})
+test('跑到一半改权限：放宽直接插话，收紧或只读才排队',()=>{
+  for(const [running,now,want] of [['ask','ask',true],['ask','full',true],['auto','full',true],['ask','auto',true],['full','ask',false],['full','read',false],['auto','ask',false],['read','full',false],['plan','full',false]])
+    assert.equal(liveSwitch(running,now),want,running+'→'+now)
+})
+for(const provider of ['claude','codex'])test(provider+' 跑到一半放开成完全权限：等批的马上放行，改回来又照问',async()=>{
+  const env=makeEnv(),log=path.join(env.root,'cli.log'),cwd=path.join(env.root,'work');fs.mkdirSync(cwd)
+  const app=await startApp(env,{cli:makeCli(log)})
+  try{
+    const {threadId:id}=(await post(app,'/api/chats',{provider,cwd,permission:'ask',text:'APPROVE_ME'})).json(),url='/api/threads/'+id
+    const pending=async()=>(await app.req({path:'/api/approvals'})).json().items
+    const idle=()=>waitUntil(async()=>!(await app.req({path:url+'/run'})).json().active,{label:'跑完'})
+    const patch=permission=>app.req({method:'PATCH',path:url,headers:{'x-ai-hub':'1'},body:{permission}})
+    await waitUntil(async()=>(await pending())[0],{label:'来问'})
+    assert.equal((await patch('full')).status,200)
+    await idle()
+    assert.deepEqual(await pending(),[])
+    const d=readLog(log).filter(x=>x.event==='decision')
+    assert.equal(d.length,1);assert.match(JSON.stringify(d[0]),provider==='claude'?/"behavior":"allow"/:/"accept"/)
+    await patch('ask')
+    await post(app,url+'/send',{text:'APPROVE_ME',force:true})
+    const item=await waitUntil(async()=>(await pending())[0],{label:'又来问'})
+    await post(app,'/api/approvals/'+item.id+'/resolve',{choice:'deny'});await idle()
+  }finally{await app.close();env.cleanup()}
+})
+test('没有自带审核的几家，自动确认按需确认走',()=>{
+  for(const [who,mode,want] of [['claude','auto','auto'],['codex','auto','auto'],['antigravity','auto','ask'],['别家','auto','ask'],['antigravity','full','full'],['claude',undefined,undefined]])
+    assert.equal(permissionFor(who,mode),want)
 })
 
 for(const [kind,flags] of Object.entries({

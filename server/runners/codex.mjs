@@ -40,7 +40,8 @@ export function readOnlyArgs(cmd,cwd){
 const IDLE=15000 // 空闲时尽快把写入权还给桌面版
 const open=(cmd,args,cwd,key)=>pool.open('codex',{cmd,args,cwd,key,idleMs:IDLE,init:async e=>{await e.c.call('initialize',{...hello,capabilities:{experimentalApi:true}});e.c.notify('initialized')}})
 const keyOf=(cmd,args,cwd,panel)=>JSON.stringify([cmd,args,cwd,!!panel])
-const argsOf=async(cmd,cwd,readOnly,permission)=>['app-server',...readOnly||permission==='ask'?await readOnlyArgs(cmd,cwd):[],...!readOnly&&permission==='ask'?['-c','approval_policy="on-request"']:[]]
+const gated=p=>p==='ask'||p==='auto'
+const argsOf=async(cmd,cwd,readOnly,permission)=>['app-server',...readOnly||gated(permission)?await readOnlyArgs(cmd,cwd):[],...!readOnly&&gated(permission)?['-c','approval_policy="on-request"','-c','approvals_reviewer="'+(permission==='auto'?'auto_review':'user')+'"']:[]]
 // 取空闲进程：已经载入这个会话的最好，其次是还没载入会话的；会话文件被别处改过的进程不能用
 async function grab(key,want,o){
   for(;;){
@@ -219,7 +220,8 @@ async function begin(e,t,o){
     if(method==='turn/completed')finish(m.turn.status==='completed'?{status:'done'}:m.turn.status==='interrupted'?{status:'interrupted'}:{status:'error',error:m.turn.error?.message??'GPT 本轮回复失败'})
   }
   if(!(want&&e.thread===want)){ // 进程里还没有这个会话：接旧的或新建
-    const opts={cwd,approvalPolicy:o.approve?'on-request':'never',sandbox:readOnly||o.approve?'read-only':'danger-full-access',...model&&{model},
+    const opts={cwd,approvalPolicy:o.approve?'on-request':'never',sandbox:readOnly||o.approve&&o.permission!=='auto'?'read-only':o.approve?'workspace-write':'danger-full-access',...o.approve&&{approvalsReviewer:o.permission==='auto'?'auto_review':'user'}, // 明说谁来审：不说就会用上次或用户配置里的
+      ...model&&{model},
       ...o.panel&&{config:{mcp_servers:{[o.panel.name]:{url:o.panel.url,http_headers:{Authorization:o.panel.auth},tool_timeout_sec:600,default_tools_approval_mode:'approve'}}}}}
     const r=nativeId?await e.c.call('thread/resume',{threadId:want,...opts}).catch(err=>{
       if(!/active writer/i.test(err.message))throw err

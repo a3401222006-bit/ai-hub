@@ -131,7 +131,7 @@ export async function tryOut(stage,dir,wait=60000,signal){
 
 // 0.4.0 及更早，程序叫「AI 总管.exe」，更新时也按这个名字找。试开新版时（在 .update\stage 里）给它补一份，新装的不受影响
 export function keepOldName(root){
-  const old='AI 总管.exe',now=path.join(root,'GluB.exe'),up=path.dirname(root)
+  const old='AI '+String.fromCharCode(0x603b,0x7ba1)+'.exe',now=path.join(root,'GluB.exe'),up=path.dirname(root)
   if(path.basename(root)!=='stage'||path.basename(up)!=='.update'||!fs.existsSync(now)||!fs.existsSync(path.join(path.dirname(up),old)))return false
   fs.copyFileSync(now,path.join(root,old))
   return true

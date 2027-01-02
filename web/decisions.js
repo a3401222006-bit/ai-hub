@@ -350,7 +350,7 @@ export function decisionsFeature({
   for (const ta of [mText, mWhy]) {
     ta.onkeydown = e => {
       if (e.isComposing || e.keyCode === 229) return;
-      if (e.key === 'Enter' && !e.shiftKey) {
+      if (e.key === 'Enter' && !e.shiftKey && (e.ctrlKey || e.metaKey || !matchMedia('(pointer:coarse)').matches)) {
         e.preventDefault();
         if (!e.repeat) mForm.requestSubmit();
       }

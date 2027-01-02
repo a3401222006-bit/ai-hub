@@ -1,6 +1,7 @@
 import {open} from 'node:fs/promises'
 import {existsSync} from 'node:fs'
 import {strip} from './card.mjs'
+import {split} from './adapters/notes.mjs'
 
 // 正在写的最后一行可能只有半行，跳过它
 const parse=s=>{try{return s.trim()?JSON.parse(s):null}catch{return null}}
@@ -60,7 +61,7 @@ export async function missing(file,runs,since=Infinity){
         if(said&&at>=since&&r.entrypoint==='claude-desktop')me??=r.uuid
         const raw=r.isSidechain?'':content(r)
         rows.set(r.uuid,{parent:r.parentUuid||r.logicalParentUuid,at,compact:r.subtype==='compact_boundary'||r.type==='compact_boundary'||r.isCompactSummary,
-          text:human(r)?strip(raw):'',said:r.type==='assistant'?raw:'',hub:r.entrypoint==='sdk-cli',
+          text:human(r)?strip(split(raw).said):'',said:r.type==='assistant'?raw:'',hub:r.entrypoint==='sdk-cli',
           card:hooked(r)||r.type==='user'&&/^【交接卡 · 补回对话】/.test(raw.trimStart())})
       }
       if(at<until&&(tail||me))break
