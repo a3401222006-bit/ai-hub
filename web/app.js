@@ -4896,9 +4896,10 @@ if (window.visualViewport && matchMedia('(pointer:coarse) and (max-width:759px)'
   const vv = window.visualViewport, root = document.documentElement;
   const fit = () => {
     if (vv.scale > 1.01) return;
-    const up = innerHeight - vv.height > 120;
+    const up = innerHeight - vv.height > 120, m = $('msgs'), top = m.scrollTop, tall = m.clientHeight;
     root.style.setProperty('--app-h', up ? vv.height + 'px' : '100dvh');
     root.classList.toggle('keyboard', up);
+    if (tall && m.clientHeight && m.clientHeight !== tall) m.scrollTop = top + tall - m.clientHeight; // 对话跟着键盘上下移，最下面那几句一直看得见
     if (scrollY || vv.offsetTop) scrollTo(0, 0);
   };
   vv.addEventListener('resize', fit); vv.addEventListener('scroll', fit);
